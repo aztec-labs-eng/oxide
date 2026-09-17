@@ -144,12 +144,8 @@ describe('managed environment generation on Anvil', () => {
     }
     const legacy = old.context.contracts.registrationController.address as Address;
     const resolver = old.context.contracts.sipaResolver.address as Address;
-    spec.contracts.legacyRegistrationController = {
-      address: legacy,
-      codeHash: keccak256((await client.getCode({ address: legacy }))!),
-    };
     spec.contracts.transitions = {
-      registrationController: spec.contracts.legacyRegistrationController,
+      registrationController: { address: legacy, codeHash: keccak256((await client.getCode({ address: legacy }))!) },
       sipaResolver: { address: resolver, codeHash: keccak256((await client.getCode({ address: resolver }))!) },
     };
     const next = await graph('transition-target', spec);

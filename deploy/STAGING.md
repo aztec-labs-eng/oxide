@@ -47,7 +47,7 @@ The candidate uses protocol label `v10` and app profile version `0.12.0`. It ret
 - OperationExecutor, the resolver verifier and its libraries, and all three refund relation libraries.
 - All old manifest entries, profile versions, services and token instances.
 
-The checked replacement set has **13 L1 contracts**: SIPAFactory, SIPAResolver, CompatibleRegistrationController, three refund verifiers, Pool, two SIPA implementations, FirstProverProofSubmitter, OxidePortal, and two subsidy managers. The new portal also needs its own L2 token and broadcaster. The old pool stays bound to the old portal. See `.deploy-plans/staging/replacement-report.json` for addresses and reasons, and `verifier-runtime.json` for verifier and library comparisons.
+The checked replacement set has **13 L1 contracts**: SIPAFactory, SIPAResolver, RegistrationController, three refund verifiers, Pool, two SIPA implementations, FirstProverProofSubmitter, OxidePortal, and two subsidy managers. The new portal also needs its own L2 token and broadcaster. The old pool stays bound to the old portal. See `.deploy-plans/staging/replacement-report.json` for addresses and reasons, and `verifier-runtime.json` for verifier and library comparisons.
 
 The reviewed bootstrap prerequisite has 39 creates, five updates and no deletes. It creates the new runtime and updates deployment permissions and an ECR tag. The script excludes unrelated monitoring replacements and rejects deletions or updates outside the reviewed set. It does not apply wallet infrastructure or WAF changes.
 

@@ -375,26 +375,6 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
       { mode: 0o600 },
     );
     redactions.push(context.rpc.value());
-    console.log(`Rehearse retained ${environment} registrations on a local fork.`);
-    const fork = command(
-      "aztec-forge",
-      [
-        "test",
-        "--root",
-        "l1-contracts",
-        "--match-contract",
-        production ? "ProductionRegistrationForkTest" : "StagingRegistrationForkTest",
-        "-vv",
-      ],
-      {
-        env: {
-          ...process.env,
-          [production ? "PRODUCTION_FORK_RPC_URL" : "STAGING_FORK_RPC_URL"]: context.rpc.value(),
-          [production ? "PRODUCTION_FORK_BLOCK" : "STAGING_FORK_BLOCK"]: String(await context.client.getBlockNumber()),
-        },
-      },
-    );
-    if (!fork.includes("3 passed; 0 failed; 0 skipped")) throw new Error("All three fork canaries must run and pass.");
   } finally {
     context.aws.ssm.destroy();
     context.aws.secrets.destroy();

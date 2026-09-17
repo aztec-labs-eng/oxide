@@ -61,7 +61,6 @@ const EnvironmentContractsSchema = z.strictObject({
 const ManagedEnvironmentContractsSchema = z.strictObject({
   mode: z.enum(['managed', 'mixed']),
   generation: Name,
-  legacyRegistrationController: ExistingContractSchema.optional(),
   transitions: z
     .strictObject({
       registrationController: ExistingContractSchema.optional(),
@@ -418,25 +417,11 @@ export const DesiredEnvironmentSchema = z
           message: 'A mixed deployment requires explicit runtime isolation.',
         });
       }
-      if (
-        spec.contracts.transitions &&
-        (!spec.contracts.existing?.nameRegistry || !spec.contracts.legacyRegistrationController)
-      ) {
+      if (spec.contracts.transitions && !spec.contracts.existing?.nameRegistry) {
         ctx.addIssue({
           code: 'custom',
           path: ['contracts', 'transitions'],
-          message: 'A shared registry transition requires a preserved registry and a compatible legacy controller.',
-        });
-      }
-      if (
-        spec.contracts.transitions?.registrationController &&
-        spec.contracts.transitions.registrationController.address !==
-          spec.contracts.legacyRegistrationController?.address
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['contracts', 'transitions'],
-          message: 'The registration transition must start at the checked legacy controller.',
+          message: 'A shared registry transition requires a preserved registry.',
         });
       }
       if ((spec.contracts.mode === 'managed' && reused.length) || (spec.contracts.mode === 'mixed' && !reused.length)) {

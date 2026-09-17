@@ -1,8 +1,6 @@
 import {
   AccountMetadataRegistryAbi,
   AccountMetadataRegistryBytecode,
-  CompatibleRegistrationControllerAbi,
-  CompatibleRegistrationControllerBytecode,
   NamePortalAbi,
   NamePortalBytecode,
   NameRegistryAbi,
@@ -111,28 +109,19 @@ export function predictEnvironment(spec: DesiredEnvironment) {
   );
   const registrationController = add(
     'registrationController',
-    config.legacyRegistrationController ? CompatibleRegistrationControllerAbi : RegistrationControllerAbi,
-    config.legacyRegistrationController ? CompatibleRegistrationControllerBytecode : RegistrationControllerBytecode,
-    config.legacyRegistrationController
-      ? [config.legacyRegistrationController.address, sipaFactory]
-      : [
-          nameRegistry,
-          sipaFactory,
-          accountFactory,
-          namePortal,
-          spec.l1.token.address,
-          BigInt(config.registrationMin),
-          BigInt(config.registrationFee),
-          domainOwner,
-        ],
+    RegistrationControllerAbi,
+    RegistrationControllerBytecode,
     [
-      'nameRegistry',
-      'sipaFactory',
-      'accountFactory',
-      'namePortal',
-      'token',
-      ...(config.legacyRegistrationController ? ['legacyRegistrationController'] : []),
+      nameRegistry,
+      sipaFactory,
+      accountFactory,
+      namePortal,
+      spec.l1.token.address,
+      BigInt(config.registrationMin),
+      BigInt(config.registrationFee),
+      domainOwner,
     ],
+    ['nameRegistry', 'sipaFactory', 'accountFactory', 'namePortal', 'token'],
     {
       NAME_REGISTRY: nameRegistry,
       SIPA_FACTORY: sipaFactory,
@@ -141,9 +130,6 @@ export function predictEnvironment(spec: DesiredEnvironment) {
       FEE_TOKEN: spec.l1.token.address,
       REGISTRATION_MIN: config.registrationMin,
       REGISTRATION_FEE: config.registrationFee,
-      ...(config.legacyRegistrationController
-        ? { LEGACY_CONTROLLER: config.legacyRegistrationController.address }
-        : {}),
     },
   );
   const contracts: EnvironmentContracts = {
@@ -171,32 +157,6 @@ export async function addEnvironmentContracts(
   const { nodes, contracts } = predictEnvironment(context.spec);
   const { client } = context;
   const config = context.spec.contracts;
-  if (config.legacyRegistrationController) {
-    const legacy = config.legacyRegistrationController;
-    external.legacyRegistrationController = resources.add({
-      declaration: {
-        id: 'external/legacy-registration-controller',
-        kind: 'external',
-        operation: 'read',
-        dependencies: [],
-        inputs: legacy,
-      },
-      observe: () =>
-        observeContract(
-          client,
-          legacy.address as Address,
-          {
-            NAME_REGISTRY: contracts.nameRegistry.address,
-            ACCOUNT_FACTORY: contracts.accountFactory.address,
-            NAME_PORTAL: contracts.namePortal.address,
-            FEE_TOKEN: context.spec.l1.token.address,
-            REGISTRATION_MIN: config.registrationMin,
-            REGISTRATION_FEE: config.registrationFee,
-          },
-          legacy.codeHash as Hex,
-        ),
-    });
-  }
   const signer = await context.signer(context.spec.l1.deployer);
   const proxy = resources.add({
     declaration: {
@@ -301,11 +261,7 @@ export async function addEnvironmentContracts(
           kind: readOnly ? 'external' : 'l1-binding',
           operation: readOnly ? 'read' : 'converge',
           ...(transition ? { phase: 'cutover' as const } : {}),
-          dependencies: [
-            external.nameRegistry,
-            external[target],
-            ...(transition ? [external.legacyRegistrationController] : []),
-          ].sort(),
+          dependencies: [external.nameRegistry, external[target]].sort(),
           inputs: {
             registry,
             ...(transition ? { previous: transition } : {}),
