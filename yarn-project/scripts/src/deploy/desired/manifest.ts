@@ -1,3 +1,5 @@
+import { ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
+
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { execFileSync } from 'node:child_process';
@@ -180,7 +182,7 @@ export function addManifestResource(
         zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
         ensDomain: spec.manifest.ensDomain,
         ensNode: namehash(spec.manifest.ensDomain),
-        resolverGatewayUrl: spec.manifest.resolverGatewayUrl,
+        resolverGatewayUrl: ccipGatewayUrl(spec.manifest.resolverGatewayUrl),
         accountServiceUrl: spec.manifest.accountServiceUrl,
         gitSha,
         deployedAt: options.now,
