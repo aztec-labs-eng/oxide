@@ -7,8 +7,10 @@ import {
   encodeFunctionData,
   encodeFunctionResult,
   http,
+  multicall3Abi,
   zeroAddress,
 } from 'viem';
+import { mainnet } from 'viem/chains';
 
 import { SIPAFactoryAbi } from './artifacts.js';
 import { readSIPAImplementations } from './sipa_factory.js';
@@ -54,6 +56,60 @@ function expectDiscoveryCalls(fetchFn: jest.MockedFunction<typeof fetch>, legacy
 }
 
 describe('SIPA implementation discovery', () => {
+  it('falls back on an empty getter revert with multicall batching enabled', async () => {
+    const fetchFn = jest.fn<typeof fetch>();
+    for (const result of [
+      [{ success: false, returnData: '0x' as Hex }],
+      [DEPOSIT, REGISTRATION].map(implementation => ({
+        success: true,
+        returnData: encodeFunctionResult({
+          abi: SIPAFactoryAbi,
+          functionName: 'implementationFor',
+          result: implementation as Address,
+        }),
+      })),
+    ]) {
+      fetchFn.mockResolvedValueOnce(
+        Response.json({
+          jsonrpc: '2.0',
+          id: 1,
+          result: encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result }),
+        }),
+      );
+    }
+    const client = createPublicClient({
+      chain: mainnet,
+      batch: { multicall: true },
+      transport: http('https://rpc.example', { fetchFn, retryCount: 0 }),
+    });
+
+    expect(await readSIPAImplementations(client, FACTORY, POOL)).toEqual([DEPOSIT, REGISTRATION]);
+    const batches = [
+      [encodeFunctionData({ abi: SIPAFactoryAbi, functionName: 'getImplementations', args: [POOL] })],
+      [1, 2].map(intent =>
+        encodeFunctionData({ abi: SIPAFactoryAbi, functionName: 'implementationFor', args: [POOL, intent] }),
+      ),
+    ];
+    expect(fetchFn.mock.calls.map(([, options]) => JSON.parse(options!.body as string))).toEqual(
+      batches.map(batch =>
+        expect.objectContaining({
+          method: 'eth_call',
+          params: [
+            {
+              to: mainnet.contracts.multicall3.address,
+              data: encodeFunctionData({
+                abi: multicall3Abi,
+                functionName: 'aggregate3',
+                args: [batch.map(callData => ({ target: FACTORY, allowFailure: true, callData }) as const)],
+              }),
+            },
+            'latest',
+          ],
+        }),
+      ),
+    );
+  });
+
   it('returns every configured intent and filters unset entries', async () => {
     const { client, fetchFn } = clientWithGetterResponse({
       result: encodeFunctionResult({

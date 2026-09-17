@@ -111,7 +111,7 @@ export async function readSIPAImplementations(
     const emptyRevert =
       cause instanceof ContractFunctionRevertedError &&
       (cause.raw === undefined || cause.raw === '0x') &&
-      cause.reason === 'execution reverted';
+      (cause.reason === 'execution reverted' || (cause.raw === '0x' && cause.reason === undefined));
     if (!(cause instanceof ContractFunctionZeroDataError) && !emptyRevert) {
       throw error;
     }

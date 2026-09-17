@@ -74,20 +74,6 @@ The registration fee pays only a beneficiary the controller allowlists. The allo
 
 The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
 
-### Deployment and legacy settlement
-
-Deploy the destination factory and controller from the same contract generation. Earlier factories cannot decode the new intent identifier. New factories expose `getImplementations(pool)` so a relayer can discover all supported intent implementations without decoding their payloads. The client falls back to the two original intent pointers when this getter is absent. RPC failures do not select that fallback.
-
-The version deployment deploys and blesses `UpdateMetadataSIPA` alongside DepositSIPA and RegistrationSIPA. It records `updateMetadataSIPAImplementation` in deployment state and the manifest. The field is optional for historical manifests. Deployment verification checks the implementation's pool, fee, factory entry, and active metadata controller. The subsidy manager must use the same destination factory.
-
-A controller-only rotation can preserve registrations from the previous factory. The NameRegistry owner calls `addLegacyRegistrationController` on the new controller before changing the active pointer. The controllers must share the NameRegistry, account factory, NamePortal, and fee token. The new controller uses the legacy policy's fee, minimum deposit, beneficiary list, signed-terms domain, and consumed nonces for those registrations. It records newly consumed legacy terms separately. The deployment command accepts `--preserve-legacy-registrations <active-controller>` for this operation. The preserve and retire options are mutually exclusive. The legacy factory is admitted for registration only, not for metadata updates.
-
-Preservation rejects a previous controller that already admits a legacy controller. For example, after a preserving rotation from A to B, a preserving rotation from B to C fails before the active pointer changes. B remains active, so A's pending registrations and the terms nonces consumed by B keep their existing checks. To rotate again with the current contracts, explicitly select `--retire-legacy-registrations <active-controller>`. This option retires registrations from the active controller's factory and all factories it inherited.
-
-Preserving a controller does not authorize moving records into a replacement registry. User consent remains bound to the original metadata registry. Before a schema replacement, account for outstanding registrations and retain the old deployment's discovery and recovery data. Do not reinterpret a funded old intent under a new schema. Earlier resolver and pool dependencies must also remain available for old funds.
-
-The relayer stores the operation and SIPA payloads independently, even when both come from one new-L2 transaction. Worker ordering does not establish a dependency: the source refund funds the already-known destination SIPA, and the deposit worker sweeps it when funded. Neither worker accepts a direct wallet submission for this flow.
-
 ## NamePortal
 
 The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports registry state.
@@ -111,6 +97,20 @@ The metadata update, optional name notification, and deposit form one operation.
 Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
 
 Later deposits do not require another metadata update.
+
+### Deployment and legacy settlement
+
+The destination factory and controller must support the same intent types. Earlier factories cannot decode the new intent identifier. New factories expose `getImplementations(pool)` so a relayer can discover all supported intent implementations without decoding their payloads. The client falls back to the two original intent pointers when this getter is absent. RPC failures do not select that fallback.
+
+The destination factory must admit `UpdateMetadataSIPA` alongside DepositSIPA and RegistrationSIPA. The metadata implementation must use the destination pool and active metadata controller. The subsidy manager must use the same destination factory.
+
+A controller change can preserve registrations from the previous factory. The NameRegistry owner must authorize the previous registration controller before changing the active pointer. The controllers must share the NameRegistry, account factory, NamePortal, and fee token. The new controller uses the previous policy's fee, minimum deposit, beneficiary list, signed-terms domain, and consumed nonces for those registrations. It records newly consumed legacy terms separately. The legacy factory is admitted for registration only, not for metadata updates.
+
+Preservation rejects a previous controller that already admits a legacy controller. For example, after a preserving change from A to B, a preserving change from B to C fails before the active pointer changes. B remains active, so A's pending registrations and the terms nonces consumed by B keep their existing checks. A further controller change requires an explicit decision to retire registrations from the active controller's factory and all factories it inherited.
+
+Preserving a controller does not authorize moving records into a replacement registry. User consent remains bound to the original metadata registry. Before a schema replacement, account for outstanding registrations and retain the old deployment's discovery and recovery data. Do not reinterpret a funded old intent under a new schema. Earlier resolver and pool dependencies must also remain available for old funds.
+
+Settlement through a refund requires two broadcast L1 operations: the source refund and the destination SIPA sweep. The relayer stores each broadcast operation, including both when they come from one L2 transaction. The refund sends funds to the destination SIPA. The sweep operation must have a balance condition for the funding token at that SIPA, so it waits for funds before execution. Broadcasting only the refund does not schedule the sweep. The funds must cover the destination operation's fees and deposit requirements.
 
 ## Other contracts
 
