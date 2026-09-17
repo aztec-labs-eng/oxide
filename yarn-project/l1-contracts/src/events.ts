@@ -44,6 +44,15 @@ export const OxidePortalEventsAbi = [
   },
   {
     type: 'event',
+    name: 'Withdrawal',
+    inputs: [
+      { name: 'withdrawalId', type: 'bytes32', indexed: true },
+      { name: 'executor', type: 'address', indexed: true },
+      { name: 'executionAmount', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
     name: 'Initialized',
     inputs: [{ name: 'l2Portal', type: 'bytes32', indexed: false }],
   },

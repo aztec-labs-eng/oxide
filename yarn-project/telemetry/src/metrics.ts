@@ -427,6 +427,26 @@ export const L1_OBSERVER_WITHDRAWAL_VOLUME = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_REFUND_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.refund.count',
+  description: 'Portal refunds observed after the L1 event cursor was initialized.',
+  unit: '{refund}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_REFUND_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.refund.volume',
+  description: 'Net portal refund volume observed after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_TIP_RELEASED_COUNT = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.tip_released.count',
@@ -517,6 +537,8 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_DEPOSIT_VOLUME,
   L1_OBSERVER_WITHDRAWAL_COUNT,
   L1_OBSERVER_WITHDRAWAL_VOLUME,
+  L1_OBSERVER_REFUND_COUNT,
+  L1_OBSERVER_REFUND_VOLUME,
   L1_OBSERVER_TIP_RELEASED_COUNT,
   L1_OBSERVER_TIP_RELEASED_VOLUME,
   L1_OBSERVER_REGISTRATION_COUNT,

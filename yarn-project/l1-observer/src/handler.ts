@@ -94,6 +94,10 @@ function recordEventMetrics(
   meter
     .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_VOLUME)
     .record(formatTokenAmount(args.events.withdrawalVolume, args.decimals), args.tokenAttributes);
+  meter.createGauge(Metrics.L1_OBSERVER_REFUND_COUNT).record(Number(args.events.refundCount));
+  meter
+    .createGauge(Metrics.L1_OBSERVER_REFUND_VOLUME)
+    .record(formatTokenAmount(args.events.refundVolume, args.decimals), args.tokenAttributes);
   meter.createGauge(Metrics.L1_OBSERVER_TIP_RELEASED_COUNT).record(Number(args.events.tipReleasedCount));
   meter
     .createGauge(Metrics.L1_OBSERVER_TIP_RELEASED_VOLUME)

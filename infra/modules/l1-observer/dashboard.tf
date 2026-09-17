@@ -18,6 +18,8 @@ locals {
     deposit_volume     = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.deposit.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
     withdrawal_count   = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.withdrawal.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
     withdrawal_volume  = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.withdrawal.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    refund_count       = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.refund.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    refund_volume      = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.refund.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
     tip_count          = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.tip_released.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
     tip_volume         = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.tip_released.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
     registration_count = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.registration.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
@@ -125,6 +127,8 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = "MAX(deposit_count_raw)", id = "deposit_count", label = "Deposits" }],
             [{ expression = local.l1_observer_search.withdrawal_count, id = "withdrawal_count_raw", visible = false }],
             [{ expression = "MAX(withdrawal_count_raw)", id = "withdrawal_count", label = "Withdrawals" }],
+            [{ expression = local.l1_observer_search.refund_count, id = "refund_count_raw", visible = false }],
+            [{ expression = "MAX(refund_count_raw)", id = "refund_count", label = "Refunds" }],
             [{ expression = local.l1_observer_search.tip_count, id = "tip_count_raw", visible = false }],
             [{ expression = "MAX(tip_count_raw)", id = "tip_count", label = "Tip releases" }],
             [{ expression = local.l1_observer_search.registration_count, id = "registration_count_raw", visible = false }],
@@ -148,6 +152,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           metrics = [
             [{ expression = local.l1_observer_search.deposit_volume, id = "deposit_volume", label = "Net deposits ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.withdrawal_volume, id = "withdrawal_volume", label = "Net withdrawals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.refund_volume, id = "refund_volume", label = "Net refunds ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.tip_volume, id = "tip_volume", label = "Tips released ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.registration_fees, id = "registration_fees", label = "Registration fees ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
