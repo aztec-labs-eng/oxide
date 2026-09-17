@@ -5,7 +5,7 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -249,7 +249,7 @@ describe('L1OperationSubmitter', () => {
       const sent = sendTransaction.mock.calls[0];
       expect(sent[2]).toEqual(gasPrice);
       const submitted = decodeFunctionData({ abi: OperationExecutorAbi, data: sent[0].data as Hex });
-      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas);
+      expect(submitted.args[3]).toBe(100_000n * gasPrice.maxFeePerGas);
     });
   });
 
@@ -282,13 +282,12 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
-      // the fee ceiling (1), in token units.
+      // Identity oracle: break-even = the 100k gas estimate x the fee ceiling (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
         PAYOUT_TOKEN.toChecksumString(),
-        100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+        100_000n,
       ]);
     });
   });
