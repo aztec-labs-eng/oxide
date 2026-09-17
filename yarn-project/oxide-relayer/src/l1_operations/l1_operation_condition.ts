@@ -42,9 +42,13 @@ export class BalanceWatcher {
 
     const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
     const cursorStore = this.#cursorStore();
-    const seeded = (await cursorStore.get()) === undefined;
-    const markedByBalance = await this.#readBalances(seeded, chainTip);
-    if (seeded) {
+    const hasCursor = (await cursorStore.get()) !== undefined;
+    // Without a cursor, no earlier transfer was ingested, so a balance read is necessary for every waiting operation.
+    const toCheck = hasCursor
+      ? await this.deps.store.listUncheckedBalanceOperations(50)
+      : await this.#waitingBalanceOperations();
+    const markedByBalance = await this.#readBalances(toCheck, chainTip);
+    if (!hasCursor) {
       await cursorStore.set({ block: chainTip, hash: chainTipHash });
     }
 
@@ -95,10 +99,7 @@ export class BalanceWatcher {
     return markedPending;
   }
 
-  async #readBalances(everyWaiting: boolean, blockNumber: bigint): Promise<number> {
-    const operations = everyWaiting
-      ? await this.#waitingBalanceOperations()
-      : await this.deps.store.listUncheckedBalanceOperations(50);
+  async #readBalances(operations: WaitingBalanceOperation[], blockNumber: bigint): Promise<number> {
     let markedPending = 0;
     for (const operation of operations) {
       const balance = await this.#readBalance(operation.token, operation.recipient, blockNumber);
