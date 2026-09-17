@@ -16,7 +16,7 @@ function tuple(): VersionDeployment {
     proverSubsidy: d.proverSubsidy,
     plainWithdrawalExecutor: d.plainWithdrawalExecutor,
     l2Token: d.l2Token,
-    l2SipaBroadcaster: d.l2SipaBroadcaster,
+    l2Broadcaster: d.l2Broadcaster,
     frozenNotesRefundVerifier: d.frozenNotesRefundVerifier,
     frozenDepositRefundVerifier: d.frozenDepositRefundVerifier,
     unprocessedDepositRefundVerifier: d.unprocessedDepositRefundVerifier,

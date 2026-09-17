@@ -6,7 +6,7 @@ import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import { OperationExecutorAbi, deployOperationExecutor } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   buildRefundFrozenDepositPortalCalldata,
   buildRefundFrozenNotesPortalCalldata,
@@ -187,7 +187,7 @@ describe.each([
     ];
     logger.info('Three refund proofs complete');
 
-    const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: alice });
+    const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: alice });
     const relayerPrivateKey = getL1PrivateKey(9);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
@@ -211,7 +211,7 @@ describe.each([
         nameRegistry: rollupSetup.nameRegistry.toString(),
         accountMetadataRegistry: EthAddress.ZERO.toString(),
         sipaFactory: rollupSetup.sipaFactory.toString(),
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
         depositSubsidyManager: EthAddress.ZERO.toString(),
         withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),

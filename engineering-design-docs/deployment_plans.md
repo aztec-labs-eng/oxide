@@ -49,7 +49,7 @@ Absence from the desired file means retain. Explicit retirement needs proof of r
 
 ## Frontend protocol compatibility
 
-A frontend revision must use the same token and SIPA broadcaster classes as the proposed Oxide graph. The wallet's existing vendor pin can lag behind its public profile. Check artifact classes, not only the profile addresses. The preflight also checks the public account service authority and the complete live ClaimFPC configuration before a chain apply.
+A frontend revision must use the same token and Broadcaster classes as the proposed Oxide graph. The wallet's existing vendor pin can lag behind its public profile. Check artifact classes, not only the profile addresses. The preflight also checks the public account service authority and the complete live ClaimFPC configuration before a chain apply.
 
 The recovery commitment helper lives in `@oxide/oxide-lib/sipa_recovery.js`. The resolver re-exports this helper. Wallet code can use it without loading the resolver's native secp256k1 module. Recovery commitments bind the shared secret to the user's L1 account; they are not recovery EOA addresses.
 

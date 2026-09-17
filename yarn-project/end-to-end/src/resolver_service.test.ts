@@ -20,7 +20,7 @@ import {
   deployContract,
   predictSIPA,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import {
   type BroadcastL1Operation,
@@ -118,7 +118,7 @@ describe('resolver service e2e', () => {
       broadcasterSecret,
     );
 
-    // Boot an in-process L2 sandbox for the broadcast leg and deploy the SIPABroadcaster. The resolver stack and the
+    // Boot an in-process L2 sandbox for the broadcast leg and deploy the Broadcaster. The resolver stack and the
     // deposit token below go on the sandbox's anvil, so the service watches the same L1 the broadcaster settles to.
     rollupSetup = await RollupSetup.create({
       setupOptions: {
@@ -137,7 +137,7 @@ describe('resolver service e2e', () => {
     rpcUrl = ctx.aztecNodeConfig.l1RpcUrls[0];
     publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    const { contract: broadcaster } = await SIPABroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
+    const { contract: broadcaster } = await BroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
     broadcasterAddress = broadcaster.address;
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
@@ -193,7 +193,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = String(POLL_INTERVAL_MS);
     process.env.OXIDE_RESOLVER_SDN_URL = `http://127.0.0.1:${sdnPort}/SDN.XML`;
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
-    process.env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = broadcaster.address.toString();
+    process.env.OXIDE_RESOLVER_BROADCASTER_ADDRESS = broadcaster.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
     process.env.OXIDE_RESOLVER_OPERATION_EXECUTOR = operationExecutor;
@@ -262,7 +262,7 @@ describe('resolver service e2e', () => {
       return found;
     }
     const selector = await l1OperationEventSelector();
-    const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.L1Operation, {
+    const { events } = await getPublicEvents(node, BroadcasterContract.events.L1Operation, {
       contractAddress: broadcasterAddress,
       fromBlock: BlockNumber(fromBlock + 1),
       toBlock: BlockNumber(head + 1),

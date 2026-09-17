@@ -112,7 +112,7 @@ describe('upsertDeployment', () => {
   it('refuses a change to any frozen field of a known portal', () => {
     for (const [key, value] of [
       ['l2Token', field(0x77)],
-      ['l2SipaBroadcaster', field(0x77)],
+      ['l2Broadcaster', field(0x77)],
       ['rollupVersion', '9'],
       ['chainId', '1'],
       ['depositSubsidyManager', addr(0x77)],
@@ -143,7 +143,7 @@ describe('upsertDeployment', () => {
   });
 
   it('carries a retired field through a republish and never adds one to a new entry', () => {
-    for (const retired of ['depositFeeStore', 'pool', 'depositGateway'] as const) {
+    for (const retired of ['depositFeeStore', 'pool', 'depositGateway', 'l2SipaBroadcaster'] as const) {
       const stored = { ...v1, [retired]: addr(0x106) } as Deployment;
       const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
       expect(after.deployments[0]).toMatchObject({ [retired]: addr(0x106), updatedAt: LATER });

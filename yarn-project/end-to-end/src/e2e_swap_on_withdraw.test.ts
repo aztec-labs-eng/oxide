@@ -18,7 +18,7 @@ import {
   encodeWithdrawalBroadcast,
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster_calls.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -103,7 +103,7 @@ describe('e2e_swap_on_withdraw', () => {
       // The portal's TestERC20 plays DAI: the withdrawn asset, the escrow's swap input, and the relayer payout.
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const dai = EthAddress.fromString(portal.token.address);
-      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+      const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
       // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool. The router only serves the
@@ -160,7 +160,7 @@ describe('e2e_swap_on_withdraw', () => {
         portal: portal.portal.address.toString() as Address,
         l2Token: portal.contract.address.toString(),
         rollupVersion: BigInt(rollupVersion),
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
       });
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
@@ -174,7 +174,7 @@ describe('e2e_swap_on_withdraw', () => {
           portal: portal.portal.address.toString(),
           l2Token: portal.contract.address.toString(),
           rollupVersion: BigInt(rollupVersion),
-          sipaBroadcaster: broadcaster.address.toString(),
+          broadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
           plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
           withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),

@@ -20,7 +20,7 @@ Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
    - SIPA stealth deposit addresses + deposit `Pool` (permissionless sweeps, tipped deposits)
-   - `AccountRegistry`, `sipa_broadcaster` L2 contract
+   - `AccountRegistry`, `broadcaster` L2 contract
    - Resolver circuit (`resolver_circuit`) proved by the resolver service, verified on L1 by the pinned verifier
    - ERC-4337 stack: `OxideAccount` + factory (account used for name registration)
    - Tipped withdrawals and prover rewards: `OperationExecutor`, subsidy managers, prover-claim submitters

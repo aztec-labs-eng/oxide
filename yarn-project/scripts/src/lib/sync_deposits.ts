@@ -18,7 +18,7 @@ import {
   readResolverOperator,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
@@ -32,7 +32,7 @@ import { deriveBootstrapKey } from './account_keys.js';
  *
  *   1. Read the account's AccountMetadataRegistry record (keyed by its L1 account) to learn its resolver.
  *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
- *   3. Page the recipient's SIPA notes off the SIPABroadcaster; each carries the deposit's `shared_secret_salt` and
+ *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt` and
  *      the SIPA's `resweepable` flag.
  *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
  *   5. Record each swept-but-unspent deposit via the token's `store_deposit` utility.
@@ -65,7 +65,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolverOperator.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
-  const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerBroadcaster(ctx.node, ctx.wallet, env.broadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);
   if (notes.length === 0) {
     console.log(`  [sync] ${alias}: no SIPA notes.`);

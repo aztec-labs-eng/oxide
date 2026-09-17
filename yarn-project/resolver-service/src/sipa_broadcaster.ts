@@ -17,7 +17,7 @@ import {
   encodeDepositIntentData,
   isContractDeployed,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
@@ -71,12 +71,12 @@ export class SipaBroadcaster {
       throw new Error(`resolver L2 account ${account.address} is not deployed — run the resolver cutover first`);
     }
 
-    // Register the SIPABroadcaster contract in resolver's wallet.
-    const broadcasterInstance = await node.getContract(this.config.sipaBroadcasterAddress);
+    // Register the Broadcaster contract in resolver's wallet.
+    const broadcasterInstance = await node.getContract(this.config.broadcasterAddress);
     if (!broadcasterInstance) {
-      throw new Error(`SIPABroadcaster not registered at ${this.config.sipaBroadcasterAddress}`);
+      throw new Error(`Broadcaster not registered at ${this.config.broadcasterAddress}`);
     }
-    await wallet.registerContract(broadcasterInstance, SIPABroadcasterContract.artifact);
+    await wallet.registerContract(broadcasterInstance, BroadcasterContract.artifact);
 
     this.wallet = wallet;
     this.account = account;
@@ -157,7 +157,7 @@ export class SipaBroadcaster {
           });
     };
 
-    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
+    const broadcaster = BroadcasterContract.at(this.config.broadcasterAddress, this.wallet!);
     const note = {
       recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
       sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),

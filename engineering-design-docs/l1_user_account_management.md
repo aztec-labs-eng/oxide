@@ -100,7 +100,7 @@ For current SIPAs, `@oxide/l1-contracts/sipa_recovery.js` builds the recovery di
 
 Historical SIPAs that bind an EOA use `@oxide/l1-contracts/legacy_sipa.js` and `@oxide/oxide-lib/legacy_sipa_address.js`. Their recovery signature and factory selectors differ from the current protocol. A client must retain the original protocol and deployment identity for each funded address. The public broadcaster note reader returns the intent hash so a client can distinguish registration deposits from plain deposits during discovery.
 
-The SIPA broadcaster sends the recipient note and a generic L1 operation in one L2 call. It uses the 4 KiB tier, which holds 133 packed fields of call data. This capacity includes the atomic SIPA deployment and registration sweep, with consent, domain authorization and passkey installation proofs. The relayer executes the operation through the operation executor.
+The Broadcaster sends the recipient note and a generic L1 operation in one L2 call. It uses the 4 KiB tier, which holds 133 packed fields of call data. This capacity includes the atomic SIPA deployment and registration sweep, with consent, domain authorization and passkey installation proofs. The relayer executes the operation through the operation executor.
 
 ## Separate resolver storage for a registry generation
 

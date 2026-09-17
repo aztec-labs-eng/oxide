@@ -47,7 +47,7 @@ A user needs an L1 call made from a rollup version that no longer has sequencers
 
 The relayer:
 
-1. Watches the small `L1Operation` public logs of the L2 SIPA broadcaster through the _pending_ L2 head,
+1. Watches the small `L1Operation` public logs of the L2 Broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
 3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 

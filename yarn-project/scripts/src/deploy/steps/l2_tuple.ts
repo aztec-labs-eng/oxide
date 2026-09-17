@@ -9,8 +9,8 @@ import { PublicKeys } from '@aztec/stdlib/keys';
 
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -98,7 +98,7 @@ export async function predictL2Tuple(
     const live = external[kind];
     if (live) {
       const artifact =
-        artifacts[kind] ?? (kind === 'token' ? OxideTokenContract.artifact : SIPABroadcasterContract.artifact);
+        artifacts[kind] ?? (kind === 'token' ? OxideTokenContract.artifact : BroadcasterContract.artifact);
       if (
         kind === 'token' &&
         !artifact.storageLayout.portal_address?.slot.equals(OxideTokenContract.storage.portal_address.slot)
@@ -127,7 +127,7 @@ export async function predictL2Tuple(
     }));
   const broadcaster =
     external.broadcaster ??
-    (await getContractInstanceFromInstantiationParams(SIPABroadcasterContract.artifact, {
+    (await getContractInstanceFromInstantiationParams(BroadcasterContract.artifact, {
       ...instantiation('broadcaster'),
       constructorArgs: [],
     }));
@@ -249,7 +249,7 @@ export async function applyL2Tuple(
     }
   }
   if (targets.includes('broadcaster') && !status.broadcasterPublished) {
-    const deploy = SIPABroadcasterContract.deploy(sender.wallet, instantiation(tuple.broadcaster.instance));
+    const deploy = BroadcasterContract.deploy(sender.wallet, instantiation(tuple.broadcaster.instance));
     if (
       !(await deploy.getInstance()).address.equals(AztecAddress.fromStringUnsafe(tuple.broadcaster.instance.address))
     ) {

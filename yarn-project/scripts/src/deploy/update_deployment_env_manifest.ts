@@ -124,7 +124,7 @@ export function composeDeployment(input: {
     gitSha: input.gitSha,
     rollupVersion: tuple.rollupVersion,
     l2Token: tuple.l2Token,
-    l2SipaBroadcaster: tuple.l2SipaBroadcaster,
+    l2Broadcaster: tuple.l2Broadcaster,
     enclaveUrl: tuple.enclaveUrl,
     pcr0: tuple.pcr0,
     frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,

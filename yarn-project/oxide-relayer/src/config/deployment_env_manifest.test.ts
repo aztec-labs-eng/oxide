@@ -10,7 +10,7 @@ const PORTAL = '0x0000000000000000000000000000000000000001';
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
-const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
+const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
@@ -26,7 +26,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     l2Token: L2_TOKEN,
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
-    l2SipaBroadcaster: SIPA_BROADCASTER,
+    l2Broadcaster: BROADCASTER,
     withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
     proverSubsidy: PROVER_SUBSIDY,
     plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
@@ -60,7 +60,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
-    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER);
+    expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
     expect(publicConfig.withdrawalSubsidy.toString()).toBe(WITHDRAWAL_SUBSIDY);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);

@@ -6,7 +6,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import type { FunctionSelector } from '@aztec/stdlib/abi';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   L1OperationConditionKind,
   computeL1OperationId,
@@ -34,7 +34,7 @@ export interface L1OperationSyncSummary {
 export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
-  sipaBroadcaster: AztecAddress;
+  broadcaster: AztecAddress;
   supportedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
@@ -76,8 +76,8 @@ export class L1OperationSyncer {
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
     do {
-      const { events, nextCursor } = await getPublicEvents(this.deps.node, SIPABroadcasterContract.events.L1Operation, {
-        contractAddress: this.deps.sipaBroadcaster,
+      const { events, nextCursor } = await getPublicEvents(this.deps.node, BroadcasterContract.events.L1Operation, {
+        contractAddress: this.deps.broadcaster,
         fromBlock: BlockNumber(fromBlock),
         toBlock: BlockNumber(head + 1),
         afterEvent,
@@ -109,12 +109,12 @@ export class L1OperationSyncer {
   /** Fetch the broadcast tx and persist every operation it carries. */
   private async processTx(txHash: TxHash, l2BlockNumber: bigint): Promise<number> {
     const l2TxHash = txHash.toString();
-    const known = await this.deps.store.l2BlockForL2Tx(this.deps.sipaBroadcaster, l2TxHash);
+    const known = await this.deps.store.l2BlockForL2Tx(this.deps.broadcaster, l2TxHash);
     if (known !== undefined) {
       // A pruned and re-included broadcast comes back under the same tx hash in a new block. Its operations are
       // already stored; only where they are anchored changed.
       if (known !== l2BlockNumber) {
-        await this.deps.store.setL1OperationL2Block(this.deps.sipaBroadcaster, l2TxHash, l2BlockNumber);
+        await this.deps.store.setL1OperationL2Block(this.deps.broadcaster, l2TxHash, l2BlockNumber);
         this.log.info('Broadcast tx re-included in another L2 block; re-anchoring its operations', {
           event: 'l1_operation_reanchored',
           l2TxHash,
@@ -163,7 +163,7 @@ export class L1OperationSyncer {
         operation.condition.kind === L1OperationConditionKind.Immediate ? 'pending' : 'waiting';
       pending.push({
         operationId,
-        sipaBroadcaster: this.deps.sipaBroadcaster,
+        broadcaster: this.deps.broadcaster,
         l2TxHash,
         l2BlockNumber,
         target: operation.target,
@@ -208,7 +208,7 @@ export class L1OperationSyncer {
   private cursorKey(): Pick<L2LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1OperationBroadcaster,
-      address: this.deps.sipaBroadcaster,
+      address: this.deps.broadcaster,
     };
   }
 

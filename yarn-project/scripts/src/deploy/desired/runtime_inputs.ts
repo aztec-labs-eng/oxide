@@ -34,7 +34,7 @@ export async function runtimeInputs(
         rollupVersion: label.config.rollupVersion,
       }),
       'l2-token': label.l2.token.instance.address,
-      'l2-sipa-broadcaster': label.l2.broadcaster.instance.address,
+      'l2-broadcaster': label.l2.broadcaster.instance.address,
       'l2-operator-account': l2.accounts.get('operator')!.address.toString(),
       'l2-resolver-account': l2.accounts.get('resolver')!.address.toString(),
       ...(label.config.relayer ? { 'relayer-address': label.config.relayer.signer.address } : {}),

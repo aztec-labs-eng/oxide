@@ -42,7 +42,7 @@ export interface L2LogCursor extends BaseLogCursor {
 
 export interface PendingL1Operation {
   operationId: Hex;
-  sipaBroadcaster: AztecAddress;
+  broadcaster: AztecAddress;
   l2TxHash: string;
   l2BlockNumber: bigint;
   /** Hash of the L2 block the broadcast tx was last seen in; re-read when the proven tip passes the block. */
@@ -89,7 +89,7 @@ export interface RelayerDeployment {
   portal: string;
   l2Token: string;
   rollupVersion: bigint;
-  sipaBroadcaster?: string;
+  broadcaster?: string;
 }
 
 /**
@@ -104,9 +104,9 @@ export interface StateStore {
   upsertPendingL1Operation(...operations: PendingL1Operation[]): Promise<void>;
   getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
   /** The L2 block the operations of this broadcast tx are recorded at, or undefined if the tx is unknown. */
-  l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined>;
+  l2BlockForL2Tx(broadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined>;
   /** Re-anchors every operation of a broadcast tx that was pruned and re-included in a different block. */
-  setL1OperationL2Block(sipaBroadcaster: AztecAddress, l2TxHash: string, block: bigint, hash?: string): Promise<void>;
+  setL1OperationL2Block(broadcaster: AztecAddress, l2TxHash: string, block: bigint, hash?: string): Promise<void>;
   /** Only `pending` rows; a `waiting` operation is never handed to the submitter. */
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   /** Waiting operations of one condition kind, oldest first. */

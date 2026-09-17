@@ -30,7 +30,6 @@
           "rollupVersion",
           "chainId",
           "l2Token",
-          "l2SipaBroadcaster",
           "enclaveUrl",
           "pcr0",
           "frozenNotesRefundVerifier",
@@ -108,8 +107,13 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{64}$"
           },
+          "l2Broadcaster": {
+            "description": "L2 Broadcaster AztecAddress (32 bytes) resolver-service enqueues L1 operations through. Not required, so entries published before the rename from `l2SipaBroadcaster` stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
           "l2SipaBroadcaster": {
-            "description": "L2 SIPABroadcaster AztecAddress (32 bytes) resolver-service broadcasts funded SIPAs through.",
+            "description": "RETIRED. L2 SIPABroadcaster AztecAddress (32 bytes) an entry published before the contract was renamed `Broadcaster` carries. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{64}$"
           },

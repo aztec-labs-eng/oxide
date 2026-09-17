@@ -24,7 +24,7 @@ export interface RelayerHarnessDeployment {
   nameRegistry: string;
   accountMetadataRegistry: string;
   sipaFactory: string;
-  sipaBroadcaster: string;
+  broadcaster: string;
   enclaveUrl: string;
   depositSubsidyManager: string;
   withdrawalSubsidy: string;
@@ -76,7 +76,7 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        sipaBroadcaster: args.deployment.sipaBroadcaster,
+        broadcaster: args.deployment.broadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
@@ -160,7 +160,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
   sipaFactory: EthAddress.ZERO.toString(),
-  sipaBroadcaster: AztecAddress.ZERO.toString(),
+  broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidyManager: EthAddress.ZERO.toString(),
   withdrawalSubsidy: EthAddress.ZERO.toString(),
@@ -191,7 +191,7 @@ export async function writeRelayerDeploymentEnvManifest(
             nameRegistry: deployment.nameRegistry,
             accountMetadataRegistry: deployment.accountMetadataRegistry,
             sipaFactory: deployment.sipaFactory,
-            l2SipaBroadcaster: deployment.sipaBroadcaster,
+            l2Broadcaster: deployment.broadcaster,
             depositSubsidyManager: deployment.depositSubsidyManager,
             withdrawalSubsidy: deployment.withdrawalSubsidy,
             proverSubsidy: deployment.proverSubsidy,

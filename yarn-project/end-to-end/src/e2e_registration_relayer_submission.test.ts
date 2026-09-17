@@ -44,7 +44,7 @@ import {
   readUserAddress,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation, broadcastSipa, fetchSipaNotes } from '@oxide/oxide-client/broadcaster_calls.js';
 import {
   type BroadcastL1Operation,
@@ -133,7 +133,7 @@ describe('e2e_registration_relayer_submission', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let publicClient: PublicClient;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
@@ -167,7 +167,7 @@ describe('e2e_registration_relayer_submission', () => {
     await deployCanonicalEntryPoint(l1Client, publicClient);
 
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
-    broadcaster = (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
@@ -232,7 +232,7 @@ describe('e2e_registration_relayer_submission', () => {
         nameRegistry,
         accountMetadataRegistry,
         sipaFactory,
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
         depositSubsidyManager: depositSubsidyManager.toString(),
         withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),

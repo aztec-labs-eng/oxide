@@ -150,7 +150,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'aztec-deployment',
   'l2-token',
   'l2-instantiation',
-  'l2-sipa-broadcaster',
+  'l2-broadcaster',
 ] as const;
 
 /**
@@ -230,7 +230,7 @@ export interface VersionDeployment {
   withdrawalSubsidy: string;
   proverSubsidy: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
+  l2Broadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -951,12 +951,12 @@ export class VersionState {
   setSwapEscrowFactory(address: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
   }
-  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
-  getL2SipaBroadcaster(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
+  /** The version's L2 Broadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
+  getL2Broadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-broadcaster'));
   }
-  setL2SipaBroadcaster(address: string): Promise<void> {
-    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
+  setL2Broadcaster(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-broadcaster'), address);
   }
 
   getPcr0(): Promise<string | undefined> {
@@ -1045,7 +1045,7 @@ export class VersionState {
       withdrawalSubsidy,
       proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       verifiers,
       pcr0,
       enclaveUrl,
@@ -1056,7 +1056,7 @@ export class VersionState {
       this.getRequired(this.versionParam('withdrawal-subsidy')),
       this.getRequired(this.versionParam('prover-subsidy')),
       this.getRequired(this.versionParam('l2-token')),
-      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
+      this.getRequired(this.versionParam('l2-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
       this.getRequired(this.versionParam('pcr0')),
       this.getRequired(this.versionParam('enclave-url')),
@@ -1086,7 +1086,7 @@ export class VersionState {
       withdrawalSubsidy,
       proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,

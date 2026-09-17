@@ -36,7 +36,7 @@ export function deployment(label: string, portalNumber: number, overrides: Parti
     gitSha: 'a'.repeat(40),
     rollupVersion: '1821665230',
     l2Token: field(portalNumber + 2),
-    l2SipaBroadcaster: field(portalNumber + 3),
+    l2Broadcaster: field(portalNumber + 3),
     enclaveUrl: `https://${label}.example/rpc`,
     pcr0: 'b'.repeat(96),
     frozenNotesRefundVerifier: addr(0x21),

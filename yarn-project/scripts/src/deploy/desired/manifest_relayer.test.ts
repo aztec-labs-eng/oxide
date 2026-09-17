@@ -19,7 +19,7 @@ const { addManifestResource } = await import('./manifest.js');
 const repo = new URL('../../../../../', import.meta.url);
 const historic = JSON.parse(
   fs.readFileSync(new URL('deployments/snapshots/staging-v9.json', repo), 'utf8'),
-) as Deployment;
+) as Deployment & { l2SipaBroadcaster: string };
 const spec = DesiredEnvironmentSchema.parse(
   JSON.parse(fs.readFileSync(new URL('deployments/staging.json', repo), 'utf8')),
 );

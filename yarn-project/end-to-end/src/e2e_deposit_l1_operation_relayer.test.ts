@@ -23,7 +23,7 @@ import {
   encodeDepositIntentData,
   predictSIPA,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import {
   type BroadcastL1Operation,
@@ -139,7 +139,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   let l1Client: ExtendedViemWalletClient;
   let readL1RpcUrl: string;
   let l1: DeployedDepositL1;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let recipient: AztecAddress;
   let recoveryCommitment: Fr;
   let implementation: EthAddress;
@@ -168,11 +168,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
 
-    broadcaster = (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     l1 = await deployDepositL1(l1Client, {
       l1RpcUrl: readL1RpcUrl,
-      sipaBroadcaster: broadcaster.address.toField(),
+      broadcaster: broadcaster.address.toField(),
       priceFeed: rollupSetup.priceFeed,
       aztec: {
         registry: l1ContractAddresses.registryAddress.toString() as Address,
@@ -190,7 +190,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       portal: l1.portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion,
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
     });
 
     nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
@@ -202,7 +202,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       nameRegistry: l1.nameRegistry,
       accountMetadataRegistry: l1.accountMetadataRegistry,
       sipaFactory: l1.sipaFactory,
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
       depositSubsidyManager: l1.depositSubsidyManager,
       operationExecutor: l1.operationExecutor,
     });
@@ -444,7 +444,7 @@ async function deployDepositL1(
   l1Client: ExtendedViemWalletClient,
   args: {
     l1RpcUrl: string;
-    sipaBroadcaster: Fr;
+    broadcaster: Fr;
     /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
     priceFeed: EthAddress;
     aztec: {
@@ -496,7 +496,7 @@ async function deployDepositL1(
     globalLimit: MAX_UINT256,
   });
 
-  await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
+  await portal.initialize(args.broadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
   // blessing them is what puts it in the sweep path.

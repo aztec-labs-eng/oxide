@@ -30,7 +30,7 @@ const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(TOK
 function operation(condition: L1OperationCondition, overrides: Partial<PendingL1Operation> = {}): PendingL1Operation {
   return {
     operationId: `0x${condition.kind.toString(16).padStart(2, '0')}${'ab'.repeat(31)}`,
-    sipaBroadcaster: BROADCASTER,
+    broadcaster: BROADCASTER,
     l2TxHash: L2_TX.toString(),
     l2BlockNumber: 5n,
     target: EthAddress.random(),
