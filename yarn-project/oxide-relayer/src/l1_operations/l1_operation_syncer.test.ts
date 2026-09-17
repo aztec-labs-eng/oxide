@@ -84,7 +84,7 @@ function fakePublicClient(balance = 0n) {
   return {
     readContract: jest.fn(() => Promise.resolve(balance)),
     getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
-    getContractEvents: jest.fn(() => Promise.resolve([])),
+    getLogs: jest.fn(() => Promise.resolve([])),
     getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
   } as unknown as PublicClient;
 }
