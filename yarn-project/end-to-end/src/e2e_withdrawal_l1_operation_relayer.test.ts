@@ -11,7 +11,7 @@ import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Address } from 'viem';
@@ -49,9 +49,9 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  it(
-    'holds the broadcast withdrawal until its message is in the Outbox, then settles it through the executor',
-    async () => {
+  it.each(['current', 'historical'] as const)(
+    'settles a %s withdrawal while pinned to the current deployment',
+    async mode => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, rollupVersion } = deployL1ContractsValues;
       const readL1RpcUrl = getL1RpcUrl(rollupSetup);
@@ -64,8 +64,14 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
+      const primaryPortal = mode === 'current' ? portal : await new PortalFactory(rollupSetup).deployPortal();
+      const primaryBroadcaster =
+        mode === 'current'
+          ? broadcaster
+          : (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-withdrawal-l1-op-e2e-'));
-      const statePath = path.join(dir, 'state.sqlite');
+      const stateTemplate = path.join(dir, 'state-{portal}.sqlite');
+      const statePath = stateTemplate.replace('{portal}', portal.portal.address.toString().toLowerCase());
       const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId: BigInt(l1Client.chain.id),
@@ -83,22 +89,35 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-          portal: portal.portal.address.toString(),
-          l2Token: portal.contract.address.toString(),
+          portal: primaryPortal.portal.address.toString(),
+          l2Token: primaryPortal.contract.address.toString(),
           rollupVersion: BigInt(rollupVersion),
-          sipaBroadcaster: broadcaster.address.toString(),
+          sipaBroadcaster: primaryBroadcaster.address.toString(),
           operationExecutor: executor,
         });
 
+        if (mode !== 'current') {
+          const manifest = JSON.parse(await readFile(deploymentEnvManifestPath, 'utf8'));
+          manifest.deployments.push({
+            ...manifest.deployments[0],
+            label: 'a-different-name',
+            portal: portal.portal.address.toString(),
+            l2Token: portal.contract.address.toString(),
+            l2SipaBroadcaster: broadcaster.address.toString(),
+            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+          });
+          await writeFile(deploymentEnvManifestPath, JSON.stringify(manifest));
+        }
+
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
-          portal: EthAddress.fromString(portal.portal.address.toString()),
+          portal: primaryPortal.portal.address,
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
-          state: { backend: 'sqlite', sqlitePath: statePath },
+          state: { backend: 'sqlite', sqlitePath: stateTemplate },
           workerId: 'e2e-withdrawal-l1-operation-relayer',
           leaseTtlMs: 30_000,
           disableSubmission: false,
@@ -107,7 +126,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           l1OperationsPollIntervalMs: 5_000,
           l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
         };
-        // The enclave the manifest would publish; the fixture's local signer stands in for it.
+        // Only the portal under test submits a withdrawal; the other worker stays idle.
         relayerPromise = runRelayer(relayerConfig, {
           shutdownSignal: shutdownRelayer.signal,
           teeSigner: portal.signer,
@@ -162,7 +181,6 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         expect(stillWaiting.status).toBe('waiting');
         expect(stillWaiting.attempts).toBe(0);
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-
         logger.info('Waiting for the burn to prove so the Outbox carries the message');
         await rollupSetup.waitForReceiptProven(receipt);
 
@@ -177,6 +195,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           1,
         );
 
+        await sleep(2 * relayerConfig.l1OperationsPollIntervalMs!);
         // The portal paid Bob the net, the executor swept the processor tip to the relayer key, and the prover
         // tip stayed behind for the prover claim.
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);

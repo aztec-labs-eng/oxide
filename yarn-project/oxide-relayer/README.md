@@ -5,7 +5,7 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs all enabled modes for that deployment. The subsidy managers, the operation executor and the FPC funder come from the pinned entry. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
+The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs epoch proofs and FPC funding for that deployment. In `l1-operations` mode, it also watches the other manifest portals with the same rollup version that support L1 operations. Each worker uses the contracts published for its own deployment. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
 
 Run `oxide-relayer run --help` for the full option list.
 
@@ -91,3 +91,11 @@ There is no on-chain `minPayout` that can make that spend conditional, so the re
 The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
 
 The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
+
+## L1 operations across deployments
+
+In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion`. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, transaction batcher, price oracle, and operating policy. Epoch-proof and FPC-funding services remain attached to the pinned deployment. The relayer reads the manifest only at startup; restart it to apply changes to the deployment list.
+
+Use a state path with `{portal}` when multiple workers need state, for example `/data/oxide-relayer-{portal}.sqlite3`. A single deployment can use a literal path. Each worker retains the existing operation cursors, screening, retries, and submission behavior. A fresh database starts discovery at the proven tip, since broadcast payloads have a limited lifetime. Preserve the databases across restarts to resume stored work. Completed operations are not submitted again.
+
+A historical worker's startup failure does not stop the primary worker. Startup retries occur after 15 seconds, 60 seconds, and 300 seconds. After the fourth failure, the log reports that the portal is not watched until restart. Logs identify each deployment, and the existing backlog metrics count operations across all active workers. With submission disabled, workers continue discovery. Shutdown stops workers and cancels retries before it drains the shared batcher and closes the stores.

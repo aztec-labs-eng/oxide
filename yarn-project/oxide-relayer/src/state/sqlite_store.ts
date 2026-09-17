@@ -42,9 +42,14 @@ export class SqliteStateStore implements StateStore {
     const db = await open({ filename, driver: sqlite3Driver.Database });
     await db.exec('PRAGMA busy_timeout = 5000');
     const store = new SqliteStateStore(db);
-    await store.migrate();
-    await store.ensureDeployment(deployment);
-    return store;
+    try {
+      await store.migrate();
+      await store.ensureDeployment(deployment);
+      return store;
+    } catch (error) {
+      await db.close();
+      throw error;
+    }
   }
 
   async close(): Promise<void> {

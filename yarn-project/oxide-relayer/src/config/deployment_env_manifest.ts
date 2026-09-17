@@ -28,6 +28,7 @@ export interface ResolvedManifestDeployment {
 
 export interface ResolvedDeploymentEnvManifest {
   current: ResolvedManifestDeployment;
+  historical: ResolvedManifestDeployment[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -69,7 +70,11 @@ export async function resolveDeploymentEnvManifest(
       `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
     );
   }
-  return { current };
+  const historical = deployments.filter(
+    d =>
+      !d.publicConfig.portal.equals(opts.portal) && d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
+  );
+  return { current, historical };
 }
 
 function nameOf(entry: RawDeployment): string {
@@ -98,7 +103,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
 }
-
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');
