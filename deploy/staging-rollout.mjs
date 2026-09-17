@@ -72,20 +72,30 @@ export function readyTargets(nodes, phase) {
     .map((node) => node.resource.id);
 }
 
-export function assertAdoptionPlan(plan) {
+export function assertAdoptionPlan(plan, target = "canonical-staging") {
   const selected = new Set(plan.selected);
   for (const { resource } of plan.nodes) {
     if (
       selected.has(resource.id) &&
       resource.operation !== "read" &&
-      resource.id !== "frontend/canonical-staging" &&
+      resource.id !== `frontend/${target}` &&
       !resource.id.startsWith("frontend/artifacts/")
     )
       throw new Error(`Adoption would write ${resource.id}`);
   }
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), environment = "staging") {
+  if (!["staging", "prod"].includes(environment)) throw new Error("Unsupported rollout environment");
+  const production = environment === "prod";
+  const canonicalTarget = production ? "canonical-production" : "canonical-staging";
+  const canonicalResource = `frontend/${canonicalTarget}`;
+  const oxideAccount = production ? "432342420910" : "469938015483";
+  const walletAccount = production ? "478111025638" : "482881544723";
+  const oxideProfile = `oxide-${environment}`;
+  const walletProfile = `zkmoney-${environment}`;
+  const guide = production ? "deploy/PRODUCTION.md" : "deploy/STAGING.md";
+
   const [mode, ...args] = argv;
   if (
     !["adopt", "upgrade"].includes(mode) ||
@@ -93,13 +103,14 @@ export async function main(argv = process.argv.slice(2)) {
     new Set(args).size !== args.length ||
     args.length > 1
   )
-    throw new Error("Usage: deploy/staging-adopt|staging-upgrade [--dry-run|--execute]");
+    throw new Error(`Usage: deploy/${environment}-adopt|${environment}-upgrade [--dry-run|--execute]`);
   const execute = args.includes("--execute");
-  const bundle = path.join(root, ".deploy-plans/staging");
+  const bundle = path.join(root, `.deploy-plans/${environment}`);
   const releaseFile = path.join(bundle, "release.json");
   if (!existsSync(releaseFile))
-    throw new Error("Missing prepared release bundle .deploy-plans/staging/release.json. See deploy/STAGING.md.");
+    throw new Error(`Missing prepared release bundle .deploy-plans/${environment}/release.json. See ${guide}.`);
   const release = read(releaseFile);
+  if (production && release.environment !== "prod") throw new Error("Production requires a production release bundle");
   for (const [file, checksum] of Object.entries(release.files)) {
     if (
       file.startsWith("/") ||
@@ -107,6 +118,32 @@ export async function main(argv = process.argv.slice(2)) {
       hash(readFileSync(path.join(bundle, file))) !== checksum
     )
       throw new Error(`Prepared release input changed: ${file}`);
+  }
+  if (production) {
+    for (const name of ["adopt.json", "upgrade.json"]) {
+      if (!release.files[name]) throw new Error(`Unsealed production input: ${name}`);
+      const spec = read(path.join(bundle, name));
+      if (
+        spec.environment !== "prod" ||
+        spec.aws.accountId !== oxideAccount ||
+        spec.l1.chainId !== "1" ||
+        spec.zkMoney?.target !== canonicalTarget ||
+        spec.zkMoney.accountId !== walletAccount
+      )
+        throw new Error(`Production identity differs in ${name}`);
+    }
+    if (execute) {
+      if (!release.files["readiness.json"]) throw new Error("Production execution requires sealed readiness evidence");
+      const readiness = read(path.join(bundle, "readiness.json"));
+      if (
+        readiness.environment !== "prod" ||
+        !Array.isArray(readiness.blockers) ||
+        readiness.blockers.length ||
+        !Number.isFinite(Date.parse(readiness.expiresAt)) ||
+        Date.parse(readiness.expiresAt) <= Date.now()
+      )
+        throw new Error("Production readiness evidence is blocked or expired");
+    }
   }
   const runDir = path.join(bundle, "runs", `${new Date().toISOString().replaceAll(":", "-")}-${mode}`);
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
@@ -152,8 +189,8 @@ export async function main(argv = process.argv.slice(2)) {
     return env;
   };
   for (const [profile, expected] of [
-    ["oxide-staging", "469938015483"],
-    ["zkmoney-staging", "482881544723"],
+    [oxideProfile, oxideAccount],
+    [walletProfile, walletAccount],
   ]) {
     const account = command("aws", ["sts", "get-caller-identity", "--query", "Account", "--output", "text"], {
       env: awsEnv(profile),
@@ -168,13 +205,13 @@ export async function main(argv = process.argv.slice(2)) {
   const { readPlan, savePlan, writePlan, assertApplicable } = await api("plan");
   const baseArgs = (file) => [
     "--env",
-    "staging",
+    environment,
     "--file",
     file,
     "--profile",
-    "oxide-staging",
+    oxideProfile,
     "--frontend-profile",
-    "zkmoney-staging",
+    walletProfile,
     "--frontend-checkout",
     release.walletCheckout,
   ];
@@ -222,17 +259,14 @@ export async function main(argv = process.argv.slice(2)) {
         "After adoption, did returning-user unlock, clean-browser recovery, and an existing balance/exit check pass? Type passed to deploy the protocol: ",
       );
       if (answer !== "passed")
-        throw new Error(
-          "Protocol deployment stopped before any changes. Complete the adoption canaries in deploy/STAGING.md.",
-        );
+        throw new Error(`Protocol deployment stopped before any changes. Complete the adoption canaries in ${guide}.`);
     } finally {
       terminal.close();
     }
   };
   console.log(`${execute ? "EXECUTE" : "DRY RUN"} ${mode}. Evidence: ${runDir}`);
   const recordAdoption = (saved) => {
-    const request = saved.value.nodes.find((node) => node.resource.id === "frontend/canonical-staging").baseline.delta
-      .request;
+    const request = saved.value.nodes.find((node) => node.resource.id === canonicalResource).baseline.delta.request;
     writeFileSync(
       path.join(bundle, "adopt-receipt.json"),
       JSON.stringify({ request, completedAt: new Date().toISOString(), plan: saved.out }, null, 2),
@@ -241,11 +275,12 @@ export async function main(argv = process.argv.slice(2)) {
   };
   if (execute && session.pending) {
     const pending = { out: session.pending.out, value: readPlan(session.pending.out) };
+    if (mode === "adopt") assertAdoptionPlan(pending.value, canonicalTarget);
     console.log(`Resume saved plan ${pending.out}`);
     apply(session.pending.file, pending);
-    if (mode === "adopt" && pending.value.targets.includes("frontend/canonical-staging")) {
+    if (mode === "adopt" && pending.value.targets.includes(canonicalResource)) {
       recordAdoption(pending);
-      console.log("Adoption resumed and completed. Run the browser canaries in deploy/STAGING.md.");
+      console.log(`Adoption resumed and completed. Run the browser canaries in ${guide}.`);
       return;
     }
   }
@@ -257,7 +292,7 @@ export async function main(argv = process.argv.slice(2)) {
       const output = command(process.execPath, [".github/scripts/canonical-wallet.mjs", "inspect"], {
         cwd: release.walletCheckout,
         env: {
-          ...awsEnv("zkmoney-staging"),
+          ...awsEnv(walletProfile),
           AWS_REGION: "eu-west-2",
           AWS_DEFAULT_REGION: "eu-west-2",
           DESIRED_REQUEST: JSON.stringify(receipt.request),
@@ -275,12 +310,12 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
     const artifacts = plan(file, "frontend", ["frontend/artifacts"]);
-    assertAdoptionPlan(artifacts.value);
+    assertAdoptionPlan(artifacts.value, canonicalTarget);
     assertApplicable(artifacts.value);
     if (!execute) {
       const { schema: _schema, digest: _digest, createdAt: _createdAt, selected: _selected, ...body } = artifacts.value;
-      const preview = savePlan({ ...body, targets: ["frontend/canonical-staging"] });
-      assertAdoptionPlan(preview);
+      const preview = savePlan({ ...body, targets: [canonicalResource] });
+      assertAdoptionPlan(preview, canonicalTarget);
       writePlan(path.join(runDir, "frontend-preview.plan.json"), preview);
       console.log(
         "Artifact plan is applicable. Frontend preview waits for public artifact delivery; zero contract writes.",
@@ -288,23 +323,23 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
     apply(file, artifacts);
-    const frontend = plan(file, "frontend", ["frontend/canonical-staging"]);
-    assertAdoptionPlan(frontend.value);
+    const frontend = plan(file, "frontend", [canonicalResource]);
+    assertAdoptionPlan(frontend.value, canonicalTarget);
     apply(file, frontend);
     recordAdoption(frontend);
     console.log(
-      "Adoption completed. Run the browser canaries in deploy/STAGING.md, then deploy/staging-upgrade --execute.",
+      `Adoption completed. Run the browser canaries in ${guide}, then deploy/${environment}-upgrade --execute.`,
     );
     return;
   }
   if (execute && !session.started) {
     const receiptFile = path.join(bundle, "adopt-receipt.json");
-    if (!existsSync(receiptFile)) throw new Error("Run deploy/staging-adopt --execute first.");
+    if (!existsSync(receiptFile)) throw new Error(`Run deploy/${environment}-adopt --execute first.`);
     const receipt = read(receiptFile);
     const output = command(process.execPath, [".github/scripts/canonical-wallet.mjs", "inspect"], {
       cwd: release.walletCheckout,
       env: {
-        ...awsEnv("zkmoney-staging"),
+        ...awsEnv(walletProfile),
         AWS_REGION: "eu-west-2",
         AWS_DEFAULT_REGION: "eu-west-2",
         DESIRED_REQUEST: JSON.stringify(receipt.request),
@@ -327,7 +362,7 @@ export async function main(argv = process.argv.slice(2)) {
   const { resolveChainResources } = await api("resolve");
   const file = path.join(bundle, "upgrade.json");
   const desired = readDesiredEnvironment(file);
-  const context = await createDesiredContext(desired.spec, "oxide-staging");
+  const context = await createDesiredContext(desired.spec, oxideProfile);
   try {
     const graph = await resolveChainResources(context);
     const nodes = await graph.resources.observe();
@@ -340,20 +375,26 @@ export async function main(argv = process.argv.slice(2)) {
       { mode: 0o600 },
     );
     redactions.push(context.rpc.value());
-    console.log("Rehearse actual v9 registrations on a local fork.");
+    console.log(`Rehearse retained ${environment} registrations on a local fork.`);
     const fork = command(
       "aztec-forge",
-      ["test", "--root", "l1-contracts", "--match-contract", "StagingRegistrationForkTest", "-vv"],
+      [
+        "test",
+        "--root",
+        "l1-contracts",
+        "--match-contract",
+        production ? "ProductionRegistrationForkTest" : "StagingRegistrationForkTest",
+        "-vv",
+      ],
       {
         env: {
           ...process.env,
-          STAGING_FORK_RPC_URL: context.rpc.value(),
-          STAGING_FORK_BLOCK: String(await context.client.getBlockNumber()),
+          [production ? "PRODUCTION_FORK_RPC_URL" : "STAGING_FORK_RPC_URL"]: context.rpc.value(),
+          [production ? "PRODUCTION_FORK_BLOCK" : "STAGING_FORK_BLOCK"]: String(await context.client.getBlockNumber()),
         },
       },
     );
-    if (!fork.includes("3 passed; 0 failed; 0 skipped"))
-      throw new Error("All three staging fork canaries must run and pass.");
+    if (!fork.includes("3 passed; 0 failed; 0 skipped")) throw new Error("All three fork canaries must run and pass.");
   } finally {
     context.aws.ssm.destroy();
     context.aws.secrets.destroy();
@@ -368,14 +409,14 @@ export async function main(argv = process.argv.slice(2)) {
         filter: (source) => !source.split(path.sep).includes(".terraform") && !/\.tfstate|\.tfplan/.test(source),
       });
     cpSync(path.join(terraformRoot, "backend.s3.tf.disabled"), path.join(terraformRoot, "backend.s3.tf"));
-    const tf = (args, env = awsEnv("oxide-staging")) =>
+    const tf = (args, env = awsEnv(oxideProfile)) =>
       command("terraform", [`-chdir=${terraformRoot}`, ...args], { env });
     tf([
       "init",
       "-reconfigure",
       "-input=false",
-      "-backend-config=bucket=oxide-infra-tfstate-469938015483",
-      "-backend-config=key=oxide-infra/staging/terraform.tfstate",
+      `-backend-config=bucket=oxide-infra-tfstate-${oxideAccount}`,
+      `-backend-config=key=oxide-infra/${environment}/terraform.tfstate`,
       "-backend-config=region=us-east-1",
     ]);
     const tfplan = path.join(runDir, "bootstrap.tfplan");
@@ -383,7 +424,7 @@ export async function main(argv = process.argv.slice(2)) {
       "plan",
       "-input=false",
       ...(execute ? [] : ["-lock=false"]),
-      "-var-file=deployment-envs/staging.tfvars",
+      `-var-file=deployment-envs/${environment}.tfvars`,
       '-var=runtime_generations=["next"]',
       ...bootstrapTargets.map((target) => `-target=${target}`),
       `-out=${tfplan}`,
@@ -419,13 +460,13 @@ export async function main(argv = process.argv.slice(2)) {
           "--region",
           "us-east-1",
           "--name",
-          `/oxide/staging/generations/next/${parameter}`,
+          `/oxide/${environment}/generations/next/${parameter}`,
           "--query",
           "Parameter.Value",
           "--output",
           "text",
         ],
-        { env: awsEnv("oxide-staging") },
+        { env: awsEnv(oxideProfile) },
       ).trim();
       const url = new URL(value);
       if (url.username || url.password || !["http:", "https:"].includes(url.protocol))
@@ -441,7 +482,7 @@ export async function main(argv = process.argv.slice(2)) {
     throw new Error("Resolved deployment inputs changed during the rollout.");
   for (let round = 0; round < 30; round++) {
     const observed = plan(resolved, "converge");
-    const frontend = observed.value.nodes.find((node) => node.resource.id === "frontend/canonical-staging");
+    const frontend = observed.value.nodes.find((node) => node.resource.id === canonicalResource);
     if (frontend?.baseline.complete) {
       writeFileSync(
         path.join(bundle, "upgrade-receipt.json"),
@@ -449,7 +490,7 @@ export async function main(argv = process.argv.slice(2)) {
         { mode: 0o600 },
       );
       console.log(
-        "Protocol and canonical wallet promotion completed. Keep old services running; perform the final canaries in deploy/STAGING.md.",
+        `Protocol and canonical wallet promotion completed. Keep old services running; perform the final canaries in ${guide}.`,
       );
       return;
     }

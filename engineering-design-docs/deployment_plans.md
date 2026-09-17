@@ -80,3 +80,11 @@ A public 403 or 404 response does not prove a generation profile or build record
 If a host rollout fails, restore the prior unit, environment files, file modes and service enablement. Restart the prior service only if it was active before the rollout. Keep the failed deployment incomplete and inspect the host before retrying.
 
 Local artifact builds retain the selected AWS profile. Each AWS command can refresh its role credentials after a long build. A CI job with temporary environment credentials must have a session that covers the build; those credentials cannot refresh themselves.
+
+## Canonical production rollout
+
+The `canonical-production` target binds Ethereum mainnet, the Oxide production account and the wallet production account to `wallet.zk.money`, `prod-v5` and the existing account API. It retains the production passkey RP `auth.zk.money`. Historical artifacts use the production CDN. A deployment without an ENS name retains empty ENS fields. Production cannot select staging destinations or enable account-service test mode.
+
+Use `deploy/prod-adopt` before `deploy/prod-upgrade`. Both commands default to a dry run. Execution requires a sealed production bundle and current readiness evidence without blockers. Adoption permits historical artifact publication and canonical wallet publication only. Upgrade requires the completed adoption receipt and the account continuity checks. Both commands retain exact pending plans for recovery.
+
+The wallet publisher runs from an immutable `vX.Y.Z-desired` tag. The existing Release Prod approval creates this tag after the source reaches `next`. This tag does not trigger the legacy full-product deployment. The canonical production workflow validates the request, source commit and tag, uses the production environment, and shares the production publication lock. A workflow success alone does not replace browser continuity or live settlement checks.

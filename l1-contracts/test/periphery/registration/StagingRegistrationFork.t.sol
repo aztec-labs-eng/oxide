@@ -20,11 +20,11 @@ interface LegacyStagingFactory {
 }
 
 contract StagingRegistrationForkTest is Test {
-  RegistrationController internal constant LEGACY = RegistrationController(0x7D61076510b02878a3D3E2D210F50b86bA391A66);
-  address internal constant IMPLEMENTATION = 0x7393016b1FC10Bb07c530F40fA70270c4A23eBFe;
+  RegistrationController internal LEGACY;
+  address internal IMPLEMENTATION;
   uint256 internal constant DOMAIN_KEY = uint256(keccak256("local-fork-domain-owner"));
   uint256 internal constant BOOTSTRAP_KEY = uint256(keccak256("local-fork-registration-bootstrap"));
-  uint256 internal constant ROLLUP = 1_821_665_230;
+  uint256 internal ROLLUP;
 
   function _signature(uint256 key, bytes32 digest) internal pure returns (bytes memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest);
@@ -99,11 +99,11 @@ contract StagingRegistrationForkTest is Test {
     );
   }
 
-  function test_newProtocolKeepsV9AccountFactory() external {
+  function test_newProtocolKeepsAccountFactory() external {
     _run(false, true);
   }
 
-  function _recordData(address owner, bytes32 nameHash) internal pure returns (bytes memory) {
+  function _recordData(address owner, bytes32 nameHash) internal view returns (bytes memory) {
     AccountMetadataRegistry.UserRecord memory record = AccountMetadataRegistry.UserRecord({
       l2Address: bytes32(uint256(0x12345)),
       rollupVersion: ROLLUP,
@@ -116,13 +116,18 @@ contract StagingRegistrationForkTest is Test {
     return abi.encode(owner, nameHash, record);
   }
 
-  function _run(bool lateFunding, bool currentProtocol) internal {
-    {
-      string memory rpc = vm.envOr("STAGING_FORK_RPC_URL", string(""));
-      vm.skip(bytes(rpc).length == 0);
-      vm.createSelectFork(rpc, vm.envUint("STAGING_FORK_BLOCK"));
-    }
+  function _selectFork() internal virtual {
+    string memory rpc = vm.envOr("STAGING_FORK_RPC_URL", string(""));
+    vm.skip(bytes(rpc).length == 0);
+    vm.createSelectFork(rpc, vm.envUint("STAGING_FORK_BLOCK"));
     assertEq(block.chainid, 11_155_111);
+    LEGACY = RegistrationController(0x7D61076510b02878a3D3E2D210F50b86bA391A66);
+    IMPLEMENTATION = 0x7393016b1FC10Bb07c530F40fA70270c4A23eBFe;
+    ROLLUP = 1_821_665_230;
+  }
+
+  function _run(bool lateFunding, bool currentProtocol) internal {
+    _selectFork();
     NameRegistry registry = NameRegistry(address(LEGACY.NAME_REGISTRY()));
     address owner = LEGACY.ACCOUNT_FACTORY().predictAccountAddress(vm.addr(BOOTSTRAP_KEY));
     bytes32 nameHash = keccak256("local-fork-staging-registration");
@@ -144,11 +149,11 @@ contract StagingRegistrationForkTest is Test {
         .deploySIPA(IMPLEMENTATION, keccak256(data), address(0x123), ROLLUP, true);
     bytes memory proofs = _proofs(registry, owner, nameHash, recordData, sipa, currentProtocol);
     address token = address(LEGACY.FEE_TOKEN());
-    if (!lateFunding) deal(token, sipa, 15 ether);
+    if (!lateFunding) deal(token, sipa, LEGACY.REGISTRATION_FEE() + LEGACY.REGISTRATION_MIN() + 1 ether);
     CompatibleRegistrationController next = new CompatibleRegistrationController(LEGACY, nextFactory);
     vm.prank(registry.owner());
     registry.updateRegistrationController(address(next));
-    if (lateFunding) deal(token, sipa, 15 ether);
+    if (lateFunding) deal(token, sipa, LEGACY.REGISTRATION_FEE() + LEGACY.REGISTRATION_MIN() + 1 ether);
     SIPABase(sipa).sweep(token, address(this), data, proofs);
     assertEq(registry.nameOf(owner), nameHash);
     assertGt(owner.code.length, 0);
@@ -156,11 +161,11 @@ contract StagingRegistrationForkTest is Test {
     assertEq(next.ACCOUNT_FACTORY().predictAccountAddress(vm.addr(BOOTSTRAP_KEY)), owner);
   }
 
-  function test_stagingV9FundedBeforeSwitch() external {
+  function test_existingDepositFundedBeforeSwitch() external {
     _run(false, false);
   }
 
-  function test_stagingV9FundedAfterSwitch() external {
+  function test_existingDepositFundedAfterSwitch() external {
     _run(true, false);
   }
 }

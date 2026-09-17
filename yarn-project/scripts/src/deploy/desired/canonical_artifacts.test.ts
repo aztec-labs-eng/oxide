@@ -49,7 +49,7 @@ afterEach(() => {
   stored = undefined;
   jest.restoreAllMocks();
 });
-async function fixture() {
+async function fixture(production = false, crossedOrigin = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'canonical-artifact-'));
   directories.push(directory);
   const bytes = Buffer.from('{}');
@@ -58,12 +58,19 @@ async function fixture() {
   const context = {
     spec: {
       zkMoney: {
-        target: 'canonical-staging',
-        accountId: '482881544723',
+        target: production ? 'canonical-production' : 'canonical-staging',
+        accountId: production ? '478111025638' : '482881544723',
+        profileUrl: production
+          ? 'https://cdn.zk.money/profiles/prod-v5.json'
+          : 'https://cdn.staging.zk.money/profiles/staging-v5.json',
         region: 'eu-west-2',
         storage: { profileBucket: 'profiles' },
         artifacts: {
-          [classId]: { file: 'artifact.json', sha256, url: `https://cdn.staging.zk.money/artifacts/${sha256}.json` },
+          [classId]: {
+            file: 'artifact.json',
+            sha256,
+            url: `https://${production && !crossedOrigin ? 'cdn.zk.money' : 'cdn.staging.zk.money'}/artifacts/${sha256}.json`,
+          },
         },
       },
     },
@@ -95,4 +102,15 @@ test('storage success alone does not count as public delivery', async () => {
   stored = bytes;
   jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('wrong'));
   await expect(resource.observe()).rejects.toThrow('CDN delivery differs');
+});
+
+test('production publishes to its own account and CDN and rejects a staging artifact URL', async () => {
+  await expect(fixture(true, true)).rejects.toThrow('canonical content-addressed URL');
+  expect(calls).toHaveLength(0);
+  const { resource, bytes } = await fixture(true);
+  await resource.apply!();
+  expect(calls.find(call => call.operation === 'put')!.input.ExpectedBucketOwner).toBe('478111025638');
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(bytes));
+  expect((await resource.observe()).complete).toBe(true);
+  expect(fetch.mock.calls[0]![0]).toMatch(/^https:\/\/cdn\.zk\.money\/artifacts\//);
 });

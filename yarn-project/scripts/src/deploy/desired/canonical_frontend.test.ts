@@ -43,7 +43,7 @@ afterEach(() => {
   dispatch.mockClear();
 });
 
-async function fixture() {
+async function fixture(production = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'canonical-plan-'));
   directories.push(directory);
   const bytes = '{}';
@@ -51,7 +51,7 @@ async function fixture() {
   const context = {
     spec: {
       zkMoney: {
-        target: 'canonical-staging',
+        target: production ? 'canonical-production' : 'canonical-staging',
         l1RpcOverrideSha256: 'c'.repeat(64),
         accountId: '482881544723',
         url: 'https://wallet.staging.zk.money/',
@@ -123,5 +123,16 @@ test('a saved canonical request cannot be reused with changed desired inputs', a
   f.context.spec.zkMoney!.versionId = 'changed';
   await expect(addCanonicalFrontend(new Resources(), f.context, { ...f.options, savedPlan })).rejects.toThrow(
     'differs from its desired inputs',
+  );
+});
+
+test('production plans dispatch only the production workflow with the production passkey RP', async () => {
+  const f = await fixture(true);
+  expect(f.resource.declaration.id).toBe('frontend/canonical-production');
+  await f.resource.apply!();
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ workflow: 'deploy-canonical-production.yml' }));
+  const input = dispatch.mock.calls[0][0] as { inputs: { desired_request: string } };
+  expect(JSON.parse(input.inputs.desired_request)).toEqual(
+    expect.objectContaining({ passkeyEnvironment: 'production', passkeyRpId: 'auth.zk.money' }),
   );
 });

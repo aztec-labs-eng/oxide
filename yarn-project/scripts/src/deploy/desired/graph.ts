@@ -42,7 +42,12 @@ export async function resolveGraph(
     const manifest = addAdoptedManifest(resources, context, [...resources.byId.keys()]);
     if (context.spec.zkMoney) {
       const label = adopted.get(context.spec.zkMoney.label);
-      if (!label || context.spec.zkMoney.target !== 'canonical-staging' || !options.frontendCheckout) {
+      if (
+        !label ||
+        (context.spec.zkMoney.target !== 'canonical-staging' &&
+          context.spec.zkMoney.target !== 'canonical-production') ||
+        !options.frontendCheckout
+      ) {
         throw new Error('An adopted frontend needs a canonical target and pinned checkout.');
       }
       await addCanonicalFrontend(resources, context, {
@@ -133,7 +138,10 @@ export async function resolveGraph(
       }
       transition.declaration.dependencies.push(cutover);
     }
-    if (context.spec.zkMoney?.target === 'canonical-staging') {
+    if (
+      context.spec.zkMoney?.target === 'canonical-staging' ||
+      context.spec.zkMoney?.target === 'canonical-production'
+    ) {
       const label = labels.get(context.spec.zkMoney.label);
       if (!label || !cutover || !options.frontendCheckout) {
         throw new Error('Canonical promotion needs a healthy active deployment and pinned checkout.');

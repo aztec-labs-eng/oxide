@@ -17,7 +17,7 @@ export async function addCanonicalArtifacts(
   profile?: string,
 ) {
   const config = context.spec.zkMoney;
-  if (config?.target !== 'canonical-staging') {
+  if (config?.target !== 'canonical-staging' && config?.target !== 'canonical-production') {
     return [];
   }
   const ids: string[] = [];
@@ -26,7 +26,7 @@ export async function addCanonicalArtifacts(
       continue;
     }
     const key = `artifacts/${artifact.sha256}.json`;
-    if (artifact.url !== `https://cdn.staging.zk.money/${key}`) {
+    if (artifact.url !== new URL(`/${key}`, config.profileUrl).href) {
       throw new Error('A local historical artifact requires its canonical content-addressed URL.');
     }
     const bytes = () => checkedFile(directory, artifact.file!, artifact.sha256);

@@ -34,7 +34,7 @@ export async function addCanonicalClaimFpc(
   },
 ) {
   const config = context.spec.zkMoney;
-  if (config?.target !== 'canonical-staging' || !config.claimFpc) {
+  if ((config?.target !== 'canonical-staging' && config?.target !== 'canonical-production') || !config.claimFpc) {
     return [];
   }
   const checkout = path.resolve(options.checkout);

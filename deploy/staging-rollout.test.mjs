@@ -58,3 +58,14 @@ test("bootstrap rejects replacements and unrelated creates or updates", () => {
   );
   assert.doesNotThrow(() => assertBootstrapPlan(plan('aws_eip.generation_services["next"]', ["create"])));
 });
+
+test("production adoption cannot publish staging or select protocol writes", () => {
+  const plan = (id) => ({ selected: [id], nodes: [node(id)] });
+  assert.doesNotThrow(() => assertAdoptionPlan(plan("frontend/canonical-production"), "canonical-production"));
+  assert.throws(
+    () => assertAdoptionPlan(plan("frontend/canonical-staging"), "canonical-production"),
+    /Adoption would write/,
+  );
+  assert.throws(() => assertAdoptionPlan(plan("frontend/canonical-production")), /Adoption would write/);
+  assert.throws(() => assertAdoptionPlan(plan("labels/v4/funding"), "canonical-production"), /Adoption would write/);
+});

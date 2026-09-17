@@ -256,7 +256,7 @@ export const GenerationFrontendSchema = z
     }
   });
 
-export const CanonicalFrontendSchema = z.strictObject({
+const CanonicalStagingFrontendSchema = z.strictObject({
   target: z.literal('canonical-staging'),
   l1RpcOverrideSha256: Hash.optional(),
   claimFpc: FrontendClaimFpcSchema,
@@ -317,6 +317,40 @@ export const CanonicalFrontendSchema = z.strictObject({
     databaseParameter: z.literal('/obsidion/staging/account-service/DATABASE_URL'),
   }),
 });
+const CanonicalProductionFrontendSchema = CanonicalStagingFrontendSchema.extend({
+  target: z.literal('canonical-production'),
+  ref: z.string().regex(/^v[0-9]+\.[0-9]+\.[0-9]+-desired$/),
+  url: z.literal('https://wallet.zk.money/'),
+  profileUrl: z.literal('https://cdn.zk.money/profiles/prod-v5.json'),
+  profileId: z.literal('prod-v5'),
+  accountId: z.literal('478111025638'),
+  nodeAuthorization: z
+    .strictObject({
+      url: HttpUrl,
+      name: z.literal('/obsidion/prod/common/AZTEC_NODE_API_KEY'),
+      version: z.number().int().positive(),
+    })
+    .optional(),
+  viewerAuthorization: z.union([
+    z.strictObject({
+      name: z.literal('/obsidion/prod/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
+      version: z.number().int().positive(),
+    }),
+    z.strictObject({
+      service: z.literal('cloudfront-kvs'),
+      arn: z.string().regex(/^arn:aws:cloudfront::478111025638:key-value-store\/[a-f0-9-]+$/),
+      key: z.literal('basic-auth'),
+      etag: z.string().min(1),
+      functionName: z.literal('obsidion-prod-web-wallet-viewer-request'),
+    }),
+  ]),
+  accountService: CanonicalStagingFrontendSchema.shape.accountService.extend({
+    url: z.literal('https://account.zk.money'),
+    testMode: z.literal(false),
+    databaseParameter: z.literal('/obsidion/prod/account-service/DATABASE_URL'),
+  }),
+});
+export const CanonicalFrontendSchema = z.union([CanonicalStagingFrontendSchema, CanonicalProductionFrontendSchema]);
 export const FrontendSchema = z.union([GenerationFrontendSchema, CanonicalFrontendSchema]);
 
 export const DesiredEnvironmentSchema = z
@@ -362,7 +396,7 @@ export const DesiredEnvironmentSchema = z
       publicUrl: HttpUrl,
       resolverGatewayUrl: z.string().url(),
       accountServiceUrl: HttpUrl,
-      ensDomain: z.string().min(1),
+      ensDomain: z.string(),
     }),
     labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
     zkMoney: FrontendSchema.optional(),
@@ -451,11 +485,21 @@ export const DesiredEnvironmentSchema = z
         message: 'The frontend label is absent from desired state.',
       });
     }
-    if (spec.zkMoney && spec.environment !== 'staging') {
+    if (spec.zkMoney && spec.environment !== (spec.zkMoney.target === 'canonical-production' ? 'prod' : 'staging')) {
       ctx.addIssue({
         code: 'custom',
         path: ['zkMoney', 'target'],
-        message: 'This frontend target is only valid for staging.',
+        message: 'The frontend target must match its environment.',
+      });
+    }
+    if (
+      spec.zkMoney?.target === 'canonical-production' &&
+      (spec.l1.chainId !== '1' || spec.aws.accountId !== '432342420910' || spec.aws.region !== 'us-east-1')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['zkMoney', 'target'],
+        message: 'Production requires Ethereum mainnet and the Oxide production account in us-east-1.',
       });
     }
     for (const [label, config] of Object.entries(spec.labels)) {

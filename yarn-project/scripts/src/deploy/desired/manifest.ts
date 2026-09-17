@@ -181,7 +181,7 @@ export function addManifestResource(
         paymaster: context.contracts.paymaster?.address ?? ZERO_ADDRESS,
         zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
         ensDomain: spec.manifest.ensDomain,
-        ensNode: namehash(spec.manifest.ensDomain),
+        ensNode: spec.manifest.ensDomain ? namehash(spec.manifest.ensDomain) : '',
         resolverGatewayUrl: ccipGatewayUrl(spec.manifest.resolverGatewayUrl),
         accountServiceUrl: spec.manifest.accountServiceUrl,
         gitSha,

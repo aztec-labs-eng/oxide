@@ -27,7 +27,7 @@ export async function runPinnedWorkflow(input: {
   repository: string;
   ref: string;
   revision: string;
-  workflow: 'deploy-web-wallet.yml' | 'deploy-backend.yml';
+  workflow: 'deploy-web-wallet.yml' | 'deploy-canonical-production.yml' | 'deploy-backend.yml';
   requestId: string;
   inputs: Record<string, string>;
   pendingOperations: Set<string>;
@@ -35,7 +35,7 @@ export async function runPinnedWorkflow(input: {
   if ((await workflowRevision(input.repository, input.ref)) !== input.revision) {
     throw new Error('The workflow ref moved. Pin the new revision and save a new plan.');
   }
-  const title = `${input.workflow === 'deploy-web-wallet.yml' ? 'Web wallet' : 'Backend API'} ${input.requestId}`;
+  const title = `${input.workflow === 'deploy-backend.yml' ? 'Backend API' : 'Web wallet'} ${input.requestId}`;
   const endpoint = `repos/${input.repository}/actions/workflows/${input.workflow}`;
   const runs = async () =>
     (

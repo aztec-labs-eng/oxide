@@ -29,8 +29,8 @@ export async function addCanonicalFrontend(
   },
 ) {
   const config = context.spec.zkMoney;
-  if (config?.target !== 'canonical-staging') {
-    throw new Error('Expected the canonical staging target.');
+  if (config?.target !== 'canonical-staging' && config?.target !== 'canonical-production') {
+    throw new Error('Expected a canonical frontend target.');
   }
   const artifactIds = await addCanonicalArtifacts(resources, context, options.sourceDirectory, options.frontendProfile);
   const dependencies = [...options.dependencies, ...artifactIds];
@@ -82,8 +82,8 @@ export async function addCanonicalFrontend(
     profileSha256: config.profileSnapshotSha256,
     portal: options.portal,
     manifestUrl: context.spec.manifest.publicUrl,
-    passkeyEnvironment: 'staging',
-    passkeyRpId: 'staging.zk.money',
+    passkeyEnvironment: config.target === 'canonical-production' ? 'production' : 'staging',
+    passkeyRpId: config.target === 'canonical-production' ? 'auth.zk.money' : 'staging.zk.money',
     admissionGate: true,
     proxy: { mode: 'retain' },
     storage: config.storage,
@@ -103,8 +103,7 @@ export async function addCanonicalFrontend(
       domainOwnerPublicKey: config.domainOwnerPublicKey,
     },
   }) as Record<string, Json>;
-  const saved = options.savedPlan?.nodes.find(node => node.resource.id === 'frontend/canonical-staging')?.baseline
-    .delta;
+  const saved = options.savedPlan?.nodes.find(node => node.resource.id === `frontend/${config.target}`)?.baseline.delta;
   const previous = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved.request : undefined;
   const request = previous ?? json({ ...base, before: await invoke('observe', base) });
   if (!request || typeof request !== 'object' || Array.isArray(request)) {
@@ -137,7 +136,7 @@ export async function addCanonicalFrontend(
   });
   const id = resources.add({
     declaration: {
-      id: 'frontend/canonical-staging',
+      id: `frontend/${config.target}`,
       kind: 'frontend',
       phase: 'frontend',
       operation: 'publish',
@@ -161,7 +160,8 @@ export async function addCanonicalFrontend(
         repository: config.repository,
         ref: config.ref,
         revision,
-        workflow: 'deploy-web-wallet.yml',
+        workflow:
+          config.target === 'canonical-production' ? 'deploy-canonical-production.yml' : 'deploy-web-wallet.yml',
         requestId,
         inputs: { ['desired_request']: JSON.stringify(request), ['desired_request_id']: requestId },
         pendingOperations: context.pendingOperations,
