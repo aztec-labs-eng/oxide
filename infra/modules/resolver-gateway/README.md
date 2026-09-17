@@ -2,7 +2,7 @@
 
 Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet's egress-only security group, its log group plus rate-limiter-outage alarm, the HTTP API in front of it, and a CloudFront distribution in front of the API.
 
-**The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time — `deploy/resolver-gateway-stage.sh` creates and updates it imperatively. The API's integration therefore targets a *constructed* function ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
+**The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time — `deploy/resolver-gateway-stage.sh` creates and updates it imperatively. The API's integration therefore targets a *constructed* `live` alias ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
 
 Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk path 404s free at the edge instead of paying for an invoke. The stage's throttle is the outer cost cap: shed load 429s at the edge rather than burning invocations, and the rate/burst must satisfy Little's law against the function's reserved concurrency — the bootstrap asserts that.
 
