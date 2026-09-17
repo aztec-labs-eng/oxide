@@ -16,6 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+/** The enclave input hash accepts only a base image that names its digest. */
+const PINNED_BASE = `fixture@sha256:${'0'.repeat(64)}`;
 const PCR0 = 'a'.repeat(96);
 const DIGEST = `sha256:${'b'.repeat(64)}`;
 let work: string;
@@ -124,7 +126,7 @@ beforeEach(() => {
   }
   put('.dockerignore', readFileSync(path.join(ROOT, '.dockerignore'), 'utf8'));
   put('aztec-toolchain.sh', 'toolchain-pin');
-  put('enclave/Dockerfile', 'FROM fixture\nCOPY yarn-project/tee-enclave /app\n');
+  put('enclave/Dockerfile', `FROM ${PINNED_BASE}\nCOPY yarn-project/tee-enclave /app\n`);
   put('enclave/build.sh', readFileSync(path.join(ROOT, 'enclave/build.sh'), 'utf8'));
   put('enclave/nitro-builder.Dockerfile', 'FROM fixture-nitro');
   put('yarn-project/tee-enclave/src/main.ts', 'enclave source');
@@ -188,7 +190,7 @@ describe('artifact input identities', () => {
     put('yarn-project/yarn.lock', 'dependency pin');
     put(
       'enclave/Dockerfile',
-      'FROM fixture\nCOPY yarn-project/tee-enclave /app\nCOPY yarn-project/yarn.lock /repo/yarn.lock\n',
+      `FROM ${PINNED_BASE}\nCOPY yarn-project/tee-enclave /app\nCOPY yarn-project/yarn.lock /repo/yarn.lock\n`,
     );
     const original = snapshot();
     put('yarn-project/yarn.lock', 'new dependency pin');
@@ -223,7 +225,13 @@ describe('artifact input identities', () => {
   });
 
   test('an unsupported input instruction fails before any cloud call', () => {
-    put('enclave/Dockerfile', 'FROM fixture\nADD remote /app\n');
+    put('enclave/Dockerfile', `FROM ${PINNED_BASE}\nADD remote /app\n`);
+    expect(stage().status).not.toBe(0);
+    expect(objects()).toEqual([]);
+  });
+
+  test('an enclave base image without a digest fails before any cloud call', () => {
+    put('enclave/Dockerfile', 'FROM fixture\nCOPY yarn-project/tee-enclave /app\n');
     expect(stage().status).not.toBe(0);
     expect(objects()).toEqual([]);
   });
