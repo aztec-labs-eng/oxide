@@ -23,7 +23,6 @@ contract PlainWithdrawalExecutor is IExecutor {
     ASSET = IOxidePortal(_portal).UNDERLYING();
   }
 
-  // We don't need to worry about re-entrancy here as portal is trusted and has re-entrancy guards implemented.
   function execute(IExecutor.Flow _flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     external
   {
@@ -35,7 +34,6 @@ contract PlainWithdrawalExecutor is IExecutor {
     (address tipRecipient, address withdrawalSubsidy) = _decodeRelayerPayload(_relayerPayload);
     require(recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
     require(relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
-    // Assert that non-zero tip is sent to non-zero address.
     require(!(relayerTip > 0 && tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient());
 
     ASSET.safeTransfer(recipient, _amount - relayerTip);

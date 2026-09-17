@@ -31,9 +31,6 @@ contract CallbackExecutor is IExecutor {
   }
 }
 
-/// @notice Re-entrancy tests for the executor callback surface. `withdraw` hands control to an untrusted
-/// `IExecutor` after the funds leave the portal, so these tests pin down what that callee can call back into:
-/// every exit and state-critical entrypoint must be blocked by the re-entrancy guard, and `deposit` must stay open.
 contract OxidePortalExecutorCallbacksTest is OxidePortalBase {
   CallbackExecutor private executor;
 
