@@ -34,5 +34,5 @@ resource "aws_instance" "relayer" {
 }
 
 output "relayer_instance_id" {
-  value = var.manage_relayer ? aws_instance.relayer[0].id : null
+  value = var.manage_relayer ? try(aws_instance.relayer[0].id, null) : null
 }
