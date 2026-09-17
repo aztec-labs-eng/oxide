@@ -170,7 +170,50 @@ resource "aws_iam_policy" "boundary" {
 
 # ---------- Inline policy: artifacts (ECR, S3, CloudFront, Secrets, SSM params, KMS) ----------
 
+data "aws_iam_policy_document" "state" {
+  count = var.fleet_enabled ? 1 : 0
+
+  # The per-version Terraform state (infra/version): one object per version under the env prefix and
+  # its S3 lockfile beside it, in the oxide-infra state bucket the bootstrap owns.
+  statement {
+    sid       = "VersionStateObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
+  }
+
+  # The backend deletes only its lockfile; a state object is never deleted by a deploy.
+  statement {
+    sid       = "VersionStateLockfile"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
+  }
+
+  statement {
+    sid       = "VersionStateList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [var.tfstate_bucket_arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${var.tfstate_key_prefix}/*", "${dirname(var.tfstate_key_prefix)}/environment/*", "${dirname(var.tfstate_key_prefix)}/generations/*", "${dirname(var.tfstate_key_prefix)}/desired/*", ""]
+    }
+  }
+
+  statement {
+    sid       = "VersionStateKms"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+    resources = [var.tfstate_kms_key_arn]
+  }
+
+}
+
 data "aws_iam_policy_document" "artifacts" {
+  source_policy_documents = var.fleet_enabled ? [data.aws_iam_policy_document.state[0].json] : []
+
   statement {
     sid       = "EcrAuth"
     effect    = "Allow"
@@ -543,41 +586,6 @@ data "aws_iam_policy_document" "fleet" {
     resources = ["*"] # The autoscaling Describe* family does not support resource-level scoping.
   }
 
-  # The per-version Terraform state (infra/version): one object per version under the env prefix and
-  # its S3 lockfile beside it, in the oxide-infra state bucket the bootstrap owns.
-  statement {
-    sid       = "VersionStateObjects"
-    effect    = "Allow"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
-  }
-
-  # The backend deletes only its lockfile; a state object is never deleted by a deploy.
-  statement {
-    sid       = "VersionStateLockfile"
-    effect    = "Allow"
-    actions   = ["s3:DeleteObject"]
-    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
-  }
-
-  statement {
-    sid       = "VersionStateList"
-    effect    = "Allow"
-    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = [var.tfstate_bucket_arn]
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = ["${var.tfstate_key_prefix}/*", "${dirname(var.tfstate_key_prefix)}/environment/*", "${dirname(var.tfstate_key_prefix)}/generations/*", "${dirname(var.tfstate_key_prefix)}/desired/*", ""]
-    }
-  }
-
-  statement {
-    sid       = "VersionStateKms"
-    effect    = "Allow"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-    resources = [var.tfstate_kms_key_arn]
-  }
 
   statement {
     effect = "Allow"
@@ -807,6 +815,17 @@ resource "aws_iam_policy" "fleet" {
   description = "Fleet deploy permissions for the oxide ${var.name} role (ASG, ALB, ECS router, registrar Lambda, Cloud Map)."
   policy      = data.aws_iam_policy_document.fleet[0].json
   tags        = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.fleet[0].json))) <= 6144
+      error_message = "The fleet managed policy exceeds the IAM limit of 6144 characters."
+    }
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.artifacts.json))) + length(jsonencode(jsondecode(data.aws_iam_policy_document.compute.json))) <= 10240
+      error_message = "The deployment role inline policies exceed the IAM aggregate limit of 10240 characters."
+    }
+  }
 }
 
 # Attached here, not through github-oidc's managed_policy_arns: that map keys on the ARN, which is

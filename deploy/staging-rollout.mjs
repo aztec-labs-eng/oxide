@@ -23,6 +23,7 @@ const bootstrapUpdates = new Set([
   "module.deploy_role.aws_iam_policy.fleet[0]",
   'module.deploy_role.module.oidc.aws_iam_role.this["deploy"]',
   'module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:compute"]',
+  'module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]',
   'module.ecr.aws_ecr_repository.this["oxide-relayer"]',
 ]);
 

@@ -9,7 +9,7 @@ The role itself and its OIDC trust are minted by the shared `github-oidc` module
 this module layers on the bespoke permissions boundary + role policies below and
 passes the boundary into that role. The fleet policy is customer-managed (the
 inline documents together would exceed the role's aggregate inline quota); the
-rest are inline.
+rest are inline. Terraform state permissions are part of the artifacts inline policy. Plan checks enforce the 6,144-character fleet policy limit and the 10,240-character aggregate inline policy limit.
 
 ## What it can do
 

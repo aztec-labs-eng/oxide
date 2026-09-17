@@ -49,5 +49,12 @@ test("bootstrap rejects replacements and unrelated creates or updates", () => {
   );
   assert.throws(() => assertBootstrapPlan(plan("module.otel_collector.service", ["update"])), /Unreviewed/);
   assert.throws(() => assertBootstrapPlan(plan("module.other", ["create"])), /Unreviewed/);
+  assert.doesNotThrow(() =>
+    assertBootstrapPlan(plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]', ["update"])),
+  );
+  assert.throws(
+    () => assertBootstrapPlan(plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:other"]', ["update"])),
+    /Unreviewed/,
+  );
   assert.doesNotThrow(() => assertBootstrapPlan(plan('aws_eip.generation_services["next"]', ["create"])));
 });
