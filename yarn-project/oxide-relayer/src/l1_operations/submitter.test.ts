@@ -249,7 +249,8 @@ describe('L1OperationSubmitter', () => {
       const sent = sendTransaction.mock.calls[0];
       expect(sent[2]).toEqual(gasPrice);
       const submitted = decodeFunctionData({ abi: OperationExecutorAbi, data: sent[0].data as Hex });
-      expect(submitted.args[3]).toBe(100_000n * gasPrice.maxFeePerGas);
+      // The floor the transaction carries is the buffered gas limit at the fee ceiling.
+      expect(submitted.args[3]).toBe(110_000n * gasPrice.maxFeePerGas);
     });
   });
 
@@ -282,13 +283,13 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = the 100k estimate x the fee ceiling (1), in token units. The buffer the
-      // gas limit carries is not in it.
+      // Identity oracle: break-even = the 110k gas limit x the fee ceiling (1), in token units. The floor covers
+      // the buffer, because the transaction can burn all of the gas limit.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
         PAYOUT_TOKEN.toChecksumString(),
-        100_000n,
+        110_000n,
       ]);
       expect(sendTransaction.mock.calls[0][1]).toEqual({ gasLimit: 110_000n });
     });

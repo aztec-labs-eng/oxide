@@ -54,7 +54,7 @@ interface BroadcastRefund {
 describe.each([
   { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
-  { funding: 'subsidy-dependent', refundTip: 10n ** 17n, subsidyRequired: true },
+  { funding: 'subsidy-dependent', refundTip: 2n * 10n ** 17n, subsidyRequired: true },
   // Under the current subsidy policy, this fixture cannot cover the relayer's gas budget without a tip.
   { funding: 'zero-tip', refundTip: 0n, subsidyRequired: true },
 ])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired }) => {

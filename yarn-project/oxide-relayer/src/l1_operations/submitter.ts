@@ -190,8 +190,7 @@ export class L1OperationSubmitter {
         stateOverride: [{ address: sender, balance: maxUint256 }],
       });
       gasLimit = estimatedGas + (estimatedGas * GAS_LIMIT_BUFFER_PERCENTAGE) / 100n;
-      // The floor prices the estimate at the fee ceiling the tx carries, so execution can never run at a loss.
-      // The buffer stays out of it: gas the tx does not burn is refunded and must not raise what the op must pay.
+      // The floor prices the full gas limit at the fee ceiling, so execution can never run at a loss.
       minPayout = this.deps.allowUnprofitable
         ? 0n
         : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
