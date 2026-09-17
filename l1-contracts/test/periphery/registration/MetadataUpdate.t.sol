@@ -9,11 +9,10 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
-import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract MetadataUpdateCaller is SIPABase {
   constructor(IDepositPool pool) SIPABase(pool, 1) {}
@@ -71,25 +70,11 @@ contract MetadataUpdateTest is RegistrationTestBase {
   }
 
   function _challenge(bytes memory data, address caller) internal view returns (bytes32) {
-    bytes32 domain = keccak256(
-      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256("OxideAccount"), keccak256("1"), block.chainid, defaultOwner)
-    );
-    return keccak256(
-      abi.encodePacked(
-        "\x19\x01",
-        domain,
-        keccak256(
-          abi.encode(
-            keccak256("PersonalSign(bytes prefixed)"), registrationController.metadataUpdateDigest(data, caller)
-          )
-        )
-      )
-    );
+    return AccountSignatures.personalSignDigest(defaultOwner, registrationController.metadataUpdateDigest(data, caller));
   }
 
   function _signature(bytes memory data, address caller) internal view returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, _challenge(data, caller));
-    return abi.encodePacked(r, s, v);
+    return AccountSignatures.k1(bootstrapKey, _challenge(data, caller));
   }
 
   function _prepareUpdate(MetadataUpdateIntent memory intent)
@@ -268,27 +253,11 @@ contract MetadataUpdateTest is RegistrationTestBase {
     _expectUpdateRevert(_intent(), Errors.MetadataUpdate__InvalidConsent.selector);
   }
 
-  function _passkeySignature(uint256 key, bytes32 challenge) internal pure returns (bytes memory) {
-    WebAuthn.WebAuthnAuth memory auth;
-    auth.clientDataJSON =
-      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
-    auth.typeIndex = 1;
-    auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x05), bytes4(0));
-    (auth.r, auth.s) =
-      vm.signP256(key, sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON)))));
-    if (uint256(auth.s) > P256_N / 2) auth.s = bytes32(P256_N - uint256(auth.s));
-    return abi.encodePacked(
-      bytes32(0),
-      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON)
-    );
-  }
-
   function test_acceptInstalledPasskey() public {
     _installPasskey(12_345);
     bytes memory data = abi.encode(_intent());
     MetadataUpdateCaller caller = _caller(data, false);
-    caller.applyUpdate(registrationController, data, _passkeySignature(12_345, _challenge(data, address(caller))));
+    caller.applyUpdate(registrationController, data, AccountSignatures.r1(0, 12_345, _challenge(data, address(caller))));
     assertTrue(destination.hasUserRecord(defaultOwner));
   }
 
@@ -296,7 +265,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     _installPasskey(12_345);
     bytes memory data = abi.encode(_intent());
     MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory signature = _passkeySignature(67_890, _challenge(data, address(caller)));
+    bytes memory signature = AccountSignatures.r1(0, 67_890, _challenge(data, address(caller)));
 
     vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
     caller.applyUpdate(registrationController, data, signature);
