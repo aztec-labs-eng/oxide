@@ -1,3 +1,4 @@
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { addBeneficiary, readDomainOwner, readIsBeneficiary, readRegistrationController } from '@oxide/l1-contracts';
 
 import { execFile } from 'node:child_process';
@@ -62,23 +63,27 @@ export async function addFunderBinding(
         }),
         { mode: 0o600 },
       );
+      const credentials = await cliCredentialProvider(frontend.profile)();
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         DESIRED_L1_RPC_URL: context.rpc.value(),
-        AWS_PROFILE: frontend.profile,
+        AWS_ACCESS_KEY_ID: credentials.accessKeyId,
+        AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+        AWS_SESSION_TOKEN: credentials.sessionToken ?? '',
       };
-      if (frontend.profile) {
-        delete env.AWS_ACCESS_KEY_ID;
-        delete env.AWS_SECRET_ACCESS_KEY;
-        delete env.AWS_SESSION_TOKEN;
-      }
+      delete env.AWS_PROFILE;
+      delete env.AWS_SECURITY_TOKEN;
       await promisify(execFile)(
         'pnpm',
         ['--filter', '@obsidion/backend', 'exec', 'tsx', 'scripts/desired-allowlist.ts', file],
         { cwd: frontend.checkout, env, maxBuffer: 1024 * 1024 },
       );
     } catch {
-      throw new Error('KMS allowlisting failed. Check the beneficiary on chain before retrying.');
+      throw new Error(
+        operation === 'inspect'
+          ? 'KMS signer inspection failed before any allowlist transaction.'
+          : 'KMS allowlisting failed. Check the beneficiary on chain before retrying.',
+      );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
