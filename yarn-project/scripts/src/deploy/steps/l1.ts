@@ -60,12 +60,12 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
-const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
+const SUBSIDIES_SCRIPT = 'script/DeploySubsidies.s.sol:DeploySubsidies';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 /** Where forge records the DeployOxide broadcast, including the libraries it linked (relative to L1_DIR). */
 const BROADCAST_RECORD_REL = 'broadcast/DeployOxide.s.sol';
-/** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
-const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
+/** Where DeploySubsidies.s.sol writes its address manifest (relative to L1_DIR). */
+const SUBSIDIES_MANIFEST_REL = 'out/oxide-subsidies-manifest.json';
 
 interface DeployManifest {
   portal: string;
@@ -76,6 +76,8 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
+  /** The executor that finalizes plain withdrawals on behalf of the portal. */
+  plainWithdrawalExecutor: string;
   /** The submitter prover nodes target so a proof captures first-prover status in the Portal. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
@@ -227,7 +229,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployOxide then DeployWithdrawalSubsidyManager, ' +
+      '--plan: would broadcast DeployOxide then DeploySubsidies, ' +
         'and record portal + subsidy managers + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
@@ -297,19 +299,22 @@ export async function run(opts?: StepOpts): Promise<void> {
     const manifest = readManifest();
     const libraries = readBroadcastLibraries(chainId);
 
-    console.error('== Broadcast: withdrawal subsidy manager ==');
-    broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
+    console.error('== Broadcast: withdrawal + prover subsidies ==');
+    broadcastArgs(SUBSIDIES_SCRIPT, {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
-      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+      OXIDE_PLAIN_WITHDRAWAL_EXECUTOR: manifest.plainWithdrawalExecutor,
+      OXIDE_SUBSIDIES_MANIFEST_PATH: SUBSIDIES_MANIFEST_REL,
     });
-    const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
+    const { withdrawalSubsidy, proverSubsidy } = readSubsidies();
 
     await state.setPortal(manifest.portal);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
-    await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
+    await state.setWithdrawalSubsidy(withdrawalSubsidy);
+    await state.setProverSubsidy(proverSubsidy);
     await state.setOperationExecutor(manifest.operationExecutor);
+    await state.setPlainWithdrawalExecutor(manifest.plainWithdrawalExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setDepositSIPAImplementation(manifest.depositSIPAImplementation);
     await state.setRegistrationSIPAImplementation(manifest.registrationSIPAImplementation);
@@ -346,9 +351,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+        `withdrawalSubsidy=${withdrawalSubsidy} proverSubsidy=${proverSubsidy} ` +
+        `frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor} ` +
+        `plainWithdrawalExecutor=${manifest.plainWithdrawalExecutor} ` +
         `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
         `registrationSIPAImplementation=${manifest.registrationSIPAImplementation}`,
     );
@@ -367,7 +374,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await allowlistRecordedFunder(deploymentEnv, { l1RpcUrl, chainId, nameRegistry, fpcFunder: manifest.fpcFunder });
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
+      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidy, proverSubsidy }, libraries);
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -423,6 +430,7 @@ function readManifest(): DeployManifest {
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
+    'plainWithdrawalExecutor',
     'fpcFunder',
     'depositSIPAImplementation',
     'registrationSIPAImplementation',
@@ -448,22 +456,22 @@ function readBroadcastLibraries(chainId: string): string[] {
   }
 }
 
-/** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
-function readWithdrawalSubsidyManager(): string {
-  const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
-  let manager: string | undefined;
+/** Read the two subsidy addresses DeploySubsidies.s.sol wrote. */
+function readSubsidies(): { withdrawalSubsidy: string; proverSubsidy: string } {
+  const manifestPath = path.join(L1_DIR, SUBSIDIES_MANIFEST_REL);
+  let parsed: { withdrawalSubsidy?: string; proverSubsidy?: string };
   try {
-    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { withdrawalSubsidyManager?: string })
-      .withdrawalSubsidyManager;
+    parsed = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (err: unknown) {
-    throw new Error(`could not read withdrawal-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+    throw new Error(`could not read subsidies manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  if (!manager || !/^0x[0-9a-fA-F]{40}$/.test(manager)) {
-    throw new Error(
-      `withdrawal-subsidy-manager manifest ${manifestPath} missing/invalid 'withdrawalSubsidyManager': ${manager}`,
-    );
+  for (const key of ['withdrawalSubsidy', 'proverSubsidy'] as const) {
+    const address = parsed[key];
+    if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      throw new Error(`subsidies manifest ${manifestPath} missing/invalid '${key}': ${address}`);
+    }
   }
-  return manager;
+  return { withdrawalSubsidy: parsed.withdrawalSubsidy!, proverSubsidy: parsed.proverSubsidy! };
 }
 
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
@@ -474,7 +482,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     etherscanKey,
     portal,
     depositSubsidyManager,
-    withdrawalSubsidyManager,
+    withdrawalSubsidy,
+    proverSubsidy,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
@@ -487,7 +496,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.etherscanApiKey(),
     state.getPortal(),
     state.getDepositSubsidyManager(),
-    state.getWithdrawalSubsidyManager(),
+    state.getWithdrawalSubsidy(),
+    state.getProverSubsidy(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
@@ -530,7 +540,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     {
       portal,
       depositSubsidyManager,
-      withdrawalSubsidyManager,
+      withdrawalSubsidy,
+      proverSubsidy,
       operationExecutor,
       firstProverProofSubmitter,
       fpcFunder,

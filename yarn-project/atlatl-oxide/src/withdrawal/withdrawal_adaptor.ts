@@ -1,12 +1,18 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import {
+  assertPlainWithdrawalTip,
+  encodePlainRelayerPayload,
+  encodePlainWithdrawalPayload,
+} from '@oxide/oxide-lib/plain_withdrawal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -31,6 +37,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly portal: OxidePortalContract,
     private readonly rollup: RollupContract,
     private readonly signer: TeeSigner,
+    private readonly operationExecutor: EthAddress,
+    private readonly plainWithdrawalExecutor: EthAddress,
+    /** Subsidy manager the executor claims from, or zero to claim nothing. */
+    private readonly withdrawalSubsidy: EthAddress,
     /** Siloed tag identifying this portal's withdrawal logs. */
     private readonly siloedWithdrawalTag: Fr,
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
@@ -42,9 +52,22 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     portal: OxidePortalContract,
     rollup: RollupContract,
     signer: TeeSigner,
+    operationExecutor: EthAddress,
+    plainWithdrawalExecutor: EthAddress,
+    withdrawalSubsidy: EthAddress,
   ): Promise<WithdrawalAdaptor> {
     const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
+    const adaptor = new WithdrawalAdaptor(
+      node,
+      portal,
+      rollup,
+      signer,
+      operationExecutor,
+      plainWithdrawalExecutor,
+      withdrawalSubsidy,
+      siloedWithdrawalTag,
+      undefined,
+    );
     // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
     adaptor.unwatch = portal.listenToFrozen(event => {
       adaptor.freeze = event;
@@ -76,20 +99,22 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     }
     const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
     for (const withdrawal of withdrawals) {
-      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
+      if (withdrawal.proverTip > withdrawal.amount) {
         throw new PermanentError('Withdrawal tips exceed the withdrawal amount.');
       }
     }
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
-        withdrawal.l1Recipient,
+        withdrawal.executor,
+        withdrawal.userPayloadHash,
         withdrawal.amount,
-        withdrawal.processorTip,
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
-      l1Recipient: withdrawal.l1Recipient,
-      processorTip: withdrawal.processorTip,
+      executor: withdrawal.executor,
+      userPayloadHash: withdrawal.userPayloadHash,
+      recipient: withdrawal.recipient,
+      relayerTip: withdrawal.relayerTip,
       proverTip: withdrawal.proverTip,
       withdrawalIndex,
     }));
@@ -106,6 +131,19 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       if (this.isCutOffByFreeze(tx)) {
         return { status: 'error', reason: `Withdrawal in epoch ${tx.epochNumber} was cut off by the freeze` };
       }
+      if (!message.executor.equals(this.plainWithdrawalExecutor)) {
+        return { status: 'park', reason: `Unknown withdrawal executor ${message.executor}` };
+      }
+      if (message.recipient.equals(EthAddress.ZERO)) {
+        return { status: 'park', reason: 'Withdrawal recipient is zero' };
+      }
+      const userPayload = encodePlainWithdrawalPayload({
+        recipient: message.recipient,
+        relayerTip: message.relayerTip,
+      });
+      if (!getUserPayloadHash(userPayload).equals(message.userPayloadHash)) {
+        return { status: 'park', reason: 'Withdrawal user payload hash does not match published metadata' };
+      }
 
       const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
       // The membership proof resolves this archive, whose checkpoint-end block must be on the node.
@@ -114,6 +152,43 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
       }
 
+      const [portalFrozen, fpcFundingCut, indexedTxEffect] = await Promise.all([
+        this.portal.isFrozen(),
+        this.portal.getFpcFundingCut(),
+        this.node.getTxEffect(tx.txHash),
+      ]);
+      if (!indexedTxEffect) {
+        return { status: 'retry', reason: 'Withdrawal transaction effect is not yet available' };
+      }
+      const withdrawal = extractWithdrawalMessages(indexedTxEffect.data, this.siloedWithdrawalTag)[
+        message.withdrawalIndex
+      ];
+      if (
+        !withdrawal ||
+        !withdrawal.executor.equals(message.executor) ||
+        !withdrawal.userPayloadHash.equals(message.userPayloadHash)
+      ) {
+        return { status: 'park', reason: 'Withdrawal published metadata does not match the discovered message' };
+      }
+      if (withdrawal.recipient.equals(EthAddress.ZERO)) {
+        return { status: 'park', reason: 'Withdrawal recipient is zero' };
+      }
+      try {
+        assertPlainWithdrawalTip(
+          withdrawal.amount,
+          withdrawal.proverTip,
+          withdrawal.relayerTip,
+          fpcFundingCut,
+          portalFrozen,
+        );
+      } catch (error: any) {
+        return { status: 'park', reason: error.message };
+      }
+
+      const relayerPayload = encodePlainRelayerPayload({
+        tipRecipient: this.operationExecutor,
+        withdrawalSubsidy: this.withdrawalSubsidy,
+      });
       const portalCalldata = await buildWithdrawalPortalCalldata(
         { portal: this.portal, chain: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
         {
@@ -121,6 +196,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
           archiveRoot,
           withdrawalIndex: message.withdrawalIndex,
           messageIndexInTx: message.messageIndexInTx,
+          userPayload,
+          relayerPayload,
         },
       );
       return {

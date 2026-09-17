@@ -52,10 +52,10 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
 // Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
 // dropped or applied at the wrong stage shows in the balance assertions.
-const PROCESSOR_TIP = 30n * 10n ** 18n;
+const WITHDRAWAL_RELAYER_TIP = 30n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
 /** What the escrow receives once the withdrawal is processed on L1. */
-const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
+const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
 /**
  * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
  * answer and anvil gas prices — a break-even of a few DAI — so 100 DAI clears `minPayout` with a wide margin.
@@ -220,8 +220,9 @@ describe('e2e_swap_on_withdraw', () => {
           swapEscrowFactory: EthAddress.fromString(swapEscrowFactory),
           dai,
           from: alice,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
           amount: DEPOSIT_AMOUNT,
-          processorTip: PROCESSOR_TIP,
+          withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,

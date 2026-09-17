@@ -17,7 +17,9 @@ export interface DeploymentEnvManifestPublicConfig {
   rollupVersion: bigint;
   enclaveUrl: string;
   sipaBroadcaster: AztecAddress;
-  withdrawalSubsidyManager: EthAddress;
+  withdrawalSubsidy: EthAddress;
+  proverSubsidy: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -46,7 +48,9 @@ interface RawDeployment {
   l2Token?: unknown;
   enclaveUrl?: unknown;
   l2SipaBroadcaster?: unknown;
-  withdrawalSubsidyManager?: unknown;
+  withdrawalSubsidy?: unknown;
+  proverSubsidy?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -91,7 +95,9 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
+        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },

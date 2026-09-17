@@ -1,7 +1,8 @@
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 
+import { type ExecutorCall, encodeExecutorCall } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
@@ -16,11 +17,9 @@ import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
 export async function buildRefundFrozenNotesPortalCalldata(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    executorCall: ExecutorCall;
     notesToRefund: NullificationEffectData[];
     owner: RefundOwner;
-    /** User-funded tip the L1 portal deducts from the refund amount. */
-    processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<Hex> {
@@ -31,8 +30,8 @@ export async function buildRefundFrozenNotesPortalCalldata(
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
-    l1Recipient: args.l1Recipient,
-    processorTip: args.processorTip,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     notes: args.notesToRefund,
     owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
@@ -40,9 +39,8 @@ export async function buildRefundFrozenNotesPortalCalldata(
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
   const callArgs = {
-    recipient: args.l1Recipient.toString() as Hex,
+    ...encodeExecutorCall(args.executorCall),
     amount,
-    processorTip: args.processorTip,
     nullifiers: finalization.nullifiers.map(n => n.toString() as Hex),
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
@@ -53,9 +51,8 @@ export async function buildRefundFrozenNotesPortalCalldata(
 export async function buildRefundFrozenDepositPortalCalldata(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    executorCall: ExecutorCall;
     amount: bigint;
-    processorTip: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -70,9 +67,9 @@ export async function buildRefundFrozenDepositPortalCalldata(
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
-    l1Recipient: args.l1Recipient,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     amount: args.amount,
-    processorTip: args.processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
@@ -81,9 +78,8 @@ export async function buildRefundFrozenDepositPortalCalldata(
   });
 
   const callArgs = {
-    recipient: args.l1Recipient.toString() as Hex,
+    ...encodeExecutorCall(args.executorCall),
     amount: args.amount,
-    processorTip: args.processorTip,
     siloedNullifier: finalization.siloedNullifier.toString() as Hex,
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
@@ -94,9 +90,8 @@ export async function buildRefundFrozenDepositPortalCalldata(
 export async function buildRefundUnprocessedDepositPortalCalldata(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    executorCall: ExecutorCall;
     amount: bigint;
-    processorTip: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -111,9 +106,9 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     frozenArchive,
-    l1Recipient: args.l1Recipient,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     amount: args.amount,
-    processorTip: args.processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
@@ -121,9 +116,8 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
   });
 
   const callArgs = {
-    recipient: args.l1Recipient.toString() as Hex,
+    ...encodeExecutorCall(args.executorCall),
     amount: args.amount,
-    processorTip: args.processorTip,
     siloedNullifier: finalization.siloedNullifier.toString() as Hex,
     messageHash: finalization.messageHash.toString() as Hex,
     messageLeafIndex: args.messageLeafIndex,

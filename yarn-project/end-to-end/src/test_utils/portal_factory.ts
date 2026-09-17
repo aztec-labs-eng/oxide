@@ -6,16 +6,19 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   OxidePortalContract,
+  ProverSubsidyAbi,
   TestERC20Abi,
   TestERC20Bytecode,
-  WithdrawalSubsidyManagerAbi,
+  WithdrawalSubsidyAbi,
   deployDepositSubsidyManager,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployPlainWithdrawalExecutor,
+  deployProverSubsidy,
   deployUnprocessedDepositRefundVerifier,
-  deployWithdrawalSubsidyManager,
+  deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -82,17 +85,21 @@ export interface SubsidyPricing {
   subsidyPerProverClaim?: bigint;
 }
 
-async function configureWithdrawalSubsidyManager(
+/** Mirrors `IExecutor.Flow`. */
+const FLOW_WITHDRAWAL = 0;
+const REFUND_FLOWS = [1, 2, 3];
+
+async function configureWithdrawalSubsidy(
   l1Client: ExtendedViemWalletClient,
-  managerAddress: EthAddress,
+  withdrawalSubsidyAddress: EthAddress,
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
   pricing: SubsidyPricing,
   budget: bigint,
   logger?: Logger,
 ): Promise<void> {
-  const manager = getContract({
-    address: managerAddress.toString() as Hex,
-    abi: WithdrawalSubsidyManagerAbi,
+  const withdrawalSubsidy = getContract({
+    address: withdrawalSubsidyAddress.toString() as Hex,
+    abi: WithdrawalSubsidyAbi,
     client: l1Client,
   });
   const send = async (hash: Promise<Hex>): Promise<void> => {
@@ -100,18 +107,49 @@ async function configureWithdrawalSubsidyManager(
   };
 
   await send(
-    manager.write.setPricing([
+    withdrawalSubsidy.write.setFlowPricing([
+      FLOW_WITHDRAWAL,
       {
-        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
-        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
-        subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
+        startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
+        maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
       },
     ]),
   );
-  logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${budget}`);
-  await send(token.write.mint([managerAddress.toString(), budget]));
+  for (const flow of REFUND_FLOWS) {
+    await send(
+      withdrawalSubsidy.write.setFlowPricing([
+        flow,
+        {
+          startPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
+          maxSubsidy: pricing.maxSubsidyPerRefund ?? 0n,
+        },
+      ]),
+    );
+  }
+  logger?.info(`Funding withdrawal subsidy ${withdrawalSubsidyAddress} with ${budget}`);
+  await send(token.write.mint([withdrawalSubsidyAddress.toString(), budget]));
+}
+
+async function configureProverSubsidy(
+  l1Client: ExtendedViemWalletClient,
+  proverSubsidyAddress: EthAddress,
+  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
+  pricing: SubsidyPricing,
+  budget: bigint,
+  logger?: Logger,
+): Promise<void> {
+  const proverSubsidy = getContract({
+    address: proverSubsidyAddress.toString() as Hex,
+    abi: ProverSubsidyAbi,
+    client: l1Client,
+  });
+  const send = async (hash: Promise<Hex>): Promise<void> => {
+    await l1Client.waitForTransactionReceipt({ hash: await hash });
+  };
+
+  await send(proverSubsidy.write.setSubsidy([pricing.subsidyPerProverClaim ?? 0n]));
+  logger?.info(`Funding prover subsidy ${proverSubsidyAddress} with ${budget}`);
+  await send(token.write.mint([proverSubsidyAddress.toString(), budget]));
 }
 
 export interface DeployedPortalL1Contracts {
@@ -123,7 +161,9 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
   depositSubsidyManagerAddress: EthAddress;
-  withdrawalSubsidyManagerAddress: EthAddress;
+  withdrawalSubsidyAddress: EthAddress;
+  proverSubsidyAddress: EthAddress;
+  plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -287,22 +327,26 @@ export class PortalFactory {
       this.rollupSetup.priceFeed,
       this.rollupSetup.sipaFactory,
     );
-    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
+    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client, portal.address);
+    const withdrawalSubsidyAddress = await deployWithdrawalSubsidy(
       l1Client,
       owner,
       portal.address,
+      plainWithdrawalExecutorAddress,
       this.rollupSetup.priceFeed,
     );
+    const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
-      await configureWithdrawalSubsidyManager(
+      await configureWithdrawalSubsidy(
         l1Client,
-        withdrawalSubsidyManagerAddress,
+        withdrawalSubsidyAddress,
         token,
         subsidyPricing,
         subsidyBudget,
         logger,
       );
+      await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
     }
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
@@ -350,7 +394,9 @@ export class PortalFactory {
       unprocessedDepositRefundVerifierAddress,
       portal,
       depositSubsidyManagerAddress,
-      withdrawalSubsidyManagerAddress,
+      withdrawalSubsidyAddress,
+      proverSubsidyAddress,
+      plainWithdrawalExecutorAddress,
       token,
       fpcFunderAddress,
     };

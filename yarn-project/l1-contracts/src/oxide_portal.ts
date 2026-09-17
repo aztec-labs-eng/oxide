@@ -37,12 +37,14 @@ export function encodeWithdrawalBroadcast(): Hex {
     args: [
       {
         content: {
-          recipient: EthAddress.ZERO.toString(),
+          executor: EthAddress.ZERO.toString(),
+          userPayloadHash: `0x${'00'.repeat(32)}`,
           amount: 0n,
-          processorTip: 0n,
           proverTip: 0n,
           randomness: 0n,
         },
+        userPayload: '0x',
+        relayerPayload: '0x',
         epochNumber: 0n,
         numCheckpointsInEpoch: 0n,
         leafIndex: 0n,
@@ -102,9 +104,9 @@ export interface ProverClaim {
 
 export interface ProverClaimArgs {
   content: {
-    recipient: EthAddress;
+    executor: EthAddress;
+    userPayloadHash: Fr;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: bigint;
   };
@@ -122,6 +124,21 @@ export interface FirstProverRecordedEvent {
 }
 
 /** TS Wrapper around OxidePortal.sol */
+/** Executor the portal hands a verified refund to, plus the payloads it runs. */
+export interface ExecutorCall {
+  executor: EthAddress;
+  userPayload: Buffer;
+  relayerPayload: Buffer;
+}
+
+export function encodeExecutorCall(executorCall: ExecutorCall) {
+  return {
+    executor: executorCall.executor.toString() as Hex,
+    userPayload: `0x${executorCall.userPayload.toString('hex')}` as Hex,
+    relayerPayload: `0x${executorCall.relayerPayload.toString('hex')}` as Hex,
+  };
+}
+
 export class OxidePortalContract {
   public readonly address: EthAddress;
   private readonly portal: GetContractReturnType<typeof OxidePortalAbi, ViemClient>;
@@ -527,11 +544,13 @@ export class OxidePortalContract {
   }
 
   async withdraw(
-    recipient: EthAddress,
+    executor: EthAddress,
+    userPayloadHash: Fr,
     amount: bigint,
-    processorTip: bigint,
     proverTip: bigint,
     randomness: Fr,
+    userPayload: Buffer,
+    relayerPayload: Buffer,
     epochNumber: EpochNumber,
     numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
@@ -546,12 +565,14 @@ export class OxidePortalContract {
         cw.withdraw([
           {
             content: {
-              recipient: recipient.toString(),
+              executor: executor.toString(),
+              userPayloadHash: userPayloadHash.toString(),
               amount,
-              processorTip,
               proverTip,
               randomness: randomness.toBigInt(),
             },
+            userPayload: `0x${userPayload.toString('hex')}`,
+            relayerPayload: `0x${relayerPayload.toString('hex')}`,
             epochNumber: BigInt(epochNumber),
             numCheckpointsInEpoch,
             leafIndex,
@@ -566,9 +587,8 @@ export class OxidePortalContract {
   }
 
   async refundFrozenNotes(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     nullifiers: Fr[],
     proof: Buffer,
     teeSignature: Signature,
@@ -578,9 +598,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundFrozenNotes([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             nullifiers: nullifiers.map(n => n.toString()),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -591,9 +610,8 @@ export class OxidePortalContract {
   }
 
   async refundFrozenDeposit(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     siloedNullifier: Fr,
     proof: Buffer,
     teeSignature: Signature,
@@ -603,9 +621,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundFrozenDeposit([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -616,9 +633,8 @@ export class OxidePortalContract {
   }
 
   async refundUnprocessedDeposit(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
@@ -631,9 +647,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundUnprocessedDeposit([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
@@ -647,12 +662,12 @@ export class OxidePortalContract {
   }
 
   async claimProverTips(
-    subsidyManager: EthAddress,
+    proverSubsidy: EthAddress,
     claims: ProverClaim[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw => cw.claimProverTips([subsidyManager.toString(), claims.map(toProverTipClaim)]),
+      cw => cw.claimProverTips([proverSubsidy.toString(), claims.map(toProverTipClaim)]),
       options,
     );
   }
@@ -759,9 +774,9 @@ export class OxidePortalContract {
 function toProverClaimArgs(c: ProverClaimArgs) {
   return {
     content: {
-      recipient: c.content.recipient.toString(),
+      executor: c.content.executor.toString(),
+      userPayloadHash: c.content.userPayloadHash.toString(),
       amount: c.content.amount,
-      processorTip: c.content.processorTip,
       proverTip: c.content.proverTip,
       randomness: c.content.randomness,
     },

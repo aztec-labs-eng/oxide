@@ -4,6 +4,14 @@ pragma solidity >=0.8.27;
 library Errors {
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
+  error PlainWithdrawalExecutor__UnauthorizedCaller();
+  error PlainWithdrawalExecutor__InvalidPortal();
+  error PlainWithdrawalExecutor__InvalidUserPayload();
+  error PlainWithdrawalExecutor__InvalidRelayerPayload();
+  error PlainWithdrawalExecutor__ZeroRecipient();
+  error PlainWithdrawalExecutor__ZeroTipRecipient();
+  error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
+
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();
@@ -100,10 +108,12 @@ library Errors {
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
 
-  error WithdrawalSubsidyManager__UnauthorizedPortal();
-  error WithdrawalSubsidyManager__WrongPortal();
-  error WithdrawalSubsidyManager__WrongToken();
-  error WithdrawalSubsidyManager__FeedWithoutCode();
+  error WithdrawalSubsidy__UnauthorizedExecutor();
+  error WithdrawalSubsidy__ZeroTipRecipient();
+  error WithdrawalSubsidy__FeedWithoutCode();
+  error WithdrawalSubsidy__ZeroExecutor();
+
+  error ProverSubsidy__UnauthorizedPortal();
 
   error FPCFunder__ZeroBeneficiary();
   error FPCFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);

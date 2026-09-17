@@ -26,7 +26,7 @@ export async function startProverClaimCollector(
     throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
-  const subsidyManager = publicConfig.withdrawalSubsidyManager;
+  const proverSubsidy = publicConfig.proverSubsidy;
 
   const proverId = l1TxUtils.getSenderAddress();
 
@@ -36,7 +36,7 @@ export async function startProverClaimCollector(
   const collector = await OxideProverClaimRewardCollector.create({
     proverId,
     portalAddress: publicConfig.portal,
-    subsidyManagerAddress: subsidyManager,
+    proverSubsidyAddress: proverSubsidy,
     // Share the relayer's queued utils so claim sends take their turn on the one nonce with every other mode.
     l1TxUtils,
     l1SubmissionBatcher,

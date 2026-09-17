@@ -26,6 +26,7 @@ export interface L1Stats {
   fpcFunderBounty: bigint;
   frozenPortalCount: number;
   portalCount: number;
+  proverSubsidyBalance: bigint;
   tokenSymbol: string;
   withdrawalSubsidyBalance: bigint;
 }
@@ -49,6 +50,7 @@ export async function readL1Stats(client: PublicClient, manifest: DeploymentMani
     fpcFunderBounty: excludeTokenDust(snapshot.fpc.bounty, decimals),
     frozenPortalCount: snapshot.frozenPortalCount,
     portalCount: portals.length,
+    proverSubsidyBalance: excludeTokenDust(snapshot.reserves.prover, decimals),
     tokenSymbol: symbol,
     withdrawalSubsidyBalance: excludeTokenDust(snapshot.reserves.withdrawal, decimals),
   };
@@ -127,12 +129,13 @@ async function readSubsidyReserves(args: {
   token: Address;
   manifest: DeploymentManifest;
   blockNumber: bigint;
-}): Promise<{ deposit: bigint; withdrawal: bigint }> {
-  const [deposit, withdrawal] = await Promise.all([
+}): Promise<{ deposit: bigint; withdrawal: bigint; prover: bigint }> {
+  const [deposit, withdrawal, prover] = await Promise.all([
     readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidyManager') }),
-    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidyManager') }),
+    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
+    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
   ]);
-  return { deposit, withdrawal };
+  return { deposit, withdrawal, prover };
 }
 
 async function readTokenBalanceSum(args: {

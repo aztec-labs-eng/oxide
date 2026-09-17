@@ -23,7 +23,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
   portalAddress: EthAddress;
-  subsidyManagerAddress: EthAddress;
+  proverSubsidyAddress: EthAddress;
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
   l1Client: ViemClient;
@@ -58,7 +58,7 @@ export class ProfitablePartialEpochProofStarter {
     const portals = [
       await createPortalConfig({
         portal: new OxidePortalContract(config.l1Client, config.portalAddress),
-        subsidyManager: config.subsidyManagerAddress,
+        proverSubsidy: config.proverSubsidyAddress,
       }),
     ];
 

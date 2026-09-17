@@ -2,21 +2,23 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
+import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 interface IOxidePortal {
   struct WithdrawContent {
-    address recipient;
+    address executor;
+    bytes32 userPayloadHash;
     uint256 amount;
-    uint256 processorTip;
     uint256 proverTip;
     uint256 randomness;
   }
 
   struct WithdrawArgs {
     WithdrawContent content;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 epochNumber;
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
@@ -27,27 +29,30 @@ interface IOxidePortal {
   }
 
   struct RefundFrozenNotesArgs {
-    address recipient;
+    address executor;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 amount;
-    uint256 processorTip;
     bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }
 
   struct RefundFrozenDepositArgs {
-    address recipient;
+    address executor;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 amount;
-    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes proof;
     bytes teeSignature;
   }
 
   struct RefundUnprocessedDepositArgs {
-    address recipient;
+    address executor;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 amount;
-    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes32 messageHash;
     uint256 messageLeafIndex;
@@ -115,7 +120,7 @@ interface IOxidePortal {
 
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 
-  function claimProverTips(IProverSubsidyManager _subsidyManager, ProverTipClaim[] calldata _claims)
+  function claimProverTips(IProverSubsidy _proverSubsidy, ProverTipClaim[] calldata _claims)
     external
     returns (uint256 totalSubsidy);
 

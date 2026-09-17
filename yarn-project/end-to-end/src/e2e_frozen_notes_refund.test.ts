@@ -20,6 +20,7 @@ import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -35,7 +36,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
-import type { Portal } from './test_utils/portal.js';
+import { type Portal, plainExecutorCall } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -126,8 +127,8 @@ describe('e2e_frozen_notes_refund', () => {
       signer: opts.signer ?? portal.signer,
       l2Token: portal.contract.address,
       archive,
-      l1Recipient,
-      processorTip: 0n,
+      executor: portal.plainWithdrawalExecutorAddress,
+      userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, l1Recipient).userPayload),
       notes,
       resolveSpendMetadata,
       owner: opts.ownerAccount ?? rollupSetup.passkeyAccount(owner),
@@ -146,9 +147,8 @@ describe('e2e_frozen_notes_refund', () => {
     proof: Buffer,
   ): Promise<void> {
     const { receipt } = await portal.portal.refundFrozenNotes(
-      l1Recipient,
+      plainExecutorCall(portal, l1Recipient),
       amount,
-      0n,
       finalization.nullifiers,
       proof,
       finalization.signature,

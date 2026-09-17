@@ -21,7 +21,7 @@ export async function startEarlyProofStarter(
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
   }
 
-  const subsidyManager = publicConfig.withdrawalSubsidyManager;
+  const proverSubsidy = publicConfig.proverSubsidy;
 
   const starter = await ProfitablePartialEpochProofStarter.create({
     nodeUrl: config.aztecNodeUrl,
@@ -29,7 +29,7 @@ export async function startEarlyProofStarter(
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
     portalAddress: publicConfig.portal,
-    subsidyManagerAddress: subsidyManager,
+    proverSubsidyAddress: proverSubsidy,
     rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,

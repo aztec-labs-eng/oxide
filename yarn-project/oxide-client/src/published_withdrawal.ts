@@ -16,11 +16,13 @@ import { PermanentError } from './errors.js';
 const TAG_INDEX = 0;
 
 export interface PublishedWithdrawal {
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
+  recipient: EthAddress;
+  relayerTip: bigint;
   signature: K1NoteSignature;
 }
 
@@ -43,11 +45,13 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
       // Skip the siloed tag to read the rest of the log.
       reader.skip(TAG_INDEX + 1);
       return {
-        l1Recipient: reader.readObject(EthAddress),
+        executor: reader.readObject(EthAddress),
+        userPayloadHash: reader.readField(),
         amount: reader.readField().toBigInt(),
-        processorTip: reader.readField().toBigInt(),
         proverTip: reader.readField().toBigInt(),
         randomness: reader.readField(),
+        recipient: reader.readObject(EthAddress),
+        relayerTip: reader.readField().toBigInt(),
         signature: {
           sLo: reader.readField(),
           sHi: reader.readField(),
@@ -65,7 +69,7 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
 /**
  * Reads the per-withdrawal data emitted by `publish_withdrawal` on L2 (plus the anchor block hash from
  * the TEE metadata DA log). With this, an L1 finalizer needs only the burn tx hash to recover the
- * `(l1Recipient, amount, processorTip, proverTip, randomness, signature)` it needs for
+ * `(executor, userPayloadHash, amount, proverTip, randomness, signature)` it needs for
  * `OxidePortal.withdraw`. The result is indexed in contract-walk order; callers pick the withdrawal
  * they want to finalize.
  */

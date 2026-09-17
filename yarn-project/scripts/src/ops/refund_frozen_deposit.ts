@@ -7,6 +7,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { readFileSync } from 'node:fs';
 
+import { parseExecutorCall } from './executor_call.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**
@@ -54,7 +55,7 @@ async function main() {
   const { txHash } = await l1Ops.refundFrozenDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
-      l1Recipient,
+      executorCall: parseExecutorCall(process.argv, l1Recipient),
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,

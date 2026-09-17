@@ -40,7 +40,9 @@
           "frozenDepositRefundVkSha256",
           "unprocessedDepositRefundVkSha256",
           "depositSubsidyManager",
-          "withdrawalSubsidyManager",
+          "withdrawalSubsidy",
+          "proverSubsidy",
+          "plainWithdrawalExecutor",
           "operationExecutor",
           "fpcFunder",
           "fpcBeneficiary",
@@ -159,8 +161,18 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
-          "withdrawalSubsidyManager": {
-            "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's portal — the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
+          "withdrawalSubsidy": {
+            "description": "WithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "proverSubsidy": {
+            "description": "ProverSubsidy paired with this version's portal — the fixed-profit budget consulted while processing early prover tip claims. It pays from its own reserve, separate from the withdrawal subsidy.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "plainWithdrawalExecutor": {
+            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

@@ -1,4 +1,5 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
@@ -24,7 +25,7 @@ const SENDER = EthAddress.random();
 // Structurally valid claim: it goes through toProverTipClaim on the way to the quote.
 const proverClaim = () => ({
   claimArgs: {
-    content: { recipient: EthAddress.random(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    content: { executor: EthAddress.random(), userPayloadHash: Fr.random(), amount: 1n, proverTip: 1n, randomness: 0n },
     checkpointNumber: CheckpointNumber(10),
     withdrawalId: '0x'.padEnd(66, '0'),
     teeSignature: '0x',
@@ -85,7 +86,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
       }),
     } as any;
     const portal = {
-      context: { l1Portal: L1_PORTAL, subsidyManager: EthAddress.random() },
+      context: { l1Portal: L1_PORTAL, proverSubsidy: EthAddress.random() },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
     } as any;
     return new ProfitableClaimBatchSubmitter({

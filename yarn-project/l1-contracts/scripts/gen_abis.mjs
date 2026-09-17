@@ -22,6 +22,10 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
+  PlainWithdrawalExecutor: {
+    root: FOUNDRY_OUT,
+    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
@@ -30,10 +34,8 @@ const TARGETS = {
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
   DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
-  WithdrawalSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'WithdrawalSubsidyManager.sol/WithdrawalSubsidyManager.json',
-  },
+  WithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'WithdrawalSubsidy.sol/WithdrawalSubsidy.json' },
+  ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a

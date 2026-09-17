@@ -74,12 +74,12 @@ const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.
 
 const withdrawal = (
   amount: bigint,
-  l1Recipient: EthAddress = EthAddress.fromField(new Fr(1)),
+  executor: EthAddress = EthAddress.fromField(new Fr(1)),
   randomness = Fr.ZERO,
 ): OutboxWithdrawal => ({
-  l1Recipient,
+  executor,
+  userPayloadHash: Fr.ZERO,
   amount,
-  processorTip: 0n,
   proverTip: 0n,
   randomness,
 });
@@ -206,9 +206,9 @@ describe('LocalTeeSigner token operations', () => {
       l2Sender: portalContext.l2Portal,
       l1Recipient: portalContext.l1Portal,
       content: getWithdrawContentHash(
-        outgoing.l1Recipient,
+        outgoing.executor,
+        outgoing.userPayloadHash,
         outgoing.amount,
-        outgoing.processorTip,
         outgoing.proverTip,
         outgoing.randomness,
       ),
@@ -244,9 +244,9 @@ describe('LocalTeeSigner token operations', () => {
       l2Sender: portalContext.l2Portal,
       l1Recipient: EthAddress.fromField(new Fr(99)),
       content: getWithdrawContentHash(
-        outgoing.l1Recipient,
+        outgoing.executor,
+        outgoing.userPayloadHash,
         outgoing.amount,
-        outgoing.processorTip,
         outgoing.proverTip,
         outgoing.randomness,
       ),
@@ -304,13 +304,13 @@ describe('LocalTeeSigner token operations', () => {
   it('refuses to sign a withdrawal to the zero address', async () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
-    ).rejects.toThrow(/l1Recipient is the zero address/);
+    ).rejects.toThrow(/executor is the zero address/);
   });
 
-  it('refuses to sign a withdrawal whose tips exceed the amount', async () => {
+  it('refuses to sign a withdrawal whose prover tip exceeds the amount', async () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [{ ...withdrawal(0n), proverTip: 1n }] })),
-    ).rejects.toThrow(/tips exceed amount/);
+    ).rejects.toThrow(/prover tip exceeds amount/);
   });
 });
 
@@ -385,76 +385,51 @@ describe('LocalTeeSigner creation-effect checks', () => {
   });
 });
 
-describe('LocalTeeSigner refund recipients', () => {
+describe('LocalTeeSigner refund executors', () => {
   const signer = LocalTeeSigner.random(portalContext);
 
-  // The zero-recipient guard is the first statement in each refund signer, so a minimal input with only
-  // `l1Recipient` set exercises it without building a full refund witness.
-  it('refuses to finalize a frozen-notes refund to the zero address', async () => {
+  // The zero-executor guard is the first statement in each refund signer, so a minimal input with only
+  // `executor` set exercises it without building a full refund witness.
+  it('refuses to finalize a frozen-notes refund to the zero executor', async () => {
     await expect(
       signer.signFrozenNotesRefundFinalization({
-        l1Recipient: EthAddress.ZERO,
+        executor: EthAddress.ZERO,
       } as unknown as FrozenNotesRefundFinalizationInput),
-    ).rejects.toThrow(/Refund l1Recipient is the zero address/);
+    ).rejects.toThrow(/Refund executor is the zero address/);
   });
 
-  it('refuses to finalize a frozen-deposit refund to the zero address', async () => {
+  it('refuses to finalize a frozen-deposit refund to the zero executor', async () => {
     await expect(
       signer.signFrozenDepositRefundFinalization({
-        l1Recipient: EthAddress.ZERO,
+        executor: EthAddress.ZERO,
       } as unknown as FrozenDepositRefundFinalizationInput),
-    ).rejects.toThrow(/Refund l1Recipient is the zero address/);
+    ).rejects.toThrow(/Refund executor is the zero address/);
   });
 
-  it('refuses to finalize an unprocessed-deposit refund to the zero address', async () => {
+  it('refuses to finalize an unprocessed-deposit refund to the zero executor', async () => {
     await expect(
       signer.signUnprocessedDepositRefundFinalization({
-        l1Recipient: EthAddress.ZERO,
+        executor: EthAddress.ZERO,
       } as unknown as UnprocessedDepositRefundFinalizationInput),
-    ).rejects.toThrow(/Refund l1Recipient is the zero address/);
+    ).rejects.toThrow(/Refund executor is the zero address/);
   });
-});
 
-describe('LocalTeeSigner refund tips', () => {
-  const signer = LocalTeeSigner.random(portalContext);
-  const l1Recipient = EthAddress.fromField(new Fr(1));
-
-  it('refuses to finalize a frozen-notes refund whose tip exceeds the amount', async () => {
+  it('refuses to finalize a frozen-notes refund that spends no note', async () => {
     const frozen = await frozenTipFixture();
     await expect(
       signer.signFrozenNotesRefundFinalization({
         ...frozen,
-        l1Recipient,
+        executor: EthAddress.fromField(new Fr(1)),
+        userPayloadHash: Fr.ZERO,
         notes: [],
-        processorTip: 1n,
       } as unknown as FrozenNotesRefundFinalizationInput),
-    ).rejects.toThrow(/processorTip exceeds amount/);
-  });
-
-  it('refuses to finalize a frozen-deposit refund whose tip exceeds the amount', async () => {
-    await expect(
-      signer.signFrozenDepositRefundFinalization({
-        l1Recipient,
-        amount: 0n,
-        processorTip: 1n,
-      } as unknown as FrozenDepositRefundFinalizationInput),
-    ).rejects.toThrow(/processorTip exceeds amount/);
-  });
-
-  it('refuses to finalize an unprocessed-deposit refund whose tip exceeds the amount', async () => {
-    await expect(
-      signer.signUnprocessedDepositRefundFinalization({
-        l1Recipient,
-        amount: 0n,
-        processorTip: 1n,
-      } as unknown as UnprocessedDepositRefundFinalizationInput),
-    ).rejects.toThrow(/processorTip exceeds amount/);
+    ).rejects.toThrow(/must spend at least one note/);
   });
 });
 
 describe('LocalTeeSigner frozen-notes refund', () => {
   const signer = LocalTeeSigner.random(portalContext);
-  const l1Recipient = EthAddress.fromField(new Fr(0xbeef));
+  const executor = EthAddress.fromField(new Fr(0xbeef));
 
   it('rejects a note set that mixes owners', async () => {
     const owner = await makePasskeyAccount();
@@ -473,8 +448,8 @@ describe('LocalTeeSigner frozen-notes refund', () => {
         frozenTip,
         frozenTipMembershipWitness,
         notes,
-        l1Recipient,
-        processorTip: 0n,
+        executor,
+        userPayloadHash: Fr.ZERO,
         lowNullifierMembershipWitnesses: [],
         owner: owner.address,
         ownerPublicKeys: owner.publicKeys,
@@ -487,9 +462,9 @@ describe('LocalTeeSigner frozen-notes refund', () => {
 
 describe('LocalTeeSigner unprocessed-deposit refund', () => {
   const signer = LocalTeeSigner.random(portalContext);
-  const l1Recipient = EthAddress.fromField(new Fr(0xbeef));
+  const executor = EthAddress.fromField(new Fr(0xbeef));
   const amount = 10n;
-  const processorTip = 1n;
+  const userPayloadHash = new Fr(1);
   const sharedSecretSalt = new Fr(42);
   // The frozen tip has absorbed no message, so any leaf index is unprocessed.
   const messageLeafIndex = new Fr(5);
@@ -505,14 +480,14 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
       amount,
       messageLeafIndex,
     });
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, executor, userPayloadHash);
     const input: UnprocessedDepositRefundFinalizationInput = {
       frozenArchiveRoot,
       frozenTip,
       frozenTipMembershipWitness,
       amount,
-      processorTip,
-      l1Recipient,
+      executor,
+      userPayloadHash,
       sharedSecretSalt,
       l2Recipient: account.address,
       l2RecipientPublicKeys: account.publicKeys,
@@ -550,12 +525,12 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     ).rejects.toThrow(/authorization does not verify/);
   });
 
-  it('rejects an assertion over a different tip', async () => {
+  it('rejects an assertion over a different user payload', async () => {
     const account = await makePasskeyAccount();
     const { input } = await refundInput(account);
 
     await expect(
-      signer.signUnprocessedDepositRefundFinalization({ ...input, processorTip: processorTip + 1n }),
+      signer.signUnprocessedDepositRefundFinalization({ ...input, userPayloadHash: new Fr(2) }),
     ).rejects.toThrow(/authorization does not verify/);
   });
 
@@ -563,7 +538,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const other = await makePasskeyAccount();
     const { input, messageHash } = await refundInput(account);
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, executor, userPayloadHash);
     const auth = input.auth as Extract<RefundAuthorization, { kind: 'passkey' }>;
 
     await expect(
@@ -601,7 +576,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
   it('rejects a fallback-key authorization by a passkey-bound owner', async () => {
     const account = await makePasskeyAccount();
     const { input, messageHash } = await refundInput(account);
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, executor, userPayloadHash);
 
     // The signature is the account's own, but its address commits to a passkey, so it does not derive from the zero
     // immutables hash the fallback-key mode uses.
