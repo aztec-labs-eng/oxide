@@ -13,9 +13,15 @@ export async function applyResources(
   const current = () => savePlan({ ...identity, phase: plan.phase, targets: plan.targets, nodes: observed });
   assertPlanFresh(plan, current());
   const byId = new Map(observed.map(node => [node.resource.id, node]));
-  const update = async (id: string): Promise<PlannedNode> => {
+  // Observations can be shared by completed resources until an apply changes the deployment.
+  // Every write still gets a fresh observation of its full dependency closure and its own guard.
+  const observedSinceWrite = new Set(byId.keys());
+  const update = async (id: string, force = false): Promise<PlannedNode> => {
     const node = byId.get(id)!;
-    node.baseline = await resources.byId.get(id)!.observe();
+    if (force || !observedSinceWrite.has(id)) {
+      node.baseline = await resources.byId.get(id)!.observe();
+      observedSinceWrite.add(id);
+    }
     return node;
   };
   for (const id of plan.selected) {
@@ -31,13 +37,23 @@ export async function applyResources(
       dependencies.add(dependency);
     };
     resource.declaration.dependencies.forEach(visit);
-    for (const dependency of dependencies) {
-      const node = await update(dependency);
-      if (!node.baseline.complete || node.baseline.blocked) {
-        throw new Error(`${id} requires completed dependency ${dependency}.`);
+    const checkDependencies = async (force = false) => {
+      for (const dependency of dependencies) {
+        const node = await update(dependency, force);
+        if (!node.baseline.complete || node.baseline.blocked) {
+          throw new Error(`${id} requires completed dependency ${dependency}.`);
+        }
       }
+    };
+    let node = await update(id);
+    if (node.baseline.complete) {
+      await checkDependencies();
+      assertPlanFresh(plan, current());
+      log(`keep ${id}`);
+      continue;
     }
-    const node = await update(id);
+    await checkDependencies(true);
+    node = await update(id, true);
     assertPlanFresh(plan, current());
     if (node.baseline.complete) {
       log(`keep ${id}`);
@@ -48,6 +64,7 @@ export async function applyResources(
     }
     checkInputs();
     log(`${resource.declaration.operation} ${id}`);
+    observedSinceWrite.clear();
     await resource.apply();
     const after = await update(id);
     if (!after.baseline.complete || after.baseline.blocked) {

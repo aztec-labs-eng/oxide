@@ -180,3 +180,139 @@ test.each(['guard', 'constructor'] as const)(
     expect(writes).toBe(0);
   },
 );
+
+test.each([20, 40])('a depth-%i completed graph takes linear observations before one guarded write', async depth => {
+  const graph = new Resources();
+  const observations = new Map<string, number>();
+  for (let index = 0; index < depth; index++) {
+    const id = `ready-${index}`;
+    graph.add({
+      declaration: {
+        id,
+        kind: 'external',
+        operation: 'read',
+        dependencies: index ? [`ready-${index - 1}`, ...(index > 1 ? [`ready-${index - 2}`] : [])] : [],
+        inputs: {},
+      },
+      observe: () => {
+        observations.set(id, (observations.get(id) ?? 0) + 1);
+        return { state: 'checked', complete: true, delta: {} };
+      },
+    });
+  }
+  let written = false;
+  graph.add({
+    declaration: {
+      id: 'write',
+      kind: 'l1-binding',
+      operation: 'converge',
+      dependencies: [`ready-${depth - 1}`],
+      inputs: {},
+    },
+    observe: () => {
+      observations.set('write', (observations.get('write') ?? 0) + 1);
+      return { state: written, complete: written, delta: {} };
+    },
+    apply: () => {
+      written = true;
+    },
+  });
+  const saved = savePlan({ ...identity, targets: ['write'], nodes: await graph.observe() });
+  observations.clear();
+  await applyResources(saved, graph, identity, () => {});
+  expect(written).toBe(true);
+  expect([...observations.values()].reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(2 * (depth + 1) + 1);
+  for (let index = 0; index < depth; index++) {
+    expect(observations.get(`ready-${index}`)).toBe(2);
+  }
+
+  const complete = savePlan({ ...identity, targets: ['write'], nodes: await graph.observe() });
+  observations.clear();
+  await applyResources(complete, graph, identity, () => {});
+  expect([...observations.values()].every(count => count === 1)).toBe(true);
+});
+
+test('the first write refreshes a dependency that changed after the initial observation', async () => {
+  const graph = new Resources();
+  let state = 'checked';
+  let drift = false;
+  let writes = 0;
+  graph.add({
+    declaration: { id: 'external', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
+    observe: () => ({ state, complete: true, delta: {} }),
+  });
+  graph.add({
+    declaration: { id: 'write', kind: 'l1-binding', operation: 'converge', dependencies: ['external'], inputs: {} },
+    observe: () => {
+      if (drift) {
+        state = 'changed';
+      }
+      return { state: false, complete: false, delta: {} };
+    },
+    apply: () => {
+      writes++;
+    },
+  });
+  const saved = savePlan({ ...identity, targets: ['write'], nodes: await graph.observe() });
+  drift = true;
+  await expect(applyResources(saved, graph, identity, () => {})).rejects.toThrow('external changed outside');
+  expect(writes).toBe(0);
+});
+
+test('a write invalidates observations even for a later already-complete target', async () => {
+  const graph = new Resources();
+  let state = 'checked';
+  let written = false;
+  graph.add({
+    declaration: { id: 'a-external', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
+    observe: () => ({ state, complete: true, delta: {} }),
+  });
+  graph.add({
+    declaration: { id: 'b-write', kind: 'l1-binding', operation: 'converge', dependencies: [], inputs: {} },
+    observe: () => ({ state: written, complete: written, delta: {} }),
+    apply: () => {
+      written = true;
+      state = 'changed';
+    },
+  });
+  graph.add({
+    declaration: {
+      id: 'c-complete',
+      kind: 'l1-binding',
+      operation: 'converge',
+      dependencies: ['a-external'],
+      inputs: {},
+    },
+    observe: () => ({ state: 'done', complete: true, delta: {} }),
+  });
+  const saved = savePlan({ ...identity, targets: [], nodes: await graph.observe() });
+  await expect(applyResources(saved, graph, identity, () => {})).rejects.toThrow('a-external changed outside');
+  expect(written).toBe(true);
+});
+
+test('the write guard is refreshed after the dependency checks', async () => {
+  const graph = new Resources();
+  let reads = 0;
+  let guard = 'checked';
+  let writes = 0;
+  graph.add({
+    declaration: { id: 'external', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
+    observe: () => {
+      reads++;
+      if (reads === 3) {
+        guard = 'changed';
+      }
+      return { state: 'same', complete: true, delta: {} };
+    },
+  });
+  graph.add({
+    declaration: { id: 'write', kind: 'l1-binding', operation: 'converge', dependencies: ['external'], inputs: {} },
+    observe: () => ({ state: 'pending', complete: false, applyGuard: guard, delta: {} }),
+    apply: () => {
+      writes++;
+    },
+  });
+  const saved = savePlan({ ...identity, targets: ['write'], nodes: await graph.observe() });
+  await expect(applyResources(saved, graph, identity, () => {})).rejects.toThrow('write changed outside');
+  expect(writes).toBe(0);
+});
