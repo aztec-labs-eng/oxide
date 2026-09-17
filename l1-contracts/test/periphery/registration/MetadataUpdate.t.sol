@@ -11,6 +11,9 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 contract MetadataUpdateCaller is SIPABase {
   constructor(IDepositPool pool) SIPABase(pool, 1) {}
@@ -114,6 +117,43 @@ contract MetadataUpdateTest is RegistrationTestBase {
     _apply(_intent());
     assertEq(destination.getUserRecord(defaultOwner).l2Address, L2_ADDRESS);
     assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(_intent().metadata));
+  }
+
+  function test_updateNotifiesRequestedRecipientAndRollupVersion() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.namePortalRecipient = bytes32(uint256(123));
+    _apply(intent);
+
+    assertEq(inbox.callCount(), 1);
+    (bytes32 actor, uint256 version, bytes32 content, bytes32 secretHash) = inbox.calls(0);
+    assertEq(actor, intent.namePortalRecipient);
+    assertEq(version, intent.rollupVersion);
+    assertEq(
+      content,
+      Hash.sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", defaultOwner, NAME_HASH))
+    );
+    assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
+  }
+
+  function test_withoutNotification() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.namePortal = address(0);
+    intent.namePortalRecipient = bytes32(0);
+    vm.expectCall(address(namePortal), abi.encodeWithSelector(INamePortal.notify.selector), uint64(0));
+    _apply(intent);
+
+    assertEq(inbox.callCount(), 0);
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
+  }
+
+  function test_notificationFailureRollsBackMetadata() public {
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(_intent());
+    vm.mockCallRevert(address(namePortal), abi.encodeWithSelector(INamePortal.notify.selector), hex"1234");
+    vm.expectRevert(bytes(hex"1234"));
+    caller.applyUpdate(registrationController, data, signature);
+    assertFalse(destination.hasUserRecord(defaultOwner));
+    assertEq(inbox.callCount(), 0);
   }
 
   function test_updateExistingRecord() public {

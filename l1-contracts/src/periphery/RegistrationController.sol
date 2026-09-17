@@ -116,6 +116,9 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
       Errors.MetadataUpdate__InvalidConsent()
     );
     _writeMetadata(intent);
+    if (intent.namePortalRecipient != bytes32(0)) {
+      NAME_PORTAL.notify(intent.owner, intent.namePortalRecipient, intent.rollupVersion);
+    }
   }
 
   function _writeMetadata(MetadataUpdateIntent memory intent) internal virtual {
