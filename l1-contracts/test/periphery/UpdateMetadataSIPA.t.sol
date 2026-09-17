@@ -122,15 +122,6 @@ contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
     assertEq(nameRegistry.nameOf(defaultOwner), NAME_HASH);
   }
 
-  function test_withoutNotification() public {
-    MetadataUpdateIntent memory intent = _intent();
-    intent.namePortal = address(0);
-    intent.namePortalRecipient = bytes32(0);
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, 10 ether);
-    sipa.sweep(address(underlying), relayer, data, proofs);
-    assertTrue(destination.hasUserRecord(defaultOwner));
-  }
-
   function test_notificationFailureRollsBackRecordAndSweep() public {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(), 10 ether);
     vm.mockCallRevert(address(namePortal), abi.encodeWithSelector(INamePortal.notify.selector), hex"1234");

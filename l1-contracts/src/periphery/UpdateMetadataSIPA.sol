@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IAccountMetadataController, MetadataUpdateIntent} from "./interfaces/IAccountMetadataController.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
@@ -30,9 +29,6 @@ contract UpdateMetadataSIPA is SIPABase {
     require(intent.rollupVersion == DEPOSIT_POOL.rollupVersion(), Errors.SIPA__RollupVersionMismatch());
     INameRegistry registry = INameRegistry(IPoolRegistry(address(DEPOSIT_POOL)).NAME_REGISTRY());
     IAccountMetadataController(registry.registrationController()).updateUser(intentData, abi.decode(proofs, (bytes)));
-    if (intent.namePortalRecipient != bytes32(0)) {
-      INamePortal(intent.namePortal).notify(intent.owner, intent.namePortalRecipient, intent.rollupVersion);
-    }
     return Routing(settledToken, address(0), 0, intent.recipientCommitment);
   }
 }
