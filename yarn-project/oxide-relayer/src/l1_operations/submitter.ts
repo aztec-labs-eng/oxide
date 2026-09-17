@@ -7,7 +7,6 @@ import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata
 
 import {
   type ChainlinkPriceOracle,
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
   type L1SubmissionBatchSender,
   type L1SubmissionBatcher,
   L1SubmissionType,
@@ -32,6 +31,9 @@ import type { WithdrawalCompletion } from './withdrawal_completion.js';
  * this.
  */
 const FEE_CEILING_BUMP = 1_125n;
+
+/** Headroom over the estimate for gas that moves between the estimate and inclusion, such as an AMM swap that crosses another tick. */
+const GAS_LIMIT_BUFFER_PERCENTAGE = 10n;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -187,12 +189,12 @@ export class L1OperationSubmitter {
         maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
         stateOverride: [{ address: sender, balance: maxUint256 }],
       });
-      // The submitted minimum can have more non-zero bytes than the quoted payout.
-      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-      // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
+      gasLimit = estimatedGas + (estimatedGas * GAS_LIMIT_BUFFER_PERCENTAGE) / 100n;
+      // The floor prices the estimate at the fee ceiling the tx carries, so execution can never run at a loss.
+      // The buffer stays out of it: gas the tx does not burn is refunded and must not raise what the op must pay.
       minPayout = this.deps.allowUnprofitable
         ? 0n
-        : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+        : await this.deps.priceOracle.weiToUSD(estimatedGas * gasPrice.maxFeePerGas);
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
