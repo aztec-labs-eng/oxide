@@ -26,6 +26,11 @@
 - PXE services may hold user privacy keys.
 - One delegated call can affect one owner change note.
 - Note delivery is unconstrained. An authorized execution that is otherwise valid can omit or corrupt the delivery of any note it creates, including the owner's change note. That loss is accepted delivery behaviour. It is not an authorization expansion, an invalid note, or a value diversion; those stay defects.
+- A passkey signature proves that the key holder approved the message. It does not prove which page asked for the approval.
+  - The browser is trusted to enforce the relying-party scope of a passkey. A passkey signs only for its relying-party ID, for the subdomains of that ID, and for the related origins that the relying party publishes.
+  - The relying-party domain owner is trusted to keep that origin set small and to protect every origin in it.
+  - The circuits and the portal do not enforce the origin. This keeps them usable by any relying party.
+  - A passkey under a different relying-party ID is a different key and makes a different account.
 
 ## Recovery
 
