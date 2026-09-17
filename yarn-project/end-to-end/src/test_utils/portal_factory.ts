@@ -75,6 +75,7 @@ async function deployTestToken(
   return token;
 }
 
+/** Field defaults mirror `DeployWithdrawalSubsidyManager.s.sol`; keep the two in step. */
 export interface SubsidyPricing {
   withdrawalSubsidyStartPriceWei?: bigint;
   refundSubsidyStartPriceWei?: bigint;
@@ -126,7 +127,7 @@ async function configureWithdrawalSubsidyManager(
       FLOW_WITHDRAWAL,
       {
         startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        modeledGas: pricing.withdrawalModeledGas ?? 6_000n,
+        modeledGas: pricing.withdrawalModeledGas ?? 138_000n,
         maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
       },
     ]),
@@ -137,7 +138,7 @@ async function configureWithdrawalSubsidyManager(
         flow,
         {
           startPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-          modeledGas: pricing.refundModeledGas ?? 110_000n,
+          modeledGas: pricing.refundModeledGas ?? 2_350_000n,
           maxSubsidy: pricing.maxSubsidyPerRefund ?? 0n,
         },
       ]),

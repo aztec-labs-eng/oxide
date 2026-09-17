@@ -28,8 +28,8 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
     assertEq(p.withdrawal.maxSubsidy, 0, "an unset cap deploys withdrawals switched off");
     assertEq(p.refund.maxSubsidy, 0, "an unset refund cap deploys refunds switched off");
     assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
-    assertEq(p.withdrawal.modeledGas, 6000, "withdrawal gas model falls back to the deploy default");
-    assertEq(p.refund.modeledGas, 110_000, "refund gas model falls back to the deploy default");
+    assertEq(p.withdrawal.modeledGas, 138_000, "withdrawal gas model falls back to the deploy default");
+    assertEq(p.refund.modeledGas, 2_350_000, "refund gas model falls back to the deploy default");
     assertEq(p.plainWithdrawalExecutor, address(0), "no executor is allow-listed unless named");
 
     vm.setEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");

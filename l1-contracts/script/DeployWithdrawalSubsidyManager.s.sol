@@ -10,8 +10,8 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {IWithdrawalExecutor} from "@core/interfaces/IWithdrawalExecutor.sol";
 
 contract DeployWithdrawalSubsidyManager is Script {
-  uint256 internal constant DEFAULT_WITHDRAWAL_MODELED_GAS = 6000;
-  uint256 internal constant DEFAULT_REFUND_MODELED_GAS = 110_000;
+  uint256 internal constant DEFAULT_WITHDRAWAL_MODELED_GAS = 138_000;
+  uint256 internal constant DEFAULT_REFUND_MODELED_GAS = 2_350_000;
 
   struct BusinessParams {
     address postDeployOwner;
