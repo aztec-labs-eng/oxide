@@ -194,7 +194,7 @@ export class L1OperationSubmitter {
       // The buffer stays out of it: gas the tx does not burn is refunded and must not raise what the op must pay.
       minPayout = this.deps.allowUnprofitable
         ? 0n
-        : await this.deps.priceOracle.weiToUSD(estimatedGas * gasPrice.maxFeePerGas);
+        : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
