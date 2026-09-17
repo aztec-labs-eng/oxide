@@ -178,7 +178,7 @@ export class L1OperationSubmitter {
     try {
       // Require the quoted payout so an inner failure cannot produce a cheaper estimate.
       const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-      const gasLimit = await this.deps.l1TxUtils.client.estimateGas({
+      gasLimit = await this.deps.l1TxUtils.client.estimateGas({
         account: sender,
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, calldata, payout),
