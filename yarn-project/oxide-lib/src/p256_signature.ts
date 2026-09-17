@@ -6,15 +6,12 @@
  * the high-s form verifies in WebCrypto but cannot be proven. So the witness builder must normalise the signature
  * first.
  */
+import { toBigIntBE } from '@aztec/foundation/bigint-buffer';
 
 /** Order of the P-256 (secp256r1) curve group. */
 export const P256_CURVE_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 const HALF_P256_CURVE_ORDER = P256_CURVE_ORDER / 2n;
-
-function toBigInt(bytes: Buffer): bigint {
-  return BigInt(`0x${bytes.toString('hex')}`);
-}
 
 /**
  * Put a 64-byte `r || s` P-256 signature into the canonical low-s form, replacing `s` with `n - s` when `s > n / 2`.
@@ -25,8 +22,8 @@ export function normalizeP256Signature(signature: Buffer): Buffer | undefined {
   if (signature.length !== 64) {
     return undefined;
   }
-  const r = toBigInt(signature.subarray(0, 32));
-  const s = toBigInt(signature.subarray(32, 64));
+  const r = toBigIntBE(signature.subarray(0, 32));
+  const s = toBigIntBE(signature.subarray(32, 64));
   if (r === 0n || r >= P256_CURVE_ORDER || s === 0n || s >= P256_CURVE_ORDER) {
     return undefined;
   }
