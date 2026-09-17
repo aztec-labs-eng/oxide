@@ -52,6 +52,7 @@ async function fixture() {
     spec: {
       zkMoney: {
         target: 'canonical-staging',
+        l1RpcOverrideSha256: 'c'.repeat(64),
         accountId: '482881544723',
         url: 'https://wallet.staging.zk.money/',
         profileUrl: 'https://cdn.staging.zk.money/profiles/staging-v5.json',
@@ -106,6 +107,9 @@ test('canonical compatibility waits for dependencies and owned progress preserve
   expect(calls).toContain('compatibility');
   const observation = await f.resource.observe();
   expect(observation.state).toEqual(baseline);
+  expect(observation.delta).toEqual(
+    expect.objectContaining({ request: expect.objectContaining({ l1RpcOverrideSha256: 'c'.repeat(64) }) }),
+  );
   await f.resource.apply!();
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ revision, workflow: 'deploy-web-wallet.yml' }));
 });

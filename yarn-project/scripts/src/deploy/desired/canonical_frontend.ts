@@ -69,6 +69,7 @@ export async function addCanonicalFrontend(
   };
   const base = json({
     target: config.target,
+    ...(config.l1RpcOverrideSha256 ? { l1RpcOverrideSha256: config.l1RpcOverrideSha256 } : {}),
     ...(config.supersedes ? { supersedes: config.supersedes } : {}),
     revision,
     accountId: config.accountId,

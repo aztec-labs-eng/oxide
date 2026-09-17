@@ -258,6 +258,7 @@ export const GenerationFrontendSchema = z
 
 export const CanonicalFrontendSchema = z.strictObject({
   target: z.literal('canonical-staging'),
+  l1RpcOverrideSha256: Hash.optional(),
   claimFpc: FrontendClaimFpcSchema,
   supersedes: Hash.optional(),
   artifacts: z.record(

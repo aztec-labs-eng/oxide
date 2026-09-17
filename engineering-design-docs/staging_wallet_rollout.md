@@ -233,3 +233,7 @@ The checked new-protocol closure retains the resolver verifier, all three refund
 Three tests on a local fork of the actual v9 contracts passed: old registration funded before the pointer switch, old registration funded after it, and new-protocol registration through the retained account factory. Each installs the passkey key and notifies the retained ClaimFPC. These tests use a local domain authority and do not send live transactions. The production wallet build passed canonical release-object, passkey RP and unchanged SQLite runtime checks. Browser and live settlement acceptance remain required.
 
 The narrow `next` runtime bootstrap plan has 39 creates, five updates and no deletes. Full service plans depend on its future public gateway handles. The upgrade command saves those plans after the prerequisite apply. It retains the old runtime, canonical account database and historical profiles. No live apply is part of preparation.
+
+## Preserve the browser L1 RPC
+
+A canonical release can set `l1RpcOverrideSha256` to the SHA-256 checksum of the browser RPC URL in the deployment environment secret. The request carries the checksum, not the URL. The workflow checks the secret against this pin before the build. The build records the checksum of the effective override, and publication rejects a different or missing checksum. When no pin is present, the desired release uses the profile RPC. Review this choice during adoption; clearing a previous override can change provider behavior even when the profile and contracts do not change.
