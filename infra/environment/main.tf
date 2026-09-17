@@ -46,6 +46,7 @@ data "aws_launch_template" "host" {
 
 resource "aws_instance" "services" {
   depends_on = [terraform_data.ownership]
+  user_data  = base64decode(data.aws_launch_template.host.user_data)
   launch_template {
     id      = data.aws_launch_template.host.id
     version = tostring(data.aws_launch_template.host.default_version)

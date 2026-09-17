@@ -16,6 +16,7 @@ data "aws_launch_template" "relayer" {
 resource "aws_instance" "relayer" {
   count      = var.manage_relayer ? 1 : 0
   depends_on = [terraform_data.ownership]
+  user_data  = base64decode(data.aws_launch_template.relayer[0].user_data)
 
   launch_template {
     id      = data.aws_launch_template.relayer[0].id
