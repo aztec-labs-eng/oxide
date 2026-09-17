@@ -92,13 +92,11 @@ A new metadata format requires a compatible wallet and controller; the relayer o
 
 The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
 
-### Funded update execution
+The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
-`UpdateMetadataSIPA` combines the controller update, optional name notification, and deposit in one L1 transaction. It uses the same funding-token settlement as the deposit SIPA. Its proofs are `abi.encode(bytes accountSignature)`. After the controller accepts the update, the SIPA sends the notification and routes the remainder through its immutable destination pool. The pool deducts the sweep fee and requires a positive deposit. A failure in any step reverts the record write, message, and sweep flag together.
+Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
 
-The default sweep fee is 0.5 DAI. The deposit subsidy manager prices this intent separately, with a 600,000 gas ceiling before token-swap additions. The real-inbox fixture measures approximately 549,000 gas for bootstrap consent and 570,000 gas for passkey consent, including the fixture's existing chain-cost adjustment. The fixture prepares the account key, funded SIPA, and signature in `setUp`. The measured sweep starts with cold accesses and clean token storage, as it does when preparation occurs in earlier transactions. These are L1 measurements; the wallet must separately measure its combined FPC broadcast transaction.
-
-An old deployment's refund can fund this SIPA directly. A named user with no old funds can fund it externally instead. Both cases require funds for the sweep fee and a positive deposit. A metadata-only fee-settlement adapter is separate work. Subsequent deposits use ordinary DepositSIPAs and do not repeat the metadata update.
+Later deposits do not require another metadata update.
 
 ## Other contracts
 

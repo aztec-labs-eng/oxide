@@ -5,6 +5,9 @@ import {console2} from "forge-std/console2.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
+import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -50,6 +53,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
+  GasBurningSIPA internal metadataGasBurner;
 
   function setUp() public virtual override {
     super.setUp();
@@ -61,6 +65,12 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
+    metadataGasBurner = new GasBurningSIPA(address(pool), METADATA_UPDATE_SWEEP_FEE, 1_000_000);
+    vm.mockCall(
+      address(sipaFactory),
+      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(metadataGasBurner))),
+      abi.encode(SIPABase.Intent.UpdateMetadata)
+    );
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -250,6 +260,31 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       sm.SWEEP_GAS_DEPOSIT_CEILING(),
       "the stand-in must stay under the ceiling, or the cap is what is holding the two quotes level"
     );
+  }
+
+  function test_metadataSweepCapsUnderlyingSubsidy() external {
+    _assertMetadataSubsidyCap(address(underlying), 0);
+  }
+
+  function test_metadataSweepCapsUsdcSubsidy() external {
+    _assertMetadataSubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
+  }
+
+  function test_metadataSweepCapsUsdtSubsidy() external {
+    _assertMetadataSubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
+  }
+
+  function _assertMetadataSubsidyCap(address token, uint256 swapAllowance) internal {
+    uint256 ceiling = sm.SWEEP_GAS_METADATA_UPDATE_CEILING() + swapAllowance;
+    uint256 expectedSubsidy =
+      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - METADATA_UPDATE_SWEEP_FEE;
+    uint256 relayerBefore = underlying.balanceOf(relayer);
+
+    uint256 subsidy = sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), token, relayer, "", "");
+
+    assertEq(subsidy, expectedSubsidy, "metadata subsidy must reach its cap with the token swap allowance");
+    assertEq(_pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE), ceiling);
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 
   function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256) {
