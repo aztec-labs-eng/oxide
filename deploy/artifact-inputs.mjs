@@ -69,6 +69,10 @@ if (kind === "bundle") {
     if (/^\s*ADD\s/i.test(line) || /--mount\s*=/i.test(line)) {
       throw new Error(`Unsupported artifact input instruction: ${line}`);
     }
+    // The enclave hash names the exact bytes that produce one PCR0, so every base image is a digest.
+    if (kind === "enclave" && /^\s*FROM\s/i.test(line) && !/@sha256:[0-9a-f]{64}\b/.test(line)) {
+      throw new Error(`Pin the enclave base image by digest: ${line.trim()}`);
+    }
     if (!/^\s*COPY\s/i.test(line) || /^\s*COPY\s+--from=/i.test(line)) continue;
     const parts = line
       .trim()
