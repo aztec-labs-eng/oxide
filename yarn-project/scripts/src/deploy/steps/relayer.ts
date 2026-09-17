@@ -54,7 +54,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     versionState.getPortal(),
   ]);
   if (!portal) {
-    throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no portal address for '${version}' — run the 02-l1 step first.`);
   }
   // The relayer expands `{portal}` once per matching deployment. The selected portal resolves to the same path an
   // earlier deploy used, while historical portals get separate state files in the same durable directory.

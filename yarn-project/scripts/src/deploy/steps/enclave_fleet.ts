@@ -31,7 +31,7 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * 03-enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
+ * 01-enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
  *
  * The TS owns the version state and the AWS resource graph; `deploy/fleet-stage.sh` is the
  * genuinely-shell half (docker builds, nitro-cli EIF assembly + local PCR0 measurement, ECR/S3
@@ -77,19 +77,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [portal, l2Token, aztecDeployment, teeUri, proxyUri, routerUri, registrarUri, shared] = await Promise.all([
-    state.getPortal(),
-    state.getL2Token(),
-    state.getAztecDeployment(),
+  const [teeUri, proxyUri, routerUri, registrarUri, shared] = await Promise.all([
     state.ecrTeeUri(),
     state.ecrProxyUri(),
     state.ecrRouterUri(),
     state.ecrRegistrarUri(),
     state.fleetShared(),
   ]);
-  if (!portal || !l2Token || !aztecDeployment) {
-    throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
-  }
   // Resolve this before building or mutating anything. Staging/prod must never silently downgrade,
   // and a partially-published three-parameter config must never produce a dead HTTP URL.
   const https = resolveFleetHttpsConfig(shared, version, profile.teeFleet.httpsRequired);
@@ -263,6 +257,10 @@ async function assertPcr0Registrable(
   if ((await state.getPcr0()) === pcr0) {
     return;
   }
+  if (!(await state.hasPortal())) {
+    // No portal => any PCR0 is registrable.
+    return;
+  }
   await hydrateProcessEnvFor(deploymentEnv, version);
   const { l1Client, portal } = await setupContext({ l1: true, portal: true });
   if (await portal.isPcr0Approved(hashPcr0(Buffer.from(pcr0.replace(/^0x/, ''), 'hex')))) {
@@ -276,6 +274,7 @@ async function assertPcr0Registrable(
     `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
       `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
       `  deploy/deploy seed --deployment-env ${deploymentEnv} --version <next> …  &&  deploy/deploy --deployment-env ${deploymentEnv} --version <next>\n` +
+      `To force-redeploy '${version}' under a fresh portal, run --only 02-l1 --force first, then re-run this step.\n` +
       `Nothing was changed; '${version}' still runs its registered image.`,
   );
 }

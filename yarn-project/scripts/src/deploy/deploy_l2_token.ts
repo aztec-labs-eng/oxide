@@ -18,7 +18,7 @@ import type { StepOpts } from './cli_args.js';
  * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
  * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
  * broadcasts funded SIPAs through. Every L2 tx here is paid from the sender's own bridged fee-juice
- * balance. The L1 tuple is deployed in forge by the 01-l1 step.
+ * balance. The L1 tuple is deployed in forge by the 02-l1 step.
  *
  * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
  * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
@@ -40,16 +40,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
+  // Needs the L1 portal from the 02-l1 step. Skipped under --plan: the 02-l1 plan path only
   // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
   // has none yet.
   if (!plan && !(await state.hasPortal())) {
-    throw new Error(`no portal for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no portal for '${version}' — run the 02-l1 step first.`);
   }
 
   if (plan) {
     console.log(
-      '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run ' +
+      '--plan: would deploy the L2 OxideToken bound to the 02-l1 portal, run ' +
         'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
         'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
     );
@@ -74,7 +74,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const ctx = await setupContext({ l1: true, portal: needToken });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
-  // Every L2 tx here is sent from the version's `operator-<version>` account, which the 02-l2 step's
+  // Every L2 tx here is sent from the version's `operator-<version>` account, which the 03-l2 step's
   // `ensure_l2_account` run pinned in SSM and bridged fee juice to. Mirror it locally first so this
   // step reuses that funded account instead of generating a second one under the same alias.
   const senderAlias = await mirrorOperatorFromSsm(deploymentEnv, version);

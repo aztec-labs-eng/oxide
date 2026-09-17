@@ -42,8 +42,8 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --from / --plan / --force / --yes', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--force', '--yes'])).toMatchObject({
-      from: '03-enclave-fleet',
+    expect(parseDeployArgs(['--version', 'v4', '--from', '01-enclave-fleet', '--force', '--yes'])).toMatchObject({
+      from: '01-enclave-fleet',
       force: true,
       yes: true,
     });
@@ -54,8 +54,8 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --from with --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--to', '05-manifest'])).toMatchObject({
-      from: '03-enclave-fleet',
+    expect(parseDeployArgs(['--version', 'v4', '--from', '01-enclave-fleet', '--to', '05-manifest'])).toMatchObject({
+      from: '01-enclave-fleet',
       to: '05-manifest',
     });
   });
@@ -65,10 +65,10 @@ describe('parseDeployArgs', () => {
   });
 
   it('rejects --only with --from / --to', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '01-l1', '--only', '02-l2'])).toThrow(
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '02-l1', '--only', '03-l2'])).toThrow(
       /mutually exclusive/,
     );
-    expect(() => parseDeployArgs(['--version', 'v4', '--to', '01-l1', '--only', '02-l2'])).toThrow(
+    expect(() => parseDeployArgs(['--version', 'v4', '--to', '02-l1', '--only', '03-l2'])).toThrow(
       /mutually exclusive/,
     );
   });
@@ -79,7 +79,7 @@ describe('parseDeployArgs', () => {
   });
 
   it('rejects --from after --to in the sequence', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-manifest', '--to', '03-enclave-fleet'])).toThrow(
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-manifest', '--to', '01-enclave-fleet'])).toThrow(
       /comes after --to/,
     );
   });
@@ -94,9 +94,9 @@ describe('stepsFor', () => {
   it('excludes the subsidy-funding and relayer steps on prod but keeps the manifest publish and resolver cutover', () => {
     expect(stepsFor(profileFor('prod'))).toEqual([
       'build',
-      '01-l1',
-      '02-l2',
-      '03-enclave-fleet',
+      '01-enclave-fleet',
+      '02-l1',
+      '03-l2',
       '04-register',
       '05-manifest',
       '07-resolver-cutover',
@@ -123,23 +123,24 @@ describe('selectSteps', () => {
     ]);
   });
   it('runs from the start through --to (inclusive)', () => {
-    expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, to: '03-l2' }, dev)).toEqual(['build', '01-enclave-fleet', '02-l1', '03-l2']);
   });
   it('runs the inclusive range bounded by --from and --to', () => {
-    expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-manifest' }, dev)).toEqual([
-      '03-enclave-fleet',
+    expect(selectSteps({ ...base, from: '02-l1', to: '05-manifest' }, dev)).toEqual([
+      '02-l1',
+      '03-l2',
       '04-register',
       '05-manifest',
     ]);
   });
   it('runs a single step with --only', () => {
-    expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
+    expect(selectSteps({ ...base, only: '03-l2' }, dev)).toEqual(['03-l2']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
     expect(selectSteps({ ...base, plan: true }, dev)).toEqual([
       'build',
-      '01-l1',
-      '02-l2',
+      '02-l1',
+      '03-l2',
       '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
@@ -147,7 +148,7 @@ describe('selectSteps', () => {
     ]);
   });
   it('narrows --plan to the selected range, not the whole dry-runnable set', () => {
-    expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, plan: true, to: '03-l2' }, dev)).toEqual(['build', '02-l1', '03-l2']);
     expect(selectSteps({ ...base, plan: true, only: '07-resolver-cutover' }, dev)).toEqual(['07-resolver-cutover']);
   });
   it('accepts --plan on 05-manifest (a real dry run)', () => {
@@ -158,7 +159,9 @@ describe('selectSteps', () => {
     expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
   });
   it('drops steps with no dry-run from a --plan range', () => {
-    expect(selectSteps({ ...base, plan: true, from: '03-enclave-fleet', to: '07-resolver-cutover' }, dev)).toEqual([
+    expect(selectSteps({ ...base, plan: true, from: '01-enclave-fleet', to: '07-resolver-cutover' }, dev)).toEqual([
+      '02-l1',
+      '03-l2',
       '05-manifest',
       '06-relayer',
       '07-resolver-cutover',

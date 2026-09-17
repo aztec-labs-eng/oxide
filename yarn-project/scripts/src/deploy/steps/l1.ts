@@ -27,7 +27,7 @@ import { readPricingConfigEnv } from './config.js';
 import { type VerifyManifest, assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 /**
- * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
+ * The `02-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
  * (DeployOxide.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
@@ -110,7 +110,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
     throw new Error(
-      `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
+      `02-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
     );
   }
   const pricingConfigEnv = readPricingConfigEnv(

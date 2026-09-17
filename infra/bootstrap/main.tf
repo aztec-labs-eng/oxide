@@ -1289,7 +1289,7 @@ module "shared_config" {
       value       = module.tee_fleet.nat_public_ip
     }
     "shared/fleet/alarms-topic-arn" = {
-      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      description = "SNS topic ARN the per-version fleet alarms (created by 01/04, deleted by teardown) publish to."
       value       = module.tee_fleet.alarms_topic_arn
     }
     "shared/fleet/alert-tee-unavailable-minutes" = {

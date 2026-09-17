@@ -56,7 +56,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
  * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
  * version it will serve. The Pool, the two intent implementations cloned against it, the subsidy managers, the
- * refund verifiers and the OxidePortal are all version-scoped and deployed by the per-version `01-l1` step.
+ * refund verifiers and the OxidePortal are all version-scoped and deployed by the per-version `02-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -157,7 +157,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
-  // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and 01-l1 adds each
+  // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and 02-l1 adds each
   // version's FPC funder via `addBeneficiary` once it exists (05-manifest refuses a funder that is not listed).
   const feeToken = (await state.token()) as Address;
   const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, process.argv);

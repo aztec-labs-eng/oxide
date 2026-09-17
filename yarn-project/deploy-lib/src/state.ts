@@ -95,7 +95,7 @@ export interface FleetShared {
   otelCollectorEndpoint: string;
 }
 
-/** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
+/** Per-version fleet handles, written by 01-enclave-fleet and deleted by teardown. */
 export interface FleetOutputs {
   asgName: string;
   launchTemplateId: string;
@@ -149,7 +149,7 @@ export const L1_L2_OUTPUT_KEYS = [
  * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
  * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
  * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
- * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 01-l1
+ * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 02-l1
  * from the deployment env's ClaimFPC inputs (see {@link CLAIM_FPC_KEYS}), not seeded by hand; `fpcBeneficiarySalt`
  * is the salt that derivation landed on. `swapEscrowFactory` is the standalone L1 SwapEscrowFactory
  * (`script/DeploySwapOnWithdraw.s.sol`), seeded after its forge deploy so the manifest can carry it. Keyed by
@@ -167,7 +167,7 @@ export const SEED_INPUT_KEYS = {
 } as const;
 
 /** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
- *  class id, the poseidon hash of the claim password, and the salt. 01-l1 refuses a salt whose address was
+ *  class id, the poseidon hash of the claim password, and the salt. 02-l1 refuses a salt whose address was
  *  already baked against retired eligibility constants; re-seed a new one to move on. */
 export const CLAIM_FPC_KEYS = {
   classId: 'claim-fpc/class-id',
@@ -181,7 +181,7 @@ export interface ClaimFpcInputs {
   salt: string;
 }
 
-/** One `(beneficiary, portal)` pair a 01-l1 broadcast baked in. Env-scoped, not version-scoped:
+/** One `(beneficiary, portal)` pair a 02-l1 broadcast baked in. Env-scoped, not version-scoped:
  *  teardown clears version params, and this log has to outlive the bringup it records. */
 export interface FpcBeneficiaryBurn {
   beneficiary: string;
@@ -583,11 +583,11 @@ export class VersionState {
     }
     return value || undefined;
   }
-  /** The version's FPC beneficiary; pointed error until 01-l1 has derived it. */
+  /** The version's FPC beneficiary; pointed error until 02-l1 has derived it. */
   async fpcBeneficiary(): Promise<string> {
     const value = await this.getFpcBeneficiary();
     if (!value) {
-      throw new Error(`no FPC beneficiary for '${this.version}' — 01-l1 derives it; run the L1 step first.`);
+      throw new Error(`no FPC beneficiary for '${this.version}' — 02-l1 derives it; run the L1 step first.`);
     }
     return value;
   }
@@ -628,7 +628,7 @@ export class VersionState {
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), inputs.salt);
   }
 
-  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 01-l1. */
+  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 02-l1. */
   async getFpcBeneficiaryBurns(): Promise<FpcBeneficiaryBurn[]> {
     const raw = (await this.getOptional(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)))?.trim();
     if (!raw) {
@@ -641,7 +641,7 @@ export class VersionState {
     return parsed as FpcBeneficiaryBurn[];
   }
 
-  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 01-l1 --verify never duplicates. */
+  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 02-l1 --verify never duplicates. */
   async recordFpcBeneficiaryBurn(burn: FpcBeneficiaryBurn): Promise<void> {
     const burns = await this.getFpcBeneficiaryBurns();
     const already = burns.some(
