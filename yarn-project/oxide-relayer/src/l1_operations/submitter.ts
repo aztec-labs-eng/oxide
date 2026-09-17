@@ -7,6 +7,7 @@ import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata
 
 import {
   type ChainlinkPriceOracle,
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
   type L1SubmissionBatchSender,
   type L1SubmissionBatcher,
   L1SubmissionType,
@@ -178,7 +179,7 @@ export class L1OperationSubmitter {
     try {
       // Require the quoted payout so an inner failure cannot produce a cheaper estimate.
       const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-      gasLimit = await this.deps.l1TxUtils.client.estimateGas({
+      const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
         account: sender,
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, calldata, payout),
@@ -186,6 +187,8 @@ export class L1OperationSubmitter {
         maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
         stateOverride: [{ address: sender, balance: maxUint256 }],
       });
+      // The submitted minimum can have more non-zero bytes than the quoted payout.
+      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
       minPayout = this.deps.allowUnprofitable
         ? 0n
