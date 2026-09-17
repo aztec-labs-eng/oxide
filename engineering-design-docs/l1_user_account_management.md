@@ -90,7 +90,11 @@ The signature authorizes only that update and SIPA. The controller rejects the u
 
 A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
 
-The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+The intent's `rollupVersion` identifies the destination rollup. It must match the destination pool, SIPA, and metadata record. The optional name notification goes to that rollup's inbox. The destination controller defines the metadata format; `rollupVersion` does not select the format.
+
+The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
+For a migration from a frozen rollup, the source refund uses the old deployment and sends funds to the destination metadata SIPA. The SIPA updates the metadata and deposits the remaining funds into the new rollup. A transfer within one rollup uses deposits and withdrawals and does not require a metadata migration.
 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 

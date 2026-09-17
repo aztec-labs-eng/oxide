@@ -2,7 +2,8 @@ import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { InboxContract, deployMulticall3 } from '@aztec/ethereum/contracts';
+import { deployMulticall3 } from '@aztec/ethereum/contracts';
+import { SecretValue } from '@aztec/foundation/config';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
@@ -11,6 +12,7 @@ import {
   METADATA_UPDATE_SWEEP_FEE,
   NamePortalAbi,
   OxidePortalAbi,
+  PoolContract,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
   type UserRecordArg,
@@ -23,6 +25,7 @@ import {
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
+  deployPool,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   deploySIPAResolver,
@@ -53,8 +56,9 @@ import {
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { buildProcessRefundUnprocessedDepositRequest } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProcessRefundFrozenNotesRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
+import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -84,7 +88,6 @@ import {
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { buildInboxSiblingPath } from './test_utils/inbox_sibling_path.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -118,6 +121,7 @@ function encodeV2(record: UserRecordArg, tag: Hex): Hex {
 }
 
 describe('e2e_update_metadata_sipa', () => {
+  let sourceSetup: RollupSetup;
   let setup: RollupSetup;
   const previousFeeBump = process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
   jest.setTimeout(TIMEOUT);
@@ -125,13 +129,32 @@ describe('e2e_update_metadata_sipa', () => {
   beforeAll(async () => {
     // Deployment helpers read this setting separately from the node configuration.
     process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
-    setup = await RollupSetup.create({ numberOfAccounts: 5, setupOptions: { aztecProofSubmissionEpochs: 16 } });
+    sourceSetup = await RollupSetup.create({ numberOfAccounts: 5, setupOptions: { aztecProofSubmissionEpochs: 16 } });
+    setup = await RollupSetup.create({
+      numberOfAccounts: 5,
+      setupOptions: {
+        l1RpcUrls: [getL1RpcUrl(sourceSetup)],
+        sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
+        aztecProofSubmissionEpochs: 16,
+      },
+    });
+    expect(setup.context.deployL1ContractsValues.rollupVersion).not.toBe(
+      sourceSetup.context.deployL1ContractsValues.rollupVersion,
+    );
+    expect(setup.rollup.address).not.toBe(sourceSetup.rollup.address);
+    expect(setup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString()).not.toBe(
+      sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString(),
+    );
     await deployMulticall3(setup.context.deployL1ContractsValues.l1Client, getLogger());
   }, TIMEOUT);
 
   afterAll(async () => {
     try {
-      await setup?.teardown();
+      try {
+        await setup?.teardown();
+      } finally {
+        await sourceSetup?.teardown();
+      }
     } finally {
       if (previousFeeBump === undefined) {
         delete process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
@@ -144,27 +167,38 @@ describe('e2e_update_metadata_sipa', () => {
   it.each(CASES)('migrates to $schema metadata with $funding funding', async ({ schema, funding, accountIndex }) => {
     const logger = getLogger();
     logger.info(`Starting ${schema} metadata migration with ${funding} funding`);
-    const { accounts, wallet, aztecNode, deployL1ContractsValues } = setup.context;
+    const { accounts, wallet, deployL1ContractsValues } = setup.context;
     const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
     const rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
+    const sourceRollupVersion = BigInt(sourceSetup.context.deployL1ContractsValues.rollupVersion);
+    const sourceRecipient = sourceSetup.context.accounts[accountIndex];
     const publicClient = createPublicClient({
       chain: l1Client.chain,
       transport: http(getL1RpcUrl(setup)),
       ccipRead: false,
     });
-    const nameRegistry = setup.nameRegistry.toString() as Address;
-    const sipaFactory = setup.sipaFactory.toString() as Address;
+    const nameRegistry = sourceSetup.nameRegistry.toString() as Address;
+    const sipaFactory = sourceSetup.sipaFactory.toString() as Address;
     const recipient = accounts[accountIndex];
     const bootstrap = privateKeyToAccount(generatePrivateKey());
     const domainOwner = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
     const relayerKey = getL1PrivateKey(9);
     const relayerAddress = privateKeyToAccount(relayerKey).address;
     const factory = new PortalFactory(setup);
-    const source = await factory.deployPortal({ mintAmount: AMOUNT, pool: await setup.deployPool() });
+    const source = await new PortalFactory(sourceSetup).deployPortal({ mintAmount: AMOUNT });
+    const destinationPool = new PoolContract(
+      l1Client,
+      await deployPool(
+        l1Client,
+        EthAddress.fromString(setup.rollup.address),
+        EthAddress.fromString(domainOwner.address),
+        sourceSetup.nameRegistry,
+      ),
+    );
     const destination = await factory.deployPortal({
       token: source.token,
-      pool: await setup.deployPool(),
+      pool: destinationPool,
       fpcFundingCut: FPC_CUT,
     });
     const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
@@ -195,8 +229,8 @@ describe('e2e_update_metadata_sipa', () => {
       ),
     });
     const sourceRecord: UserRecordArg = {
-      l2Address: accounts[0].toString() as Hex,
-      rollupVersion,
+      l2Address: sourceRecipient.toString() as Hex,
+      rollupVersion: sourceRollupVersion,
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       resolverOperator: domainOwner.address,
     };
@@ -243,6 +277,7 @@ describe('e2e_update_metadata_sipa', () => {
     const record: UserRecordArg = {
       ...sourceRecord,
       l2Address: recipient.toString() as Hex,
+      rollupVersion,
       publicKey: USER_PUBLIC_KEY.toCoordinates(),
     };
     const tag = keccak256(toBytes(`destination-${accountIndex}`));
@@ -287,7 +322,7 @@ describe('e2e_update_metadata_sipa', () => {
       EthAddress.fromString(domainOwner.address),
       destination.portal.address,
       setup.priceFeed,
-      setup.sipaFactory,
+      sourceSetup.sipaFactory,
     );
     const executor = await deployOperationExecutor(l1Client);
     const metadataOperation: BroadcastL1Operation = buildSipaDeployAndSweepOperation({
@@ -308,7 +343,7 @@ describe('e2e_update_metadata_sipa', () => {
       },
       depositSubsidy: manager.toString() as Address,
       payoutToken: source.token.address,
-      condition: L1OperationCondition.immediate(),
+      condition: L1OperationCondition.balance(EthAddress.fromString(source.token.address), EthAddress.fromString(sipa)),
     });
     const metadataOperationId = computeL1OperationId(metadataOperation);
     const calls = [
@@ -320,42 +355,37 @@ describe('e2e_update_metadata_sipa', () => {
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
 
     if (funding === 'refund') {
-      await setup.advanceAndProveEpoch();
       const depositSecret = Fr.random();
-      const deposit = await source.deposit(recipient, AMOUNT, depositSecret);
-      const leafIndex = deposit.event!.leafIndex;
-      await retryUntil(
-        async () => {
-          if ((await source.getInboxInProgress()) > leafIndex / 1024n + 1n) {
-            return true;
-          }
-          await setup.advanceL2Block();
-          return false;
-        },
-        'source deposit inbox subtree closes',
-        120,
-        1,
-      );
+      const sender = sourceSetup.context.accounts[0];
+      const deposit = await source.deposit(sender, AMOUNT, depositSecret);
+      await sourceSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
+      await source.storeDeposit(sender, AMOUNT, depositSecret, deposit.event!.leafIndex);
+      const materialized = await source.transfer(sender, sourceRecipient, AMOUNT);
+      await sourceSetup.waitForReceiptProven(materialized);
+      expect(await source.getPrivateBalance(sourceRecipient)).toBe(AMOUNT);
       await source.freeze();
-      const refundRecipient = await setup.refundRecipient(recipient);
-      const request = await buildProcessRefundUnprocessedDepositRequest(
+      const notesToRefund = await getRefundableFrozenNotes(
+        source.portal,
+        source.contract,
+        sourceSetup.context.aztecNode,
+        sourceRecipient,
+        source.resolveSpendMetadata,
+      );
+      expect(notesToRefund).toHaveLength(1);
+      expect(notesToRefund[0].amount.toBigInt()).toBe(AMOUNT);
+      const request = await buildProcessRefundFrozenNotesRequest(
         {
           portal: source.portal,
-          chain: aztecNode,
+          chain: sourceSetup.context.aztecNode,
           signer: source.signer,
           l2Token: source.contract.address,
         },
         {
           l1Recipient: EthAddress.fromString(sipa),
-          amount: AMOUNT,
           processorTip: REFUND_TIP,
-          sharedSecretSalt: depositSecret,
-          ...refundRecipient,
-          messageLeafIndex: leafIndex,
-          inboxSiblingPath: await buildInboxSiblingPath(
-            new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
-            leafIndex,
-          ),
+          notesToRefund,
+          owner: sourceSetup.passkeyAccount(sourceRecipient),
+          resolveSpendMetadata: source.resolveSpendMetadata,
         },
       );
       const operation = encodeProcessWithdrawalsOperation({
@@ -375,8 +405,11 @@ describe('e2e_update_metadata_sipa', () => {
       refundOperationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
     } else {
+      await source.freeze();
       await waitForL1(l1Client, await source.token.write.transfer([sipa, AMOUNT]));
     }
+
+    const sourceBlockAtFreeze = await sourceSetup.context.aztecNode.getBlockNumber();
 
     let relayer: RelayerHarness | undefined;
     try {
@@ -468,6 +501,7 @@ describe('e2e_update_metadata_sipa', () => {
       const amount = AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n) - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
       expect(deposit.args.amount).toBe(amount);
       expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
+      expect(record.rollupVersion).not.toBe(sourceRecord.rollupVersion);
       expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
       expect(await readNameOf(publicClient, nameRegistry, owner)).toBe(nameHash);
       expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
@@ -527,6 +561,7 @@ describe('e2e_update_metadata_sipa', () => {
       await destination.transfer(recipient, accounts[0], 1n);
       expect(await destination.getPrivateBalance(recipient)).toBe(amount - 1n);
       expect(await destination.getPrivateBalance(accounts[0])).toBe(1n);
+      expect(await sourceSetup.context.aztecNode.getBlockNumber()).toBe(sourceBlockAtFreeze);
       running.assertHealthy();
     } finally {
       await relayer?.stop();

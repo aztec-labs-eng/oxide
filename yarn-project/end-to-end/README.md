@@ -2,11 +2,11 @@
 
 ## Metadata migration
 
-`e2e_update_metadata_sipa` tests four migrations through the L1-operation relayer: current and version-2 destination schemas, each with external or refund funding. Each case starts with an existing named account and uses a fresh destination registry, controller, pool, and portal. Both deployments use one sandbox rollup. Refund cases freeze a real source portal and broadcast its unprocessed-deposit refund with the metadata deploy-and-sweep operation in one L2 transaction.
+`e2e_update_metadata_sipa` tests four migrations between distinct rollup versions through the L1-operation relayer: current and version-2 destination schemas, each with external or refund funding. Two Aztec nodes run against separate rollup contracts and inboxes on one L1. Each case keeps the account's name in the shared NameRegistry and uses a fresh destination metadata registry, controller, pool, and portal. Refund cases create and prove a private note on the source rollup, freeze the source portal, and send the frozen-note refund to the destination metadata SIPA. Both L1 operations are broadcast in one transaction on the destination rollup. The sweep waits for the SIPA balance before execution.
 
-The suite checks metadata, name ownership, name-message consumption, exact fees, and deposit spending. It also generates a resolver proof and verifies the response on L1 against the destination metadata. The version-2 fixture encodes `(uint256 schemaVersion, UserRecord record, bytes32 migrationTag)`. Its state hash includes all three values. This schema is for tests only.
+The suite checks that the source and destination rollup versions differ and that the new metadata, name notification, deposit, and resolver response use the destination. It checks unchanged source metadata and name ownership, exact fees, and spending on the destination rollup. The source rollup produces no new blocks during settlement. The version-2 fixture encodes `(uint256 schemaVersion, UserRecord record, bytes32 migrationTag)`. Its state hash includes all three values. This schema is for tests only. Metadata schema changes are tested across rollups; transfers within one rollup use the deposit and withdrawal suites.
 
-Install the repository prerequisites from [the root README](../../README.md), including the aztec-up release pinned in `aztec-toolchain.sh`, Node, and Yarn. Run `./bootstrap.sh` from the repository root to build the contracts, verifiers, bindings, and TypeScript workspaces. The test process needs permission to start child processes, bind local TCP ports, and write Aztec and Barretenberg caches. It starts Anvil on a port selected by the operating system and an Aztec node in the test process. No separate sandbox process is required.
+Install the repository prerequisites from [the root README](../../README.md), including the aztec-up release pinned in `aztec-toolchain.sh`, Node, and Yarn. Run `./bootstrap.sh` from the repository root to build the contracts, verifiers, bindings, and TypeScript workspaces. The test process needs permission to start child processes, bind local TCP ports, and write Aztec and Barretenberg caches. It starts Anvil on a port selected by the operating system and two Aztec nodes in the test process. No separate sandbox process is required.
 
 Run all four scenarios from the repository root:
 
@@ -15,7 +15,7 @@ cd yarn-project
 yarn workspace @oxide/end-to-end run test:e2e e2e_update_metadata_sipa
 ```
 
-The suite uses bounded polling, checks relayer health while polling, and stops each relayer in a `finally` block. The suite teardown stops the rollup. The test runner stops Anvil.
+The suite uses bounded polling, checks relayer health while polling, and stops each relayer in a `finally` block. The suite teardown stops both rollups, with the destination stopped before the source that owns Anvil. The test runner stops Anvil.
 
 Run the focused schema tests from the repository root:
 
