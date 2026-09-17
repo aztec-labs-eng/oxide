@@ -1,12 +1,11 @@
 // TODO(benesjan): Inline this all in withdrawal_completion.ts
-import { Fr } from '@aztec/aztec.js/fields';
+import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
@@ -28,19 +27,15 @@ export async function buildProcessWithdrawalRequest(
 ): Promise<ProcessWithdrawalRequest> {
   const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const messageHash = computeL2ToL1MessageHash({
-    l2Sender: ctx.l2Token,
-    l1Recipient: ctx.portal.address,
-    content: getWithdrawContentHash(
-      inputs.l1Recipient,
-      inputs.amount,
-      inputs.processorTip,
-      inputs.proverTip,
-      inputs.randomness,
-    ),
-    rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
-    chainId: new Fr(ctx.portal.getChainId()),
-  });
+  const messageHash = computeWithdrawMessageHash(
+    {
+      l2Portal: ctx.l2Token,
+      l1Portal: ctx.portal.address,
+      rollupVersion: await ctx.portal.getRollupVersion(),
+      l1ChainId: ctx.portal.getChainId(),
+    },
+    inputs,
+  );
   const witness = await computeWithdrawalWitness({
     chain: ctx.chain,
     txHash: inputs.txHash,

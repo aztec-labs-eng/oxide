@@ -292,6 +292,8 @@ The relayer for the selected deployment also watches withdrawals for all manifes
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 
+Clients use `@oxide/oxide-lib/hash.js` to compute the withdrawal message hash from the withdrawal fields, L2 token, L1 portal, rollup version and L1 chain ID. The finalization request supplies that hash to the signer.
+
 ### Step 1: L2 withdrawal
 
 This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(l1Recipient, amount, processorTip, proverTip)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.

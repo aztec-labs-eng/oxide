@@ -43,7 +43,7 @@ pub contract SIPABroadcaster {
         target: EthAddress,
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
-        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
         condition: Condition,
     ) {
         let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
@@ -84,6 +84,26 @@ pub contract SIPABroadcaster {
             l1_calldata,
             condition,
         );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_pair_2k(
+        targets: [EthAddress; 2],
+        payout_tokens: [EthAddress; 2],
+        l1_calldata_bytes_lens: [u32; 2],
+        l1_calldatas: [[Field; L1_OPERATION_CALLDATA_FIELDS_2K]; 2],
+        conditions: [Condition; 2],
+    ) {
+        for i in 0..2 {
+            enqueue_l1_operation(
+                self.context,
+                targets[i],
+                payout_tokens[i],
+                l1_calldata_bytes_lens[i],
+                l1_calldatas[i],
+                conditions[i],
+            );
+        }
     }
 
     #[external("private")]

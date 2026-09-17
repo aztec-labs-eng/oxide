@@ -4,7 +4,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { FunctionSelector } from '@aztec/stdlib/abi';
-import type { Tx } from '@aztec/stdlib/tx';
+import type { Tx, TxHash } from '@aztec/stdlib/tx';
 
 import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {
@@ -98,8 +98,19 @@ export interface L1OperationBroadcaster {
   };
 }
 
-/** The calldata capacity of `broadcast_sipa`, in fields: the 2k tier, which a deposit bundle fits with room to spare. */
-export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_2K;
+export interface L1OperationPairBroadcaster {
+  methods: {
+    ['broadcast_l1_operation_pair_2k']: (
+      targets: EthAddress[],
+      payoutTokens: EthAddress[],
+      bytesLens: number[],
+      fields: Fr[][],
+      conditions: L1OperationCondition[],
+    ) => ContractFunctionInteraction;
+  };
+}
+
+export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_4K;
 
 /**
  * The slice of the SIPABroadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
@@ -156,7 +167,7 @@ export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffe
 /**
  * Recovering broadcast L1 operations from a tx's public call arguments. The `L1Operation` public log carries no
  * payload; the payload is the calldata of the enqueued `l1_operation_event()` call, which the node only holds
- * until the tx finalizes. Every broadcast method, `broadcast_sipa` included, enqueues that one call.
+ * until the tx finalizes.
  */
 
 /** One expected calldata length per broadcast size tier. */
@@ -214,7 +225,10 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
   return operations;
 }
 
-export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
+export function computeL1OperationId(operation: BroadcastL1Operation, sourceTxHash?: TxHash): `0x${string}` {
+  if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox && !sourceTxHash) {
+    throw new Error('A withdrawal operation ID requires its burn transaction hash.');
+  }
   const { kind, token, recipient } = operation.condition;
   const packed = Buffer.concat([
     operation.target.toBuffer(),
@@ -223,6 +237,7 @@ export function computeL1OperationId(operation: BroadcastL1Operation): `0x${stri
     token.toBuffer(),
     recipient.toBuffer(),
     operation.calldata,
+    ...(kind === L1OperationConditionKind.MessageInOutbox ? [sourceTxHash!.toBuffer()] : []),
   ]);
   return `0x${keccak256(packed).toString('hex')}`;
 }

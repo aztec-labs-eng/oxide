@@ -118,6 +118,39 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+
+  deploy-rehearsal:
+    name: "deploy rehearsal: staging L1 on a Sepolia fork"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the composite action
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: yarn workspace @oxide/scripts run test rehearse
+        working-directory: yarn-project
+        env:
+          # The rehearsal forks Sepolia through a public endpoint. A private endpoint goes here when the public one
+          # rate-limits the job; the fixture in deploy/rehearsal/staging.json is public data and needs no secret.
+          OXIDE_FORK_URL: https://ethereum-sepolia-rpc.publicnode.com
+        # The suite runs the built CLI (`dest/deploy/cli.js`) as a child process; the tarball carries the build.
+        run: yarn workspace @oxide/scripts run test rehearse
+
   e2e:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
@@ -142,6 +175,7 @@ jobs:
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
           - e2e_fpc_funding
+          - e2e_deploy_l2
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals

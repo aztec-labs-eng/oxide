@@ -1,6 +1,8 @@
 import { type DeploymentEnv, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import type { DeploymentEnvProfile } from '@oxide/deploy-lib/deployment_env_profile.js';
 
+import type { StepDeps } from './steps/deps.js';
+
 /**
  * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
  * heavy step-module imports so it can be unit-tested in isolation.
@@ -95,12 +97,13 @@ const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
   '--yes',
   '--pricing-config',
   '--verify',
-  '--portal',
   '--role',
   '--key',
   '--bucket',
   '--cloudfront-distribution-id',
   '--git-sha',
+  '--import-l2-token-artifact',
+  '--import-l2-broadcaster-artifact',
   '--frozen-notes-refund-vk-sha256',
   '--frozen-deposit-refund-vk-sha256',
   '--unprocessed-deposit-refund-vk-sha256',
@@ -249,12 +252,31 @@ export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
   };
 }
 
+export interface AdoptFleetArgs {
+  version: string;
+  /** Import into a scratch state and print the plan; write nothing to AWS or to the state bucket. */
+  planOnly: boolean;
+}
+
+export function parseAdoptFleetArgs(args: readonly string[]): AdoptFleetArgs {
+  return {
+    version: requireVersionLabel(requireFlag(args, 'version')),
+    planOnly: args.includes('--plan-only'),
+  };
+}
+
 // ── shared step invocation shape ──────────────────────────────────────────────
 
-/** What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. */
+/**
+ * What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. `argv` is the
+ * argument list the step parses its own flags from; `deps` carries the state repositories and node reads the
+ * orchestrator built once.
+ */
 export interface StepOpts {
   deploymentEnv: DeploymentEnv;
   version?: string;
   force?: boolean;
   plan?: boolean;
+  argv?: readonly string[];
+  deps?: StepDeps;
 }

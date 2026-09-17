@@ -45,7 +45,7 @@ import {
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { broadcastL1Operation, broadcastSipa, fetchSipaNotes } from '@oxide/oxide-client/broadcaster_calls.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -389,7 +389,16 @@ describe('e2e_registration_relayer_submission', () => {
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
     const { accounts } = rollupSetup.context;
-    await broadcastL1Operation(broadcaster, fixture.operation).send({ from: accounts[1] });
+    await broadcastSipa(
+      broadcaster,
+      {
+        recipient: accounts[1],
+        sharedSecretSalt: fixture.sharedSecretSalt,
+        resweepable: false,
+        intentHash: fixture.intentHash,
+      },
+      fixture.operation,
+    ).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
     const discovered = await retryUntil(
       async () => {
@@ -438,7 +447,27 @@ describe('e2e_registration_relayer_submission', () => {
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      await fundAndBroadcast(fixture);
+      fixture.operation = {
+        ...fixture.operation,
+        condition: L1OperationCondition.balance(
+          EthAddress.fromString(portal.token.address),
+          EthAddress.fromString(fixture.sipa),
+        ),
+      };
+      await broadcast(fixture);
+      const notes = await fetchSipaNotes(broadcaster, rollupSetup.context.accounts[1]);
+      expect(
+        notes.some(
+          note =>
+            note.sharedSecretSalt.equals(fixture.sharedSecretSalt) &&
+            note.intentHash === fixture.intentHash &&
+            !note.resweepable,
+        ),
+      ).toBe(true);
+
+      expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
+      expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
+      await waitForL1(l1Client, await portal.token.write.transfer([fixture.sipa, REGISTRATION_DEPOSIT]));
 
       const sweep = await retryUntil(
         async () => {

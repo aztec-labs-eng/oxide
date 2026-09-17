@@ -188,6 +188,13 @@ export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   ]);
 }
 
+export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 'bootstrap'>): Hex {
+  return encodeAbiParameters(
+    [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, R1_INSTALL_TUPLE],
+    [proofs.consentSig, proofs.domainAuth, proofs.signedTerms ?? EMPTY_SIGNED_TERMS, proofs.r1Install],
+  );
+}
+
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
   const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
     REGISTRATION_PROOFS_ABI,

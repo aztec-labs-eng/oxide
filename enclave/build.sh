@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-IMAGE_TAG="oxide-tee-enclave:latest"
+IMAGE_TAG="${IMAGE_TAG:-oxide-tee-enclave:latest}"
 EIF_PATH="${SCRIPT_DIR}/oxide-tee.eif"
 MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 
@@ -18,15 +18,15 @@ MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 
 # The exporter rewrites build-layer file mtimes to SOURCE_DATE_EPOCH (rewrite-timestamp below).
 # The rewrite only clamps timestamps newer than the epoch, so any epoch > 0 preserves
-# checkout-specific mtimes on context files edited before their commit; 0 clamps everything and
-# makes the image (and PCR0) independent of the machine that built it.
+# checkout-specific mtimes on context files edited before their commit.
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 
 # rewrite-timestamp needs a docker-container builder: the default docker driver silently skips
 # the rewrite when layers come from the daemon's cache.
 BUILDER_NAME=oxide-tee-builder
 docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
-    || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null
+    || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null \
+    || docker buildx inspect "${BUILDER_NAME}" >/dev/null
 
 echo "Building oxide-tee Docker image (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
 echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
@@ -36,6 +36,7 @@ echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # "non-reproducible" diffs even when the underlying inputs are identical.
 docker buildx build \
     --builder "${BUILDER_NAME}" \
+    --platform linux/amd64 \
     --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \
     --build-arg "L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}" \
     --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
@@ -50,6 +51,10 @@ docker buildx build \
 IMAGE_DIGEST=$(docker image inspect "${IMAGE_TAG}" --format '{{.Id}}')
 echo "Image ID: ${IMAGE_DIGEST}"
 echo "${IMAGE_DIGEST}" > "${SCRIPT_DIR}/image.id"
+
+if [ "${SKIP_EIF_BUILD:-false}" = true ]; then
+    exit 0
+fi
 
 if ! command -v nitro-cli >/dev/null 2>&1; then
     echo "nitro-cli not found — skipping EIF build. Run on a Nitro-capable host to produce ${EIF_PATH}."
