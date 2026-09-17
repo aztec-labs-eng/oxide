@@ -30,6 +30,18 @@ const REDIS_URL = process.env.OXIDE_TEST_REDIS_URL;
     return l;
   };
 
+  it('warmUp settles the connection before any request', async () => {
+    const rl = limiter();
+    expect(rl['redis'].status).not.toBe('ready');
+    await expect(rl.warmUp()).resolves.toBeUndefined();
+    expect(rl['redis'].status).toBe('ready');
+    // Warm-up spends no token, so the full allowance is still available afterwards.
+    expect(await rl.allow('warm', 'name')).toBe(true);
+    expect(await rl.allow('warm', 'name')).toBe(true);
+    expect(await rl.allow('warm', 'name')).toBe(true);
+    expect(await rl.allow('warm', 'name')).toBe(false);
+  });
+
   it('allows up to the hourly allowance then rejects', async () => {
     const rl = limiter();
     expect(await rl.allow('1.2.3.4', 'name')).toBe(true);
@@ -87,6 +99,16 @@ describe('RedisRateLimiter failure semantics', () => {
     const rl = new RedisRateLimiter(3, 'redis://127.0.0.1:1');
     try {
       await expect(rl.allow('ip', 'name')).rejects.toThrow();
+    } finally {
+      rl.close();
+    }
+  });
+
+  it('warmUp rejects, and does not hang, when the store is unreachable', async () => {
+    // Startup continues after rejection. The readiness wait must still settle when Redis is unavailable.
+    const rl = new RedisRateLimiter(3, 'redis://127.0.0.1:1');
+    try {
+      await expect(rl.warmUp()).rejects.toThrow();
     } finally {
       rl.close();
     }

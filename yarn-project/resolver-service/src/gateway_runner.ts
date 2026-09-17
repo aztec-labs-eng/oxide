@@ -112,6 +112,16 @@ export async function runGateway(
   const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
   const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
 
+  // Prepare the connection during provisioned initialization. On-demand requests already wait for initialization.
+  if (process.env.AWS_LAMBDA_INITIALIZATION_TYPE === 'provisioned-concurrency') {
+    try {
+      await rateLimiter.warmUp();
+    } catch (err) {
+      // Keep startup available. Each request still checks readiness, and the connection retries automatically.
+      log.warn(`rate limiter warm-up failed, continuing: ${(err as Error).message}`);
+    }
+  }
+
   const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
   return {
     gateway,

@@ -62,3 +62,11 @@ The gateway initializes the native prover before it opens its listener. During p
 A 20-second timeout covers both operations. A failure prevents gateway readiness and can cause the candidate allocation to fail. The deployment stage then preserves the serving version.
 
 The synthetic proof exercises deferred proving work before the first request. Benchmark its latency benefit and startup cost before enabling this layer in production. This change does not establish a measured performance benefit.
+
+## Rate-limiter warm-up
+
+During provisioned-concurrency initialization, the gateway waits for the rate-limiter connection before it opens its listener. On-demand initialization skips this wait.
+
+The wait uses the rate limiter's usual one-second command bound. A failure writes a warning, and startup continues. The rate limiter still waits for the connection on each request, so a failed warm-up changes latency only. It never changes an allow or deny decision.
+
+This layer does not establish a measured latency benefit. Measure the first-request delay through an initialization, idle, and resume cycle before you rely on it.

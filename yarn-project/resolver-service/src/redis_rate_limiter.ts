@@ -89,6 +89,14 @@ export class RedisRateLimiter implements RateLimiter {
     });
   }
 
+  /**
+   * Waits for the connection during startup without spending a token.
+   * Uses the existing readiness timeout. Each request still checks readiness independently.
+   */
+  warmUp(): Promise<void> {
+    return this.#ready();
+  }
+
   async allow(clientIp: string, nameHash: string): Promise<boolean> {
     await this.#ready();
     const key = `rl:${clientIp}:${nameHash}`;
