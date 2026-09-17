@@ -9,7 +9,7 @@ import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import type { SecretRef } from './spec.js';
+import { type SecretRef, resolverDbSchema } from './spec.js';
 
 export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
@@ -248,6 +248,7 @@ export async function addLabelServices(
   if (label.config.aztecNodeApiKey) {
     secrets.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }
+  const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
   const watcher = await addService(resources, context, {
     id: `labels/${label.version}/services/watcher`,
     service: 'oxide-resolver-watcher',
@@ -269,11 +270,7 @@ export async function addLabelServices(
       OXIDE_RESOLVER_HTTP_PORT: '8083',
       OXIDE_RESOLVER_PROXY_KIND: 'none',
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
-      ...(spec.runtimeGeneration
-        ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_runtime_${spec.runtimeGeneration.replaceAll('-', '_')}` }
-        : 'mode' in spec.contracts
-          ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_${context.contracts.nameRegistry.address.slice(2)}` }
-          : {}),
+      ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
       OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,

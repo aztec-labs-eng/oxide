@@ -13,7 +13,7 @@ import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
-import { runtimeGeneration } from './spec.js';
+import { resolverDbSchema, runtimeGeneration } from './spec.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -245,15 +245,14 @@ export async function addEnvironmentCloud(
     throw new Error('The desired resolver URL must match the bootstrap gateway for this generation.');
   }
   const id = 'environment/infrastructure';
+  const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
   const environment: Record<string, string> = {
     OXIDE_RESOLVER_MODE: 'gateway',
     OXIDE_RESOLVER_HTTP_HOST: '127.0.0.1',
     OXIDE_RESOLVER_HTTP_PORT: '8081',
     OXIDE_RESOLVER_PROXY_KIND: 'cloudfront',
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
-    ...('mode' in spec.contracts
-      ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_${context.contracts.nameRegistry.address.slice(2)}` }
-      : {}),
+    ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
     OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,

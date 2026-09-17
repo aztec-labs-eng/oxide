@@ -511,3 +511,15 @@ export function readDesiredEnvironment(file: string): { spec: DesiredEnvironment
 export function runtimeGeneration(spec: DesiredEnvironment): string {
   return spec.runtimeGeneration ?? ('mode' in spec.contracts ? spec.contracts.generation : '');
 }
+
+/**
+ * The Postgres schema and Redis key namespace that the resolver watcher and the resolver gateway share
+ * for one deployment. An isolated runtime generation owns its own schema. A managed environment without
+ * runtime isolation keys the schema by its name registry. An external environment uses the default schema.
+ */
+export function resolverDbSchema(spec: DesiredEnvironment, nameRegistry: string): string | undefined {
+  if (spec.runtimeGeneration) {
+    return `oxide_runtime_${spec.runtimeGeneration.replaceAll('-', '_')}`;
+  }
+  return 'mode' in spec.contracts ? `oxide_${nameRegistry.slice(2)}` : undefined;
+}
