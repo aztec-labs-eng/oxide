@@ -300,7 +300,7 @@ if [ "$applied_concurrency" != none ]; then
   pc_status=IN_PROGRESS
   for _ in $(seq 1 60); do
     pc_status="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
-      --qualifier "$VERSION" --query Status --output text)"
+      --qualifier "$VERSION" --query Status --output text)" || pc_status=IN_PROGRESS
     [ "$pc_status" = READY ] && break
     [ "$pc_status" = FAILED ] && break
     sleep 10
