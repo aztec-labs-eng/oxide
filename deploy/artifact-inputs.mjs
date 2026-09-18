@@ -101,7 +101,6 @@ if (kind === "bundle") {
 }
 
 const hash = createHash("sha256");
-// context stays as an empty field so every non-enclave hash keeps its cache entries.
 hash.update(JSON.stringify({ schema: 1, kind, platform: "linux/amd64", sourceDateEpoch: "0", context: {} }));
 for (const [relative, { bytes, mode }] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
   hash.update(JSON.stringify([relative, mode, bytes.length]));

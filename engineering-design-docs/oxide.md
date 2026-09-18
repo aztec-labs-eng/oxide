@@ -111,14 +111,9 @@ The contract maintains an `approved_signers` map in the public data tree. Entrie
 
 ### Enclave
 
-The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per release. Each sealed request names the portal context it wants signatures under: the L1 portal address, the L2 token address, the L1 chain id, and the L2 rollup version.
+The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal context it wants signatures under: the L1 portal address and the L2 token address.
 
-This is safe because the signed data itself says which portal a signature is for, so a signature made for one portal is useless at any other:
-
-- The signatures L1 verifies (withdrawal and refund finalisation) hash the portal context into the signed digest, either directly or through a deposit or withdrawal message hash, which commits to all four context fields.
-- The signatures L2 verifies (note and withdrawal attestations) hash in the token address and the anchor block hash. The anchor's header names the chain id and rollup version, and every verifier checks the anchor against its own chain.
-
-Two bindings work together: the L1 allow-list of PCR0 measurements fixes which enclave code a deployment accepts, and the signed digests fix which portal each signature is for.
+The L1 portal then verifies that the TEE signature was made for its own portal context and it verifies it was done by an enclave with approved PCR0.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -129,7 +124,7 @@ Both public keys are committed in the Nitro `user_data` field of the attestation
 
 #### Signature budget
 
-Each enclave instance signs at most a fixed number of ECDSA signatures. This bounds the exposure of each key: a hypothetical key-extraction bug scales with the number of signatures a key produces. At boot the instance draws an effective limit — 1,000,000 minus a random amount of up to 10%, so tees that boot together do not exhaust together. All request workers share one counter, so requests under one portal context can exhaust it for all of them. When the counter reaches the limit, the enclave process exits and the keys die with it.
+Each enclave instance signs at most a fixed number of ECDSA signatures. This bounds the exposure of each key: a hypothetical key-extraction bug scales with the number of signatures a key produces. At boot the instance draws an effective limit — 1,000,000 minus a random amount of up to 10%, so tees that boot together do not exhaust together. All request workers share one counter. When the counter reaches the limit, the enclave process exits and the keys die with it.
 
 ### Sealed RPC channel
 
@@ -139,7 +134,7 @@ Encryption hides content, not size. Sizes reveal the operation's note/withdrawal
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.
 Hence this is an information leak only if users run their own node but not their own enclave.
 
-A request may also carry its portal context as a plaintext label on the outer envelope, so on-path components can route and account per token. The label is the payload's additional authenticated data (AAD): the cipher authenticates it without encrypting it, so anyone on the path can read it but any change to it makes decryption fail. The enclave also rejects a label that does not match the sealed context, so every label is either truthful or absent. The enclave itself never requires a label.
+A request may also carry its portal context as plaintext and the enclave then asserts that it matches the encrypted context, so a label cannot name a different portal than the sealed request. An in-path component that wants to serve only some tokens can require the label and refuse other requests.
 
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 

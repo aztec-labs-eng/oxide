@@ -119,8 +119,8 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.l1Recipient, args.processorTip);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
-  //    bound portal context, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. The signer rebinds the portal addresses from its own binding and the chain
+  //    claims from the frozen tip header, so the digest is implicitly bound to the right portal.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,

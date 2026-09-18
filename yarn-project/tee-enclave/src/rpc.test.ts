@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalContext, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import { PortalAddresses, type WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
@@ -73,13 +73,14 @@ describe('EnclaveSession portal context handling', () => {
     attest: (userData: Buffer) => Promise.resolve(Buffer.concat([Buffer.from('stub-attestation:'), userData])),
   };
 
-  const CONTEXT: PortalContext = {
+  const CONTEXT = PortalAddresses.from({
     l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
-    l1ChainId: 31337n,
     l2Portal: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
-    rollupVersion: 1n,
-  };
-  const OTHER_CONTEXT: PortalContext = { ...CONTEXT, rollupVersion: 2n };
+  });
+  const OTHER_CONTEXT = PortalAddresses.from({
+    l1Portal: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
+    l2Portal: CONTEXT.l2Portal,
+  });
 
   const STUB_INPUT = {} as WithdrawalFinalizationInput;
 
@@ -124,9 +125,9 @@ describe('EnclaveSession portal context handling', () => {
   async function dispatch(
     session: EnclaveSession,
     material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
-    inner: { context?: PortalContext },
-    seal: { context?: PortalContext },
-    label?: PortalContext,
+    inner: { context?: PortalAddresses },
+    seal: { context?: PortalAddresses },
+    label?: PortalAddresses,
   ) {
     const innerJson = encodeRequest('signWithdrawalFinalization', STUB_INPUT, inner.context);
     const sealed = await sealRequest(

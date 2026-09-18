@@ -1,6 +1,8 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { BlockHeader, GlobalVariables } from '@aztec/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {
@@ -11,7 +13,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalContext, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import type { PortalContext, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
@@ -127,5 +129,53 @@ describe('PinnedEnclave outer-response trust', () => {
     const signer = makeSigner(keypair);
 
     await expect(signer.signWithdrawalFinalization(STUB_INPUT)).rejects.toBeInstanceOf(EnclaveRejected);
+  });
+});
+
+describe('PinnedEnclave header fail-fast', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const opWithHeader = (chainId: bigint, version: bigint): TokenOperation =>
+    ({
+      anchorBlockHeader: BlockHeader.empty({
+        globalVariables: GlobalVariables.empty({ chainId: new Fr(chainId), version: new Fr(version) }),
+      }),
+    }) as TokenOperation;
+
+  it('refuses to seal an operation whose anchor header names another chain id', async () => {
+    const signer = makeSigner(await generateEncryptionKeypair());
+
+    const err = await signer.signTokenOperation(opWithHeader(1n, STUB_CONTEXT.rollupVersion)).then(
+      () => undefined,
+      e => e,
+    );
+    expect(err).toBeInstanceOf(PermanentError);
+    expect((err as Error).message).toMatch(/chain id/);
+  });
+
+  it('refuses to seal an operation whose anchor header names another rollup version', async () => {
+    const signer = makeSigner(await generateEncryptionKeypair());
+
+    const err = await signer.signTokenOperation(opWithHeader(STUB_CONTEXT.l1ChainId, 2n)).then(
+      () => undefined,
+      e => e,
+    );
+    expect(err).toBeInstanceOf(PermanentError);
+    expect((err as Error).message).toMatch(/rollup version/);
+  });
+
+  it('lets an operation whose anchor header matches the portal through to the transport', async () => {
+    globalThis.fetch = () => Promise.resolve(framedResponse(encodeErrorResponse(new Error('refused'))));
+    const signer = makeSigner(await generateEncryptionKeypair());
+
+    const err = await signer.signTokenOperation(opWithHeader(STUB_CONTEXT.l1ChainId, STUB_CONTEXT.rollupVersion)).then(
+      () => undefined,
+      e => e,
+    );
+    expect(err).toBeInstanceOf(EnclaveUnavailable);
   });
 });

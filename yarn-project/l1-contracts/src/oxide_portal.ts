@@ -166,9 +166,12 @@ export class OxidePortalContract {
     return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
-  /** The portal identity requests are signed under. `l2Portal` is zero until `initialize` runs. */
+  /** The portal identity requests are signed under. Throws until `initialize` sets the L2 portal. */
   async getContext(): Promise<PortalContext> {
     const [l2Portal, rollupVersion] = await Promise.all([this.getL2Portal(), this.getRollupVersion()]);
+    if (l2Portal.isZero()) {
+      throw new Error(`portal ${this.address} names no L2 portal (not initialized)`);
+    }
     return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Portal, rollupVersion };
   }
 

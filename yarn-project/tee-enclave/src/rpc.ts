@@ -8,8 +8,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import { portalContextEquals } from '@oxide/oxide-lib/portal_context.js';
-import type { PortalContext } from '@oxide/oxide-lib/types.js';
+import type { PortalAddresses } from '@oxide/oxide-lib/types.js';
 
 import * as net from 'node:net';
 
@@ -18,11 +17,11 @@ import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
-  handle(method: RpcMethod, params: unknown, context: PortalContext | undefined): Promise<unknown>;
+  handle(method: RpcMethod, params: unknown, context: PortalAddresses | undefined): Promise<unknown>;
   isPlaintextAllowed(method: RpcMethod): boolean;
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalContext | undefined,
+    context: PortalAddresses | undefined,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
@@ -50,7 +49,7 @@ export class EnclaveSession implements EnclaveDispatcher {
 
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalContext | undefined,
+    context: PortalAddresses | undefined,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
@@ -58,7 +57,7 @@ export class EnclaveSession implements EnclaveDispatcher {
     return openRequest(this.material.encryptionKeypair, payload, context);
   }
 
-  async handle(method: RpcMethod, rawParams: unknown, context: PortalContext | undefined): Promise<unknown> {
+  async handle(method: RpcMethod, rawParams: unknown, context: PortalAddresses | undefined): Promise<unknown> {
     if (method === 'getAttestation') {
       return this.material.attestation;
     }
@@ -158,8 +157,7 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
     const result = await dispatcher.handle(req.method, req.params, undefined);
     return encodeOkResponse(result);
   }
-  // The plaintext label, when present, is the payload's additional authenticated data (AAD): opening fails on a
-  // label the sender did not seal under.
+  // The plaintext context is the payload's AAD, so opening fails if the sender did not seal under it.
   const opened = await dispatcher.openEncryptedPayload(req.payload, req.context);
   const innerJson = opened.innerPlaintext.toString('utf8');
   const innerResponseJson = await dispatchInner(dispatcher, innerJson, req.context);
@@ -170,15 +168,15 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
 async function dispatchInner(
   dispatcher: EnclaveDispatcher,
   innerJson: string,
-  label: PortalContext | undefined,
+  plaintextContext: PortalAddresses | undefined,
 ): Promise<string> {
   try {
     const inner = await decodeRequest(innerJson);
     if (inner.kind !== 'plaintext') {
       throw new Error('encrypted-in-encrypted requests are not allowed');
     }
-    // Reject a request whose plaintext label disagrees with the context inside the sealed payload.
-    if (label && (!inner.context || !portalContextEquals(label, inner.context))) {
+    // Reject a request whose plaintext context disagrees with the one inside the sealed payload.
+    if (plaintextContext && (!inner.context || !plaintextContext.equals(inner.context))) {
       throw new Error('plaintext context label does not match the sealed portal context');
     }
     const result = await dispatcher.handle(inner.method, inner.params, inner.context);

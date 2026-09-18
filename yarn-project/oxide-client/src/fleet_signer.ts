@@ -184,9 +184,6 @@ export async function verifyAndPin(
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
   const [portalContext, binding] = await Promise.all([portal.getContext(), portal.getTeeBinding(ethAddress)]);
-  if (portalContext.l2Portal.isZero()) {
-    throw new Error(`portal ${portal.address} names no L2 portal (not initialized), refusing to pin`);
-  }
   if (!binding || binding.pcr0Hash.isZero()) {
     throw new Error(`TEE ${ethAddress} not registered in portal`);
   }

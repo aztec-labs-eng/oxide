@@ -347,7 +347,7 @@ export async function addArtifactResources(
   });
   const enclaveHash = sourceHash('enclave');
   const enclaveKey = `artifacts/enclave-inputs/${enclaveHash}/artifact.json`;
-  const readEnclave = async () => {
+  const readEnclaveUncached = async () => {
     const object = await get(enclaveKey);
     if (!object?.Body) {
       return null;
@@ -370,6 +370,9 @@ export async function addArtifactResources(
     }
     return artifact;
   };
+  // Verifying a read re-hashes the full EIF and the result is label-independent, so all readers share one read.
+  let enclaveArtifactRead: ReturnType<typeof readEnclaveUncached> | undefined;
+  const readEnclave = () => (enclaveArtifactRead ??= readEnclaveUncached());
   const enclaveId = resources.add({
     declaration: {
       id: `artifacts/enclave/${enclaveHash}`,
