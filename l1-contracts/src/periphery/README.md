@@ -2,7 +2,7 @@
 
 ## Subsidy gas ceilings
 
-The ceilings in [DepositSubsidyManager.sol](./DepositSubsidyManager.sol) bound gas reimbursement while covering typical operations. Each base ceiling must cover a representative standalone cold operation and stay within 10% of its measured chain cost. Cheaper operations must be priced below the ceiling using measured gas.
+The ceilings in [DepositSubsidyManager.sol](./DepositSubsidyManager.sol) bound gas reimbursement while covering typical operations. Keep each base ceiling between the estimated chain cost of a representative standalone cold operation and 10% above that cost. Use measured gas to price operations that fall below the ceiling.
 
 Calibration must reflect standalone chain cost for each materially different authorization path. [DepositSubsidyManager.sweepGas.t.sol](../../test/periphery/DepositSubsidyManager.sweepGas.t.sol) is the canonical executable calibration and policy test. The chain-cost correction in [SweepGasFixture.sol](../../test/periphery/SweepGasFixture.sol) accounts for test mocks being cheaper than deployed contracts. Recalibrate when operation costs change.
 
