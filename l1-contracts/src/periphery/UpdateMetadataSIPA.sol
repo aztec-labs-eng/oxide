@@ -4,15 +4,19 @@ pragma solidity >=0.8.27;
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IAccountMetadataController, MetadataUpdateIntent} from "./interfaces/IAccountMetadataController.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {ThreePoolLib} from "./ThreePoolLib.sol";
 import {Errors} from "./Errors.sol";
 
 uint256 constant METADATA_UPDATE_SWEEP_FEE = 5e17;
 
 contract UpdateMetadataSIPA is SIPABase {
-  constructor(IDepositPool pool, uint256 fee) SIPABase(pool, fee) {}
+  INameRegistry public immutable NAME_REGISTRY;
+
+  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee) SIPABase(portal_, fee) {
+    require(address(nameRegistry) != address(0), Errors.RegistrationSIPA__ZeroNameRegistry());
+    NAME_REGISTRY = nameRegistry;
+  }
 
   function INTENT() external pure override returns (Intent) {
     return Intent.UpdateMetadata;
@@ -26,9 +30,8 @@ contract UpdateMetadataSIPA is SIPABase {
     require(!_args().resweepable, Errors.MetadataUpdate__Resweepable());
     address settledToken = ThreePoolLib.swapToDai(token);
     MetadataUpdateIntent memory intent = abi.decode(intentData, (MetadataUpdateIntent));
-    require(intent.rollupVersion == DEPOSIT_POOL.rollupVersion(), Errors.SIPA__RollupVersionMismatch());
-    INameRegistry registry = INameRegistry(IPoolRegistry(address(DEPOSIT_POOL)).NAME_REGISTRY());
-    IAccountMetadataController(registry.registrationController()).updateUser(intentData, abi.decode(proofs, (bytes)));
+    require(intent.rollupVersion == PORTAL.ROLLUP_VERSION(), Errors.SIPA__RollupVersionMismatch());
+    IAccountMetadataController(NAME_REGISTRY.registrationController()).updateUser(intentData, abi.decode(proofs, (bytes)));
     return Routing(settledToken, address(0), 0, intent.recipientCommitment);
   }
 }

@@ -5,13 +5,15 @@ import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
+import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -32,7 +34,9 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
-    updateImplementation = new UpdateMetadataSIPA(IDepositPool(address(pool)), METADATA_UPDATE_SWEEP_FEE);
+    updateImplementation = new UpdateMetadataSIPA(
+      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
+    );
     vm.prank(OWNER);
     sipaFactory.bless(address(updateImplementation));
     vm.prank(address(registrationController));
@@ -126,7 +130,7 @@ contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(), METADATA_UPDATE_SWEEP_FEE);
     vm.expectRevert(
       abi.encodeWithSelector(
-        Errors.Pool__DepositBelowFee.selector, METADATA_UPDATE_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE
+        Errors.SIPA__SweepBelowDepositFee.selector, METADATA_UPDATE_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE
       )
     );
     sipa.sweep(address(underlying), relayer, data, proofs);
@@ -168,10 +172,13 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
     threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
 
-    daiPortal = _buildPortal(address(pool), address(DAI));
+    daiPortal = _buildPortal(address(DAI));
+    updateImplementation = new UpdateMetadataSIPA(
+      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
+    );
     vm.startPrank(OWNER);
+    sipaFactory.bless(address(updateImplementation));
     daiPortal.initialize(L2_PORTAL);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
     vm.stopPrank();
   }
 
@@ -212,6 +219,25 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
     assertEq(DAI.balanceOf(address(daiPortal)) - escrowBefore, depositAmount);
     assertEq(token.balanceOf(address(sipa)), 0);
     assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+
+  function _buildPortal(address token) internal returns (OxidePortal) {
+    return new OxidePortal(
+      OWNER,
+      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
+      certManager,
+      nitroValidator,
+      IERC20(token),
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
+      }),
+      RATE,
+      GLOBAL_LIMIT
+    );
   }
 }
 

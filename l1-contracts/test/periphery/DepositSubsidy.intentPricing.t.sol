@@ -7,7 +7,6 @@ import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -65,7 +64,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
-    metadataGasBurner = new GasBurningSIPA(address(pool), METADATA_UPDATE_SWEEP_FEE, 1_000_000);
+    metadataGasBurner = new GasBurningSIPA(address(portal), METADATA_UPDATE_SWEEP_FEE, 1_000_000);
     vm.mockCall(
       address(sipaFactory),
       abi.encodeCall(SIPAFactory.sipaIntentOf, (address(metadataGasBurner))),
