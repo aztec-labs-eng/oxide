@@ -504,10 +504,12 @@ export class RollupSetup {
 
   /**
    * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
-   * with `proofSubmissionTargetAddress` pointed at it.
+   * with `proofSubmissionTargetAddress` pointed at it. Only the first portal gets a prover node. Its proofs
+   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox. The submitter
+   * records first provers only on the first portal, so a later portal cannot pay prover claims.
    */
   async startProverForPortal(portal: OxidePortalContract): Promise<void> {
-    if (this.proverMode) {
+    if (this.proverMode && !this.context.proverNode) {
       await this.startProverWithSubmitter(portal);
     }
   }
