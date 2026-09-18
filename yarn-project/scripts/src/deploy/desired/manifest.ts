@@ -154,7 +154,9 @@ export function addManifestResource(
         firstProverProofSubmitter: a.firstProverProofSubmitter,
         depositSIPAImplementation: a.depositSIPAImplementation,
         registrationSIPAImplementation: a.registrationSIPAImplementation,
-        updateMetadataSIPAImplementation: a.updateMetadataSIPAImplementation,
+        ...(a.updateMetadataSIPAImplementation
+          ? { updateMetadataSIPAImplementation: a.updateMetadataSIPAImplementation }
+          : {}),
         depositSubsidy: a.depositSubsidy,
         withdrawalSubsidy: a.withdrawalSubsidy,
         proverSubsidy: a.proverSubsidy,

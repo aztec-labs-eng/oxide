@@ -20,7 +20,9 @@ export async function runtimeInputs(
       'first-prover-proof-submitter': a.firstProverProofSubmitter,
       'deposit-sipa-implementation': a.depositSIPAImplementation,
       'registration-sipa-implementation': a.registrationSIPAImplementation,
-      'update-metadata-sipa-implementation': a.updateMetadataSIPAImplementation,
+      ...(a.updateMetadataSIPAImplementation
+        ? { 'update-metadata-sipa-implementation': a.updateMetadataSIPAImplementation }
+        : {}),
       'deposit-subsidy': a.depositSubsidy,
       'withdrawal-subsidy': a.withdrawalSubsidy,
       'prover-subsidy': a.proverSubsidy,

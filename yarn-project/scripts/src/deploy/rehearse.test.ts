@@ -20,6 +20,7 @@ import {
 import {
   CREATE2_DEPLOYER,
   ENV_SCOPED,
+  EXECUTOR_FLOW,
   TUPLE_NODES,
   type TupleAddresses,
   type TupleInputs,
@@ -86,15 +87,22 @@ interface Run {
   result?: RehearsalResult;
 }
 
-/** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
-/** Bindings of one full apply: two blessings, the deposit config, a flow pricing per flow, the prover subsidy. */
-const BINDING_TXS = 8;
+/** Bindings of one full apply: each implementation blessing, the deposit config, a flow pricing per flow, the prover subsidy. */
+const BINDING_TXS =
+  TUPLE_NODES.filter(node => node.endsWith('SIPAImplementation')).length + 1 + EXECUTOR_FLOW.length + 1;
+/** Contracts a second version deploys beside the first: the nodes whose salt carries the version label. */
+const VERSION_SCOPED_TXS = TUPLE_NODES.filter(
+  node =>
+    tupleSalt({ deploymentEnv: ENV, version: VERSION }, node) !==
+    tupleSalt({ deploymentEnv: ENV, version: 'v10' }, node),
+).length;
 /** Deployer transactions of one full version-layer apply: every contract, then the bindings (no ownership transfer). */
 const FULL_APPLY_TXS = TUPLE_NODES.length + BINDING_TXS;
 /** The refused creation below is the WithdrawalSubsidy, so every contract before it in the tuple lands. */
 const CONTRACTS_BEFORE_REFUSAL = TUPLE_NODES.indexOf('withdrawalSubsidy');
 const CONTRACTS_AFTER_REFUSAL = TUPLE_NODES.length - CONTRACTS_BEFORE_REFUSAL;
 
+/** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
 function runRehearse(args: string[], version: string = VERSION): Promise<Run> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn('node', [CLI, 'rehearse', '--deployment-env', ENV, '--version', version, ...args], {
@@ -277,6 +285,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect(run.result?.checked).toEqual(['01-contracts', '01-l1']);
       expect(run.result?.unchecked).not.toContain('01-l1');
       expect(run.result?.fork.started).toBe(false);
+      expect(run.result?.outputs.updateMetadataSIPAImplementation).toBeDefined();
 
       for (const [name, address] of Object.entries(run.result!.outputs)) {
         expect(`${name}:${await hasCode(anvil.url, address)}`).toBe(`${name}:true`);
@@ -509,7 +518,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       for (const own of ['portal', 'depositSubsidy', 'withdrawalSubsidy', 'depositSIPAImplementation']) {
         expect(v10[own].toLowerCase()).not.toBe(v9[own].toLowerCase());
       }
-      expect((await nonce(anvil.url)) - nonceV10).toBe(8 + BINDING_TXS);
+      expect((await nonce(anvil.url)) - nonceV10).toBe(VERSION_SCOPED_TXS + BINDING_TXS);
     } finally {
       await proxy.stop();
       anvil.child.kill();

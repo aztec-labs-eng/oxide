@@ -263,7 +263,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   await state.setFirstProverProofSubmitter(a.firstProverProofSubmitter);
   await state.setDepositSIPAImplementation(a.depositSIPAImplementation);
   await state.setRegistrationSIPAImplementation(a.registrationSIPAImplementation);
-  await state.setUpdateMetadataSIPAImplementation(a.updateMetadataSIPAImplementation);
+  if (a.updateMetadataSIPAImplementation) {
+    await state.setUpdateMetadataSIPAImplementation(a.updateMetadataSIPAImplementation);
+  }
   await state.setFpcFunder(a.fpcFunder);
   await state.setVerifiers({
     frozenNotes: a.frozenNotes,
