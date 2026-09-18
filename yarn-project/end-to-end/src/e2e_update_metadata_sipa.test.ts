@@ -51,8 +51,8 @@ import {
   MetadataV2ControllerBytecode,
 } from '@oxide/l1-contracts/abis/MetadataV2Controller.js';
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
-import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
@@ -61,8 +61,8 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
