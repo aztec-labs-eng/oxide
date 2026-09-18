@@ -184,22 +184,7 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
-    portal = new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
-      IERC20(address(underlying)),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT
-    );
+    portal = _buildPortal(address(underlying));
     depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
     registrationSIPAImplementation =
       new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
@@ -216,6 +201,25 @@ abstract contract OxidePortalBase is Test {
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  function _buildPortal(address _underlying) internal returns (OxidePortal) {
+    return new OxidePortal(
+      OWNER,
+      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
+      certManager,
+      nitroValidator,
+      IERC20(_underlying),
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
+      }),
+      RATE,
+      GLOBAL_LIMIT
+    );
   }
 
   function _recoveryCommitment(string memory label) internal pure returns (bytes32) {

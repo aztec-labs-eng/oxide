@@ -14,8 +14,6 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {console2} from "forge-std/console2.sol";
 
@@ -403,24 +401,5 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     deal(address(_token), address(_sipaContract), _amount);
     return DepositSubsidyManager(_sm)
       .sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
-  }
-
-  function _buildPortal(address _underlying) internal returns (OxidePortal) {
-    return new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
-      IERC20(_underlying),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT
-    );
   }
 }
