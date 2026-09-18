@@ -96,7 +96,7 @@ IMAGE_URI="${RESOLVER_SERVICE_URI}:${TAG}"
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO_ROOT" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
 export SOURCE_DATE_EPOCH
 
-oxide::build_and_push "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
+DOCKER_DEFAULT_PLATFORM=linux/amd64 oxide::build_and_push "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
   "$RESOLVER_SERVICE_URI" "$TAG" "$REPO_ROOT"
 
 # ---------- Function env ----------
