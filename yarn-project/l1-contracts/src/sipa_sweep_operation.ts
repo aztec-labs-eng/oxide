@@ -5,6 +5,7 @@ import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-li
 
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
+import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaDeployArgs, encodeDeploySIPA } from './sipa_factory.js';
 
@@ -47,7 +48,7 @@ export interface BuildSipaSweepOperationParams {
 export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
   /** SIPAFactory the SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: Address;
-  deployArgs: SipaDeployArgs;
+  deployArgs: SipaDeployArgs | LegacySipaDeployArgs;
   multicall3?: Address;
 }
 
@@ -82,7 +83,10 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
     target: params.sipaFactory,
     // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
     allowFailure: true,
-    callData: encodeDeploySIPA(params.deployArgs),
+    callData:
+      'recoveryAddress' in params.deployArgs
+        ? encodeLegacySipaDeploy(params.deployArgs)
+        : encodeDeploySIPA(params.deployArgs),
   };
   return {
     target: EthAddress.fromString(params.multicall3 ?? MULTICALL3_ADDRESS),

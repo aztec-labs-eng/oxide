@@ -27,7 +27,7 @@ const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
 /**
  * A client that reports the chain tip and canonical per-height block hashes; the watcher's L1 log scanning lives in
- * the (usually mocked) transfer ingester. `logs` feeds `getContractEvents` for tests that wire a real ingester.
+ * the (usually mocked) transfer ingester. `logs` feeds `getLogs` for tests that wire a real ingester.
  * `balances` answers the watcher's `balanceOf` reads; every SIPA holds `TOKEN` unless a test says otherwise.
  */
 function fakeClient(opts: {
@@ -47,11 +47,12 @@ function fakeClient(opts: {
       }
       return Promise.resolve(opts.balances?.(args.address.toLowerCase(), args.args[0].toLowerCase()) ?? 1n);
     },
-    getContractEvents: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+    getLogs: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
       Promise.resolve(
         (opts.logs?.() ?? [])
           .filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock)
           .map((l, i) => ({
+            address: TOKEN.toString(),
             args: { from: FUNDER.toString(), to: l.to, value: 1n },
             blockNumber: l.blockNumber,
             transactionHash: `0x${'ab'.repeat(32)}` as Hex,

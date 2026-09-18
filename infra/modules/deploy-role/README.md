@@ -9,7 +9,7 @@ The role itself and its OIDC trust are minted by the shared `github-oidc` module
 this module layers on the bespoke permissions boundary + role policies below and
 passes the boundary into that role. The fleet policy is customer-managed (the
 inline documents together would exceed the role's aggregate inline quota); the
-rest are inline.
+rest are inline. Terraform state permissions are part of the artifacts inline policy. Plan checks enforce the 6,144-character fleet policy limit and the 10,240-character aggregate inline policy limit.
 
 ## What it can do
 
@@ -21,6 +21,10 @@ rest are inline.
 - Read/write the lane's SSM params (`/oxide/<deployment-env>/*`).
 - Publish the deployment-env manifest and invalidate its CloudFront distribution.
 - Use the app CMK for SSE-KMS / Secrets / ECR.
+- Stand up and tear down a version's TEE fleet through the `infra/version` Terraform root
+  (ASG, ALB, router service, registrar Lambda, Cloud Map service, the `oxide-tee-*` alarms),
+  with its state under `oxide-infra/<deployment-env>/versions/*` in the oxide-infra state bucket
+  (object read/write, lockfile delete, the state CMK).
 
 ## What it can never do
 

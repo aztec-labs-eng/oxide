@@ -16,7 +16,7 @@
 # the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
 # the tag is the floor and rustup may resolve to the toolchain file. Keep the two
 # in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
-FROM rust:1.83-slim-bookworm AS nsm-attest-builder
+FROM rust:1.83-slim-bookworm@sha256:0f0dc99eb74e410d9420149cbb2b9be84abe00e8dbed6a4201a591a2c81844df AS nsm-attest-builder
 WORKDIR /build
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
@@ -145,10 +145,16 @@ COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/n
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
 # to 1 in start.ts), full BN254 G2, and the full Grumpkin G1 v2 flat file (16 MB; bb.js reads only
 # grumpkin_g1_v2.flat.dat and loads it whole regardless of srsSize).
+# The checksums pin the downloaded bytes, so one artifact input hash maps to one EIF.
 RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
     curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" && \
+    printf '%s\n' \
+      '01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f  /app/.bb-crs/bn254_g2.dat' \
+      'c31e48521dee7e67349c230e835a69dd4afd6d306a4a3a2d94b8ad4d8726e6c2  /app/.bb-crs/bn254_g1.dat' \
+      '87fe782860dd58f09a81f797b56346398aabe6e0ed98e0a5ccf14604dd8baee2  /app/.bb-crs/grumpkin_g1_v2.flat.dat' \
+      | sha256sum -c --strict - && \
     apt-get purge -y curl && apt-get autoremove -y && rm -f /var/cache/ldconfig/aux-cache
 ENV CRS_PATH=/app/.bb-crs
 

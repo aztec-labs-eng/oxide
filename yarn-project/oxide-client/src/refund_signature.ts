@@ -12,8 +12,11 @@ import { GrumpkinScalar, type Point } from '@aztec/foundation/curves/grumpkin';
 import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
+import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';
 import type { RefundAuthorization, RefundAuthorizer } from '@oxide/oxide-lib/refund_authorization.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+
+import { PermanentError } from './errors.js';
 
 const TWO_POW_128 = 1n << 128n;
 
@@ -37,10 +40,19 @@ export async function buildRefundAuthorization(
   authMessage: Fr,
 ): Promise<RefundAuthorization> {
   if (authorizer.kind === 'passkey') {
+    const webauthn = await authorizer.signer.sign(authMessage);
+
+    // ECDSA signatures are malleable: `(r, s)` and `(r, n - s)` authorize the same thing. The circuit accepts only the
+    // canonical low-s form, and an authenticator can emit either form.
+    const signature = normalizeP256Signature(webauthn.signature);
+    if (signature === undefined) {
+      throw new PermanentError('passkey signature is not a P-256 signature, expected 64 bytes with r and s in [1, n)');
+    }
+
     return {
       kind: 'passkey',
       passkey: authorizer.signer.publicKey,
-      webauthn: await authorizer.signer.sign(authMessage),
+      webauthn: { ...webauthn, signature },
     };
   }
   return {

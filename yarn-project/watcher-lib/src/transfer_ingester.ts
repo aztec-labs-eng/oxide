@@ -2,13 +2,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import { createLogger } from '@aztec/foundation/log';
 
-import type { GetContractEventsReturnType, Hex, PublicClient } from 'viem';
-import { parseAbi } from 'viem';
+import type { Hex, PublicClient } from 'viem';
+import { parseAbiItem } from 'viem';
 
 import { scanWindows } from './log_scan.js';
 import { type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
 
-const ERC20_TRANSFER_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+const ERC20_TRANSFER_EVENT = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
 
 export interface TransferEvent {
   token: EthAddress;
@@ -25,7 +25,7 @@ export interface TransferIngesterOptions {
   cursorStore: CursorStore;
   /** ERC20s whose Transfer events are ingested, unfiltered by recipient. */
   tokens: EthAddress[];
-  /** Max blocks per `eth_getLogs` call; a window the provider caps is retried at half its span. */
+  /** Max blocks per `eth_getLogs` call; one call covers every token, and a capped window is retried at half its span. */
   window: bigint;
   maxReorgDepth?: bigint;
   /** Fail on a missing cursor instead of starting near the tip; for cursors seeded explicitly before the first poll. */
@@ -81,33 +81,23 @@ export class TransferIngester {
   }
 
   async #fetch(fromBlock: bigint, toBlock: bigint): Promise<TransferEvent[]> {
-    const events: TransferEvent[] = [];
-    for (const token of this.options.tokens) {
-      const logs = await this.options.publicClient.getContractEvents({
-        address: token.toString(),
-        abi: ERC20_TRANSFER_ABI,
-        eventName: 'Transfer',
-        fromBlock,
-        toBlock,
-      });
-      events.push(...this.#toTransferEvents(token, logs));
+    if (this.options.tokens.length === 0) {
+      return [];
     }
-    return events;
-  }
-
-  #toTransferEvents(
-    token: EthAddress,
-    logs: GetContractEventsReturnType<typeof ERC20_TRANSFER_ABI, 'Transfer'>,
-  ): TransferEvent[] {
+    const logs = await this.options.publicClient.getLogs({
+      address: this.options.tokens.map(token => token.toString()),
+      event: ERC20_TRANSFER_EVENT,
+      fromBlock,
+      toBlock,
+      strict: true,
+    });
     return logs
-      .filter(
-        l => l.transactionHash !== null && l.blockNumber !== null && l.logIndex !== null && l.args.from && l.args.to,
-      )
+      .filter(l => l.transactionHash !== null && l.blockNumber !== null && l.logIndex !== null)
       .map(l => ({
-        token,
-        sender: EthAddress.fromString(l.args.from!),
-        recipient: EthAddress.fromString(l.args.to!),
-        value: l.args.value ?? 0n,
+        token: EthAddress.fromString(l.address),
+        sender: EthAddress.fromString(l.args.from),
+        recipient: EthAddress.fromString(l.args.to),
+        value: l.args.value,
         block: l.blockNumber!,
         txHash: l.transactionHash!,
         logIndex: l.logIndex!,

@@ -74,3 +74,5 @@ bench-out/
 
 # Measurement artifacts written by tests.
 test-artifacts/
+
+.deploy-plans/

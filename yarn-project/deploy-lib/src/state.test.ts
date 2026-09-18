@@ -300,6 +300,9 @@ describe('VersionState required reads + deletes', () => {
     const { st } = newState('v9');
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
+    await st.putVersionParam('l2-instantiation', 'old', false);
+    await st.clearVersionParams([...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS]);
+    expect(await st.getVersionParam('l2-instantiation')).toBe('old');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
     await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
@@ -307,12 +310,15 @@ describe('VersionState required reads + deletes', () => {
       [
         '/oxide/dev/versions/v9/aztec-deployment',
         '/oxide/dev/versions/v9/l2-token',
+        '/oxide/dev/versions/v9/l2-instantiation',
         '/oxide/dev/versions/v9/portal',
         '/oxide/dev/versions/v9/verifiers',
       ].sort(),
     );
     expect(await st.hasPortal()).toBe(false);
     expect(await st.hasL2Token()).toBe(false);
+    await st.putVersionParam('l2-instantiation', 'new', false);
+    expect(await st.getVersionParam('l2-instantiation')).toBe('new');
   });
 });
 
@@ -596,5 +602,25 @@ describe('isSecretNotFound', () => {
     expect(isSecretNotFound(named('ResourceNotFoundException', 'x'))).toBe(true);
     expect(isSecretNotFound(named('ThrottlingException', 'x'))).toBe(false);
     expect(isSecretNotFound(null)).toBe(false);
+  });
+});
+
+describe('desired runtime authority', () => {
+  it('does not revive an omitted version setting from legacy rows', async () => {
+    const { st, ssm } = newState();
+    ssm.seed('/oxide/dev/versions/v9/swap-escrow-factory', 'legacy-factory');
+    ssm.seed(
+      '/oxide/dev/versions/v9/desired-runtime',
+      JSON.stringify({
+        schema: 1,
+        environment: 'dev',
+        version: 'v9',
+        values: { '/oxide/dev/versions/v9/portal': 'reviewed-portal' },
+        secrets: {},
+      }),
+    );
+    expect(await st.getPortal()).toBe('reviewed-portal');
+    expect(await st.getSwapEscrowFactory()).toBeUndefined();
+    expect(ssm.puts).toHaveLength(0);
   });
 });

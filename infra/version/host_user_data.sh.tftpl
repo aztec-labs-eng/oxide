@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euxo pipefail
+cat > /etc/default/oxide-tee-fleet <<EOF
+DEPLOYMENT_ENV_NAME=${deployment_env}
+VERSION=${version}
+AWS_DEFAULT_REGION=${region}
+EIF_S3_URI=s3://${eif_bucket}/${eif_s3_key}
+EIF_SHA256=${eif_sha256}
+PROXY_IMAGE_URI=${proxy_image}
+CLOUDMAP_SERVICE_ID=${cloudmap_service_id}
+ASG_NAME=${asg_name}
+LAUNCH_HOOK_NAME=${launch_hook_name}
+DRAIN_HOOK_NAME=${drain_hook_name}
+PROXY_HTTP_PORT=${proxy_http_port}
+DRAIN_GRACE_SECONDS=${drain_grace_seconds}
+DEREGISTER_SETTLE_SECONDS=${deregister_settle_seconds}
+EOF
+mkdir -p /tmp/oxide-boot-bundle
+aws s3 cp s3://${eif_bucket}/${bundle_s3_key} /tmp/boot-bundle.tar.gz --no-progress
+tar -xzf /tmp/boot-bundle.tar.gz -C /tmp/oxide-boot-bundle
+bash /tmp/oxide-boot-bundle/fleet_boot.sh

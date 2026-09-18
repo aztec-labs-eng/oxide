@@ -40,6 +40,7 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 
 // Periphery: name registry + stealth-deposit resolver.
 export { MockPortalAbi, MockPortalBytecode } from './abis/MockPortal.js';
+export { MockLegacyDepositPoolAbi, MockLegacyDepositPoolBytecode } from './abis/MockLegacyDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
 export { NameRegistryAbi, NameRegistryBytecode } from './abis/NameRegistry.js';
@@ -54,6 +55,7 @@ export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
+export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).
 export { SwapEscrowAbi, SwapEscrowBytecode } from './abis/SwapEscrow.js';

@@ -1,8 +1,12 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
+import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
+  DepositSubsidyManagerAbi,
+  OxidePortalAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
+  WithdrawalSubsidyManagerAbi,
   readBlessedIntent,
   readRegistrationController,
   readRegistrationFee,
@@ -252,4 +256,137 @@ function assertSameAddress(what: string, on: Address, actual: Address, expected:
   if (actual.toLowerCase() !== expected.toLowerCase()) {
     throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
   }
+}
+
+/** The recorded L1 tuple's chain bindings: what each recorded address must say about the others. */
+export interface TupleBindings {
+  portal: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager?: string;
+  fpcFunder: string;
+  verifiers: { frozenNotes: string; frozenDeposit: string; unprocessedDeposit: string };
+}
+
+/**
+ * Code at a recorded address does not show that the contract belongs to this tuple. These reads do: the portal's
+ * immutables name the recorded funder and verifiers, and each subsidy manager is bound to the portal. A mismatch
+ * names the binding and both addresses.
+ */
+export async function assertTupleBindings(client: PublicClient, t: TupleBindings): Promise<void> {
+  const read = (address: string, abi: unknown, functionName: string, args: unknown[] = []): Promise<unknown> =>
+    client.readContract({ address: address as Address, abi, functionName, args } as never);
+  const checks: Array<[string, () => Promise<unknown>, string]> = [
+    ['portal.FPC_FUNDER', () => read(t.portal, OxidePortalAbi, 'FPC_FUNDER'), t.fpcFunder],
+    [
+      'portal.FROZEN_NOTES_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_NOTES_REFUND_VERIFIER'),
+      t.verifiers.frozenNotes,
+    ],
+    [
+      'portal.FROZEN_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.frozenDeposit,
+    ],
+    [
+      'portal.UNPROCESSED_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'UNPROCESSED_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.unprocessedDeposit,
+    ],
+    ['depositSubsidyManager.PORTAL', () => read(t.depositSubsidyManager, DepositSubsidyManagerAbi, 'PORTAL'), t.portal],
+    ...(t.withdrawalSubsidyManager
+      ? [
+          [
+            'withdrawalSubsidyManager.PORTAL',
+            () => read(t.withdrawalSubsidyManager!, WithdrawalSubsidyManagerAbi, 'PORTAL'),
+            t.portal,
+          ] as [string, () => Promise<unknown>, string],
+        ]
+      : []),
+  ];
+  for (const [name, readBinding, expected] of checks) {
+    let actual: string;
+    try {
+      actual = String(await readBinding());
+    } catch (err: unknown) {
+      throw new Error(`recorded tuple: ${name} could not be read (${(err as Error).message}); expected ${expected}.`);
+    }
+    if (actual.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(
+        `recorded tuple: ${name} is ${actual}, but the record says ${expected}. The record and the chain disagree.`,
+      );
+    }
+  }
+}
+
+/** The addresses an earlier `01-l1` run recorded for this version; the manager is absent while its broadcast is not. */
+export interface RecordedTuple {
+  portal: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager?: string;
+  operationExecutor: string;
+  firstProverProofSubmitter: string;
+  fpcFunder: string;
+  depositSIPAImplementation: string;
+  registrationSIPAImplementation: string;
+  verifiers: RefundVerifiers;
+}
+
+/**
+ * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
+ * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
+ */
+export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
+  const [
+    portal,
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  ] = await Promise.all([
+    state.getPortal(),
+    state.getDepositSubsidyManager(),
+    state.getWithdrawalSubsidyManager(),
+    state.getOperationExecutor(),
+    state.getFirstProverProofSubmitter(),
+    state.getFpcFunder(),
+    state.getDepositSIPAImplementation(),
+    state.getRegistrationSIPAImplementation(),
+    state.getVerifiers(),
+  ]);
+  if (!portal) {
+    return undefined;
+  }
+  const required = {
+    depositSubsidyManager,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  };
+  const missing = Object.entries(required)
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  if (missing.length) {
+    throw new Error(
+      `'${state.version}' records portal ${portal} but no ${missing.join(', ')}. The record is partial; ` +
+        'check the chain for what landed, then re-run with --force to redeploy the tuple.',
+    );
+  }
+  return {
+    portal,
+    withdrawalSubsidyManager,
+    depositSubsidyManager: depositSubsidyManager!,
+    operationExecutor: operationExecutor!,
+    firstProverProofSubmitter: firstProverProofSubmitter!,
+    fpcFunder: fpcFunder!,
+    depositSIPAImplementation: depositSIPAImplementation!,
+    registrationSIPAImplementation: registrationSIPAImplementation!,
+    verifiers: verifiers!,
+  };
 }

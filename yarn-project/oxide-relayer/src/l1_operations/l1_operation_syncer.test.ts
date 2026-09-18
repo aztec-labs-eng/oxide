@@ -22,7 +22,7 @@ import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
-import { L1OperationSyncer } from './l1_operation_syncer.js';
+import { L1OperationSyncer, type L1OperationSyncerDeps } from './l1_operation_syncer.js';
 import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
@@ -58,7 +58,7 @@ async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
 function fakeNode(
   head: number,
   proven: number,
-  opts: { txAvailable?: boolean; condition?: L1OperationCondition; broadcastBlock?: number } = {},
+  opts: { txAvailable?: boolean; condition?: L1OperationCondition; broadcastBlock?: number; txHashes?: TxHash[] } = {},
 ) {
   const block = opts.broadcastBlock ?? BROADCAST_BLOCK;
   return {
@@ -66,7 +66,12 @@ function fakeNode(
     getPublicLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       const logs =
         query.fromBlock <= block && query.toBlock > block
-          ? [{ logData: [Fr.random()], txHash: TX_HASH, blockNumber: block, blockHash: BlockHash.random() }]
+          ? (opts.txHashes ?? [TX_HASH]).map(txHash => ({
+              logData: [Fr.random()],
+              txHash,
+              blockNumber: block,
+              blockHash: BlockHash.random(),
+            }))
           : [];
       return Promise.resolve([logs]);
     }),
@@ -84,7 +89,7 @@ function fakePublicClient(balance = 0n) {
   return {
     readContract: jest.fn(() => Promise.resolve(balance)),
     getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
-    getContractEvents: jest.fn(() => Promise.resolve([])),
+    getLogs: jest.fn(() => Promise.resolve([])),
     getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
   } as unknown as PublicClient;
 }
@@ -96,13 +101,20 @@ function fakeCompletion(status: OutboxStatus): WithdrawalCompletion {
 function buildSyncer(
   store: StateStore,
   node: AztecNode,
-  opts: { balance?: bigint; outboxStatus?: OutboxStatus } = {},
+  opts: {
+    balance?: bigint;
+    outboxStatus?: OutboxStatus;
+    telemetry?: L1OperationSyncerDeps['telemetry'];
+    logger?: L1OperationSyncerDeps['logger'];
+  } = {},
 ): L1OperationSyncer {
   return new L1OperationSyncer({
     node,
     store,
     sipaBroadcaster: BROADCASTER,
     supportedTokens: [WATCHED_TOKEN],
+    telemetry: opts.telemetry,
+    logger: opts.logger,
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
@@ -210,6 +222,79 @@ describe('L1OperationSyncer', () => {
         markedPending: 1,
       });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('retains two equal withdrawal payloads through discovery and restart', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'oxide-withdrawal-pair-'));
+    const file = path.join(directory, 'state.sqlite3');
+    let store = await openSqliteStateStore(file, TEST_RELAYER_DEPLOYMENT);
+    try {
+      const hashes = [TxHash.random(), TxHash.random()];
+      const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox(), txHashes: hashes });
+      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 2 });
+      const waiting = await store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox);
+      expect(waiting).toHaveLength(2);
+      expect(new Set(waiting.map(operation => operation.operationId)).size).toBe(2);
+      expect(new Set(waiting.map(operation => operation.l2TxHash))).toEqual(
+        new Set(hashes.map(hash => hash.toString())),
+      );
+      await store.close();
+      store = await openSqliteStateStore(file, TEST_RELAYER_DEPLOYMENT);
+      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
+        discovered: 0,
+        markedPending: 2,
+      });
+      expect(await store.listPendingL1Operations()).toHaveLength(2);
+    } finally {
+      await store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not report discovery success before the entire batch is stored', async () => {
+    await withStore(async store => {
+      const outcome = jest.fn();
+      const info = jest.fn();
+      const telemetry = { l1OperationOutcome: outcome } as unknown as L1OperationSyncerDeps['telemetry'];
+      const logger = { info, debug: jest.fn(), warn: jest.fn() } as unknown as L1OperationSyncerDeps['logger'];
+      const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox() });
+      const syncer = buildSyncer(store, node, { telemetry, logger });
+      jest.spyOn(store, 'upsertPendingL1Operation').mockRejectedValueOnce(new Error('batch rejected'));
+      await expect(syncer.runOnce()).rejects.toThrow('batch rejected');
+      expect(outcome).not.toHaveBeenCalled();
+      expect(
+        info.mock.calls.filter(call => (call[1] as { event?: string })?.event === 'l1_operation_discovered'),
+      ).toHaveLength(0);
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+      expect(outcome).toHaveBeenCalledWith('waiting');
+    });
+  });
+
+  it('retains the stored identity of a legacy withdrawal during rescan', async () => {
+    await withStore(async store => {
+      const operationId = `0x${'ab'.repeat(32)}` as const;
+      await store.upsertPendingL1Operation({
+        operationId,
+        sipaBroadcaster: BROADCASTER,
+        l2TxHash: TX_HASH.toString(),
+        l2BlockNumber: BigInt(BROADCAST_BLOCK),
+        target: TARGET,
+        payoutToken: PAYOUT_TOKEN,
+        calldata: CALLDATA,
+        condition: L1OperationCondition.messageInOutbox(),
+        status: 'waiting',
+        attempts: 0,
+      });
+      const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox() });
+      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
+        discovered: 0,
+        markedPending: 1,
+      });
+      const pending = await store.listPendingL1Operations();
+      expect(pending).toHaveLength(1);
+      expect(pending[0].operationId).toBe(operationId);
+      expect(node.getTxByHash).not.toHaveBeenCalled();
     });
   });
 

@@ -1,50 +1,57 @@
 import { waitForNode } from '@aztec/aztec.js/node';
 
-import { nodeApiKey, requireEnv } from '@oxide/deploy-lib/env.js';
 import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
-import { runAsScript } from '../lib/entrypoint.js';
+/** What the node reports before validation: its L1 chain id, registry address and rollup version. */
+export interface AztecNodeInfo extends AztecDeployment {
+  l1ChainId: string;
+}
 
-/**
- * Resolve node's Aztec deployment (registry + rollupVersion)
- *
- * Throws if `pin` doesn't match the resolved version.
- */
-export async function resolveAztecDeployment(nodeUrl: string, pin?: string, apiKey?: string): Promise<AztecDeployment> {
+/** The network read: the node's L1 chain id, registry address and rollup version, unvalidated. */
+export async function readAztecNodeInfo(nodeUrl: string, apiKey?: string): Promise<AztecNodeInfo> {
   console.error(`Resolving Aztec deployment from ${nodeUrl}`);
   const node = createNodeClient({ url: nodeUrl, apiKey });
   await waitForNode(node);
   const info = await node.getNodeInfo();
+  return {
+    l1ChainId: String(info.l1ChainId),
+    registry: info.l1ContractAddresses.registryAddress?.toString() ?? '',
+    rollupVersion: String(info.rollupVersion),
+  };
+}
 
-  const { registryAddress } = info.l1ContractAddresses;
-  const rollupVersion = String(info.rollupVersion);
-  console.error(`  rollupVersion=${rollupVersion} registry=${registryAddress}`);
+/** What the deployment env expects of the node: its own L1 chain and, when set, the rollup-version pin. */
+export interface AztecNodeExpectation {
+  deploymentEnv: string;
+  chainId: string;
+  rollupVersionPin?: string;
+}
 
-  if (pin && pin !== rollupVersion) {
+/**
+ * The checks every deploy applies to what the node reported, before any transaction: the node settles on this
+ * deployment env's L1, the rollup-version pin holds when set, and the registry is non-zero. A rehearsal answers
+ * the read from its fixture and runs the same checks.
+ */
+export function validateAztecDeployment(info: AztecNodeInfo, expected: AztecNodeExpectation): AztecDeployment {
+  console.error(`  l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion} registry=${info.registry}`);
+  if (info.l1ChainId !== expected.chainId) {
     throw new Error(
-      `Aztec node rollupVersion=${rollupVersion} ≠ pin ${pin}. A testnet reset bumps the rollup version ` +
+      `Aztec node reports L1 chain id ${info.l1ChainId}, but ${expected.deploymentEnv} expects ${expected.chainId}. ` +
+        'The node settles on another chain than this deployment env; fix the aztec-node-url before any broadcast.',
+    );
+  }
+  const pin = expected.rollupVersionPin;
+  if (pin && pin !== info.rollupVersion) {
+    throw new Error(
+      `Aztec node rollupVersion=${info.rollupVersion} ≠ pin ${pin}. A testnet reset bumps the rollup version ` +
         'and breaks the portal/L2-token domain separator. Update the version rollup-version pin ' +
         '(or clear it to track live), then re-run.',
     );
   }
-
   const zero = `0x${'0'.repeat(40)}`;
-  if (!registryAddress || registryAddress.toString().toLowerCase() === zero) {
-    throw new Error(`Aztec node returned a zero/empty registry address: ${JSON.stringify(info.l1ContractAddresses)}`);
+  if (!info.registry || info.registry.toLowerCase() === zero) {
+    throw new Error(`Aztec node returned a zero/empty registry address: ${JSON.stringify(info)}`);
   }
-
-  return { registry: registryAddress.toString(), rollupVersion };
+  return { registry: info.registry, rollupVersion: info.rollupVersion };
 }
-
-/** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
-async function main(): Promise<void> {
-  const d = await resolveAztecDeployment(
-    requireEnv('AZTEC_NODE_URL'),
-    process.env.OXIDE_ROLLUP_VERSION_PIN,
-    nodeApiKey(),
-  );
-  process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
-}
-
-runAsScript(import.meta.url, main);

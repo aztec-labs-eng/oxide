@@ -38,6 +38,8 @@ export interface SharedConfig {
   /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
    *  implementations each version's deploy adds its pair to. */
   sipaFactory: string;
+  sipaRecoveryProtocol?: 'legacy-eoa' | 'account';
+  environmentGeneration?: string;
   sipaResolver: string;
   namePortal: string;
   zkTranscriptLib: string;
@@ -92,6 +94,7 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
 }
 
 export type Deployment = SharedConfig & {
+  withdrawalProtocol?: 'legacy' | 'l1-operation';
   portal: string;
   label: string;
   deployedAt: string;
@@ -325,6 +328,33 @@ async function readManifestObject(
   }
 }
 
+/** The stored document, or undefined while the object does not exist. A document of another schema is refused. */
+export async function readStoredManifest(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+): Promise<DeploymentEnvManifest | undefined> {
+  const read = await readManifestObject(s3, bucket, key);
+  if (read === undefined) {
+    return undefined;
+  }
+  requireSchemaV4(read.document, bucket, key);
+  validateManifest(read.document);
+  return read.document;
+}
+
+function requireSchemaV4(
+  document: Partial<DeploymentEnvManifest> | null,
+  bucket: string,
+  key: string,
+): asserts document is DeploymentEnvManifest {
+  if (document?.schemaVersion !== '4') {
+    throw new Error(
+      `s3://${bucket}/${key} holds schemaVersion ${JSON.stringify(document?.schemaVersion)}, not "4"; refusing to overwrite it.`,
+    );
+  }
+}
+
 export async function publishDeploymentEnvManifest(opts: {
   bucket: string;
   distributionId: string;
@@ -338,13 +368,10 @@ export async function publishDeploymentEnvManifest(opts: {
   const { s3, cloudfront } = opts.clients ?? defaultClients();
   console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
   const read = await readManifestObject(s3, opts.bucket, opts.key);
-  const fetched = read?.document;
-  if (read !== undefined && fetched?.schemaVersion !== '4') {
-    throw new Error(
-      `s3://${opts.bucket}/${opts.key} holds schemaVersion ${JSON.stringify(fetched?.schemaVersion)}, not "4"; refusing to overwrite it.`,
-    );
+  if (read !== undefined) {
+    requireSchemaV4(read.document, opts.bucket, opts.key);
   }
-  const before = (fetched as DeploymentEnvManifest | undefined) ?? emptyManifest();
+  const before = (read?.document as DeploymentEnvManifest | undefined) ?? emptyManifest();
   const after = opts.mutate(before);
   validateManifest(after);
   const changes = diffManifests(before, after);

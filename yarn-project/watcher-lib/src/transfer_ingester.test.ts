@@ -42,7 +42,7 @@ function recordingSink() {
   };
 }
 
-/** A transfer log keyed by the block it lands in; `getContractEvents` returns those within the queried range. */
+/** A transfer log keyed by the block it lands in; `getLogs` returns those within the queried range. */
 function transferLog(to: Address, block: bigint, logIndex = 0) {
   return {
     transactionHash: `0x${block.toString(16).padStart(64, '0')}` as Hex,
@@ -55,21 +55,38 @@ function transferLog(to: Address, block: bigint, logIndex = 0) {
 function fakeClient(opts: {
   hashAt?: (n: bigint) => Hex;
   logsByToken: Record<string, ReturnType<typeof transferLog>[]>;
-  onScan?: (params: { address: Address; fromBlock: bigint; toBlock: bigint }) => void;
+  onScan?: (params: { address: Address[]; fromBlock: bigint; toBlock: bigint }) => void;
 }): PublicClient {
   const hashAt = opts.hashAt ?? defaultHash;
   return {
     getBlock: ({ blockNumber }: { blockNumber: bigint }) =>
       Promise.resolve({ number: blockNumber, hash: hashAt(blockNumber) }),
-    getContractEvents: ({ address, fromBlock, toBlock }: { address: Address; fromBlock: bigint; toBlock: bigint }) => {
+    getLogs: ({ address, fromBlock, toBlock }: { address: Address[]; fromBlock: bigint; toBlock: bigint }) => {
       opts.onScan?.({ address, fromBlock, toBlock });
-      const logs = opts.logsByToken[address] ?? [];
+      const logs = address.flatMap(token => (opts.logsByToken[token] ?? []).map(log => ({ ...log, address: token })));
       return Promise.resolve(logs.filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock));
     },
   } as unknown as PublicClient;
 }
 
 describe('TransferIngester', () => {
+  it('does not scan logs when no tokens are configured', async () => {
+    const cursorStore = inMemoryCursorStore({ block: 0n, hash: defaultHash(0n) });
+    const { onEvents, batches } = recordingSink();
+    const client = fakeClient({
+      logsByToken: {},
+      onScan: () => {
+        throw new Error('unexpected log scan');
+      },
+    });
+    const ingester = new TransferIngester({ publicClient: client, cursorStore, tokens: [], window: 1000n, onEvents });
+
+    await ingester.ingestUpTo(10n, defaultHash(10n));
+
+    expect(batches).toEqual([]);
+    await expect(cursorStore.get()).resolves.toEqual({ block: 10n, hash: defaultHash(10n) });
+  });
+
   it('ingests transfers for every configured token and advances the cursor', async () => {
     const { onEvents, onReorg, batches } = recordingSink();
     const cursorStore = inMemoryCursorStore({ block: 10n, hash: defaultHash(10n) });
@@ -96,15 +113,15 @@ describe('TransferIngester', () => {
     await expect(cursorStore.get()).resolves.toEqual({ block: 12n, hash: defaultHash(12n) });
   });
 
-  it('scans in window-sized chunks per token, covering the full range in order', async () => {
+  it('scans in window-sized chunks, one call for every token, covering the full range in order', async () => {
     const { onEvents, onReorg } = recordingSink();
     const cursorStore = inMemoryCursorStore({ block: 0n, hash: defaultHash(0n) });
-    const scans: Array<{ address: Address; fromBlock: bigint; toBlock: bigint }> = [];
+    const scans: Array<{ address: Address[]; fromBlock: bigint; toBlock: bigint }> = [];
     const client = fakeClient({ logsByToken: {}, onScan: params => scans.push(params) });
     const ingester = new TransferIngester({
       publicClient: client,
       cursorStore,
-      tokens: [TOKEN_A],
+      tokens: [TOKEN_A, TOKEN_B],
       window: 5n,
       onEvents,
       onReorg,
@@ -112,10 +129,11 @@ describe('TransferIngester', () => {
 
     await ingester.ingestUpTo(12n, defaultHash(12n));
 
+    const tokens = [TOKEN_A.toString(), TOKEN_B.toString()];
     expect(scans).toEqual([
-      { address: TOKEN_A.toString(), fromBlock: 1n, toBlock: 5n },
-      { address: TOKEN_A.toString(), fromBlock: 6n, toBlock: 10n },
-      { address: TOKEN_A.toString(), fromBlock: 11n, toBlock: 12n },
+      { address: tokens, fromBlock: 1n, toBlock: 5n },
+      { address: tokens, fromBlock: 6n, toBlock: 10n },
+      { address: tokens, fromBlock: 11n, toBlock: 12n },
     ]);
   });
 
@@ -219,7 +237,7 @@ describe('TransferIngester', () => {
     const client = {
       getBlock: ({ blockNumber }: { blockNumber: bigint }) =>
         Promise.resolve({ number: blockNumber, hash: defaultHash(blockNumber) }),
-      getContractEvents: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      getLogs: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
         scans.push({ fromBlock, toBlock });
         if (fromBlock === 6n && failNextScan) {
           failNextScan = false;

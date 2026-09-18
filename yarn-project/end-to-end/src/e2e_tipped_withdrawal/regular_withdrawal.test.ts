@@ -5,6 +5,7 @@ import type { TxReceipt } from '@aztec/stdlib/tx';
 
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 
 import { jest } from '@jest/globals';
 
@@ -54,6 +55,17 @@ describe('Regular withdrawal', () => {
       `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
     );
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+    const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
+    const messageHash = computeWithdrawMessageHash(
+      {
+        l2Portal: portal.contract.address,
+        l1Portal: portal.portal.address,
+        rollupVersion: await portal.portal.getRollupVersion(),
+        l1ChainId: portal.portal.getChainId(),
+      },
+      initiation.tokenOperation.withdrawals[0],
+    );
+    expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
     archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
