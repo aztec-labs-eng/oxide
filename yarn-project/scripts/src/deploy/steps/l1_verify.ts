@@ -410,6 +410,7 @@ export interface RecordedTuple {
   fpcFunder: string;
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
+  updateMetadataSIPAImplementation?: string;
   verifiers: RefundVerifiers;
 }
 
@@ -429,6 +430,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     verifiers,
   ] = await Promise.all([
     state.getPortal(),
@@ -441,6 +443,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     state.getFpcFunder(),
     state.getDepositSIPAImplementation(),
     state.getRegistrationSIPAImplementation(),
+    state.getUpdateMetadataSIPAImplementation(),
     state.getVerifiers(),
   ]);
   if (!portal) {
@@ -476,6 +479,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder: fpcFunder!,
     depositSIPAImplementation: depositSIPAImplementation!,
     registrationSIPAImplementation: registrationSIPAImplementation!,
+    ...(updateMetadataSIPAImplementation ? { updateMetadataSIPAImplementation } : {}),
     verifiers: verifiers!,
   };
 }

@@ -33,6 +33,7 @@ const inputsFor = (withRelayer: boolean) => {
           'firstProverProofSubmitter',
           'depositSIPAImplementation',
           'registrationSIPAImplementation',
+          'updateMetadataSIPAImplementation',
           'depositSubsidy',
           'withdrawalSubsidy',
           'proverSubsidy',
