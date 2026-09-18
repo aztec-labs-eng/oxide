@@ -176,6 +176,9 @@ describe('e2e_swap_on_withdraw', () => {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: portal.proverSubsidyAddress.toString(),
         });
 
         const relayerConfig: RunConfig = {

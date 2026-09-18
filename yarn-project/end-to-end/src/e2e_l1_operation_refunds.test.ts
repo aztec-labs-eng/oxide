@@ -52,12 +52,19 @@ interface BroadcastRefund {
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false },
+  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
-  { funding: 'subsidy-dependent', refundTip: 10n ** 17n, subsidyRequired: true },
-  // Under the current subsidy policy, this fixture cannot cover the relayer's gas budget without a tip.
-  { funding: 'zero-tip', refundTip: 0n, subsidyRequired: true },
-])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired }) => {
+  {
+    funding: 'subsidy-dependent',
+    refundTip: 10n ** 17n,
+    subsidyRequired: true,
+    budget: SUBSIDY_BUDGET,
+    executes: true,
+  },
+  // `WithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
+  // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
+  { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },
+])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired, budget, executes }) => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let relayer: RelayerHarness | undefined;
@@ -84,7 +91,7 @@ describe.each([
         refundSubsidyStartPriceWei: 0n,
         maxSubsidyPerRefund: MAX_SUBSIDY_PER_REFUND,
       },
-      subsidyBudget: SUBSIDY_BUDGET,
+      subsidyBudget: budget,
     });
     logger.info('Portal deployment complete');
 
@@ -264,16 +271,17 @@ describe.each([
         payout: quote.result.toString(),
         gasUsed: quote.gasUsed.toString(),
       });
-      expect(quote.result).toBeGreaterThan(refundTip);
       const executionCost = (quote.gasUsed * GAS_PRICE_WEI * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
       if (subsidyRequired) {
         expect(refundTip).toBeLessThan(executionCost);
       } else {
         expect(refundTip).toBeGreaterThan(executionCost);
       }
-      if (refundTip > 0n) {
+      if (executes) {
+        expect(quote.result).toBeGreaterThan(refundTip);
         expect(quote.result).toBeGreaterThan(executionCost);
       } else {
+        expect(quote.result).toBe(refundTip);
         expect(quote.result).toBeLessThan(executionCost);
       }
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
@@ -310,12 +318,12 @@ describe.each([
           if (operation?.status === 'dropped' || operation?.status === 'blocked') {
             throw new Error(`${kind} refund reached terminal status ${operation.status}`);
           }
-          if (refundTip === 0n) {
+          if (!executes) {
             return operation?.status === 'pending' && operation.lastReason === 'unprofitable' ? true : undefined;
           }
           return operation?.status === 'executed' ? true : undefined;
         },
-        `${kind} L1 operation ${refundTip === 0n ? 'profitability deferral' : 'execution'}`,
+        `${kind} L1 operation ${executes ? 'execution' : 'profitability deferral'}`,
         60,
         1,
       ).catch(async (error: unknown) => {
@@ -326,15 +334,13 @@ describe.each([
           { cause: error },
         );
       });
-      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(
-        refundTip === 0n ? 0n : REFUND_AMOUNT - refundTip,
-      );
+      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(executes ? REFUND_AMOUNT - refundTip : 0n);
     },
     TIMEOUT,
   );
 
   it('accounts for relayer refund funding', async () => {
-    if (refundTip === 0n) {
+    if (!executes) {
       for (const refund of refunds.values()) {
         expect(await relayer!.store.getPendingL1Operation(refund.operationId)).toMatchObject({
           status: 'pending',
@@ -343,7 +349,7 @@ describe.each([
         });
       }
       expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
-      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(SUBSIDY_BUDGET);
+      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(budget);
       expect(await portal.getPortalBalance()).toBe(TOTAL_PORTAL_BALANCE);
       return;
     }
@@ -353,7 +359,7 @@ describe.each([
     const payout = await portal.token.read.balanceOf([relayerAddress]);
     expect(payout).toBeGreaterThan(3n * refundTip);
     expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(
-      SUBSIDY_BUDGET - (payout - 3n * refundTip),
+      budget - (payout - 3n * refundTip),
     );
     expect(await portal.getPortalBalance()).toBe(0n);
   });

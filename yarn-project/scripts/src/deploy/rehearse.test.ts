@@ -17,7 +17,7 @@ import {
   selectRehearsalSteps,
   startAnvil,
 } from './rehearse.js';
-import { CREATE2_DEPLOYER } from './steps/l1_tuple.js';
+import { CREATE2_DEPLOYER, TUPLE_NODES } from './steps/l1_tuple.js';
 
 describe('rehearse argument rules', () => {
   it('runs the whole pair, an env-only prefix, or one step, and refuses every other step', () => {
@@ -78,9 +78,13 @@ interface Run {
 }
 
 /** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
-/** Deployer transactions of one full version-layer apply: 16 contracts and 8 bindings (no ownership transfer). */
-const FULL_APPLY_TXS = 24;
+/** Bindings of one full apply: two blessings, the deposit config, a flow pricing per flow, the prover subsidy. */
 const BINDING_TXS = 8;
+/** Deployer transactions of one full version-layer apply: every contract, then the bindings (no ownership transfer). */
+const FULL_APPLY_TXS = TUPLE_NODES.length + BINDING_TXS;
+/** The refused creation below is the WithdrawalSubsidy, so every contract before it in the tuple lands. */
+const CONTRACTS_BEFORE_REFUSAL = TUPLE_NODES.indexOf('withdrawalSubsidy');
+const CONTRACTS_AFTER_REFUSAL = TUPLE_NODES.length - CONTRACTS_BEFORE_REFUSAL;
 
 function runRehearse(args: string[], version: string = VERSION): Promise<Run> {
   return new Promise((resolvePromise, reject) => {
@@ -341,11 +345,11 @@ describeFork('rehearse on a Sepolia fork', () => {
       expectExit(partial, 1);
       expect(proxy.refused.length).toBeGreaterThan(0);
       await dropQueued(anvil.url);
-      // Fourteen contracts landed before the manager's creation was refused; nothing is recorded yet.
-      expect((await nonce(anvil.url)) - nonceStart).toBe(FULL_APPLY_TXS - BINDING_TXS - 1);
+      // Every contract before the WithdrawalSubsidy landed before its creation was refused; nothing is recorded yet.
+      expect((await nonce(anvil.url)) - nonceStart).toBe(CONTRACTS_BEFORE_REFUSAL);
       expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/portal`]).toBeUndefined();
 
-      // The rerun predicts the same addresses, reuses the fourteen, deploys the manager and runs the six bindings;
+      // The rerun predicts the same addresses, reuses what landed, deploys the rest and runs the bindings;
       // the domain owner allowlists the funder once.
       const domainOwnerKey = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/domain-owner-key`] as Hex;
       const domainOwner = privateKeyToAccount(domainOwnerKey).address;
@@ -355,7 +359,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       const nonceBefore = await nonce(anvil.url);
       const rerun = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(rerun, 0);
-      expect((await nonce(anvil.url)) - nonceBefore).toBe(1 + BINDING_TXS);
+      expect((await nonce(anvil.url)) - nonceBefore).toBe(CONTRACTS_AFTER_REFUSAL + BINDING_TXS);
       const ownerNonceComplete = ownerNonceBefore + 1;
       expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
       const recorded = storeParameters(store) as Record<string, { value: string } | undefined>;
