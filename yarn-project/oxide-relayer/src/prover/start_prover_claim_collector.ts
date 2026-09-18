@@ -49,7 +49,12 @@ export async function startProverClaimCollector(
     log: undefined,
   });
 
-  await collector.start();
+  try {
+    await collector.start();
+  } catch (error) {
+    await collector.stop();
+    throw error;
+  }
   console.log(`prover claim collector is running for prover ${proverId}`);
   return collector;
 }

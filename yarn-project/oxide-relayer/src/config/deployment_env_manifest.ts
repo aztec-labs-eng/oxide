@@ -23,6 +23,7 @@ export interface DeploymentEnvManifestPublicConfig {
 /** One manifest deployment and the label that names it. */
 export interface ResolvedManifestDeployment {
   label: string;
+  deployedAt: number;
   publicConfig: DeploymentEnvManifestPublicConfig;
 }
 
@@ -42,6 +43,7 @@ interface RawDeployment {
   withdrawalProtocol?: unknown;
   portal?: unknown;
   label?: unknown;
+  deployedAt?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
   enclaveUrl?: unknown;
@@ -91,6 +93,13 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
   try {
     return {
       label,
+      deployedAt: field(entry, 'deployedAt', value => {
+        const timestamp = Date.parse(value);
+        if (!Number.isFinite(timestamp)) {
+          throw new Error('not a valid timestamp');
+        }
+        return timestamp;
+      }),
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),

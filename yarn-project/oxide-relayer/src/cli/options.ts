@@ -78,7 +78,11 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'deployment env manifest URL',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
+  {
+    flags: '--portal <address>',
+    description: 'initial portal; newer compatible deployments are selected automatically',
+    env: 'OXIDE_PORTAL',
+  },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
@@ -166,7 +170,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--state <path>',
-    description: "state path; {portal} expands to the pinned deployment's portal",
+    description: "state path; {portal} expands to each deployment's portal",
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
   },

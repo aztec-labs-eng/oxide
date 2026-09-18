@@ -182,6 +182,7 @@ export async function writeRelayerDeploymentEnvManifest(
         deployments: [
           {
             label: deployment.label,
+            deployedAt: '2026-09-01T00:00:00Z',
             portal: deployment.portal,
             pool: deployment.pool,
             l2Token: deployment.l2Token,

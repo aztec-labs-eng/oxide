@@ -6,6 +6,7 @@ import { describe, expect, it } from '@jest/globals';
 import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const URL = 'https://manifest.example/prod.v4.json';
+const DEPLOYED_AT = '2026-09-01T00:00:00Z';
 const PORTAL = '0x0000000000000000000000000000000000000001';
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
@@ -19,6 +20,7 @@ const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     label: 'v4',
+    deployedAt: DEPLOYED_AT,
     withdrawalProtocol: 'l1-operation',
     portal: PORTAL,
     l2Token: L2_TOKEN,
@@ -51,6 +53,7 @@ describe('resolveDeploymentEnvManifest', () => {
     const { publicConfig } = current;
 
     expect(current.label).toBe('v4');
+    expect(current.deployedAt).toBe(Date.parse(DEPLOYED_AT));
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
@@ -60,6 +63,10 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+  });
+
+  it.each([undefined, '', 'not-a-date'])('rejects invalid deployment timestamp %s', async deployedAt => {
+    await expect(resolve(document(entry({ deployedAt })))).rejects.toThrow(/deployedAt/);
   });
 
   it('throws when the withdrawal subsidy manager is absent', async () => {
@@ -127,7 +134,7 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry(), noExecutor))).rejects.toThrow(
       `deployment env manifest ${URL}: deployment ${THIRD_PORTAL} (v9): operationExecutor missing`,
     );
-    await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
+    await expect(resolve(document(entry(), { label: 'v10', deployedAt: DEPLOYED_AT }))).rejects.toThrow(
       /deployment \(no portal\) \(v10\): portal missing/,
     );
   });

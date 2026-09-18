@@ -43,7 +43,12 @@ export async function startEarlyProofStarter(
     },
   });
 
-  await starter.start();
+  try {
+    await starter.start();
+  } catch (error) {
+    await starter.stop();
+    throw error;
+  }
   console.log('early proof starter is running');
   return starter;
 }
