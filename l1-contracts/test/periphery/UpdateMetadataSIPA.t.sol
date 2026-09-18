@@ -94,7 +94,7 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
 
 contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
   function test_updateNotifyDeposit() public {
-    address[] memory implementations = sipaFactory.getImplementations(address(pool));
+    address[] memory implementations = sipaFactory.getImplementations(address(portal));
     assertEq(implementations.length, 3);
     assertEq(implementations[2], address(updateImplementation));
     MetadataUpdateIntent memory intent = _intent();

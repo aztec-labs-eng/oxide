@@ -22,11 +22,11 @@ contract SIPAFactory is Ownable {
 
   constructor(address owner) Ownable(owner) {}
 
-  function getImplementations(address pool) external view returns (address[] memory implementations) {
+  function getImplementations(address portal) external view returns (address[] memory implementations) {
     uint256 count = uint256(SIPABase.Intent.UpdateMetadata);
     implementations = new address[](count);
     for (uint256 i = 0; i < count; i++) {
-      implementations[i] = implementationFor[pool][SIPABase.Intent(i + 1)];
+      implementations[i] = implementationFor[portal][SIPABase.Intent(i + 1)];
     }
   }
 
