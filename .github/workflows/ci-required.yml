@@ -64,11 +64,14 @@ jobs:
               // as passing, so without this a broken bootstrap would slip
               // through.
               { name: 'e2e build (bootstrap)' },
+              { name: 'deploy rehearsal: staging L1 on a Sepolia fork' },
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_l1_operation_relayer' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
+              { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },
               { name: 'e2e: e2e_fpc_funding' },
+              { name: 'e2e: e2e_deploy_l2' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
               { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },

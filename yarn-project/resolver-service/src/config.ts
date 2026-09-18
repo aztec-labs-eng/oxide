@@ -70,6 +70,7 @@ export type ResolverConfig = {
   requestsPerHour: number;
   /** Shared SQL store URL. Required in gateway/watcher modes; absent in `all` mode → LMDB at dataDir. */
   dbUrl?: string;
+  dbSchema?: string;
   /** CA bundle for TLS to the SQL store (the baked RDS bundle in prod). */
   dbCaPath?: string;
   /** Shared rate-limiter store URL. Required wherever the CCIP gateway runs; the watcher never rate-limits. */
@@ -197,6 +198,7 @@ export function loadConfig(): ResolverConfig {
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
     dbUrl,
+    dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,

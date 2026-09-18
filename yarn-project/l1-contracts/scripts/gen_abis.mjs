@@ -95,6 +95,7 @@ const TARGETS = {
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
   MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
+  FPCFunderDAI: { root: FOUNDRY_OUT, rel: 'FPCFunderDAI.sol/FPCFunderDAI.json' },
   // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
   MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
   // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`). MockUniversalRouter is the
@@ -116,6 +117,9 @@ const TARGETS = {
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
   ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
   MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
+  // Stands in for the retired deposit Pool: the legacy SIPA fixture in sipa_recovery.test.ts pins its rollup
+  // version through the old `rollupVersion()` getter.
+  MockLegacyDepositPool: { root: FOUNDRY_OUT, rel: 'MockLegacyDepositPool.sol/MockLegacyDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },

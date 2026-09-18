@@ -3,6 +3,7 @@ import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMCl
 
 import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
+import { type RuntimeInputs, parseRuntimeInputs, runtimeValue } from './runtime_inputs.js';
 
 /**
  * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
@@ -148,6 +149,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'verifiers',
   'aztec-deployment',
   'l2-token',
+  'l2-instantiation',
   'l2-sipa-broadcaster',
 ] as const;
 
@@ -273,6 +275,7 @@ export class VersionState {
   readonly version: string;
   private readonly ssm: SSMClient;
   private readonly secrets: SecretsManagerClient;
+  private desiredInputs?: Promise<RuntimeInputs | undefined>;
 
   constructor(version: string, ssm: SSMClient, secrets: SecretsManagerClient, deploymentEnv: DeploymentEnv = 'dev') {
     this.version = version;
@@ -328,7 +331,20 @@ export class VersionState {
 
   // ── SSM primitives ──────────────────────────────────────────────────────────
 
+  private readDesiredInputs(): Promise<RuntimeInputs | undefined> {
+    this.desiredInputs ??= this.getRawParameter(this.versionParam('desired-runtime')).then(raw =>
+      raw === undefined ? undefined : parseRuntimeInputs(raw, this.deploymentEnv, this.version),
+    );
+    return this.desiredInputs;
+  }
+
   private async getOptional(name: string): Promise<string | undefined> {
+    const inputs = await this.readDesiredInputs();
+    const desired = await runtimeValue(inputs, name, { ssm: this.ssm, secrets: this.secrets });
+    return inputs && name.startsWith(`${this.versionPrefix}/`) ? desired : (desired ?? this.getRawParameter(name));
+  }
+
+  private async getRawParameter(name: string): Promise<string | undefined> {
     try {
       const res = await this.ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
       return res.Parameter?.Value ?? undefined;
@@ -376,8 +392,8 @@ export class VersionState {
   }
 
   /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
-  putVersionParam(key: string, value: string): Promise<void> {
-    return this.put(this.versionParam(key), value);
+  putVersionParam(key: string, value: string, overwrite = true): Promise<void> {
+    return this.put(this.versionParam(key), value, false, overwrite);
   }
 
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
@@ -487,6 +503,9 @@ export class VersionState {
   }
   fleetCloudMapNamespaceName(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name'));
+  }
+  fleetEifBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('fleet/eif-bucket'));
   }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
@@ -798,6 +817,10 @@ export class VersionState {
   }
 
   private async getSecret(id: string): Promise<string | undefined> {
+    const desired = await runtimeValue(await this.readDesiredInputs(), id, { ssm: this.ssm, secrets: this.secrets });
+    if (desired !== undefined) {
+      return desired;
+    }
     try {
       const res = await this.secrets.send(new GetSecretValueCommand({ SecretId: id }));
       return res.SecretString ?? undefined;

@@ -84,6 +84,10 @@ export class SqliteStateStore implements StateStore {
     return row ? l1CursorFromRow(row) : undefined;
   }
 
+  async deleteL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<void> {
+    await this.db.run('DELETE FROM log_cursors WHERE source = ? AND address = ?', key.source, key.address.toString());
+  }
+
   async upsertL2Cursor(cursor: L2LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,
@@ -173,8 +177,10 @@ export class SqliteStateStore implements StateStore {
    * the rebroadcast condition; the same or an older broadcast changes nothing, and `pending`, `waiting` and `blocked`
    * rows are left alone.
    */
-  async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
-    const now = iso(operation.updatedAt ?? new Date());
+  async upsertPendingL1Operation(...operations: PendingL1Operation[]): Promise<void> {
+    if (!operations.length) {
+      return;
+    }
 
     await this.db.run(
       `
@@ -184,7 +190,7 @@ export class SqliteStateStore implements StateStore {
             calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
             next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES ${operations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
         ON CONFLICT(operation_id) DO UPDATE SET
           l2_tx_hash = excluded.l2_tx_hash,
           l2_block_number = excluded.l2_block_number,
@@ -202,25 +208,27 @@ export class SqliteStateStore implements StateStore {
         WHERE pending_l1_operations.status IN ('executed', 'dropped')
           AND CAST(excluded.l2_block_number AS INTEGER) > CAST(pending_l1_operations.l2_block_number AS INTEGER)
       `,
-      operation.operationId.toLowerCase(),
-      normalizeL2Address(operation.sipaBroadcaster),
-      operation.l2TxHash,
-      operation.l2BlockNumber.toString(),
-      operation.l2BlockHash ?? null,
-      normalizeAddress(operation.target),
-      normalizeAddress(operation.payoutToken),
-      operation.calldata,
-      operation.condition.kind,
-      normalizeAddress(operation.condition.token),
-      normalizeAddress(operation.condition.recipient),
-      operation.status,
-      operation.attempts,
-      iso(operation.lastCheckedAt),
-      iso(operation.nextCheckAt),
-      iso(operation.lastBalanceCheckAt),
-      operation.lastReason ?? null,
-      iso(operation.createdAt ?? new Date()),
-      now,
+      ...operations.flatMap(operation => [
+        operation.operationId.toLowerCase(),
+        normalizeL2Address(operation.sipaBroadcaster),
+        operation.l2TxHash,
+        operation.l2BlockNumber.toString(),
+        operation.l2BlockHash ?? null,
+        normalizeAddress(operation.target),
+        normalizeAddress(operation.payoutToken),
+        operation.calldata,
+        operation.condition.kind,
+        normalizeAddress(operation.condition.token),
+        normalizeAddress(operation.condition.recipient),
+        operation.status,
+        operation.attempts,
+        iso(operation.lastCheckedAt),
+        iso(operation.nextCheckAt),
+        iso(operation.lastBalanceCheckAt),
+        operation.lastReason ?? null,
+        iso(operation.createdAt ?? new Date()),
+        iso(operation.updatedAt ?? new Date()),
+      ]),
     );
   }
 

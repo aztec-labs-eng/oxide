@@ -1,17 +1,13 @@
-import { type DeploymentEnv, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
-import { stageServices } from '../lib/stage_services.js';
+import { DEPLOYMENT_ENV_STEPS, type DeploymentEnvStep, runDeploymentEnvStep } from './dispatch.js';
 import { FORGE } from './foundry.js';
 import { accountGuard, requireTools } from './guards.js';
-import { run as envL1Step } from './steps/deployment_env_l1.js';
-import { run as ensStep } from './steps/ens.js';
-import { run as l1ObserverStep } from './steps/l1_observer.js';
-import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
  * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
@@ -30,9 +26,6 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * version-owned (its own host per version) and never touches the deployment env deploy.
  */
 
-const DEPLOYMENT_ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '06-l1-observer'] as const;
-type DeploymentEnvStep = (typeof DEPLOYMENT_ENV_STEPS)[number];
-
 /** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, and 06-l1-observer run everywhere. */
 function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep[] {
   return DEPLOYMENT_ENV_STEPS.filter(s => {
@@ -48,33 +41,6 @@ function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
-}
-
-async function runStep(
-  step: DeploymentEnvStep,
-  deploymentEnv: DeploymentEnv,
-  force: boolean,
-  state: DeploymentEnvState,
-): Promise<void> {
-  const opts = { deploymentEnv, force };
-  switch (step) {
-    case '01-contracts':
-      await envL1Step(opts);
-      break;
-    case '02-ens':
-      await ensStep(opts);
-      break;
-    case '03-resolver-signup':
-      await resolverSignupStep(opts);
-      break;
-    case '04-services':
-      // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
-      await stageServices(state, { force });
-      break;
-    case '06-l1-observer':
-      await l1ObserverStep(opts);
-      break;
-  }
 }
 
 function selectSteps(args: readonly string[], profile: DeploymentEnvProfile): DeploymentEnvStep[] {
@@ -128,7 +94,7 @@ async function main(): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, deploymentEnv, force, state);
+    await runDeploymentEnvStep(step, { deploymentEnv, force, deps: { envState: state }, argv });
   }
 
   log(`\nEnv deploy complete for '${deploymentEnv}'. Shared contracts: ${JSON.stringify(await state.getContracts())}`);

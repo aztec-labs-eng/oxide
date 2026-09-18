@@ -138,6 +138,28 @@ variable "fleet_route53_zone_arn" {
   }
 }
 
+variable "tfstate_bucket_arn" {
+  description = "ARN of the oxide-infra Terraform state bucket. The role reads and writes the per-version fleet states under tfstate_key_prefix. Required when fleet_enabled."
+  type        = string
+  default     = ""
+}
+
+variable "tfstate_key_prefix" {
+  description = "Key prefix of the per-version fleet states inside tfstate_bucket_arn, without a trailing slash (e.g. `oxide-infra/dev/versions`)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.tfstate_key_prefix == "" || can(regex("^[A-Za-z0-9._/-]+[A-Za-z0-9._-]$", var.tfstate_key_prefix))
+    error_message = "tfstate_key_prefix must be a key prefix without a leading or trailing slash."
+  }
+}
+
+variable "tfstate_kms_key_arn" {
+  description = "ARN of the CMK that encrypts the oxide-infra Terraform state bucket. Required when fleet_enabled."
+  type        = string
+  default     = ""
+}
+
 variable "router_task_role_arn" {
   description = "ARN of the fleet router ECS task role the deploy role may PassRole to ecs-tasks.amazonaws.com. Required when fleet_bucket_arn is set."
   type        = string
@@ -187,4 +209,9 @@ variable "tags" {
   description = "Tags to apply to the role and boundary policy."
   type        = map(string)
   default     = {}
+}
+
+variable "generation_gateway_execution_role_arns" {
+  type    = list(string)
+  default = []
 }

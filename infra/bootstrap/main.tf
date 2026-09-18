@@ -932,6 +932,7 @@ module "resolver_gateway" {
   # The circuit key slot the EC2 service already reads — one source of truth for the key whose public half is
   # registered on-chain.
   runtime_secret_arns = [
+    module.l1_rpc_url.arn,
     module.resolver_circuit_key.arn,
     aws_secretsmanager_secret.resolver_db_url.arn,
     aws_secretsmanager_secret.resolver_redis_url.arn,
@@ -1075,8 +1076,9 @@ module "deploy_role" {
 
   # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
   # create/update it and PassRole its bootstrap-minted execution role.
-  resolver_gateway_execution_role_arn = module.resolver_gateway.execution_role_arn
-  l1_observer_execution_role_arn      = module.l1_observer.execution_role_arn
+  resolver_gateway_execution_role_arn    = module.resolver_gateway.execution_role_arn
+  generation_gateway_execution_role_arns = [for gateway in module.generation_gateway : gateway.execution_role_arn]
+  l1_observer_execution_role_arn         = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
   cloudfront_distribution_arns = [
@@ -1091,6 +1093,9 @@ module "deploy_role" {
   # plan time.
   fleet_enabled             = true
   fleet_bucket_arn          = module.tee_fleet.eif_bucket_arn
+  tfstate_bucket_arn        = module.tfstate_bucket.arn
+  tfstate_key_prefix        = "oxide-infra/${var.deployment_env_name}/versions"
+  tfstate_kms_key_arn       = module.tfstate_kms.arn
   fleet_route53_zone_arn    = var.fleet_dns_enabled ? "arn:aws:route53:::hostedzone/${nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)}" : ""
   router_task_role_arn      = module.tee_fleet.router_task_role_arn
   router_execution_role_arn = module.tee_fleet.router_execution_role_arn
@@ -1384,4 +1389,45 @@ module "shared_config" {
       value       = module.otel_collector.metrics_endpoint_url
     }
   }
+}
+
+
+data "aws_iam_policy_document" "service_runtime" {
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn, module.domain_owner_key.arn, module.pimlico_api_key.arn, module.paymaster_signer_key.arn, module.bundler_key.arn, module.resolver_circuit_key.arn, aws_secretsmanager_secret.resolver_db_url.arn, aws_secretsmanager_secret.resolver_redis_url.arn]
+  }
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.ssm_path_prefix}/versions/*/l2-resolver-account-secret"]
+  }
+  statement {
+    actions   = ["kms:Decrypt"]
+    resources = [module.app_kms.arn]
+  }
+}
+resource "aws_iam_role_policy" "service_runtime" {
+  name   = "desired-runtime"
+  role   = module.service_host.host_role_name
+  policy = data.aws_iam_policy_document.service_runtime.json
+}
+
+data "aws_iam_policy_document" "relayer_runtime" {
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn]
+  }
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.ssm_path_prefix}/versions/*/relayer-key"]
+  }
+  statement {
+    actions   = ["kms:Decrypt"]
+    resources = [module.app_kms.arn]
+  }
+}
+resource "aws_iam_role_policy" "relayer_runtime" {
+  name   = "desired-runtime"
+  role   = module.relayer_host.host_role_name
+  policy = data.aws_iam_policy_document.relayer_runtime.json
 }

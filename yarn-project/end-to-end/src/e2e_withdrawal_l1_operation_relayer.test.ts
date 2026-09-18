@@ -141,7 +141,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           .withdrawOps(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
           .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
 
-        const operationId = computeL1OperationId(operation);
+        const operationId = computeL1OperationId(operation, receipt.txHash);
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);

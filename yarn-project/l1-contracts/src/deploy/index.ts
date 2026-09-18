@@ -13,6 +13,7 @@ export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePort
 export { deployContract } from './deploy_contract.js';
 export { deployEntryPoint } from './deploy_entry_point.js';
 export { deployMockPortal } from './deploy_mock_portal.js';
+export { deployMockLegacyDepositPool } from './deploy_mock_legacy_deposit_pool.js';
 export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
 export { deployNameRegistry } from './deploy_name_registry.js';

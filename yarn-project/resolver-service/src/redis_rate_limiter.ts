@@ -50,9 +50,11 @@ export class RedisRateLimiter implements RateLimiter {
     private readonly requestsPerHour: number,
     redisUrl: string,
     private readonly now: () => number = () => Date.now(),
+    namespace?: string,
   ) {
     this.redis = new Redis(redisUrl, {
       enableOfflineQueue: false,
+      ...(namespace ? { keyPrefix: `${namespace}:` } : {}),
       commandTimeout: TIMEOUT_MS,
       maxRetriesPerRequest: 1,
       retryStrategy: times => Math.min(times * 500, 5000),

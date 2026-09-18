@@ -16,7 +16,13 @@ import {
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
-import { type L1OperationStatus, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
+import {
+  type L1OperationStatus,
+  type L2LogCursor,
+  LogCursorSources,
+  type PendingL1Operation,
+  type StateStore,
+} from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
@@ -42,7 +48,7 @@ export interface L1OperationSyncerDeps {
  * Reads `L1Operation` public logs into the `pending_l1_operations` table. The log is only a signal: the payload
  * lives in the broadcast tx's public call arguments, which the node holds until the tx finalizes, so the syncer
  * scans through the *pending* L2 head. The cursor only commits to the proven tip; the unproven window is re-scanned
- * every poll, which is idempotent because operations are content-keyed and terminal rows are never resurrected.
+ * every poll.
  */
 export class L1OperationSyncer {
   private readonly log: Logger;
@@ -139,9 +145,9 @@ export class L1OperationSyncer {
       return 0;
     }
 
-    let stored = 0;
+    const pending: PendingL1Operation[] = [];
     for (const operation of operations) {
-      const operationId = computeL1OperationId(operation);
+      const operationId = computeL1OperationId(operation, txHash);
       if (
         operation.condition.kind === L1OperationConditionKind.Balance &&
         !this.watchesToken(operation.condition.token)
@@ -153,10 +159,9 @@ export class L1OperationSyncer {
         });
         continue;
       }
-      stored++;
       const status: L1OperationStatus =
         operation.condition.kind === L1OperationConditionKind.Immediate ? 'pending' : 'waiting';
-      await this.deps.store.upsertPendingL1Operation({
+      pending.push({
         operationId,
         sipaBroadcaster: this.deps.sipaBroadcaster,
         l2TxHash,
@@ -168,6 +173,10 @@ export class L1OperationSyncer {
         status,
         attempts: 0,
       });
+    }
+    await this.deps.store.upsertPendingL1Operation(...pending);
+    for (const operation of pending) {
+      const { operationId, status } = operation;
       this.log.info('Discovered L1 operation from L2 broadcast', {
         event: 'l1_operation_discovered',
         operationId,
@@ -183,7 +192,7 @@ export class L1OperationSyncer {
         this.deps.telemetry?.l1OperationOutcome('waiting');
       }
     }
-    return stored;
+    return pending.length;
   }
 
   private watchesToken(token: EthAddress): boolean {

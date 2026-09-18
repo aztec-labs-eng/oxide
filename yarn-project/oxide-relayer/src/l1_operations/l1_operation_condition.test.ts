@@ -11,7 +11,7 @@ import { type Hex, type PublicClient, pad, toEventSelector } from 'viem';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
-import type { PendingL1Operation, StateStore } from '../state/types.js';
+import { LogCursorSources, type PendingL1Operation, type StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
@@ -43,7 +43,7 @@ function operation(condition: L1OperationCondition, overrides: Partial<PendingL1
   };
 }
 
-/** One ERC-20 `Transfer` log as `getContractEvents` returns it. */
+/** One ERC-20 `Transfer` log as `getLogs` returns it. */
 function transferLog(token: EthAddress, to: EthAddress, value: bigint, block: bigint, logIndex = 0) {
   return {
     address: token.toString(),
@@ -59,6 +59,7 @@ function transferLog(token: EthAddress, to: EthAddress, value: bigint, block: bi
 interface ClientOpts {
   balance?: bigint;
   transfers?: ReturnType<typeof transferLog>[];
+  tip?: bigint;
   /** Hash the chain reports for an already-scanned block; differing from the stored one is what a reorg looks like. */
   historicalHash?: Hex;
 }
@@ -69,46 +70,115 @@ function fakePublicClient(opts: ClientOpts = {}) {
     getBlock: jest.fn((args?: { blockNumber?: bigint }) =>
       Promise.resolve(
         args?.blockNumber === undefined
-          ? { number: CHAIN_TIP, hash: CHAIN_TIP_HASH }
+          ? { number: opts.tip ?? CHAIN_TIP, hash: CHAIN_TIP_HASH }
           : { number: args.blockNumber, hash: opts.historicalHash ?? CHAIN_TIP_HASH },
       ),
     ),
-    getBlockNumber: jest.fn(() => Promise.resolve(CHAIN_TIP)),
-    getContractEvents: jest.fn((args: { address: string }) =>
-      Promise.resolve((opts.transfers ?? []).filter(log => log.address.toLowerCase() === args.address.toLowerCase())),
-    ),
+    getBlockNumber: jest.fn(() => Promise.resolve(opts.tip ?? CHAIN_TIP)),
+    getLogs: jest.fn((args: { address: string[]; fromBlock: bigint; toBlock: bigint }) => {
+      const watched = new Set(args.address.map(a => a.toLowerCase()));
+      return Promise.resolve(
+        (opts.transfers ?? []).filter(
+          log =>
+            watched.has(log.address.toLowerCase()) &&
+            log.blockNumber >= args.fromBlock &&
+            log.blockNumber <= args.toBlock,
+        ),
+      );
+    }),
   } as unknown as PublicClient;
 }
 
-function balanceWatcher(store: StateStore, opts: ClientOpts = {}, overrides: Record<string, unknown> = {}) {
-  return new BalanceWatcher({
-    publicClient: fakePublicClient(opts),
-    store,
-    tokens: [TOKEN],
-    logWindow: 1_000n,
-    ...overrides,
-  });
+function balanceWatcher(store: StateStore, client: PublicClient = fakePublicClient()) {
+  return new BalanceWatcher({ publicClient: client, store, tokens: [TOKEN], logWindow: 1_000n });
+}
+
+const CURSOR_KEY = { source: LogCursorSources.l1OperationTransferDiscovery, address: EthAddress.ZERO };
+const calls = (client: PublicClient, method: 'readContract' | 'getBlock' | 'getLogs') =>
+  (client[method] as unknown as jest.Mock).mock.calls;
+
+async function pollAcrossNextBlock(store: StateStore, transfers: ReturnType<typeof transferLog>[]): Promise<number> {
+  await balanceWatcher(store).runOnce();
+  return balanceWatcher(store, fakePublicClient({ tip: CHAIN_TIP + 1n, transfers })).runOnce();
 }
 
 describe('BalanceWatcher', () => {
+  it('reads nothing from L1 and drops its cursor while no operation waits on a balance', async () => {
+    await withStore(async store => {
+      await store.upsertL1Cursor({ ...CURSOR_KEY, blockNumber: 7n, blockHash: CHAIN_TIP_HASH });
+      const client = fakePublicClient();
+
+      await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(0);
+
+      expect(calls(client, 'readContract')).toHaveLength(0);
+      expect(calls(client, 'getBlock')).toHaveLength(0);
+      expect(calls(client, 'getLogs')).toHaveLength(0);
+      await expect(store.getL1Cursor(CURSOR_KEY)).resolves.toBeUndefined();
+    });
+  });
+
   it('marks a never-checked operation pending when its recipient was funded before its broadcast was seen', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
+      const client = fakePublicClient({ balance: 7n });
 
-      await expect(balanceWatcher(store, { balance: 7n }).runOnce()).resolves.toBe(1);
+      await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(1);
+
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
+      expect(calls(client, 'readContract')[0][0]).toMatchObject({ functionName: 'balanceOf', blockNumber: CHAIN_TIP });
     });
   });
 
-  it('marks a waiting operation pending on a transfer into its recipient', async () => {
+  it('seeds its cursor at the block it read the balance at, so a transfer in the next block is caught', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
-      const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 10n)] });
-      await expect(watcher.runOnce()).resolves.toBe(1);
+      await expect(balanceWatcher(store).runOnce()).resolves.toBe(0);
+      await expect(store.getL1Cursor(CURSOR_KEY)).resolves.toMatchObject({
+        blockNumber: CHAIN_TIP,
+        blockHash: CHAIN_TIP_HASH,
+      });
 
+      const client = fakePublicClient({
+        tip: CHAIN_TIP + 1n,
+        transfers: [transferLog(TOKEN, SIPA, 1_000n, CHAIN_TIP + 1n)],
+      });
+      await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(1);
+      expect(calls(client, 'getLogs')[0][0]).toMatchObject({ fromBlock: CHAIN_TIP + 1n, toBlock: CHAIN_TIP + 1n });
+      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
+  it('reads every waiting balance again when its cursor is absent, checked rows included', async () => {
+    await withStore(async store => {
+      const waiting = operation(BALANCE_CONDITION);
+      await store.upsertPendingL1Operation(waiting);
+      await balanceWatcher(store).runOnce();
+      await store.deleteL1Cursor(CURSOR_KEY);
+      const client = fakePublicClient({ balance: 3n });
+
+      await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(1);
+
+      expect(calls(client, 'readContract')).toHaveLength(1);
+      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
+  it('retries checked balances when activation fails before the cursor is saved', async () => {
+    await withStore(async store => {
+      const waiting = operation(BALANCE_CONDITION);
+      await store.upsertPendingL1Operation(waiting);
+      await balanceWatcher(store).runOnce();
+      await store.deleteL1Cursor(CURSOR_KEY);
+      const client = fakePublicClient({ balance: 3n });
+      jest.mocked(client.readContract).mockRejectedValueOnce(new Error('RPC unavailable'));
+      const watcher = balanceWatcher(store, client);
+
+      await expect(watcher.runOnce()).rejects.toThrow('RPC unavailable');
+      await expect(store.getL1Cursor(CURSOR_KEY)).resolves.toBeUndefined();
+      await expect(watcher.runOnce()).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
@@ -120,8 +190,7 @@ describe('BalanceWatcher', () => {
       await store.upsertPendingL1Operation(first);
       await store.upsertPendingL1Operation(second);
 
-      const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 10n)] });
-      await expect(watcher.runOnce()).resolves.toBe(2);
+      await expect(pollAcrossNextBlock(store, [transferLog(TOKEN, SIPA, 1_000n, CHAIN_TIP + 1n)])).resolves.toBe(2);
 
       await expect(store.getPendingL1Operation(first.operationId)).resolves.toMatchObject({ status: 'pending' });
       await expect(store.getPendingL1Operation(second.operationId)).resolves.toMatchObject({ status: 'pending' });
@@ -133,8 +202,7 @@ describe('BalanceWatcher', () => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
-      const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 0n, 10n)] });
-      await expect(watcher.runOnce()).resolves.toBe(0);
+      await expect(pollAcrossNextBlock(store, [transferLog(TOKEN, SIPA, 0n, CHAIN_TIP + 1n)])).resolves.toBe(0);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'waiting' });
     });
   });
@@ -144,8 +212,8 @@ describe('BalanceWatcher', () => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
-      const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, EthAddress.random(), 5n, 10n)] });
-      await expect(watcher.runOnce()).resolves.toBe(0);
+      const transfers = [transferLog(TOKEN, EthAddress.random(), 5n, CHAIN_TIP + 1n)];
+      await expect(pollAcrossNextBlock(store, transfers)).resolves.toBe(0);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'waiting' });
     });
   });
@@ -156,16 +224,11 @@ describe('BalanceWatcher', () => {
       await store.upsertPendingL1Operation(waiting);
 
       const client = fakePublicClient();
-      const watcher = new BalanceWatcher({
-        publicClient: client,
-        store,
-        tokens: [TOKEN],
-        logWindow: 1_000n,
-      });
+      const watcher = balanceWatcher(store, client);
       await expect(watcher.runOnce()).resolves.toBe(0);
       await expect(watcher.runOnce()).resolves.toBe(0);
 
-      expect((client.readContract as jest.Mock).mock.calls).toHaveLength(1);
+      expect(calls(client, 'readContract')).toHaveLength(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'waiting' });
     });
   });
@@ -174,12 +237,13 @@ describe('BalanceWatcher', () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
-      await balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 4_320n)] }).runOnce();
+      await expect(pollAcrossNextBlock(store, [transferLog(TOKEN, SIPA, 1_000n, CHAIN_TIP + 1n)])).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
 
       // The chain now reports a different hash for the scanned block: a reorg, and the transfer is not in the
       // rescanned range any more. The submitter, not the watcher, finds out through the reverting quote.
-      await expect(balanceWatcher(store, { historicalHash: `0x${'ef'.repeat(32)}` }).runOnce()).resolves.toBe(0);
+      const reorged = fakePublicClient({ tip: CHAIN_TIP + 2n, historicalHash: `0x${'ef'.repeat(32)}` });
+      await expect(balanceWatcher(store, reorged).runOnce()).resolves.toBe(0);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });

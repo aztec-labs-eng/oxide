@@ -112,7 +112,7 @@ export class ResolverService {
       if (!config.redisUrl) {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
-      const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
+      const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
       const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
       return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
     } catch (err) {

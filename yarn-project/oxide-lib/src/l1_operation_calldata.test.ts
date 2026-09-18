@@ -1,9 +1,10 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { FunctionSelector } from '@aztec/stdlib/abi';
+import { TxHash } from '@aztec/stdlib/tx';
 import type { Tx } from '@aztec/stdlib/tx';
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, test } from '@jest/globals';
 
 import { BYTES_PER_FIELD } from './field_bytes.js';
 import {
@@ -175,7 +176,9 @@ describe('l1 operation broadcast decoder', () => {
     expect(computeL1OperationId({ ...operation, target: payoutToken, payoutToken: target })).not.toBe(id);
     expect(computeL1OperationId({ ...operation, calldata: Buffer.from('deadbeef', 'hex') })).not.toBe(id);
     expect(computeL1OperationId({ ...operation, condition: balance })).not.toBe(id);
-    expect(computeL1OperationId({ ...operation, condition: L1OperationCondition.messageInOutbox() })).not.toBe(id);
+    expect(
+      computeL1OperationId({ ...operation, condition: L1OperationCondition.messageInOutbox() }, TxHash.random()),
+    ).not.toBe(id);
   });
 
   it('pins the id of a fixed tuple', () => {
@@ -191,4 +194,20 @@ describe('l1 operation broadcast decoder', () => {
       }),
     ).toBe('0xa953d2a7fa10b520a3832622a0967f2f9a5f5d7844157146c23262eb4894ae82');
   });
+});
+
+test('withdrawal identities require and retain the burn transaction while other operations retain content identity', () => {
+  const operation = {
+    target: EthAddress.random(),
+    payoutToken: EthAddress.random(),
+    calldata: Buffer.from('deadbeef', 'hex'),
+    condition: L1OperationCondition.messageInOutbox(),
+  };
+  const first = TxHash.random();
+  const second = TxHash.random();
+  expect(() => computeL1OperationId(operation)).toThrow('burn transaction');
+  expect(computeL1OperationId(operation, first)).toBe(computeL1OperationId(operation, first));
+  expect(computeL1OperationId(operation, second)).not.toBe(computeL1OperationId(operation, first));
+  const immediate = { ...operation, condition: L1OperationCondition.immediate() };
+  expect(computeL1OperationId(immediate, first)).toBe(computeL1OperationId(immediate, second));
 });

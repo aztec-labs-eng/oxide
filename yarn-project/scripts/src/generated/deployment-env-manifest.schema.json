@@ -40,9 +40,6 @@
           "frozenDepositRefundVkSha256",
           "unprocessedDepositRefundVkSha256",
           "depositSubsidyManager",
-          "withdrawalSubsidy",
-          "proverSubsidy",
-          "plainWithdrawalExecutor",
           "operationExecutor",
           "fpcFunder",
           "fpcBeneficiary",
@@ -162,17 +159,17 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "withdrawalSubsidy": {
-            "description": "WithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches.",
+            "description": "WithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "proverSubsidy": {
-            "description": "ProverSubsidy paired with this version's portal — the fixed-profit budget consulted while processing early prover tip claims. It pays from its own reserve, separate from the withdrawal subsidy.",
+            "description": "ProverSubsidy paired with this version's portal — the fixed-profit budget consulted while processing early prover tip claims. It pays from its own reserve, separate from the withdrawal subsidy. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "plainWithdrawalExecutor": {
-            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it.",
+            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it. Not required, so entries that predate the withdrawal executor stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -317,6 +314,24 @@
           "accountServiceUrl": {
             "description": "Public account-service base URL (EIP-fronted, plain HTTP — testnet posture). Empty until provisioned.",
             "type": "string"
+          },
+          "sipaRecoveryProtocol": {
+            "type": "string",
+            "enum": [
+              "legacy-eoa",
+              "account"
+            ]
+          },
+          "environmentGeneration": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "withdrawalProtocol": {
+            "type": "string",
+            "enum": [
+              "legacy",
+              "l1-operation"
+            ]
           }
         }
       }

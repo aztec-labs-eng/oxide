@@ -29,9 +29,11 @@ describe('schema', () => {
     expect(validate(manifest(noRegistry as Deployment))).toBe(false);
   });
 
-  it('requires a plain withdrawal executor on every entry', () => {
-    const { plainWithdrawalExecutor: _dropped, ...noExecutor } = deployment('v1', 0x1000);
-    expect(validate(manifest(noExecutor as Deployment))).toBe(false);
+  it('keeps an entry that predates the withdrawal executor and the subsidy split valid', () => {
+    const { plainWithdrawalExecutor: _executor, ...noExecutor } = deployment('v1', 0x1000);
+    expect(validate(manifest(noExecutor as Deployment))).toBe(true);
+    const { withdrawalSubsidy: _withdrawal, proverSubsidy: _prover, ...noSubsidies } = deployment('v1', 0x1000);
+    expect(validate(manifest(noSubsidies as Deployment))).toBe(true);
   });
 
   it('rejects any envelope but "4" and ignores a schemaVersion on an entry', () => {
