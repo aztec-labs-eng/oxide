@@ -6,7 +6,7 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
@@ -15,7 +15,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract MetadataUpdateCaller is SIPABase {
-  constructor(IDepositPool pool) SIPABase(pool, 1) {}
+  constructor(IOxidePortal portal_) SIPABase(portal_, 1) {}
 
   function INTENT() external pure override returns (Intent) {
     return Intent.UpdateMetadata;
@@ -39,7 +39,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
-    updateImplementation = new MetadataUpdateCaller(IDepositPool(address(pool)));
+    updateImplementation = new MetadataUpdateCaller(IOxidePortal(address(portal)));
     vm.prank(OWNER);
     sipaFactory.bless(address(updateImplementation));
     vm.prank(address(registrationController));
