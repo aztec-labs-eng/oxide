@@ -2,11 +2,34 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { DomainSeparator } from '@aztec/constants';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { computePublicDataTreeLeafSlot, deriveStorageSlotInMap, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
+import {
+  computeL2ToL1MessageHash,
+  computePublicDataTreeLeafSlot,
+  deriveStorageSlotInMap,
+  siloNoteHash,
+  siloNullifier,
+} from '@aztec/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 
+import { getWithdrawContentHash } from './content_hash.js';
 import { APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT } from './oxide_constants.gen.js';
-import { type SecpPublicKey, splitSecpCoord } from './types.js';
+import { type OutboxWithdrawal, type PortalContext, type SecpPublicKey, splitSecpCoord } from './types.js';
+
+export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: OutboxWithdrawal): Fr {
+  return computeL2ToL1MessageHash({
+    l2Sender: portal.l2Portal,
+    l1Recipient: portal.l1Portal,
+    content: getWithdrawContentHash(
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      withdrawal.randomness,
+    ),
+    rollupVersion: new Fr(portal.rollupVersion),
+    chainId: new Fr(portal.l1ChainId),
+  });
+}
 
 export async function computeSiloedNoteHash(args: {
   amount: bigint;

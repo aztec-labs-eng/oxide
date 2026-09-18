@@ -133,13 +133,12 @@ export class L1OperationSubmitter {
     let simulation: Simulation;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      // We run the simulation and at current gas price as that's necessary for subsidy to kick in.
       const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
       gasPrice = {
         maxFeePerGas: (price.maxFeePerGas * FEE_CEILING_BUMP) / 1_000n,
         maxPriorityFeePerGas: price.maxPriorityFeePerGas,
       };
-      simulation = await this.simulateExecution(operation, calldata, price.maxFeePerGas);
+      simulation = await this.simulateExecution(operation, calldata, gasPrice);
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -178,17 +177,17 @@ export class L1OperationSubmitter {
     let gasLimit: bigint;
     let minPayout: bigint;
     try {
-      // Estimate against `minPayout = 0`
+      // Require the quoted payout so an inner failure cannot produce a cheaper estimate.
       const sender = this.deps.l1TxUtils.getSenderAddress().toString();
       const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
         account: sender,
         to: this.deps.executor.toString(),
-        data: this.executeCalldata(operation, calldata, 0n),
+        data: this.executeCalldata(operation, calldata, payout),
         maxFeePerGas: gasPrice.maxFeePerGas,
         maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
         stateOverride: [{ address: sender, balance: maxUint256 }],
       });
-      // Non-zero payout adds some calldata gas cost so we add it here
+      // The submitted minimum can have more non-zero bytes than the quoted payout.
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
       minPayout = this.deps.allowUnprofitable
@@ -401,23 +400,21 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * `eth_simulateV1` the exact execution with `minPayout = 0`: the return value is the payout the operation yields
-   * now, and the logs expose the addresses the execution touches. `traceTransfers` adds a synthetic `Transfer` log
-   * for every ETH move. One block with one call is a thin wrapper over the RPC method; `simulateCalls` would append
-   * extra calls. The split transport routes the method to the read RPC, never to the Flashbots endpoint.
-   *
-   * Priced at `gasPriceWei`, the fee the transaction will carry, so a payout the execution makes out of its own gas
-   * price is in the result. The balance override keeps the priced call from being capped by what the sender holds.
+   * Simulates the payout and transfer logs with the submission fee settings and a zero minimum payout.
    */
   private async simulateExecution(
     operation: PendingL1Operation,
     calldata: Hex,
-    gasPriceWei: bigint,
+    gasPrice: GasPrice,
   ): Promise<Simulation> {
     const sender = this.deps.l1TxUtils.getSenderAddress().toString();
+    const latestBlock = await this.deps.l1TxUtils.client.getBlock({ blockTag: 'latest' });
     const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+      blockNumber: latestBlock.number,
       blocks: [
         {
+          // Keep the base fee consistent with gas estimation.
+          blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
           stateOverrides: [{ address: sender, balance: maxUint256 }],
           calls: [
             {
@@ -426,7 +423,7 @@ export class L1OperationSubmitter {
               functionName: 'execute',
               args: [operation.target.toString(), calldata, operation.payoutToken.toString(), 0n],
               from: sender,
-              gasPrice: gasPriceWei,
+              ...gasPrice,
             },
           ],
         },
@@ -496,6 +493,7 @@ export class L1OperationSubmitter {
 }
 
 type Simulation = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
+type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

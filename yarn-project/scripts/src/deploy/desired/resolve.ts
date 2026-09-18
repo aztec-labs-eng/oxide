@@ -1,0 +1,248 @@
+import { RegistryAbi, RollupAbi } from '@aztec/l1-artifacts';
+
+import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+
+import { type Address, type Hex, keccak256 } from 'viem';
+
+import { deriveClaimFpcAddress } from '../fpc_beneficiary.js';
+import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from '../steps/l1_tuple.js';
+import { predictL2Tuple } from '../steps/l2_tuple.js';
+import type { DesiredContext } from './context.js';
+import { addEnvironmentContracts } from './environment_contracts.js';
+import { addL1Resources, observeContract } from './l1_resources.js';
+import { digest } from './plan.js';
+import { Resources } from './resources.js';
+import { secretField } from './secrets.js';
+import type { ManagedLabel } from './spec.js';
+
+export async function resolveLabel(context: DesiredContext, version: string, config: ManagedLabel) {
+  const { spec, client } = context;
+  const apiKey = config.aztecNodeApiKey ? await context.secret(config.aztecNodeApiKey) : undefined;
+  const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: apiKey?.value() });
+  const info = await node.getNodeInfo();
+  const registry = spec.l1.aztecRegistry.address as Address;
+  const rollup = await client.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'getRollup',
+    args: [BigInt(config.rollupVersion)],
+  });
+  if (
+    String(info.l1ChainId) !== spec.l1.chainId ||
+    String(info.rollupVersion) !== config.rollupVersion ||
+    info.l1ContractAddresses.registryAddress.toString().toLowerCase() !== registry ||
+    info.l1ContractAddresses.rollupAddress.toString().toLowerCase() !== rollup.toLowerCase()
+  ) {
+    throw new Error(`Label ${version}: the Aztec node, registry and desired network disagree.`);
+  }
+  const [name, symbol, decimals, inbox, outbox, feeAsset, feeAssetPortal] = await Promise.all([
+    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'name' }),
+    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'symbol' }),
+    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'decimals' }),
+    client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getInbox' }),
+    client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getOutbox' }),
+    client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAsset' }),
+    client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAssetPortal' }),
+  ]);
+  const password = await context.secret(config.claimFpc.passwordHash);
+  const beneficiary = await deriveClaimFpcAddress({
+    ...config.claimFpc,
+    passwordHash: secretField(password).toString(),
+  });
+  const inputs: TupleInputs = {
+    deploymentEnv: spec.environment,
+    version,
+    chainId: spec.l1.chainId,
+    owner: config.owner as Address,
+    ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
+    token: spec.l1.token.address as Address,
+    certManager: spec.l1.certManager.address as Address,
+    nitroValidator: spec.l1.nitroValidator.address as Address,
+    priceFeed: spec.l1.priceFeed.address as Address,
+    registry,
+    rollup,
+    rollupVersion: BigInt(config.rollupVersion),
+    nameRegistry: context.contracts.nameRegistry.address as Address,
+    sipaFactory: context.contracts.sipaFactory.address as Address,
+    fpcBeneficiary: beneficiary as Hex,
+    fpcFundingCut: BigInt(config.fpcFundingCut),
+    rate: BigInt(config.caps.rate),
+    globalLimit: BigInt(config.caps.globalLimit),
+    depositConfig: {
+      approximateMinProfit: BigInt(config.deposits.approximateMinProfit),
+      max: BigInt(config.deposits.max),
+      minFee: BigInt(config.deposits.minFee),
+    },
+    pricing: {
+      withdrawalSubsidyStartPriceWei: BigInt(config.pricing.withdrawalSubsidyStartPriceWei),
+      refundSubsidyStartPriceWei: BigInt(config.pricing.refundSubsidyStartPriceWei),
+      maxSubsidyPerWithdrawal: BigInt(config.pricing.maxSubsidyPerWithdrawal),
+      maxSubsidyPerRefund: BigInt(config.pricing.maxSubsidyPerRefund),
+      subsidyPerProverClaim: BigInt(config.pricing.subsidyPerProverClaim),
+    },
+  };
+  const predicted = predictTuple(
+    inputs,
+    Object.fromEntries(
+      Object.entries(config.existing ?? {}).map(([name, contract]) => [name, contract.address as Address]),
+    ),
+  );
+  const l2 = await predictL2Tuple({
+    deploymentEnv: spec.environment,
+    version,
+    chainId: spec.l1.chainId,
+    registry,
+    rollupVersion: config.rollupVersion,
+    portal: predicted.addresses.portal.toLowerCase(),
+    name,
+    symbol,
+    decimals,
+  });
+  return {
+    version,
+    config,
+    inputs,
+    predicted,
+    l2,
+    node,
+    info,
+    apiKey,
+    password,
+    network: { inbox, outbox, feeAsset, feeAssetPortal, tokenDecimals: decimals },
+  };
+}
+
+export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
+
+export async function resolveChainResources(context: DesiredContext) {
+  const resources = new Resources();
+  const { spec, client } = context;
+  const external: Record<string, string> = {};
+  for (const [name, contract] of Object.entries({
+    token: spec.l1.token,
+    certManager: spec.l1.certManager,
+    nitroValidator: spec.l1.nitroValidator,
+    priceFeed: spec.l1.priceFeed,
+    aztecRegistry: spec.l1.aztecRegistry,
+    ...('mode' in spec.contracts
+      ? { entryPoint: spec.contracts.entryPoint, resolverProofVerifier: spec.contracts.resolverProofVerifier }
+      : spec.contracts),
+  })) {
+    external[name] = resources.add({
+      declaration: {
+        id: `${name in context.contracts ? 'environment/contracts' : 'external'}/${name}`,
+        kind: 'external',
+        operation: 'read',
+        dependencies: [],
+        inputs: contract,
+      },
+      observe: async () => {
+        const observed = await observeContract(
+          client,
+          contract.address as Address,
+          {},
+          contract.codeHash as Hex | undefined,
+        );
+        if (
+          name !== 'sipaFactory' ||
+          !observed.complete ||
+          !Object.values(spec.labels).some(label => label.mode === 'managed')
+        ) {
+          return observed;
+        }
+        try {
+          await predictSIPA(
+            client,
+            contract.address as Address,
+            contract.address as Address,
+            `0x${'11'.repeat(32)}`,
+            `0x00${'22'.repeat(31)}`,
+            1n,
+            true,
+          );
+          return observed;
+        } catch {
+          return {
+            ...observed,
+            complete: false,
+            blocked:
+              'The shared SIPA factory does not verify the recovery-commitment API. A compatible environment contract generation is required before this label can deploy.',
+          };
+        }
+      },
+    });
+  }
+  const environmentBindings = await addEnvironmentContracts(resources, context, external);
+  const labels = new Map<string, ResolvedLabel>();
+  const networkIds = new Map<string, string>();
+  const ids = new Map<string, ReturnType<typeof addL1Resources>>();
+  for (const [version, config] of Object.entries(spec.labels)) {
+    if (config.mode !== 'managed') {
+      continue;
+    }
+    const signer = await context.signer(spec.l1.deployer);
+    const label = await resolveLabel(context, version, config);
+    labels.set(version, label);
+    const networkInputs = {
+      chainId: spec.l1.chainId,
+      registry: spec.l1.aztecRegistry.address,
+      rollupVersion: config.rollupVersion,
+      rollup: label.inputs.rollup.toLowerCase(),
+      ...label.network,
+    };
+    const rollupId = resources.add({
+      declaration: {
+        id: `external/rollup/${digest(networkInputs)}`,
+        kind: 'external',
+        operation: 'read',
+        dependencies: [external.aztecRegistry],
+        inputs: networkInputs,
+      },
+      observe: async () => {
+        const code = await client.getCode({ address: label.inputs.rollup });
+        return {
+          state: { ...networkInputs, codeHash: code && code !== '0x' ? keccak256(code) : null },
+          complete: Boolean(code && code !== '0x'),
+          delta: networkInputs,
+        };
+      },
+    });
+    const endpointId = resources.add({
+      declaration: {
+        id: `external/node/${version}`,
+        kind: 'external',
+        operation: 'read',
+        dependencies: [rollupId],
+        inputs: { url: config.aztecNodeUrl, apiKey: label.apiKey?.identity ?? null, rpc: context.rpc.identity },
+      },
+      observe: () => ({ state: networkInputs, complete: true, delta: networkInputs }),
+    });
+    networkIds.set(version, endpointId);
+    const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
+      TupleNode,
+      string[]
+    >;
+    dependencies.pool = [rollupId, external.nameRegistry, ...environmentBindings];
+    dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
+    dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
+    dependencies.depositSubsidyManager = [external.priceFeed, external.sipaFactory];
+    dependencies.withdrawalSubsidyManager = [external.priceFeed];
+    const tupleIds = addL1Resources(resources, {
+      inputs: label.inputs,
+      predicted: label.predicted,
+      existing: label.config.existing,
+      bindingWrites: label.config.bindingWrites,
+      network: label.network,
+      client,
+      signer: signer.identity,
+      clients: () =>
+        Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
+      externalDependencies: dependencies,
+      sipaFactoryId: external.sipaFactory,
+      readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
+    });
+    ids.set(version, tupleIds);
+  }
+  return { resources, labels, ids, networkIds, environmentBindings };
+}

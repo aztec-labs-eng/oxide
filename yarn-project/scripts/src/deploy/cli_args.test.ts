@@ -29,6 +29,21 @@ describe('requireVersionLabel', () => {
 });
 
 describe('parseDeployArgs', () => {
+  it('accepts historical L2 artifacts for the import path', () => {
+    expect(
+      parseDeployArgs([
+        '--version',
+        'v9',
+        '--only',
+        '02-l2',
+        '--import-l2-token-artifact',
+        '/tmp/token.json',
+        '--import-l2-broadcaster-artifact',
+        '/tmp/broadcaster.json',
+      ]),
+    ).toMatchObject({ version: 'v9', only: '02-l2' });
+  });
+
   it('parses a bare deploy with version', () => {
     expect(parseDeployArgs(['--version', 'v4'])).toEqual({
       version: 'v4',
@@ -264,7 +279,6 @@ describe('rejectUnknownFlags', () => {
     const stepFlags = [
       ['--pricing-config', 'deploy/pricing/prod.json'],
       ['--verify'],
-      ['--portal', '0x' + '1'.repeat(40)],
       ['--role', 'relayer'],
       ['--key', 'dev.v4.json'],
       ['--bucket', 'oxide-deployment-env-manifest-dev'],

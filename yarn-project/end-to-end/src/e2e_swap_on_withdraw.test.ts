@@ -1,4 +1,3 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
@@ -18,10 +17,11 @@ import {
   deployOperationExecutor,
   deploySwapEscrowFactory,
   encodeSwapEscrowDeploy,
+  encodeWithdrawalBroadcast,
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
+import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster_calls.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
@@ -152,7 +152,7 @@ describe('e2e_swap_on_withdraw', () => {
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: portal.portal.address.toString() as Address,
-        l2Token: AztecAddress.ZERO.toString(),
+        l2Token: portal.contract.address.toString(),
         rollupVersion: BigInt(rollupVersion),
         sipaBroadcaster: broadcaster.address.toString(),
       });
@@ -166,6 +166,7 @@ describe('e2e_swap_on_withdraw', () => {
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           portal: portal.portal.address.toString(),
+          l2Token: portal.contract.address.toString(),
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
@@ -223,7 +224,6 @@ describe('e2e_swap_on_withdraw', () => {
           recoveryAddress: RECOVERY_ADDRESS,
           relayerTip: SWAP_TIP,
         });
-        const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
 
         // The RPC-free prediction must match the factory's CREATE2 rule exactly.
         const escrowArgs = {
@@ -241,12 +241,26 @@ describe('e2e_swap_on_withdraw', () => {
         const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
         // The escrow only holds anything once the withdrawal that funds it settles.
         const swapCondition: L1OperationCondition = L1OperationCondition.balance(dai, swap.escrow);
-        const operationId = computeL1OperationId({
+        const swapOperation = {
           target: EthAddress.fromString(swapEscrowFactory),
           payoutToken: dai,
           calldata: deployCalldata,
           condition: swapCondition,
-        });
+        };
+        const withdrawalOperation = {
+          target: portal.pool.address,
+          payoutToken: dai,
+          calldata: Buffer.from(
+            encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
+            'hex',
+          ),
+          condition: L1OperationCondition.messageInOutbox(),
+        };
+        const { receipt } = await portal
+          .prebuiltOps(swap.operation)
+          .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, swapOperation])]);
+        const operationId = computeL1OperationId(swapOperation);
+        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -256,6 +270,10 @@ describe('e2e_swap_on_withdraw', () => {
           120,
           1,
         );
+        const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
+        expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
+        expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
+        expect(withdrawal.status).toBe('waiting');
         expect(discovered.target.equals(EthAddress.fromString(swapEscrowFactory))).toBe(true);
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
@@ -276,23 +294,16 @@ describe('e2e_swap_on_withdraw', () => {
         await expectNoContractCode(l1Client, escrow);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
-        logger.info('Finalising the withdrawal on L1 through Pool.processWithdrawals');
         await rollupSetup.waitForReceiptProven(receipt);
-
-        const archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
-        const request = await buildProcessWithdrawalRequest(
-          {
-            portal: portal.portal,
-            chain: rollupSetup.context.aztecNode,
-            signer: portal.signer,
-            l2Token: portal.contract.address,
+        await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            return (await store.getPendingL1Operation(withdrawalId))?.status === 'executed' ? true : undefined;
           },
-          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
+          'automatic withdrawal completion through the OperationExecutor',
+          180,
+          1,
         );
-        await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
-          waitForReceipt: true,
-        });
-        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(ESCROW_FUNDING);
 
         // The escrow is funded: the condition fires and the operation joins the quote loop.
         await retryUntil(
@@ -311,7 +322,9 @@ describe('e2e_swap_on_withdraw', () => {
         expect((await usdtContract.read.balanceOf([BOB_L1_RECIPIENT.toString()])) as bigint).toBe(
           ((ESCROW_FUNDING - SWAP_TIP) * USDT_RATE) / 10n ** 18n,
         );
-        expect(await portal.getPublicTokenBalance(EthAddress.fromString(relayerAddress))).toBe(SWAP_TIP);
+        expect(await portal.getPublicTokenBalance(EthAddress.fromString(relayerAddress))).toBe(
+          PROCESSOR_TIP + SWAP_TIP,
+        );
         expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
         await expectContractCode(l1Client, escrow);

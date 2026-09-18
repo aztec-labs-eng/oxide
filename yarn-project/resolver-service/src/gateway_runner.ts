@@ -23,7 +23,7 @@ export async function runGateway(
     throw new Error('gateway mode requires a shared rate-limiter store');
   }
   const store = await createStore(config);
-  const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
+  const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
   const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
 
   const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });

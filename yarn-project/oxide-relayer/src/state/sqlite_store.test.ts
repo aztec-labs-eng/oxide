@@ -132,6 +132,18 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('deletes an L1 cursor, and deleting an absent one is a no-op', async () => {
+    await withStore(async store => {
+      const key = { source: LogCursorSources.l1OperationTransferDiscovery, address: EthAddress.ZERO };
+      await store.upsertL1Cursor({ ...key, blockNumber: 42n, blockHash: `0x${'ab'.repeat(32)}` });
+
+      await store.deleteL1Cursor(key);
+      await expect(store.getL1Cursor(key)).resolves.toBeUndefined();
+
+      await expect(store.deleteL1Cursor(key)).resolves.toBeUndefined();
+    });
+  });
+
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(PORTAL_ADDRESS);
@@ -317,6 +329,21 @@ describe('SqliteStateStore L1 operations', () => {
       await expect(store.markL1OperationPending(operationId)).resolves.toBe(true);
       await expect(store.markL1OperationPending(operationId)).resolves.toBe(false);
       await expect(store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
+  it('stores all operations from a transaction atomically and retries a rejected batch', async () => {
+    await withStore(async store => {
+      const second = { ...PENDING_L1_OPERATION, operationId: `0x${'ef'.repeat(32)}` as const };
+      await expect(
+        store.upsertPendingL1Operation(PENDING_L1_OPERATION, { ...second, status: 'invalid' as typeof second.status }),
+      ).rejects.toThrow('CHECK constraint');
+      expect(await store.listPendingL1Operations()).toHaveLength(0);
+      expect(await store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).toBeUndefined();
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
+      expect(await store.listPendingL1Operations()).toHaveLength(2);
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
+      expect(await store.listPendingL1Operations()).toHaveLength(2);
     });
   });
 
