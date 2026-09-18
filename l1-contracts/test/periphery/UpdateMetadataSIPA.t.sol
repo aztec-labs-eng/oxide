@@ -12,8 +12,6 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -219,25 +217,6 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
     assertEq(DAI.balanceOf(address(daiPortal)) - escrowBefore, depositAmount);
     assertEq(token.balanceOf(address(sipa)), 0);
     assertEq(DAI.balanceOf(address(sipa)), 0);
-  }
-
-  function _buildPortal(address token) internal returns (OxidePortal) {
-    return new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
-      IERC20(token),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT
-    );
   }
 }
 
