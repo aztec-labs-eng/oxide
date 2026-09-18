@@ -71,6 +71,6 @@ On a match, the relayer drops the operation.
 
 ## Deployment compatibility
 
-The relayer watches the pinned portal and historical manifest entries on the same rollup version. Labels do not determine compatibility. The manifest is read only at startup.
+The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Labels do not determine compatibility. The manifest is read only at startup.
 
 Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.

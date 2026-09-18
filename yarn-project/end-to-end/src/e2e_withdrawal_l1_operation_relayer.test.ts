@@ -101,6 +101,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           manifest.deployments.push({
             ...manifest.deployments[0],
             label: 'a-different-name',
+            withdrawalProtocol: 'l1-operation',
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             l2SipaBroadcaster: broadcaster.address.toString(),

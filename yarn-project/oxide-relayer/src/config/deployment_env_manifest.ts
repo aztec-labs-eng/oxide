@@ -39,6 +39,7 @@ export interface ResolveDeploymentEnvManifestOptions {
 }
 
 interface RawDeployment {
+  withdrawalProtocol?: unknown;
   portal?: unknown;
   label?: unknown;
   rollupVersion?: unknown;
@@ -71,8 +72,10 @@ export async function resolveDeploymentEnvManifest(
     );
   }
   const historical = deployments.filter(
-    d =>
-      !d.publicConfig.portal.equals(opts.portal) && d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
+    (d, index) =>
+      entries[index].withdrawalProtocol === 'l1-operation' &&
+      !d.publicConfig.portal.equals(opts.portal) &&
+      d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
   );
   return { current, historical };
 }
