@@ -6,7 +6,7 @@ import {
   type UserRecordArg,
   buildNameClaimTypedData,
   claimName,
-  deployMockDepositPool,
+  deployMockPortal,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
@@ -61,7 +61,7 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 
 export type ResolverStack = {
   verifierAddress: Address;
-  depositPoolAddress: Address;
+  portalAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   sipaFactoryAddress: Address;
@@ -71,8 +71,12 @@ export type ResolverStack = {
   depositSIPAImplementation: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the pool's intent
+/** The underlying a {@link deployMockPortal} portal reports. Resolution-only e2e never sweeps, so no token is
+ *  deployed for it; the implementations only read the address at construction. */
+export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
+
+/** Deploys the resolver verifier, a mock portal, the name-resolution stack
+ * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the portal's intent
  * implementations, blessed on the factory. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
@@ -82,7 +86,7 @@ export async function deployResolverStack(params: {
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
-  const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+  const portalAddress = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
@@ -93,11 +97,12 @@ export async function deployResolverStack(params: {
   );
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
     sipaFactory,
-    depositPool: depositPoolAddress,
+    portal: portalAddress,
+    nameRegistry,
   });
   return {
     verifierAddress,
-    depositPoolAddress,
+    portalAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
     sipaFactoryAddress: sipaFactory,
@@ -118,7 +123,7 @@ export async function registerResolverOperatorAndUser(params: {
   user: PrivateKeyAccount;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
-  depositPoolAddress: Address;
+  portalAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
@@ -128,7 +133,7 @@ export async function registerResolverOperatorAndUser(params: {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
-    oxidePortal: params.depositPoolAddress,
+    oxidePortal: params.portalAddress,
   });
 
   const record: UserRecordArg = {

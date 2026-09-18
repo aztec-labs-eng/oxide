@@ -60,7 +60,7 @@ export interface DeploymentEnvProfile {
 
 /**
  * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 0.50 of it is the
- * registration SIPA implementation's relayer cut, paid through the Pool, and the FPC funder takes the remaining
+ * registration SIPA implementation's relayer cut, paid by the SIPA itself, and the FPC funder takes the remaining
  * 4.50. 9.50 has to bridge on top, so a registration at the floor deposits 14.50 — of which the portal's own FPC
  * funding cut then takes 0.10.
  *

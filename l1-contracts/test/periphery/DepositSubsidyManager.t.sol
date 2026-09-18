@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
@@ -13,12 +12,12 @@ import {Errors} from "@periphery/Errors.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
-contract FakeTippedPortal {
-  address public immutable POOL;
+contract FakePortal {
+  address public immutable PORTAL;
   IERC20 public immutable UNDERLYING;
 
-  constructor(address _pool, IERC20 _underlying) {
-    POOL = _pool;
+  constructor(IERC20 _underlying) {
+    PORTAL = address(this);
     UNDERLYING = _underlying;
   }
 }
@@ -50,10 +49,11 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     feed = new MockV3Aggregator(8, ETH_USD);
   }
 
-  function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
+  function test_GivenConstructed_ThenImmutablesDerivedFromGateway() external view {
     assertEq(sm.PORTAL(), address(portal));
-    assertEq(sm.POOL(), address(pool));
+    assertEq(sm.PORTAL(), address(portal));
     assertEq(address(sm.TOKEN()), address(underlying));
+    assertEq(address(sm.SIPA_FACTORY()), address(sipaFactory));
   }
 
   function test_GivenConstructed_ThenPriceFeedStored() external {
@@ -176,7 +176,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_Given6DecimalToken_WhenDepositSubsidyQueried_ThenScaledByTokenDecimals() external {
     SixDecERC20 token6 = new SixDecERC20("Six", "S6", address(this));
-    FakeTippedPortal portal6 = new FakeTippedPortal(address(pool), IERC20(address(token6)));
+    FakePortal portal6 = new FakePortal(IERC20(address(token6)));
     _priceGas();
     sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)), sipaFactory);
     vm.prank(OWNER);

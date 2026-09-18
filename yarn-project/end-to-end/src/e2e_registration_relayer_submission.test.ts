@@ -173,19 +173,19 @@ describe('e2e_registration_relayer_submission', () => {
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is deployed against this suite's pool and fee store and blessed on the
-    // factory here; a SIPA of it only sweeps once it is.
+    // The registration implementation is deployed against this suite's portal and blessed on the factory here;
+    // a SIPA of it only sweeps once it is.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       sipaFactory: rollupSetup.sipaFactory,
-      depositPool: portal.pool.address,
+      portal: portal.portal.address,
       resolverUrl: RESOLVER_URL,
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
-    // same pool a plain deposit does.
+    // same portal a plain deposit does.
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     // The controller binds a name portal immutably, so one exists even though no registration here asks to be
     // relayed to L2.
@@ -227,7 +227,6 @@ describe('e2e_registration_relayer_submission', () => {
         chainId: BigInt(l1Client.chain.id),
         label: 'local',
         portal: portal.portal.address.toString(),
-        pool: portal.pool.address.toString(),
         l2Token: portal.contract.address.toString(),
         rollupVersion,
         nameRegistry,
@@ -236,7 +235,9 @@ describe('e2e_registration_relayer_submission', () => {
         sipaBroadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
         depositSubsidyManager: depositSubsidyManager.toString(),
-        withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+        withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+        proverSubsidy: portal.proverSubsidyAddress.toString(),
+        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: operationExecutor.toString(),
         fpcFunder: portal.fpcFunderAddress.toString(),
       },

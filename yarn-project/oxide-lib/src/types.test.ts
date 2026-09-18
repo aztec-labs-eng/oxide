@@ -226,10 +226,10 @@ describe('attacker-controlled addresses', () => {
 });
 
 describe('u128 amounts and tips', () => {
-  const withdrawal = (fields: Partial<Record<'amount' | 'processorTip' | 'proverTip', bigint>>) => ({
-    l1Recipient: EthAddress.fromField(new Fr(1)),
+  const withdrawal = (fields: Partial<Record<'amount' | 'proverTip', bigint>>) => ({
+    executor: EthAddress.fromField(new Fr(1)),
+    userPayloadHash: Fr.ZERO,
     amount: 0n,
-    processorTip: 0n,
     proverTip: 0n,
     randomness: Fr.ZERO,
     ...fields,

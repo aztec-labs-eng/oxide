@@ -141,7 +141,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const recorded = await readRecordedTuple(state);
   if (recorded) {
     await assertRecordedCode(client, version, recorded);
-    await assertTupleBindings(client, recorded, token as Address);
+    await assertTupleBindings(client, recorded);
   }
 
   console.error(
@@ -252,15 +252,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const applied = await applyTuple({ publicClient: client, walletClient, account: deployer.address }, inputs, existing);
   const a = applied.predicted.addresses;
   // Equal code and inputs name the same deployment; the bindings are read back so the tuple is also a bound one.
-  await assertTupleBindings(client, { ...a, verifiers: a }, token as Address);
+  await assertTupleBindings(client, { ...a, verifiers: a });
   const libraries = recorded?.verifiers.libraries?.length ? recorded.verifiers.libraries : verifierLibraries(a);
 
   // The record follows the apply. A rerun needs no record to complete the tuple: the addresses follow from the
   // inputs and the chain says which hold code. The record serves the later steps and the manifest.
   await state.setPortal(a.portal);
-  await state.setPool(a.pool);
   await state.setDepositSubsidyManager(a.depositSubsidyManager);
-  await state.setWithdrawalSubsidyManager(a.withdrawalSubsidyManager);
+  await state.setWithdrawalSubsidy(a.withdrawalSubsidy);
+  await state.setProverSubsidy(a.proverSubsidy);
+  await state.setPlainWithdrawalExecutor(a.plainWithdrawalExecutor);
   await state.setOperationExecutor(a.operationExecutor);
   await state.setFirstProverProofSubmitter(a.firstProverProofSubmitter);
   await state.setDepositSIPAImplementation(a.depositSIPAImplementation);
@@ -298,8 +299,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `\nL1 tuple for '${version}': ${applied.deployed.length} deployed, ${applied.bound.length} bound; ` +
-      `portal=${a.portal} pool=${a.pool} depositSubsidyManager=${a.depositSubsidyManager} ` +
-      `withdrawalSubsidyManager=${a.withdrawalSubsidyManager} frozenNotes=${a.frozenNotes} ` +
+      `portal=${a.portal} depositSubsidyManager=${a.depositSubsidyManager} ` +
+      `withdrawalSubsidy=${a.withdrawalSubsidy} proverSubsidy=${a.proverSubsidy} ` +
+      `plainWithdrawalExecutor=${a.plainWithdrawalExecutor} frozenNotes=${a.frozenNotes} ` +
       `frozenDeposit=${a.frozenDeposit} unprocessedDeposit=${a.unprocessedDeposit} ` +
       `operationExecutor=${a.operationExecutor} fpcFunder=${a.fpcFunder} ` +
       `depositSIPAImplementation=${a.depositSIPAImplementation} ` +
@@ -310,12 +312,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   // clones simply never sweep. Read it back before the operator moves on.
   await assertImplementationsBlessed(client, {
     sipaFactory: sipaFactory as Address,
-    pool: a.pool,
+    portal: a.portal,
     depositSIPAImplementation: a.depositSIPAImplementation,
     registrationSIPAImplementation: a.registrationSIPAImplementation,
     nameRegistry: nameRegistry as Address,
   });
-  console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${a.pool}.`);
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${a.portal}.`);
 
   await allowlistRecordedFunder(envState, { l1RpcUrl, chainId, nameRegistry, fpcFunder: a.fpcFunder });
 
@@ -338,9 +340,10 @@ export async function run(opts?: StepOpts): Promise<void> {
 function recordedNodes(r: RecordedTuple): Partial<TupleAddresses> {
   return {
     portal: r.portal as Address,
-    pool: r.pool as Address,
     depositSubsidyManager: r.depositSubsidyManager as Address,
-    ...(r.withdrawalSubsidyManager ? { withdrawalSubsidyManager: r.withdrawalSubsidyManager as Address } : {}),
+    ...(r.withdrawalSubsidy ? { withdrawalSubsidy: r.withdrawalSubsidy as Address } : {}),
+    ...(r.proverSubsidy ? { proverSubsidy: r.proverSubsidy as Address } : {}),
+    plainWithdrawalExecutor: r.plainWithdrawalExecutor as Address,
     operationExecutor: r.operationExecutor as Address,
     firstProverProofSubmitter: r.firstProverProofSubmitter as Address,
     fpcFunder: r.fpcFunder as Address,
@@ -429,9 +432,10 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    pool,
     depositSubsidyManager,
-    withdrawalSubsidyManager,
+    withdrawalSubsidy,
+    proverSubsidy,
+    plainWithdrawalExecutor,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
@@ -443,9 +447,10 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getPool(),
     state.getDepositSubsidyManager(),
-    state.getWithdrawalSubsidyManager(),
+    state.getWithdrawalSubsidy(),
+    state.getProverSubsidy(),
+    state.getPlainWithdrawalExecutor(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
@@ -458,7 +463,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   }
 
   // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
-  await verifyRecordedBlessing(state, l1RpcUrl, { pool, depositSIPAImplementation, registrationSIPAImplementation });
+  await verifyRecordedBlessing(state, l1RpcUrl, { portal, depositSIPAImplementation, registrationSIPAImplementation });
 
   if (chainId === '31337') {
     console.error('Local dev chain — nothing to verify.');
@@ -479,9 +484,10 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     chainId,
     {
       portal,
-      pool,
       depositSubsidyManager,
-      withdrawalSubsidyManager,
+      withdrawalSubsidy,
+      proverSubsidy,
+      plainWithdrawalExecutor,
       operationExecutor,
       firstProverProofSubmitter,
       fpcFunder,
@@ -497,17 +503,17 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 
 /**
  * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
- * the implementations were recorded per pool — there is nothing to check, and the operator should redeploy rather
+ * the implementations were recorded per portal — there is nothing to check, and the operator should redeploy rather
  * than see a spurious failure.
  */
 async function verifyRecordedBlessing(
   state: VersionState,
   l1RpcUrl: string,
-  recorded: { pool?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
+  recorded: { portal?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
 ): Promise<void> {
-  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.pool) {
+  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.portal) {
     console.error(
-      '  NOTE: no SIPA implementations recorded for this version — it predates the pool-scoped implementations; ' +
+      '  NOTE: no SIPA implementations recorded for this version — it predates the portal-scoped implementations; ' +
         're-deploy to record and bless them.',
     );
     return;
@@ -515,12 +521,12 @@ async function verifyRecordedBlessing(
   const [sipaFactory, nameRegistry] = await Promise.all([state.sipaFactory(), state.nameRegistry()]);
   await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
     sipaFactory: sipaFactory as `0x${string}`,
-    pool: recorded.pool as `0x${string}`,
+    portal: recorded.portal as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
     nameRegistry: nameRegistry as `0x${string}`,
   });
-  console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${recorded.pool}.`);
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */

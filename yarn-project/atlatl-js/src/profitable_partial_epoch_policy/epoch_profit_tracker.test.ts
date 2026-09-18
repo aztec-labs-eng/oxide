@@ -42,7 +42,7 @@ describe('EpochProfitTracker', () => {
   let quotedClaimCounts: bigint[];
 
   const portal = {
-    context: { l1Portal, token, l2Portal: undefined, subsidyManager: EthAddress.random() },
+    context: { l1Portal, token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
     adaptor: {},
     quoteProverSubsidy: (numClaims: bigint) => {
       quotedClaimCounts.push(numClaims);
@@ -81,7 +81,7 @@ describe('EpochProfitTracker', () => {
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
   const HEAD = 1_000n;
-  const pool = {
+  const portalContract = {
     client: { getBlockNumber: () => Promise.resolve(HEAD) },
     firstProver: (checkpointNumber: CheckpointNumber, { blockNumber }: { blockNumber: bigint }) => {
       const recordedAt = covered.get(Number(checkpointNumber));
@@ -94,7 +94,7 @@ describe('EpochProfitTracker', () => {
   const makeTracker = (provingCostPerCheckpoint: bigint) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
-      pool,
+      portal: portalContract,
       portals: [portal],
       priceOracle,
       getEffectiveGasPriceWei,
@@ -207,7 +207,7 @@ describe('EpochProfitTracker', () => {
   it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
     const makePortal = (quoteProverSubsidy: () => Promise<bigint>): EarlySubmitPortalConfig =>
       ({
-        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, subsidyManager: EthAddress.random() },
+        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
         adaptor: {},
         quoteProverSubsidy,
       }) as unknown as EarlySubmitPortalConfig;
@@ -228,7 +228,7 @@ describe('EpochProfitTracker', () => {
 
     const tracker = new EpochProfitTracker({
       discoverer: { discover: () => Promise.resolve(claims) } as any,
-      pool,
+      portal: portalContract,
       portals: [healthy, broken],
       priceOracle,
       getEffectiveGasPriceWei,

@@ -42,7 +42,6 @@ export interface PortalContext {
   l1Portal: EthAddress;
   l2Portal: AztecAddress;
   token: EthAddress;
-  subsidyManager: EthAddress;
 }
 
 export interface Binding {

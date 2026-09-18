@@ -41,8 +41,9 @@ export async function addTestFunding(
   const ids: string[] = [];
   for (const [recipient, amount] of Object.entries({
     depositSubsidyManager: funding.depositAmount,
-    withdrawalSubsidyManager: funding.withdrawalAmount,
-  }) as ['depositSubsidyManager' | 'withdrawalSubsidyManager', string][]) {
+    withdrawalSubsidy: funding.withdrawalAmount,
+    proverSubsidy: funding.withdrawalAmount,
+  }) as ['depositSubsidyManager' | 'withdrawalSubsidy' | 'proverSubsidy', string][]) {
     if (BigInt(amount) === 0n) {
       continue;
     }

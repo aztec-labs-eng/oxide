@@ -28,7 +28,7 @@ export async function addCutover(
   const nameRegistry = context.contracts.nameRegistry.address as Address;
   const target = {
     publicKey,
-    oxidePortal: label.predicted.addresses.pool,
+    oxidePortal: label.predicted.addresses.portal,
     l2Address: l2.accounts.get('resolver')!.address.toString() as Hex,
     url: ccipGatewayUrl(context.spec.manifest.resolverGatewayUrl),
   };

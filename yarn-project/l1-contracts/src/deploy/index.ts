@@ -2,16 +2,18 @@ export { deployFrozenNotesRefundVerifier } from './deploy_frozen_notes_refund_ve
 export { deployFrozenDepositRefundVerifier } from './deploy_frozen_deposit_refund_verifier.js';
 export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_deposit_refund_verifier.js';
 export { deployNitroValidator } from './deploy_nitro_validator.js';
-export { deployPool } from './deploy_pool.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';
-export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
+export { deployWithdrawalSubsidy } from './deploy_withdrawal_subsidy.js';
+export { deployProverSubsidy } from './deploy_prover_subsidy.js';
+export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';
 export { deployEntryPoint } from './deploy_entry_point.js';
-export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';
+export { deployMockPortal } from './deploy_mock_portal.js';
+export { deployMockLegacyDepositPool } from './deploy_mock_legacy_deposit_pool.js';
 export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
 export { deployNameRegistry } from './deploy_name_registry.js';

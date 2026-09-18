@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {CborElement} from "@nitro-validator/CborDecode.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 contract MockNitroValidator is INitroValidator {
+  ICertManager public certManager;
+
   Ptrs internal $ptrs;
+
+  function setCertManager(ICertManager _certManager) external {
+    certManager = _certManager;
+  }
 
   function setPtrs(Ptrs memory _ptrs) external {
     $ptrs = _ptrs;

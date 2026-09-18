@@ -7,11 +7,11 @@ import { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from 
 export async function deployFirstProverProofSubmitter(
   client: ExtendedViemWalletClient,
   rollup: EthAddress,
-  pool: EthAddress,
+  portal: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode, [
     rollup.toString(),
-    pool.toString(),
+    portal.toString(),
   ]);
   return address;
 }

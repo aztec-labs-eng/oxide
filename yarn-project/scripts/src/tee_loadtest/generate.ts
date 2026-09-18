@@ -149,6 +149,7 @@ async function main() {
           withdrawalRandomness: Array.from({ length: outWithdrawals }, () => Fr.random()),
           l2Owner: await AztecAddress.random(),
           l1Recipient: EthAddress.random(),
+          refundExecutor: EthAddress.random(),
         })),
       ),
     );

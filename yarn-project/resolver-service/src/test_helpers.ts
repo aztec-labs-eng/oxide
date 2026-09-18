@@ -11,7 +11,7 @@ export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {
     recoveryCommitment: '0x',
     recipientL2Address: '0x',
     rollupVersion: 1n,
-    depositPool: EthAddress.ZERO,
+    portal: EthAddress.ZERO,
     sipa,
     day: 1,
     nonce: 0,

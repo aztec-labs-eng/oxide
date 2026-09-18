@@ -360,7 +360,17 @@ export const L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
 export const L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal_subsidy.balance',
-  description: 'Total token balance available from current withdrawal subsidy managers.',
+  description: 'Total token balance available from current withdrawal subsidy contracts.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PROVER_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.prover_subsidy.balance',
+  description: 'Total token balance available from current prover subsidy contracts.',
   unit: '{token}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
@@ -421,6 +431,26 @@ export const L1_OBSERVER_WITHDRAWAL_VOLUME = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.withdrawal.volume',
   description: 'Net portal withdrawal volume observed after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_REFUND_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.refund.count',
+  description: 'Portal refunds observed after the L1 event cursor was initialized.',
+  unit: '{refund}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_REFUND_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.refund.volume',
+  description: 'Net portal refund volume observed after the L1 event cursor was initialized.',
   unit: '{token}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
@@ -511,12 +541,15 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_PORTAL_FROZEN,
   L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
   L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BOUNTY,
   L1_OBSERVER_DEPOSIT_COUNT,
   L1_OBSERVER_DEPOSIT_VOLUME,
   L1_OBSERVER_WITHDRAWAL_COUNT,
   L1_OBSERVER_WITHDRAWAL_VOLUME,
+  L1_OBSERVER_REFUND_COUNT,
+  L1_OBSERVER_REFUND_VOLUME,
   L1_OBSERVER_TIP_RELEASED_COUNT,
   L1_OBSERVER_TIP_RELEASED_VOLUME,
   L1_OBSERVER_REGISTRATION_COUNT,

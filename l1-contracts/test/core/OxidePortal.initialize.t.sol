@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";

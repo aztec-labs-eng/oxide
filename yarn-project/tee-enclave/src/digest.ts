@@ -109,8 +109,8 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   portal: PortalContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   nullifiers: Fr[];
 }): {
   publicInputs: Fr[];
@@ -129,8 +129,8 @@ export function buildFrozenNotesRefundFinalDigest(input: {
     input.portal.l2Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
-    new Fr(input.processorTip),
-    input.l1Recipient.toField(),
+    input.executor.toField(),
+    input.userPayloadHash,
     ...padded,
   ];
   const preimage = Buffer.concat([
@@ -144,8 +144,8 @@ export function buildFrozenDepositRefundFinalDigest(input: {
   portal: PortalContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   siloedNullifier: Fr;
 }): {
   publicInputs: Fr[];
@@ -157,8 +157,8 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     input.portal.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
-    new Fr(input.processorTip),
-    input.l1Recipient.toField(),
+    input.executor.toField(),
+    input.userPayloadHash,
     input.siloedNullifier,
   ];
   const preimage = Buffer.concat([
@@ -172,8 +172,8 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   portal: PortalContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   messageHash: Fr;
   messageLeafIndex: Fr;
   siloedNullifier: Fr;
@@ -187,8 +187,8 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
     input.portal.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
-    new Fr(input.processorTip),
-    input.l1Recipient.toField(),
+    input.executor.toField(),
+    input.userPayloadHash,
     input.messageHash,
     input.messageLeafIndex,
     input.siloedNullifier,

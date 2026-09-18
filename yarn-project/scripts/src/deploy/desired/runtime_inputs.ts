@@ -16,13 +16,14 @@ export async function runtimeInputs(
   const values = Object.fromEntries(
     Object.entries({
       portal: a.portal,
-      pool: a.pool,
       'operation-executor': a.operationExecutor,
       'first-prover-proof-submitter': a.firstProverProofSubmitter,
       'deposit-sipa-implementation': a.depositSIPAImplementation,
       'registration-sipa-implementation': a.registrationSIPAImplementation,
       'deposit-subsidy-manager': a.depositSubsidyManager,
-      'withdrawal-subsidy-manager': a.withdrawalSubsidyManager,
+      'withdrawal-subsidy': a.withdrawalSubsidy,
+      'prover-subsidy': a.proverSubsidy,
+      'plain-withdrawal-executor': a.plainWithdrawalExecutor,
       'fpc-funder': a.fpcFunder,
       'fpc-beneficiary': label.inputs.fpcBeneficiary,
       'fpc-beneficiary-salt': label.config.claimFpc.salt,

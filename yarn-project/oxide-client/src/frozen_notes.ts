@@ -107,11 +107,10 @@ export async function buildFrozenNotesRefundProof(
     chain: ChainDataSource;
     signer: TeeSigner;
     archive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
     notes: NullificationEffectData[];
     owner: RefundOwner;
-    /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
-    processorTip: bigint;
+    userPayloadHash: Fr;
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
@@ -190,14 +189,14 @@ export async function buildFrozenNotesRefundProof(
   // and the Noir circuit each recompute the same message and verify this authorization in the mode the owner's
   // address selects.
   const uniqueNoteHashes = args.notes.map(note => note.provenNoteHash);
-  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes, args.l1Recipient, args.processorTip);
+  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.owner.authorizer, authMessage);
 
   const finalization = await args.signer.signFrozenNotesRefundFinalization({
     frozenArchiveRoot,
     notes: spentNotes,
-    l1Recipient: args.l1Recipient,
-    processorTip: args.processorTip,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     frozenTip,
     frozenTipMembershipWitness,
     lowNullifierMembershipWitnesses,
@@ -223,8 +222,8 @@ export async function buildFrozenNotesRefundProof(
       l2Token: portalContext.l2Portal,
       frozenArchiveRoot,
       amount,
-      processorTip: args.processorTip,
-      l1Recipient: args.l1Recipient,
+      userPayloadHash: args.userPayloadHash,
+      executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       notes: proofInputNotes,

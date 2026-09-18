@@ -12,19 +12,24 @@ const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
+const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
-const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
+const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000005';
+const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     label: 'v4',
+    withdrawalProtocol: 'l1-operation',
     portal: PORTAL,
     l2Token: L2_TOKEN,
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
     l2SipaBroadcaster: SIPA_BROADCASTER,
-    withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
+    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+    proverSubsidy: PROVER_SUBSIDY,
+    plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
     fpcFunder: FPC_FUNDER,
     ...overrides,
@@ -56,14 +61,21 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER);
-    expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.withdrawalSubsidy.toString()).toBe(WITHDRAWAL_SUBSIDY);
+    expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
+    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });
 
-  it('throws when the withdrawal subsidy manager is absent', async () => {
-    const { withdrawalSubsidyManager: _dropped, ...noWithdrawal } = entry();
-    await expect(resolve(document(noWithdrawal))).rejects.toThrow(/\(v4\): withdrawalSubsidyManager missing/);
+  it('throws when the withdrawal subsidy is absent', async () => {
+    const { withdrawalSubsidy: _dropped, ...noWithdrawal } = entry();
+    await expect(resolve(document(noWithdrawal))).rejects.toThrow(/\(v4\): withdrawalSubsidy missing/);
+  });
+
+  it('throws when the prover subsidy is absent', async () => {
+    const { proverSubsidy: _dropped, ...noProver } = entry();
+    await expect(resolve(document(noProver))).rejects.toThrow(/\(v4\): proverSubsidy missing/);
   });
 
   it('throws when the pinned portal is absent, listing the available deployments', async () => {
@@ -77,12 +89,13 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(v3)).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
   });
 
-  it('pins the requested portal and ignores every other entry', async () => {
+  it('pins the requested portal and selects historical entries on the same rollup', async () => {
     const v5 = entry({ label: 'v5', portal: OTHER_PORTAL });
     const v6 = entry({ label: 'v6', portal: THIRD_PORTAL, rollupVersion: '5' });
     const manifest = await resolve(document(v6, entry(), v5));
     expect(manifest.current.label).toBe('v4');
     expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(manifest.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
   });
 
   it('rejects a document with two entries that share a portal, whatever its case, naming both', async () => {
@@ -128,5 +141,33 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
       /deployment \(no portal\) \(v10\): portal missing/,
     );
+  });
+});
+
+describe('historical L1-operation deployment selection', () => {
+  it.each([undefined, 'legacy', 'unknown'])(
+    'skips historical protocol %s while retaining modern entries',
+    async withdrawalProtocol => {
+      const result = await resolve(
+        document(
+          entry({ withdrawalProtocol: undefined }),
+          entry({ label: 'old', portal: OTHER_PORTAL, withdrawalProtocol }),
+          entry({ label: 'compatible', portal: THIRD_PORTAL }),
+        ),
+      );
+      expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+      expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([THIRD_PORTAL]);
+    },
+  );
+
+  it.each([false, true])('uses rollup and portal, not labels or entry order (reversed=%s)', async reverse => {
+    const entries = [
+      entry({ label: 'z-current' }),
+      entry({ label: 'unrelated-name', portal: OTHER_PORTAL }),
+      entry({ label: 'a-new', portal: THIRD_PORTAL, rollupVersion: '99' }),
+    ];
+    const result = await resolve(document(...(reverse ? entries.reverse() : entries)));
+    expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
   });
 });

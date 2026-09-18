@@ -1,9 +1,12 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { buildRefundAuthorization } from '@oxide/oxide-client/refund_signature.js';
 import type { RpcMethod } from '@oxide/oxide-lib/codec.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
+import { buildPlainExecutorCall, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
@@ -31,7 +34,10 @@ export interface FabricatedRequest {
 }
 
 /** Refunds pay no processor tip — it only shifts value between recipients, never changing the work the enclave does. */
-const PROCESSOR_TIP = 0n;
+/** Every fabricated refund routes through the plain executor, which pays `l1Recipient` and no relayer tip. */
+function buildExecutorCall(variant: Variant) {
+  return buildPlainExecutorCall({ executor: variant.refundExecutor, recipient: variant.l1Recipient });
+}
 
 function pickDistinct(indexes: number[], poolSize: number): number[] {
   const picked = indexes.map(i => i % poolSize);
@@ -84,13 +90,16 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
     owner: variant.l2Owner,
     randomness,
   }));
-  const withdrawals = variant.withdrawalRandomness.map((randomness, i) => ({
-    l1Recipient: variant.l1Recipient,
-    amount: amounts[createdNotes.length + i],
-    processorTip: 0n,
-    proverTip: 0n,
-    randomness,
-  }));
+  const withdrawals = variant.withdrawalRandomness.map((randomness, i) => {
+    const userPayload = encodePlainWithdrawalPayload({ recipient: variant.l1Recipient, relayerTip: 0n });
+    return {
+      executor: EthAddress.random(),
+      userPayloadHash: getUserPayloadHash(userPayload),
+      amount: amounts[createdNotes.length + i],
+      proverTip: 0n,
+      randomness,
+    };
+  });
   return { createdNotes, withdrawals };
 }
 
@@ -145,10 +154,11 @@ export async function buildFrozenNotesRefund(
   if (spent.some(note => !note.owner.completeAddress.address.equals(owner.completeAddress.address))) {
     throw new Error('frozen-notes refund needs notes of a single owner');
   }
+  const executorCall = buildExecutorCall(variant);
   const authMessage = await computeFrozenNotesRefundAuthMessage(
     spent.map(note => note.uniqueNoteHash),
-    variant.l1Recipient,
-    PROCESSOR_TIP,
+    executorCall.executor,
+    getUserPayloadHash(executorCall.userPayload),
   );
   const binding = await passkeyBinding(owner, authMessage);
 
@@ -157,8 +167,8 @@ export async function buildFrozenNotesRefund(
     frozenTip: history.anchorBlockHeader,
     frozenTipMembershipWitness: history.tipWitness,
     notes: spent.map(note => spendValidationData(history, note)),
-    l1Recipient: variant.l1Recipient,
-    processorTip: PROCESSOR_TIP,
+    executor: executorCall.executor,
+    userPayloadHash: getUserPayloadHash(executorCall.userPayload),
     lowNullifierMembershipWitnesses: spent.map(() => history.absentNullifierWitness),
     owner: owner.completeAddress.address,
     ownerPublicKeys: binding.publicKeys,
@@ -181,7 +191,12 @@ export async function buildFrozenDepositRefund(
     amount: deposit.amount,
     messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
-  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
+  const executorCall = buildExecutorCall(variant);
+  const authMessage = await computeFrozenDepositRefundAuthMessage(
+    messageHash,
+    executorCall.executor,
+    getUserPayloadHash(executorCall.userPayload),
+  );
   const binding = await passkeyBinding(recipient, authMessage);
 
   return {
@@ -189,8 +204,8 @@ export async function buildFrozenDepositRefund(
     frozenTip: history.anchorBlockHeader,
     frozenTipMembershipWitness: history.tipWitness,
     amount: deposit.amount,
-    processorTip: PROCESSOR_TIP,
-    l1Recipient: variant.l1Recipient,
+    executor: executorCall.executor,
+    userPayloadHash: getUserPayloadHash(executorCall.userPayload),
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
     l2RecipientPublicKeys: binding.publicKeys,
@@ -217,7 +232,12 @@ export async function buildUnprocessedDepositRefund(
     amount: deposit.amount,
     messageLeafIndex,
   });
-  const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
+  const executorCall = buildExecutorCall(variant);
+  const authMessage = await computeUnprocessedDepositRefundAuthMessage(
+    messageHash,
+    executorCall.executor,
+    getUserPayloadHash(executorCall.userPayload),
+  );
   const binding = await passkeyBinding(recipient, authMessage);
 
   return {
@@ -225,8 +245,8 @@ export async function buildUnprocessedDepositRefund(
     frozenTip: history.anchorBlockHeader,
     frozenTipMembershipWitness: history.tipWitness,
     amount: deposit.amount,
-    processorTip: PROCESSOR_TIP,
-    l1Recipient: variant.l1Recipient,
+    executor: executorCall.executor,
+    userPayloadHash: getUserPayloadHash(executorCall.userPayload),
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
     l2RecipientPublicKeys: binding.publicKeys,

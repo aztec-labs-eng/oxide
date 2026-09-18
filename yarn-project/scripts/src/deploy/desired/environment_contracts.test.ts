@@ -274,7 +274,7 @@ describe('managed environment generation on Anvil', () => {
     const label = {
       version: 'v10',
       inputs: { nameRegistry: fresh.context.contracts.nameRegistry.address },
-      predicted: { addresses: { fpcFunder: funder, pool: funder } },
+      predicted: { addresses: { fpcFunder: funder, portal: funder } },
     } as unknown as ResolvedLabel;
     const allowlist = await addFunderBinding(
       fresh.resources,

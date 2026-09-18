@@ -3,7 +3,7 @@ import { ViemClient } from '@aztec/ethereum/types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
@@ -19,8 +19,8 @@ import {
 } from './types.js';
 
 export interface ProfitablePartialEpochPolicyCreateOptions {
-  pool?: PoolContract;
-  poolAddress?: EthAddress;
+  portal?: OxidePortalContract;
+  portalAddress?: EthAddress;
   portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1Client?: ViemClient;
@@ -30,10 +30,10 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
 
 export interface ProfitablePartialEpochPolicyOptions extends Omit<
   ProfitablePartialEpochPolicyCreateOptions,
-  'l1Client' | 'poolAddress'
+  'l1Client' | 'portalAddress'
 > {
   binding: Binding;
-  pool: PoolContract;
+  portal: OxidePortalContract;
 }
 
 /**
@@ -48,10 +48,10 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
 
     this.tracker = new EpochProfitTracker({
       discoverer,
-      pool: options.pool,
+      portal: options.portal,
       portals: options.portals,
       priceOracle: options.priceOracle,
-      getEffectiveGasPriceWei: () => options.pool.client.getGasPrice(),
+      getEffectiveGasPriceWei: () => options.portal.client.getGasPrice(),
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
@@ -62,19 +62,19 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
   }
 
   static async create(options: ProfitablePartialEpochPolicyCreateOptions): Promise<ProfitablePartialEpochPolicy> {
-    let pool = options.pool;
-    if (!pool) {
+    let portal = options.portal;
+    if (!portal) {
       if (!options.l1Client) {
-        throw new Error('l1Client is required when pool is not provided');
+        throw new Error('l1Client is required when portal is not provided');
       }
-      if (!options.poolAddress) {
-        throw new Error('poolAddress is required when pool is not provided');
+      if (!options.portalAddress) {
+        throw new Error('portalAddress is required when portal is not provided');
       }
-      pool = new PoolContract(options.l1Client, options.poolAddress);
+      portal = new OxidePortalContract(options.l1Client, options.portalAddress);
     }
 
-    const l1Client = pool.client;
-    const rollup = new RollupContract(l1Client, await pool.rollup());
+    const l1Client = portal.client;
+    const rollup = new RollupContract(l1Client, await portal.getRollup());
     const [rollupVersion, chainId, epochDuration] = await Promise.all([
       rollup.getVersion(),
       l1Client.getChainId(),
@@ -88,7 +88,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
 
     return new ProfitablePartialEpochPolicy({
       ...options,
-      pool,
+      portal,
       binding,
     });
   }

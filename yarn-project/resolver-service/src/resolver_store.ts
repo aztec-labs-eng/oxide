@@ -23,7 +23,7 @@ export type ResolutionRecord = {
   recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;
-  depositPool: EthAddress;
+  portal: EthAddress;
   sipa: EthAddress;
   day: number;
   nonce: number;

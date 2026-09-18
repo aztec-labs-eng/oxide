@@ -12,11 +12,12 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { FrozenNotesRefundVerifierAbi } from '@oxide/l1-contracts';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
-import type { Portal } from '../test_utils/portal.js';
+import { type Portal, plainExecutorCall } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
@@ -78,8 +79,8 @@ describe('proof_validation frozen-notes refund', () => {
         chain: rollupSetup.context.aztecNode,
         signer: portal.signer,
         archive,
-        l1Recipient: ALICE_L1_RECIPIENT,
-        processorTip: 0n,
+        executor: portal.plainWithdrawalExecutorAddress,
+        userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, ALICE_L1_RECIPIENT).userPayload),
         notes,
         resolveSpendMetadata: portal.resolveSpendMetadata,
         owner: rollupSetup.passkeyAccount(alice),

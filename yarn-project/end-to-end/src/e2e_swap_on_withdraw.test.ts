@@ -1,7 +1,5 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
@@ -30,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
+import { type Address, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -38,6 +36,14 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import {
+  deploy,
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -47,10 +53,10 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
 // Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
 // dropped or applied at the wrong stage shows in the balance assertions.
-const PROCESSOR_TIP = 30n * 10n ** 18n;
+const WITHDRAWAL_RELAYER_TIP = 30n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
 /** What the escrow receives once the withdrawal is processed on L1. */
-const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
+const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
 /**
  * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
  * answer and anvil gas prices — a break-even of a few DAI — so 100 DAI clears `minPayout` with a wide margin.
@@ -170,6 +176,9 @@ describe('e2e_swap_on_withdraw', () => {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: portal.proverSubsidyAddress.toString(),
         });
 
         const relayerConfig: RunConfig = {
@@ -216,8 +225,9 @@ describe('e2e_swap_on_withdraw', () => {
           swapEscrowFactory: EthAddress.fromString(swapEscrowFactory),
           dai,
           from: alice,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
           amount: DEPOSIT_AMOUNT,
-          processorTip: PROCESSOR_TIP,
+          withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
@@ -248,12 +258,9 @@ describe('e2e_swap_on_withdraw', () => {
           condition: swapCondition,
         };
         const withdrawalOperation = {
-          target: portal.pool.address,
+          target: portal.portal.address,
           payoutToken: dai,
-          calldata: Buffer.from(
-            encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
-            'hex',
-          ),
+          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
           condition: L1OperationCondition.messageInOutbox(),
         };
         const { receipt } = await portal
@@ -323,7 +330,7 @@ describe('e2e_swap_on_withdraw', () => {
           ((ESCROW_FUNDING - SWAP_TIP) * USDT_RATE) / 10n ** 18n,
         );
         expect(await portal.getPublicTokenBalance(EthAddress.fromString(relayerAddress))).toBe(
-          PROCESSOR_TIP + SWAP_TIP,
+          WITHDRAWAL_RELAYER_TIP + SWAP_TIP,
         );
         expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
@@ -348,22 +355,6 @@ describe('e2e_swap_on_withdraw', () => {
   );
 });
 
-function getL1RpcUrl(rollupSetup: RollupSetup): string {
-  const url = rollupSetup.context.config.l1RpcUrls?.[0];
-  if (!url) {
-    throw new Error('Rollup setup did not expose an L1 RPC URL');
-  }
-  return url;
-}
-
-function getL1PrivateKey(index: number): Hex {
-  const privateKey = getPrivateKeyFromIndex(index);
-  if (!privateKey) {
-    throw new Error(`Could not derive Anvil private key at index ${index}`);
-  }
-  return `0x${privateKey.toString('hex')}` as Hex;
-}
-
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {
     throw error;
@@ -371,30 +362,4 @@ function assertRelayerHealthy(error: unknown): void {
   if (error) {
     throw new Error('Relayer failed with a non-Error rejection');
   }
-}
-
-async function deploy(
-  l1Client: ExtendedViemWalletClient,
-  abi: readonly unknown[],
-  bytecode: Hex,
-  args: readonly unknown[] = [],
-): Promise<Address> {
-  const { address } = await deployL1Contract(l1Client, abi, bytecode, args);
-  return address.toString() as Address;
-}
-
-async function waitForL1(l1Client: ExtendedViemWalletClient, hash: Hex): Promise<void> {
-  const receipt = await l1Client.waitForTransactionReceipt({ hash });
-  expect(receipt.status).toBe('success');
-}
-
-async function expectContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
-  const code = await l1Client.getCode({ address });
-  expect(code).toBeDefined();
-  expect(code).not.toBe('0x');
-}
-
-async function expectNoContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
-  const code = await l1Client.getCode({ address });
-  expect(code === undefined || code === '0x').toBe(true);
 }

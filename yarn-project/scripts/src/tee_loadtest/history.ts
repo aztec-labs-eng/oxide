@@ -28,8 +28,10 @@ import {
 } from '@aztec/stdlib/trees';
 import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
@@ -194,13 +196,17 @@ export async function buildSpendHistory(args: {
   for (let t = 0; t < args.creationTxs; t++) {
     const withdrawals: OutboxWithdrawal[] =
       t === 0
-        ? Array.from({ length: withdrawalsPerTx }, () => ({
-            l1Recipient: EthAddress.random(),
-            amount: INPUT_UNIT_AMOUNT,
-            processorTip: 0n,
-            proverTip: 0n,
-            randomness: Fr.random(),
-          }))
+        ? Array.from({ length: withdrawalsPerTx }, () => {
+            const recipient = EthAddress.random();
+            const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip: 0n });
+            return {
+              executor: EthAddress.random(),
+              userPayloadHash: getUserPayloadHash(userPayload),
+              amount: INPUT_UNIT_AMOUNT,
+              proverTip: 0n,
+              randomness: Fr.random(),
+            };
+          })
         : [];
     const {
       effect,

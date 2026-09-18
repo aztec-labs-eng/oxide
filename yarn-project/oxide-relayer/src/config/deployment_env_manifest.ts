@@ -10,12 +10,16 @@ import { readFile } from 'node:fs/promises';
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
+  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
+   *  blessed under. */
   portal: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
   sipaBroadcaster: AztecAddress;
-  withdrawalSubsidyManager: EthAddress;
+  withdrawalSubsidy: EthAddress;
+  proverSubsidy: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -28,6 +32,7 @@ export interface ResolvedManifestDeployment {
 
 export interface ResolvedDeploymentEnvManifest {
   current: ResolvedManifestDeployment;
+  historical: ResolvedManifestDeployment[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -38,13 +43,16 @@ export interface ResolveDeploymentEnvManifestOptions {
 }
 
 interface RawDeployment {
+  withdrawalProtocol?: unknown;
   portal?: unknown;
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
   enclaveUrl?: unknown;
   l2SipaBroadcaster?: unknown;
-  withdrawalSubsidyManager?: unknown;
+  withdrawalSubsidy?: unknown;
+  proverSubsidy?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -69,7 +77,13 @@ export async function resolveDeploymentEnvManifest(
       `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
     );
   }
-  return { current };
+  const historical = deployments.filter(
+    (d, index) =>
+      entries[index].withdrawalProtocol === 'l1-operation' &&
+      !d.publicConfig.portal.equals(opts.portal) &&
+      d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
+  );
+  return { current, historical };
 }
 
 function nameOf(entry: RawDeployment): string {
@@ -89,7 +103,9 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
+        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },
@@ -98,7 +114,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
 }
-
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');

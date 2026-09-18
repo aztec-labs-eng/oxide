@@ -11,7 +11,10 @@ const REGISTRY_ABI = parseAbi(['function registrationController() view returns (
 const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
-const WITHDRAWAL_EVENT = parseAbiItem('event WithdrawFromAztec(address indexed recipient, uint256 amount)');
+const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
+  'event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)',
+);
+const WITHDRAWAL_FLOW = 0;
 const TIP_RELEASED_EVENT = parseAbiItem('event TipReleased(address indexed to, uint256 amount)');
 const CONTROLLER_UPDATED_EVENT = parseAbiItem(
   'event RegistrationControllerUpdated(address indexed oldController, address indexed newController)',
@@ -26,6 +29,8 @@ export interface L1EventStats {
   depositVolume: bigint;
   withdrawalCount: bigint;
   withdrawalVolume: bigint;
+  refundCount: bigint;
+  refundVolume: bigint;
   registrationCount: bigint;
   registrationFees: bigint;
   tipReleasedCount: bigint;
@@ -119,16 +124,20 @@ interface BlockRange {
 }
 
 async function scanPortalEvents(client: PublicClient, portals: Address[], range: BlockRange) {
-  const [deposits, withdrawals, tips] = await Promise.all([
+  const [deposits, exits, tips] = await Promise.all([
     client.getLogs({ address: portals, event: DEPOSIT_EVENT, ...range, strict: true }),
-    client.getLogs({ address: portals, event: WITHDRAWAL_EVENT, ...range, strict: true }),
+    client.getLogs({ address: portals, event: WITHDRAWAL_OR_REFUND_EVENT, ...range, strict: true }),
     client.getLogs({ address: portals, event: TIP_RELEASED_EVENT, ...range, strict: true }),
   ]);
+  const withdrawals = exits.filter(log => log.args.flow === WITHDRAWAL_FLOW);
+  const refunds = exits.filter(log => log.args.flow !== WITHDRAWAL_FLOW);
   return {
     depositCount: BigInt(deposits.length),
     depositVolume: sum(deposits.map(log => log.args.amount)),
     withdrawalCount: BigInt(withdrawals.length),
-    withdrawalVolume: sum(withdrawals.map(log => log.args.amount)),
+    withdrawalVolume: sum(withdrawals.map(log => log.args.executionAmount)),
+    refundCount: BigInt(refunds.length),
+    refundVolume: sum(refunds.map(log => log.args.executionAmount)),
     tipReleasedCount: BigInt(tips.length),
     tipReleasedVolume: sum(tips.map(log => log.args.amount)),
   };
@@ -208,6 +217,8 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     depositVolume: state.depositVolume + delta.depositVolume,
     withdrawalCount: state.withdrawalCount + delta.withdrawalCount,
     withdrawalVolume: state.withdrawalVolume + delta.withdrawalVolume,
+    refundCount: state.refundCount + delta.refundCount,
+    refundVolume: state.refundVolume + delta.refundVolume,
     registrationCount: state.registrationCount + delta.registrationCount,
     registrationFees: state.registrationFees + delta.registrationFees,
     tipReleasedCount: state.tipReleasedCount + delta.tipReleasedCount,
@@ -227,6 +238,8 @@ export function parseEventState(value: string): L1EventStats {
     depositVolume: stateBigInt(parsed, 'depositVolume'),
     withdrawalCount: stateBigInt(parsed, 'withdrawalCount'),
     withdrawalVolume: stateBigInt(parsed, 'withdrawalVolume'),
+    refundCount: stateBigInt(parsed, 'refundCount'),
+    refundVolume: stateBigInt(parsed, 'refundVolume'),
     registrationCount: stateBigInt(parsed, 'registrationCount'),
     registrationFees: stateBigInt(parsed, 'registrationFees'),
     tipReleasedCount: stateBigInt(parsed, 'tipReleasedCount'),
@@ -243,6 +256,8 @@ function serializeEventState(state: L1EventStats): string {
     depositVolume: state.depositVolume.toString(),
     withdrawalCount: state.withdrawalCount.toString(),
     withdrawalVolume: state.withdrawalVolume.toString(),
+    refundCount: state.refundCount.toString(),
+    refundVolume: state.refundVolume.toString(),
     registrationCount: state.registrationCount.toString(),
     registrationFees: state.registrationFees.toString(),
     tipReleasedCount: state.tipReleasedCount.toString(),
@@ -257,6 +272,8 @@ function emptyEventState(): L1EventStats {
     depositVolume: 0n,
     withdrawalCount: 0n,
     withdrawalVolume: 0n,
+    refundCount: 0n,
+    refundVolume: 0n,
     registrationCount: 0n,
     registrationFees: 0n,
     tipReleasedCount: 0n,

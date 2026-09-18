@@ -11,9 +11,10 @@ function tuple(): VersionDeployment {
   const d = deployment('v2', 0x2000);
   return {
     portal: d.portal,
-    pool: d.pool,
     depositSubsidyManager: d.depositSubsidyManager,
-    withdrawalSubsidyManager: d.withdrawalSubsidyManager,
+    withdrawalSubsidy: d.withdrawalSubsidy,
+    proverSubsidy: d.proverSubsidy,
+    plainWithdrawalExecutor: d.plainWithdrawalExecutor,
     l2Token: d.l2Token,
     l2SipaBroadcaster: d.l2SipaBroadcaster,
     frozenNotesRefundVerifier: d.frozenNotesRefundVerifier,
@@ -62,7 +63,8 @@ describe('composeDeployment', () => {
       ['fpcBeneficiary', 'fpc-beneficiary'],
       ['fpcBeneficiarySalt', 'fpc-beneficiary-salt'],
       ['depositSubsidyManager', 'deposit-subsidy-manager'],
-      ['withdrawalSubsidyManager', 'withdrawal-subsidy-manager'],
+      ['withdrawalSubsidy', 'withdrawal-subsidy'],
+      ['proverSubsidy', 'prover-subsidy'],
     ] as const) {
       const { [key]: _dropped, ...partial } = tuple();
       expect(() => composeDeployment({ tuple: partial as VersionDeployment, shared: shared(), ...provenance })).toThrow(
