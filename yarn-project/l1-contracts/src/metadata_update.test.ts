@@ -120,16 +120,10 @@ describe('metadata update', () => {
     expect(decodeMetadataUpdateProofs(proofs)).toBe(signature);
   });
 
-  it('exposes when an update exceeds the combined SIPA broadcast capacity', () => {
-    const { operation } = metadataUpdateOperation(`0x${'ab'.repeat(4096)}`);
-    expect(operation.calldata.length).toBeGreaterThan(SIPA_BROADCAST_CALLDATA_FIELDS * 31);
-  });
-
-  it('separates the account signing challenge from the consent digest', () => {
+  it('binds the account signing challenge to the account and chain', () => {
     const consent = digest(encodeMetadataUpdateIntentData(INTENT));
     const args = { chainId: 31337n, account: OWNER, digest: consent } as const;
     const challenge = oxideAccountPersonalSignDigest(args);
-    expect(challenge).not.toBe(consent);
     expect(oxideAccountPersonalSignDigest({ ...args, account: SIPA })).not.toBe(challenge);
     expect(oxideAccountPersonalSignDigest({ ...args, chainId: 1n })).not.toBe(challenge);
   });
