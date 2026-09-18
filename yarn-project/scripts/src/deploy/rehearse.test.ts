@@ -1,4 +1,4 @@
-import { WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalExecutorAbi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { spawn } from 'node:child_process';
@@ -364,12 +364,17 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
       const recorded = storeParameters(store) as Record<string, { value: string } | undefined>;
       const portal = recorded[`/oxide/${ENV}/versions/${VERSION}/portal`]!.value;
-      const manager = recorded[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy-manager`]!.value as Address;
-      const managerClient = createPublicClient({ transport: http(anvil.url) });
-      const managerRead = (functionName: string): Promise<unknown> =>
-        managerClient.readContract({ address: manager, abi: WithdrawalSubsidyAbi, functionName } as never);
-      expect(String(await managerRead('PORTAL')).toLowerCase()).toBe(portal.toLowerCase());
-      expect(String(await managerRead('owner')).toLowerCase()).toBe(DEPLOYER.toLowerCase());
+      const subsidy = recorded[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy`]!.value as Address;
+      const executor = recorded[`/oxide/${ENV}/versions/${VERSION}/plain-withdrawal-executor`]!.value as Address;
+      const chainClient = createPublicClient({ transport: http(anvil.url) });
+      const read = (address: Address, abi: unknown, functionName: string): Promise<unknown> =>
+        chainClient.readContract({ address, abi, functionName } as never);
+      // The subsidy has no portal of its own; it pays through the executor, which is the one bound to the portal.
+      expect(String(await read(executor, PlainWithdrawalExecutorAbi, 'PORTAL')).toLowerCase()).toBe(
+        portal.toLowerCase(),
+      );
+      expect(String(await read(subsidy, WithdrawalSubsidyAbi, 'EXECUTOR')).toLowerCase()).toBe(executor.toLowerCase());
+      expect(String(await read(subsidy, WithdrawalSubsidyAbi, 'owner')).toLowerCase()).toBe(DEPLOYER.toLowerCase());
 
       // A complete record broadcasts nothing from either signer.
       const nonceComplete = await nonce(anvil.url);
@@ -440,14 +445,14 @@ describeFork('rehearse on a Sepolia fork', () => {
         '01-contracts',
       ]);
       expectExit(envRun, 0);
-      // The fifteen contracts land; the first binding is refused, so the manager exists with no record of it.
+      // Every contract lands; the first binding is refused, so the subsidies exist with no record of them.
       const nonceBefore = await nonce(anvil.url);
       proxy.allowNonceUpTo = nonceBefore + FULL_APPLY_TXS - BINDING_TXS - 1;
       const afterCreation = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(afterCreation, 1);
       await dropQueued(anvil.url);
       expect((await nonce(anvil.url)) - nonceBefore).toBe(FULL_APPLY_TXS - BINDING_TXS);
-      expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy-manager`]).toBeUndefined();
+      expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy`]).toBeUndefined();
 
       proxy.allowNonceUpTo = undefined;
       const nonceRerun = await nonce(anvil.url);
