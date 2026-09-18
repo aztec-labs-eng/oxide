@@ -198,43 +198,9 @@ export async function addLabelServices(
   },
 ) {
   const { spec } = context;
-  const artifact = options.artifacts.versions.get(label.version)!;
-  await context.signer(label.config.relayer.signer);
-  const relayerValues: Record<string, string> = {
-    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: spec.manifest.publicUrl,
-    OXIDE_PORTAL: label.predicted.addresses.portal,
-    AZTEC_NODE_URL: label.config.aztecNodeUrl,
-    OXIDE_RELAYER_SIGNER: 'env',
-    OXIDE_RELAYER_STATE_PATH: '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3',
-    OXIDE_RELAYER_WORKER_ID: `${spec.environment}-${label.version}`,
-    OXIDE_RELAYER_MODES: label.config.relayer.modes.join(','),
-    OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(label.config.relayer.allowUnprofitable),
-    OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,
-    OXIDE_HOST_LOG_STREAM: label.version,
-  };
-  if (label.config.relayer.proverNodeUrl) {
-    relayerValues.OXIDE_RELAYER_PROVER_NODE_URL = label.config.relayer.proverNodeUrl;
-  }
-  if (spec.l1.priorityFeeGwei) {
-    relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
-  }
-  const relayerSecrets: Record<string, SecretRef> = {
-    READ_L1_RPC_URL: spec.l1.rpc,
-    L1_PRIVATE_KEY: label.config.relayer.signer.key,
-  };
-  if (label.config.aztecNodeApiKey) {
-    relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
-  }
-  const relayer = await addService(resources, context, {
-    id: `labels/${label.version}/services/relayer`,
-    service: 'oxide-relayer',
-    phase: 'publish',
-    dependencies: [options.cloud.id, options.manifestId, options.fleetId, ...artifact.ids],
-    instance: async () => (await options.cloud.read()).ids['aws_instance.relayer[0]'],
-    image: async () => (await artifact.read()).images.relayer,
-    values: relayerValues,
-    secrets: relayerSecrets,
-  });
+  const relayer = label.config.relayer
+    ? await addRelayerService(resources, context, label, label.config.relayer, options)
+    : undefined;
   if (label.version !== spec.activeLabel) {
     return { relayer, watcher: undefined };
   }
@@ -284,4 +250,51 @@ export async function addLabelServices(
     secrets,
   });
   return { relayer, watcher };
+}
+
+async function addRelayerService(
+  resources: Resources,
+  context: DesiredContext,
+  label: ResolvedLabel,
+  relayer: NonNullable<ResolvedLabel['config']['relayer']>,
+  options: Parameters<typeof addLabelServices>[3],
+) {
+  const { spec } = context;
+  const artifact = options.artifacts.versions.get(label.version)!;
+  await context.signer(relayer.signer);
+  const relayerValues: Record<string, string> = {
+    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: spec.manifest.publicUrl,
+    OXIDE_PORTAL: label.predicted.addresses.portal,
+    AZTEC_NODE_URL: label.config.aztecNodeUrl,
+    OXIDE_RELAYER_SIGNER: 'env',
+    OXIDE_RELAYER_STATE_PATH: '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3',
+    OXIDE_RELAYER_WORKER_ID: `${spec.environment}-${label.version}`,
+    OXIDE_RELAYER_MODES: relayer.modes.join(','),
+    OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(relayer.allowUnprofitable),
+    OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,
+    OXIDE_HOST_LOG_STREAM: label.version,
+  };
+  if (relayer.proverNodeUrl) {
+    relayerValues.OXIDE_RELAYER_PROVER_NODE_URL = relayer.proverNodeUrl;
+  }
+  if (spec.l1.priorityFeeGwei) {
+    relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
+  }
+  const relayerSecrets: Record<string, SecretRef> = {
+    READ_L1_RPC_URL: spec.l1.rpc,
+    L1_PRIVATE_KEY: relayer.signer.key,
+  };
+  if (label.config.aztecNodeApiKey) {
+    relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
+  }
+  return addService(resources, context, {
+    id: `labels/${label.version}/services/relayer`,
+    service: 'oxide-relayer',
+    phase: 'publish',
+    dependencies: [options.cloud.id, options.manifestId, options.fleetId, ...artifact.ids],
+    instance: async () => (await options.cloud.read()).ids['aws_instance.relayer[0]'],
+    image: async () => (await artifact.read()).images.relayer,
+    values: relayerValues,
+    secrets: relayerSecrets,
+  });
 }

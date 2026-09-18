@@ -36,7 +36,7 @@ export async function runtimeInputs(
       'l2-sipa-broadcaster': label.l2.broadcaster.instance.address,
       'l2-operator-account': l2.accounts.get('operator')!.address.toString(),
       'l2-resolver-account': l2.accounts.get('resolver')!.address.toString(),
-      'relayer-address': label.config.relayer.signer.address,
+      ...(label.config.relayer ? { 'relayer-address': label.config.relayer.signer.address } : {}),
       verifiers: JSON.stringify({
         frozenNotes: a.frozenNotes,
         frozenDeposit: a.frozenDeposit,
@@ -58,8 +58,10 @@ export async function runtimeInputs(
   const secrets: RuntimeInputs['secrets'] = {
     [`oxide/${spec.environment}/l1-rpc-url`]: await ref(spec.l1.rpc),
     [`oxide/${spec.environment}/tee-registrar-key`]: await ref(label.config.registrar.key),
-    [`${version}/relayer-key`]: await ref(label.config.relayer.signer.key),
   };
+  if (label.config.relayer) {
+    secrets[`${version}/relayer-key`] = await ref(label.config.relayer.signer.key);
+  }
   if (label.config.aztecNodeApiKey) {
     secrets[`oxide/${spec.environment}/aztec-node-api-key`] = await ref(label.config.aztecNodeApiKey);
   } else {
