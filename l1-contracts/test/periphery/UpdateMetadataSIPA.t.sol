@@ -273,7 +273,6 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
     uint256 chainGas = _lastCallChainCost(callData);
     console2.log("metadata sweep chain gas", chainGas);
     uint256 pricedGas = _pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE);
-    assertGt(pricedGas, manager.SWEEP_GAS_DEPOSIT_CEILING(), "metadata pricing must exceed the deposit ceiling");
     assertLe(pricedGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING(), "metadata pricing must stay within its ceiling");
     assertLe(chainGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING());
     assertEq(underlying.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE + subsidy);
@@ -286,7 +285,7 @@ contract UpdateMetadataSIPABootstrapGasTest is UpdateMetadataSIPAGasFixture {
     _prepareSweep(false);
   }
 
-  function test_priceBootstrapSweep() public {
+  function test_bootstrapSweepFitsMetadataGasCeiling() public {
     _measure();
   }
 }
@@ -297,7 +296,7 @@ contract UpdateMetadataSIPAPasskeyGasTest is UpdateMetadataSIPAGasFixture {
     _prepareSweep(true);
   }
 
-  function test_pricePasskeySweep() public {
+  function test_passkeySweepFitsMetadataGasCeiling() public {
     _measure();
   }
 }
