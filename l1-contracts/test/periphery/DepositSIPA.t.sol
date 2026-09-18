@@ -88,7 +88,7 @@ contract DepositSIPATest is Test {
   uint256 internal fee = DEPOSIT_FEE;
 
   address internal relayer = makeAddr("relayer");
-  address internal subsidyManager = makeAddr("subsidyManager");
+  address internal depositSubsidy = makeAddr("depositSubsidy");
 
   OxideAccountFactory internal accountFactory;
   OxideAccount internal account;

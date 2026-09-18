@@ -16,7 +16,7 @@ import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
+contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   struct Config {
@@ -52,7 +52,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
     Ownable(_owner)
   {
-    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
+    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
 
     PORTAL = _portal;
     SIPA_FACTORY = _sipaFactory;
@@ -64,8 +64,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
     require(
-      _approximateMinProfit <= _minFee,
-      Errors.DepositSubsidyManager__ProfitAboveFeeFloor(_approximateMinProfit, _minFee)
+      _approximateMinProfit <= _minFee, Errors.DepositSubsidy__ProfitAboveFeeFloor(_approximateMinProfit, _minFee)
     );
 
     $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
@@ -82,8 +81,8 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     uint256 startGas = gasleft();
 
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
-    require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
-    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidyManager__SIPABoundToAnotherPortal(address(_sipa)));
+    require(intent != SIPABase.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
+    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
 
     uint256 fee = _sipa.depositFee();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);

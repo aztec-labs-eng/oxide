@@ -8,7 +8,8 @@ import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export type { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-/** Portal context for the prover-claim path: the manager the Portal calls to settle the subsidy at claim time. */
+/** Portal context for the prover-claim path: the prover subsidy the Portal calls to settle the subsidy at claim
+ *  time. */
 export type ProverClaimPortalContext = PortalContext & { proverSubsidy: EthAddress };
 
 export interface ProverClaimResult {

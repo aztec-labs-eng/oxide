@@ -49,12 +49,14 @@ export function adoptedEntry(directory: string, version: string, config: Adopted
       throw new Error(`Adopted label ${version} needs the recorded address and code hash for ${name}.`);
     }
   }
-  for (const [kind, key] of [
-    ['token', 'l2Token'],
-    ['broadcaster', 'l2SipaBroadcaster'],
-    ['claimFpc', 'fpcBeneficiary'],
+  // An entry published before the rename from `SIPABroadcaster` records the Broadcaster under the retired field.
+  const { l2SipaBroadcaster } = entry as { l2SipaBroadcaster?: string };
+  for (const [kind, address] of [
+    ['token', entry.l2Token],
+    ['broadcaster', entry.l2Broadcaster ?? l2SipaBroadcaster],
+    ['claimFpc', entry.fpcBeneficiary],
   ] as const) {
-    if (config.l2[kind].address !== entry[key].toLowerCase()) {
+    if (config.l2[kind].address !== address?.toLowerCase()) {
       throw new Error(`Adopted ${kind} address differs.`);
     }
   }

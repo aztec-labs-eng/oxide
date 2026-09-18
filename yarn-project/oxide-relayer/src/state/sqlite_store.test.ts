@@ -16,7 +16,7 @@ import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
 import type { PendingL1Operation, RelayerDeployment, StateStore } from './types.js';
 import { LogCursorSources } from './types.js';
 
-const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
+const BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
 const TOKEN_ALT = EthAddress.fromString('0x000000000000000000000000000000000000000b');
@@ -30,7 +30,7 @@ const CONDITION_BY_ID: Array<[Hex, L1OperationCondition]> = [
 
 const PENDING_L1_OPERATION: PendingL1Operation = {
   operationId: `0x${'cd'.repeat(32)}`,
-  sipaBroadcaster: SIPA_BROADCASTER,
+  broadcaster: BROADCASTER,
   l2TxHash: '0xl2tx',
   l2BlockNumber: 5n,
   target: EthAddress.fromString('0x0000000000000000000000000000000000000021'),
@@ -83,9 +83,9 @@ describe('SqliteStateStore', () => {
       await expect(
         openSqliteStateStore(dbPath, {
           ...TEST_RELAYER_DEPLOYMENT,
-          sipaBroadcaster: `0x${'23'.repeat(32)}`,
+          broadcaster: `0x${'23'.repeat(32)}`,
         }),
-      ).rejects.toThrow(/state database deployment mismatch for sipaBroadcaster/);
+      ).rejects.toThrow(/state database deployment mismatch for broadcaster/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -95,7 +95,7 @@ describe('SqliteStateStore', () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.l1OperationBroadcaster,
-        address: SIPA_BROADCASTER,
+        address: BROADCASTER,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
       await store.upsertL2Cursor({ ...key, blockNumber: 9n });
@@ -110,7 +110,7 @@ describe('SqliteStateStore', () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.l1OperationBroadcaster,
-        address: SIPA_BROADCASTER,
+        address: BROADCASTER,
       };
       const firstPoll = new Date('2026-06-16T00:00:00.000Z');
       const idlePoll = new Date('2026-06-16T00:05:00.000Z');
@@ -339,7 +339,7 @@ describe('SqliteStateStore L1 operations', () => {
         store.upsertPendingL1Operation(PENDING_L1_OPERATION, { ...second, status: 'invalid' as typeof second.status }),
       ).rejects.toThrow('CHECK constraint');
       expect(await store.listPendingL1Operations()).toHaveLength(0);
-      expect(await store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).toBeUndefined();
+      expect(await store.l2BlockForL2Tx(BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).toBeUndefined();
       await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
       expect(await store.listPendingL1Operations()).toHaveLength(2);
       await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
@@ -352,14 +352,14 @@ describe('SqliteStateStore L1 operations', () => {
       await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
       await store.upsertPendingL1Operation({ ...PENDING_L1_OPERATION, operationId: `0x${'ef'.repeat(32)}` });
 
-      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(5n);
-      await store.setL1OperationL2Block(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash, 9n, '0xblock');
+      await expect(store.l2BlockForL2Tx(BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(5n);
+      await store.setL1OperationL2Block(BROADCASTER, PENDING_L1_OPERATION.l2TxHash, 9n, '0xblock');
 
-      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(9n);
+      await expect(store.l2BlockForL2Tx(BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(9n);
       for (const operation of await store.listPendingL1Operations()) {
         expect(operation).toMatchObject({ l2BlockNumber: 9n, l2BlockHash: '0xblock' });
       }
-      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, '0xunknown')).resolves.toBeUndefined();
+      await expect(store.l2BlockForL2Tx(BROADCASTER, '0xunknown')).resolves.toBeUndefined();
     });
   });
 });

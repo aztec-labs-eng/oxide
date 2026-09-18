@@ -1,6 +1,6 @@
 # L2 deployment identities and recovery
 
-A new Oxide token has an environment and version salt. The SIPA broadcaster has an environment salt and is reused across versions when its artifact is unchanged. Both use universal deployment, default public keys and a zero immutables hash. The funded operator pays for each transaction but does not affect either contract address.
+A new Oxide token has an environment and version salt. The Broadcaster has an environment salt and is reused across versions when its artifact is unchanged. Both use universal deployment, default public keys and a zero immutables hash. The funded operator pays for each transaction but does not affect either contract address.
 
 The token address also commits to its class and constructor arguments: the L1 portal and the underlying token's name, symbol and decimals. The deploy reads the L1 chain, Aztec registry, rollup address and rollup version before it writes state or funds an operator. These values must agree with the recorded portal. The deploy uses that portal address directly.
 

@@ -2,7 +2,7 @@ import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/d
 import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
-  DepositSubsidyManagerAbi,
+  DepositSubsidyAbi,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
   ProverSubsidyAbi,
@@ -23,7 +23,7 @@ import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
 export interface VerifyManifest {
   portal?: string;
-  depositSubsidyManager?: string;
+  depositSubsidy?: string;
   withdrawalSubsidy?: string;
   proverSubsidy?: string;
   plainWithdrawalExecutor?: string;
@@ -69,7 +69,7 @@ export function linkedLibraries(broadcastRecord: unknown): string[] {
 export function verifyTargets(chainId: string, manifest: VerifyManifest, libraries: readonly string[]): VerifyTarget[] {
   const plain: Array<[VerifyField, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
+    ['depositSubsidy', 'src/periphery/DepositSubsidy.sol:DepositSubsidy'],
     ['withdrawalSubsidy', 'src/periphery/WithdrawalSubsidy.sol:WithdrawalSubsidy'],
     ['proverSubsidy', 'src/periphery/ProverSubsidy.sol:ProverSubsidy'],
     ['plainWithdrawalExecutor', 'src/periphery/PlainWithdrawalExecutor.sol:PlainWithdrawalExecutor'],
@@ -133,7 +133,7 @@ export interface BlessedImplementations {
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
- * clone still bridges — the Portal admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns
+ * clone still bridges — the Portal admits it — but `DepositSubsidy.sweepForSubsidy` refuses it, so it earns
  * no subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
  * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
  * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
@@ -267,7 +267,7 @@ function assertSameAddress(what: string, on: Address, actual: Address, expected:
 /** The recorded L1 tuple's chain bindings: what each recorded address must say about the others. */
 export interface TupleBindings {
   portal: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   plainWithdrawalExecutor?: string;
   withdrawalSubsidy?: string;
   proverSubsidy?: string;
@@ -277,7 +277,7 @@ export interface TupleBindings {
 
 /**
  * Code at a recorded address does not show that the contract belongs to this tuple. These reads do: the portal's
- * immutables name the recorded funder and verifiers, the deposit subsidy manager and the prover subsidy are bound
+ * immutables name the recorded funder and verifiers, the deposit subsidy and the prover subsidy are bound
  * to the portal, the plain withdrawal executor is bound to it, and the withdrawal subsidy pays only that executor.
  * A mismatch names the binding and both addresses.
  */
@@ -301,7 +301,7 @@ export async function assertTupleBindings(client: PublicClient, t: TupleBindings
       () => read(t.portal, OxidePortalAbi, 'UNPROCESSED_DEPOSIT_REFUND_VERIFIER'),
       t.verifiers.unprocessedDeposit,
     ],
-    ['depositSubsidyManager.PORTAL', () => read(t.depositSubsidyManager, DepositSubsidyManagerAbi, 'PORTAL'), t.portal],
+    ['depositSubsidy.PORTAL', () => read(t.depositSubsidy, DepositSubsidyAbi, 'PORTAL'), t.portal],
     ...(t.plainWithdrawalExecutor
       ? [
           [
@@ -345,10 +345,13 @@ export async function assertTupleBindings(client: PublicClient, t: TupleBindings
   }
 }
 
-/** The addresses an earlier `01-l1` run recorded for this version; the manager is absent while its broadcast is not. */
+/**
+ * The addresses an earlier `01-l1` run recorded for this version; the withdrawal subsidy is absent while its
+ * broadcast is not.
+ */
 export interface RecordedTuple {
   portal: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   withdrawalSubsidy?: string;
   proverSubsidy?: string;
   plainWithdrawalExecutor: string;
@@ -367,7 +370,7 @@ export interface RecordedTuple {
 export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
   const [
     portal,
-    depositSubsidyManager,
+    depositSubsidy,
     withdrawalSubsidy,
     proverSubsidy,
     plainWithdrawalExecutor,
@@ -379,7 +382,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     verifiers,
   ] = await Promise.all([
     state.getPortal(),
-    state.getDepositSubsidyManager(),
+    state.getDepositSubsidy(),
     state.getWithdrawalSubsidy(),
     state.getProverSubsidy(),
     state.getPlainWithdrawalExecutor(),
@@ -394,7 +397,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     return undefined;
   }
   const required = {
-    depositSubsidyManager,
+    depositSubsidy,
     plainWithdrawalExecutor,
     operationExecutor,
     firstProverProofSubmitter,
@@ -417,7 +420,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     withdrawalSubsidy,
     proverSubsidy,
     plainWithdrawalExecutor: plainWithdrawalExecutor!,
-    depositSubsidyManager: depositSubsidyManager!,
+    depositSubsidy: depositSubsidy!,
     operationExecutor: operationExecutor!,
     firstProverProofSubmitter: firstProverProofSubmitter!,
     fpcFunder: fpcFunder!,

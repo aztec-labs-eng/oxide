@@ -1,4 +1,4 @@
-// The SIPABroadcaster interactions that need no generated bindings. They are typed against structural
+// The Broadcaster interactions that need no generated bindings. They are typed against structural
 // slices of the contract interface, so clients that do not load `@oxide/noir-contracts.js` can call
 // them with their own bindings.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
@@ -128,7 +128,7 @@ export interface SipaNote {
   intentHash: Hex;
 }
 
-/** The slice of the SIPABroadcaster bindings that `fetchSipaNotes` uses; structural like {@link L1OperationBroadcaster}. */
+/** The slice of the Broadcaster bindings that `fetchSipaNotes` uses; structural like {@link L1OperationBroadcaster}. */
 export interface SipaNoteReader {
   methods: {
     [M in 'get_sipa_notes']: (recipient: AztecAddress, offset: number) => ContractFunctionInteraction;

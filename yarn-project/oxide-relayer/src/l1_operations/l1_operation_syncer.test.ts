@@ -111,7 +111,7 @@ function buildSyncer(
   return new L1OperationSyncer({
     node,
     store,
-    sipaBroadcaster: BROADCASTER,
+    broadcaster: BROADCASTER,
     supportedTokens: [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
@@ -137,7 +137,7 @@ describe('L1OperationSyncer', () => {
 
       const [operation] = await store.listPendingL1Operations();
       expect(operation).toMatchObject({
-        sipaBroadcaster: BROADCASTER,
+        broadcaster: BROADCASTER,
         l2TxHash: TX_HASH.toString(),
         l2BlockNumber: 5n,
         target: TARGET,
@@ -196,7 +196,7 @@ describe('L1OperationSyncer', () => {
       const syncer = new L1OperationSyncer({
         node,
         store,
-        sipaBroadcaster: BROADCASTER,
+        broadcaster: BROADCASTER,
         supportedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
@@ -276,7 +276,7 @@ describe('L1OperationSyncer', () => {
       const operationId = `0x${'ab'.repeat(32)}` as const;
       await store.upsertPendingL1Operation({
         operationId,
-        sipaBroadcaster: BROADCASTER,
+        broadcaster: BROADCASTER,
         l2TxHash: TX_HASH.toString(),
         l2BlockNumber: BigInt(BROADCAST_BLOCK),
         target: TARGET,

@@ -242,10 +242,10 @@ export async function addLabelServices(
       OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
       OXIDE_RESOLVER_DATA_DIR: `/var/lib/oxide-resolver-watcher/${label.version}`,
       OXIDE_RESOLVER_AZTEC_NODE_URL: label.config.aztecNodeUrl,
-      OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: label.l2.broadcaster.instance.address,
+      OXIDE_RESOLVER_BROADCASTER_ADDRESS: label.l2.broadcaster.instance.address,
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
-      OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER: label.predicted.addresses.depositSubsidyManager,
+      OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
     },
     secrets,
   });

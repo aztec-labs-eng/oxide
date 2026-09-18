@@ -28,7 +28,7 @@ const PROCESSOR_TIP = 0n;
 // ~$1.28 at 1 gwei / $2000. The tip clears that by ~10x, so the epoch stays profitable even if the chain's
 // price climbs — this suite is about discovery → early submission, not about the margin.
 const PROVER_TIP = 15n * 10n ** 18n;
-// The manager is configured and funded but the per-claim prover subsidy is zero, so the quoted subsidy is
+// The prover subsidy is configured and funded but its per-claim subsidy is zero, so the quoted subsidy is
 // identically zero and the reward is the prover tip alone. The starter still exercises the quoting path.
 const SUBSIDY_PRICING = {
   withdrawalSubsidyStartPriceWei: 1_000n * 10n ** 9n,

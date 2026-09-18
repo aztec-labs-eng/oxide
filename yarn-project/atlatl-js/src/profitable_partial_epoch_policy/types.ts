@@ -16,12 +16,13 @@ export type {
 } from '../prover_claim_lib/index.js';
 
 /**
- * Portal config for the early-submit policy: discovery plus the forward-looking subsidy quote. The manager pays a
- * flat rate per prover claim, so the quote depends only on the claim count and is known before the epoch is proven.
+ * Portal config for the early-submit policy: discovery plus the forward-looking subsidy quote. The prover subsidy
+ * pays a flat rate per prover claim, so the quote depends only on the claim count and is known before the epoch is
+ * proven.
  * TODO(benesjan): This type seems stupid. Clean up post v1.
  */
 export interface EarlySubmitPortalConfig extends ProverPortalConfig {
-  /** The flat subsidy the manager pays for `numClaims` prover claims. */
+  /** The flat subsidy the prover subsidy pays for `numClaims` prover claims. */
   quoteProverSubsidy: (numClaims: bigint) => Promise<bigint>;
 }
 

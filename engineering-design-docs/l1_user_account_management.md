@@ -84,7 +84,7 @@ The portal is replaceable. A new Aztec Registry or a new inbox format needs a ne
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy manager and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
+Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
 
 That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
@@ -100,7 +100,7 @@ For current SIPAs, `@oxide/l1-contracts/sipa_recovery.js` builds the recovery di
 
 Historical SIPAs that bind an EOA use `@oxide/l1-contracts/legacy_sipa.js` and `@oxide/oxide-lib/legacy_sipa_address.js`. Their recovery signature and factory selectors differ from the current protocol. A client must retain the original protocol and deployment identity for each funded address. The public broadcaster note reader returns the intent hash so a client can distinguish registration deposits from plain deposits during discovery.
 
-The SIPA broadcaster sends the recipient note and a generic L1 operation in one L2 call. It uses the 4 KiB tier, which holds 133 packed fields of call data. This capacity includes the atomic SIPA deployment and registration sweep, with consent, domain authorization and passkey installation proofs. The relayer executes the operation through the operation executor.
+The Broadcaster sends the recipient note and a generic L1 operation in one L2 call. It uses the 4 KiB tier, which holds 133 packed fields of call data. This capacity includes the atomic SIPA deployment and registration sweep, with consent, domain authorization and passkey installation proofs. The relayer executes the operation through the operation executor.
 
 ## Separate resolver storage for a registry generation
 

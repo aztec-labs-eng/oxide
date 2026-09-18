@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import type { L1OperationBroadcaster, SipaBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { SipaNoteReader } from './broadcaster_calls.js';
@@ -21,22 +21,22 @@ export {
 // instead of in clients without the artifact.
 type Satisfies<T extends U, U> = T;
 type _BindingsSatisfyStructuralTypes = Satisfies<
-  SIPABroadcasterContract,
+  BroadcasterContract,
   L1OperationBroadcaster & SipaBroadcaster & SipaNoteReader
 >;
 
 /**
- * Register the SIPABroadcaster with the wallet's PXE and return a handle to it.
+ * Register the Broadcaster with the wallet's PXE and return a handle to it.
  */
-export async function registerSipaBroadcaster(
+export async function registerBroadcaster(
   node: AztecNode,
   wallet: Wallet,
   broadcaster: AztecAddress,
-): Promise<SIPABroadcasterContract> {
+): Promise<BroadcasterContract> {
   const instance = await node.getContract(broadcaster);
   if (!instance) {
-    throw new Error(`SIPABroadcaster instance not found at ${broadcaster.toString()}`);
+    throw new Error(`Broadcaster instance not found at ${broadcaster.toString()}`);
   }
-  await wallet.registerContract(instance, SIPABroadcasterContract.artifact);
-  return SIPABroadcasterContract.at(broadcaster, wallet);
+  await wallet.registerContract(instance, BroadcasterContract.artifact);
+  return BroadcasterContract.at(broadcaster, wallet);
 }

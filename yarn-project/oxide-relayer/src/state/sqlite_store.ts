@@ -191,7 +191,7 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO pending_l1_operations
           (
-            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
+            operation_id, broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
             calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
             next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
@@ -215,7 +215,7 @@ export class SqliteStateStore implements StateStore {
       `,
       ...operations.flatMap(operation => [
         operation.operationId.toLowerCase(),
-        normalizeL2Address(operation.sipaBroadcaster),
+        normalizeL2Address(operation.broadcaster),
         operation.l2TxHash,
         operation.l2BlockNumber.toString(),
         operation.l2BlockHash ?? null,
@@ -245,17 +245,17 @@ export class SqliteStateStore implements StateStore {
     return row ? pendingL1OperationFromRow(row) : undefined;
   }
 
-  async l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined> {
+  async l2BlockForL2Tx(broadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined> {
     const row = await this.db.get<Row>(
-      'SELECT l2_block_number FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
-      normalizeL2Address(sipaBroadcaster),
+      'SELECT l2_block_number FROM pending_l1_operations WHERE broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
+      normalizeL2Address(broadcaster),
       l2TxHash,
     );
     return row === undefined ? undefined : BigInt(stringField(row, 'l2_block_number'));
   }
 
   async setL1OperationL2Block(
-    sipaBroadcaster: AztecAddress,
+    broadcaster: AztecAddress,
     l2TxHash: string,
     block: bigint,
     hash?: string,
@@ -264,12 +264,12 @@ export class SqliteStateStore implements StateStore {
       `
         UPDATE pending_l1_operations
         SET l2_block_number = ?, l2_block_hash = ?, updated_at = ?
-        WHERE sipa_broadcaster = ? AND l2_tx_hash = ?
+        WHERE broadcaster = ? AND l2_tx_hash = ?
       `,
       block.toString(),
       hash ?? null,
       iso(new Date()),
-      normalizeL2Address(sipaBroadcaster),
+      normalizeL2Address(broadcaster),
       l2TxHash,
     );
   }
@@ -440,7 +440,7 @@ export class SqliteStateStore implements StateStore {
 
       CREATE TABLE IF NOT EXISTS pending_l1_operations (
         operation_id TEXT PRIMARY KEY,
-        sipa_broadcaster TEXT NOT NULL,
+        broadcaster TEXT NOT NULL,
         l2_tx_hash TEXT NOT NULL,
         l2_block_number TEXT NOT NULL,
         l2_block_hash TEXT,
@@ -461,7 +461,7 @@ export class SqliteStateStore implements StateStore {
       );
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
-        ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+        ON pending_l1_operations(broadcaster, l2_tx_hash);
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
         ON pending_l1_operations(status, condition_kind, condition_token, condition_recipient);
@@ -518,7 +518,7 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
   }
   return {
     operationId: stringField(row, 'operation_id') as Hex,
-    sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
+    broadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'broadcaster')),
     l2TxHash: stringField(row, 'l2_tx_hash'),
     l2BlockNumber: BigInt(stringField(row, 'l2_block_number')),
     l2BlockHash: stringField(row, 'l2_block_hash', { optional: true }),
@@ -578,8 +578,8 @@ function relayerDeploymentEntries(deployment: RelayerDeployment): Array<[string,
     ['l2Token', normalizeL2Address(deployment.l2Token)],
     ['rollupVersion', deployment.rollupVersion.toString()],
   ];
-  if (deployment.sipaBroadcaster !== undefined) {
-    entries.push(['sipaBroadcaster', normalizeL2Address(deployment.sipaBroadcaster)]);
+  if (deployment.broadcaster !== undefined) {
+    entries.push(['broadcaster', normalizeL2Address(deployment.broadcaster)]);
   }
   return entries;
 }

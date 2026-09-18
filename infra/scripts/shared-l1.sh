@@ -7,7 +7,7 @@
 #   /oxide/<deployment-env>/l1/test-token-address   legacy alias of token-address, still written on test deployment envs
 #   /oxide/<deployment-env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<deployment-env>/l1/nitro-validator      NitroValidator
-#   /oxide/<deployment-env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
+#   /oxide/<deployment-env>/l1/price-feed           Chainlink ETH/USD feed (subsidy contracts input)
 #   /oxide/<deployment-env>/l1/aztec-registry       Aztec Registry (NamePortal input; not deployed here)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
@@ -294,7 +294,7 @@ if [ -z "$PRICE_FEED" ]; then
     *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
   esac
 fi
-# Catch misconfigured price feeds for the subisdy managers.
+# Catch misconfigured price feeds for the subsidy contracts.
 if [ -z "$RPC_OVERRIDE" ]; then
   (cd "$L1_DIR" && aztec-cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
     || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."

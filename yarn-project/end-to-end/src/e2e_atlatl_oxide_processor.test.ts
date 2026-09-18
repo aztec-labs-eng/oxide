@@ -99,7 +99,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     operationExecutor = await deployOperationExecutor(l1Client);
     priceOracle = new ChainlinkPriceOracle(l1Client, { chainId: BigInt(l1Client.chain!.id) });
 
-    // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
+    // Tip test: an unconfigured withdrawal subsidy (quotes no subsidy), so a processor's reward is exactly
     // the tip.
     portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, fpcFundingCut: FPC_FUNDING_CUT });
 

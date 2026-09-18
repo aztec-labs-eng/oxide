@@ -93,10 +93,10 @@ describe('readL1Stats', () => {
     );
   });
 
-  it('skips a zero subsidy manager or FPC funder', async () => {
+  it('skips a zero subsidy contract or FPC funder', async () => {
     const client = new FakeL1Client({ balances: { [ZERO]: 1_000_000n } });
     const manifest = manifest4([
-      entry({ depositSubsidyManager: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO }),
+      entry({ depositSubsidy: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -308,7 +308,7 @@ function twoEntryManifest(): DeploymentManifest {
       nameRegistry: NAME_REGISTRY_B,
       sipaFactory: SIPA_FACTORY_B,
       accountFactory: ACCOUNT_FACTORY_B,
-      depositSubsidyManager: DEPOSIT_SUBSIDY_B,
+      depositSubsidy: DEPOSIT_SUBSIDY_B,
       withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,
       proverSubsidy: PROVER_SUBSIDY_B,
       fpcFunder: FPC_FUNDER_B,
@@ -329,7 +329,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     sipaFactory: SIPA_FACTORY_A,
     accountFactory: ACCOUNT_FACTORY_A,
     nameRegistry: NAME_REGISTRY_A,
-    depositSubsidyManager: DEPOSIT_SUBSIDY_A,
+    depositSubsidy: DEPOSIT_SUBSIDY_A,
     withdrawalSubsidy: WITHDRAWAL_SUBSIDY_A,
     proverSubsidy: PROVER_SUBSIDY_A,
     fpcFunder: FPC_FUNDER_A,

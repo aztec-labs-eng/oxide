@@ -28,7 +28,7 @@ export interface L1OperationRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
   store: StateStore;
-  sipaBroadcaster: AztecAddress;
+  broadcaster: AztecAddress;
   supportedTokens: EthAddress[];
   logScanWindow?: bigint;
   /**
@@ -77,7 +77,7 @@ export class L1OperationRelayer {
     const syncer = new L1OperationSyncer({
       node: config.node,
       store: config.store,
-      sipaBroadcaster: config.sipaBroadcaster,
+      broadcaster: config.broadcaster,
       supportedTokens: config.supportedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,

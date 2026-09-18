@@ -4,7 +4,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -15,9 +15,9 @@ import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
-contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
+contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
-  DepositSubsidyManager internal fm;
+  DepositSubsidy internal fm;
 
   DepositSIPA internal firstSipa;
   DepositSIPA internal warmSipa;
@@ -27,7 +27,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    fm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    fm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(fm), 1_000_000 ether);
 
     vm.prank(OWNER);
@@ -77,14 +77,14 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     bytes memory intent = _depositIntent("reverting");
     DepositSIPA sipa = _depositSIPA(intent);
     underlying.mint(address(sipa), DEPOSIT_FEE - 1);
-    uint256 managerBefore = underlying.balanceOf(address(fm));
+    uint256 budgetBefore = underlying.balanceOf(address(fm));
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
     vm.prank(relayer);
     (bool ok,) = address(fm).call(_sweepCalldata(address(sipa), intent, ""));
 
     assertFalse(ok, "the below-fee sweep must fail");
-    assertEq(underlying.balanceOf(address(fm)), managerBefore, "a failed sweep must draw nothing");
+    assertEq(underlying.balanceOf(address(fm)), budgetBefore, "a failed sweep must draw nothing");
     assertEq(underlying.balanceOf(relayer), relayerBefore, "a failed sweep must pay nothing");
   }
 
@@ -164,7 +164,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     returns (bytes memory)
   {
     return abi.encodeCall(
-      DepositSubsidyManager.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs)
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs)
     );
   }
 
@@ -184,8 +184,8 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     console2.log(_label);
     console2.log("  priced", pricedGas, "real cost (harness)", realCost);
 
-    assertGt(pricedGas, 0, "the manager must have quoted something to compare against");
+    assertGt(pricedGas, 0, "the deposit subsidy must have quoted something to compare against");
     assertLe(refund, 44_600, "refund above what a pre-funded SIPA reclaims: the fixture is measuring the wrong thing");
-    assertLe(pricedGas, realCost, "the manager prices more gas than the sweep really costs");
+    assertLe(pricedGas, realCost, "the deposit subsidy prices more gas than the sweep really costs");
   }
 }

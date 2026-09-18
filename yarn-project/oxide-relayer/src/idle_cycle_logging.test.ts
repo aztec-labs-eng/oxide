@@ -125,7 +125,7 @@ describe('idle-cycle logging', () => {
     await withStore(async store => {
       await store.upsertPendingL1Operation({
         operationId: `0x${'ee'.repeat(32)}`,
-        sipaBroadcaster: BROADCASTER,
+        broadcaster: BROADCASTER,
         l2TxHash: '0xoperation',
         l2BlockNumber: 1n,
         target: EthAddress.random(),
@@ -141,7 +141,7 @@ describe('idle-cycle logging', () => {
         node: emptyNode(),
         publicClient: fakePublicClient(),
         store,
-        sipaBroadcaster: BROADCASTER,
+        broadcaster: BROADCASTER,
         supportedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,

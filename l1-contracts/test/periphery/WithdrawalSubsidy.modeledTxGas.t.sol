@@ -105,8 +105,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
 
   address internal constant RELAYER = address(0x9E14);
 
-  WithdrawalSubsidy internal manager;
-
   function _setupOutbox() internal override {
     wiredOutbox = IOutbox(address(new Outbox(address(rollup), ROLLUP_VERSION)));
   }
@@ -114,19 +112,18 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   function setUp() public virtual override {
     fpcFundingCut = 0.1 ether;
     super.setUp();
-    manager = withdrawalSubsidy;
-    underlying.mint(address(manager), 1_000_000 ether);
+    underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
-    manager.setFlowPricing(
+    withdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.Withdrawal, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    manager.setFlowPricing(
+    withdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.FrozenNotesRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    manager.setFlowPricing(
+    withdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.FrozenDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    manager.setFlowPricing(
+    withdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.UnprocessedDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     vm.stopPrank();
@@ -197,7 +194,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _assertModels(IExecutor.Flow _flow, string memory _label, uint256 _measured) internal view {
-    uint256 priced = manager.modeledTxGas(_flow);
+    uint256 priced = withdrawalSubsidy.modeledTxGas(_flow);
     console2.log(_label, "measured chain cost", _measured);
     console2.log(_label, "priced by the model", priced);
     assertLe(
@@ -266,7 +263,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.WithdrawArgs({
           content: _content(p),
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(manager)),
+          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
           epochNumber: p.epochNumber,
           numCheckpointsInEpoch: 1,
           leafIndex: p.leafIndex,
@@ -299,7 +296,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundFrozenNotesArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(manager)),
+          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
@@ -327,7 +324,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundFrozenDepositArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(manager)),
+          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
           amount: p.amount,
           siloedNullifier: siloedNullifier,
           proof: proof,
@@ -359,7 +356,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundUnprocessedDepositArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(manager)),
+          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
           amount: p.amount,
           siloedNullifier: siloedNullifier,
           messageHash: messageHash,
@@ -408,7 +405,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(wiredInbox),
       address(rollup),
       address(plainWithdrawalExecutor),
-      address(manager),
+      address(withdrawalSubsidy),
       RELAYER,
       FPC_FUNDER,
       _recipient

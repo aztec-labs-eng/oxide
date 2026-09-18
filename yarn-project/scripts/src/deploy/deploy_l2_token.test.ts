@@ -50,8 +50,8 @@ const setToken = jest.fn<VersionState['setL2Token']>().mockImplementation(v => {
   values.set('l2-token', v);
   return Promise.resolve();
 });
-const setBroadcaster = jest.fn<VersionState['setL2SipaBroadcaster']>().mockImplementation(v => {
-  values.set('l2-sipa-broadcaster', v);
+const setBroadcaster = jest.fn<VersionState['setL2Broadcaster']>().mockImplementation(v => {
+  values.set('l2-broadcaster', v);
   return Promise.resolve();
 });
 const ensure = jest.fn<typeof accountModule.run>();
@@ -70,9 +70,9 @@ const state = {
   getVersionParam: (k: string) => Promise.resolve(values.get(k)),
   putVersionParam: put,
   getL2Token: () => Promise.resolve(values.get('l2-token')),
-  getL2SipaBroadcaster: () => Promise.resolve(broadcaster.address.toString()),
+  getL2Broadcaster: () => Promise.resolve(broadcaster.address.toString()),
   setL2Token: setToken,
-  setL2SipaBroadcaster: setBroadcaster,
+  setL2Broadcaster: setBroadcaster,
 } as unknown as VersionState;
 const portalValue = EthAddress.fromString(inputs.portal).toField();
 const portalHash = await poseidon2Hash([portalValue]);
@@ -197,7 +197,7 @@ test('the step imports with supplied compiled contract artifacts', async () => {
     new URL('../../../noir-contracts.js/artifacts/oxide_token_contract-OxideToken.json', import.meta.url),
   );
   const broadcasterFile = fileURLToPath(
-    new URL('../../../noir-contracts.js/artifacts/sipa_broadcaster_contract-SIPABroadcaster.json', import.meta.url),
+    new URL('../../../noir-contracts.js/artifacts/broadcaster_contract-Broadcaster.json', import.meta.url),
   );
   const argv = ['--import-l2-token-artifact', tokenFile, '--import-l2-broadcaster-artifact', broadcasterFile];
   await run({ ...opts, argv });
