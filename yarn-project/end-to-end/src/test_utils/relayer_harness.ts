@@ -17,9 +17,8 @@ import type { RollupSetup } from './rollup_setup.js';
 export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
+  /** The Portal the deployment settles into; the key its SIPA implementations are blessed under. */
   portal: string;
-  /** Atlatl Pool the deployment settles through; the key its SIPA implementations are blessed under. */
-  pool: string;
   l2Token: string;
   rollupVersion: bigint;
   nameRegistry: string;
@@ -28,7 +27,9 @@ export interface RelayerHarnessDeployment {
   sipaBroadcaster: string;
   enclaveUrl: string;
   depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
 }
@@ -155,7 +156,6 @@ type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
   label: 'local',
-  pool: EthAddress.ZERO.toString(),
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
@@ -163,7 +163,9 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   sipaBroadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidyManager: EthAddress.ZERO.toString(),
-  withdrawalSubsidyManager: EthAddress.ZERO.toString(),
+  withdrawalSubsidy: EthAddress.ZERO.toString(),
+  proverSubsidy: EthAddress.ZERO.toString(),
+  plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
 };
@@ -183,7 +185,6 @@ export async function writeRelayerDeploymentEnvManifest(
           {
             label: deployment.label,
             portal: deployment.portal,
-            pool: deployment.pool,
             l2Token: deployment.l2Token,
             rollupVersion: String(deployment.rollupVersion),
             enclaveUrl: deployment.enclaveUrl,
@@ -192,7 +193,9 @@ export async function writeRelayerDeploymentEnvManifest(
             sipaFactory: deployment.sipaFactory,
             l2SipaBroadcaster: deployment.sipaBroadcaster,
             depositSubsidyManager: deployment.depositSubsidyManager,
-            withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+            withdrawalSubsidy: deployment.withdrawalSubsidy,
+            proverSubsidy: deployment.proverSubsidy,
+            plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
             operationExecutor: deployment.operationExecutor,
             fpcFunder: deployment.fpcFunder,
           },

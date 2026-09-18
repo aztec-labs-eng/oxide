@@ -358,11 +358,11 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
-      if (withdrawal.l1Recipient.isZero()) {
-        throw new Error('Withdrawal l1Recipient is the zero address');
+      if (withdrawal.executor.isZero()) {
+        throw new Error('Withdrawal executor is the zero address');
       }
-      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
-        throw new Error('Withdrawal tips exceed amount');
+      if (withdrawal.proverTip > withdrawal.amount) {
+        throw new Error('Withdrawal prover tip exceeds amount');
       }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
@@ -372,9 +372,9 @@ export class LocalTeeSigner implements TeeSigner {
           l2Sender: portal.l2Portal,
           l1Recipient: portal.l1Portal,
           content: getWithdrawContentHash(
-            withdrawal.l1Recipient,
+            withdrawal.executor,
+            withdrawal.userPayloadHash,
             withdrawal.amount,
-            withdrawal.processorTip,
             withdrawal.proverTip,
             withdrawal.randomness,
           ),
@@ -699,8 +699,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
 
     // The following root is verified on L1 upon refund's finalization
@@ -718,9 +718,6 @@ export class LocalTeeSigner implements TeeSigner {
     }
 
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
-    if (input.processorTip > amountSpent) {
-      throw new Error('Refund processorTip exceeds amount');
-    }
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
@@ -740,8 +737,8 @@ export class LocalTeeSigner implements TeeSigner {
     // and instance preimage to its address, under the immutables hash of the authorization mode.
     const authMessage = await computeFrozenNotesRefundAuthMessage(
       uniqueNoteHashes,
-      input.l1Recipient,
-      input.processorTip,
+      input.executor,
+      input.userPayloadHash,
     );
     await this.validateRefundAuthorization(
       input.owner,
@@ -757,8 +754,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal: this.portalContext,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       nullifiers,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
@@ -770,11 +767,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
-    }
-    if (input.processorTip > input.amount) {
-      throw new Error('Refund processorTip exceeds amount');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
     const portal = this.portalContext;
     const preimage = {
@@ -810,7 +804,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund: the public keys and instance preimage must hash to
     //    `l2Recipient` under the immutables hash of the authorization mode, and that mode's authorization must verify.
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.executor, input.userPayloadHash);
     await this.validateRefundAuthorization(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
@@ -825,8 +819,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       siloedNullifier,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
@@ -844,11 +838,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
-    }
-    if (input.processorTip > input.amount) {
-      throw new Error('Refund processorTip exceeds amount');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
     const portal = this.portalContext;
 
@@ -887,8 +878,8 @@ export class LocalTeeSigner implements TeeSigner {
     // the holder of the key the address pins can authorize.
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(
       messageHash,
-      input.l1Recipient,
-      input.processorTip,
+      input.executor,
+      input.userPayloadHash,
     );
     await this.validateRefundAuthorization(
       input.l2Recipient,
@@ -916,8 +907,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       messageHash,
       messageLeafIndex: input.messageLeafIndex,
       siloedNullifier,

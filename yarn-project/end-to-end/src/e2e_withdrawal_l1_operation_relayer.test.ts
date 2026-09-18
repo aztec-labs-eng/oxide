@@ -94,6 +94,10 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: primaryBroadcaster.address.toString(),
           operationExecutor: executor,
+          // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
+          plainWithdrawalExecutor: primaryPortal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidy: primaryPortal.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: primaryPortal.proverSubsidyAddress.toString(),
         });
 
         if (mode !== 'current') {
@@ -105,7 +109,9 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             l2SipaBroadcaster: broadcaster.address.toString(),
-            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+            plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+            withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+            proverSubsidy: portal.proverSubsidyAddress.toString(),
           });
           await writeFile(deploymentEnvManifestPath, JSON.stringify(manifest));
         }
@@ -144,14 +150,11 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         logger.info('Alice submits the burn + broadcast as one L2 tx');
-        // The broadcast carries no withdrawal fields: only the portal, the subsidy manager, and an empty batch
-        // the relayer fills in.
-        const broadcastCalldata = Buffer.from(
-          encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
-          'hex',
-        );
+        // The broadcast carries no withdrawal fields: it pins the Portal and the `withdraw` selector, and the
+        // relayer rebuilds the call in full once the burn's message is consumable.
+        const broadcastCalldata = Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex');
         const operation = {
-          target: portal.pool.address,
+          target: portal.portal.address,
           payoutToken: dai,
           calldata: broadcastCalldata,
           condition: L1OperationCondition.messageInOutbox(),
@@ -170,7 +173,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           120,
           1,
         );
-        expect(discovered.target.equals(portal.pool.address)).toBe(true);
+        expect(discovered.target.equals(portal.portal.address)).toBe(true);
         expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
         expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
 

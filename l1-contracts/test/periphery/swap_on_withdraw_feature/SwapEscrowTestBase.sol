@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test} from "forge-std/Test.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";

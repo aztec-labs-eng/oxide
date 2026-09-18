@@ -8,13 +8,12 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
@@ -27,7 +26,6 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   }
 
   address public immutable PORTAL;
-  address public immutable POOL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -41,7 +39,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant REFUND_ALLOWANCE = 60_000;
 
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 224_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 202_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 740_000;
 
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
@@ -56,12 +54,9 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
-    ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    address pool = portal.POOL();
-    POOL = pool;
     SIPA_FACTORY = _sipaFactory;
-    IERC20 token = portal.UNDERLYING();
+    IERC20 token = IOxidePortal(_portal).UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     PRICE_FEED = _priceFeed;
@@ -88,7 +83,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
-    require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
+    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidyManager__SIPABoundToAnotherPortal(address(_sipa)));
 
     uint256 fee = _sipa.depositFee();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);

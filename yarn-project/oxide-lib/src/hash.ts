@@ -20,9 +20,9 @@ export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: Ou
     l2Sender: portal.l2Portal,
     l1Recipient: portal.l1Portal,
     content: getWithdrawContentHash(
-      withdrawal.l1Recipient,
+      withdrawal.executor,
+      withdrawal.userPayloadHash,
       withdrawal.amount,
-      withdrawal.processorTip,
       withdrawal.proverTip,
       withdrawal.randomness,
     ),

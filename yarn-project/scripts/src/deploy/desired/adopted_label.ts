@@ -92,10 +92,8 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         SIPA_FACTORY: entry.sipaFactory,
         VERIFIER: entry.resolverProofVerifier,
       },
-      pool: { NAME_REGISTRY: entry.nameRegistry, ROLLUP: config.rollup, ROLLUP_VERSION: entry.rollupVersion },
       portal: {
         UNDERLYING: entry.token,
-        POOL: entry.pool,
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
         FPC_FUNDER: entry.fpcFunder,

@@ -26,9 +26,9 @@ export async function buildUnprocessedDepositRefundProof(
     signer: TeeSigner;
     l2Token: AztecAddress;
     frozenArchive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
     amount: bigint;
-    processorTip: bigint;
+    userPayloadHash: Fr;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -74,16 +74,16 @@ export async function buildUnprocessedDepositRefundProof(
 
   const authMessage = await computeUnprocessedDepositRefundAuthMessage(
     messageHash,
-    args.l1Recipient,
-    args.processorTip,
+    args.executor,
+    args.userPayloadHash,
   );
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({
     frozenArchiveRoot: args.frozenArchive.root,
     amount: args.amount,
-    processorTip: args.processorTip,
-    l1Recipient: args.l1Recipient,
+    userPayloadHash: args.userPayloadHash,
+    executor: args.executor,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient,
     l2RecipientPublicKeys: args.l2Recipient.publicKeys,
@@ -103,8 +103,8 @@ export async function buildUnprocessedDepositRefundProof(
       l2Token: args.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
-      processorTip: args.processorTip,
-      l1Recipient: args.l1Recipient,
+      userPayloadHash: args.userPayloadHash,
+      executor: args.executor,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       frozenTip,

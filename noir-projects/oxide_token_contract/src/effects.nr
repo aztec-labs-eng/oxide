@@ -104,21 +104,21 @@ pub unconstrained fn emit_insertion_effect(amount: u128, owner: AztecAddress, ra
 struct WithdrawalEffect {
     identifier: Field,
     typ: u8,
-    recipient: EthAddress,
+    executor: EthAddress,
+    user_payload_hash: Field,
     amount: u128,
-    processor_tip: u128,
     prover_tip: u128,
     randomness: Field,
 }
 
 impl WithdrawalEffect {
-    fn new(recipient: EthAddress, amount: u128, processor_tip: u128, prover_tip: u128, randomness: Field) -> Self {
+    fn new(executor: EthAddress, user_payload_hash: Field, amount: u128, prover_tip: u128, randomness: Field) -> Self {
         Self {
             identifier: ACCOUNTING_EFFECT_IDENTIFIER,
             typ: WITHDRAWAL_EFFECT_TYPE,
-            recipient,
+            executor,
+            user_payload_hash,
             amount,
-            processor_tip,
             prover_tip,
             randomness,
         }
@@ -126,14 +126,14 @@ impl WithdrawalEffect {
 }
 
 pub unconstrained fn emit_withdrawal_effect(
-    recipient: EthAddress,
+    executor: EthAddress,
+    user_payload_hash: Field,
     amount: u128,
-    processor_tip: u128,
     prover_tip: u128,
     randomness: Field,
 ) {
     emit_offchain_effect(
-        WithdrawalEffect::new(recipient, amount, processor_tip, prover_tip, randomness),
+        WithdrawalEffect::new(executor, user_payload_hash, amount, prover_tip, randomness),
     );
 }
 

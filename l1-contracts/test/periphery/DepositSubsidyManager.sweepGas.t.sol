@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -239,7 +238,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
-      address(pool),
+      address(portal),
       address(portal),
       address(wiredInbox),
       address(rollup),

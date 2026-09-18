@@ -15,22 +15,23 @@ import {
   type PasskeyTestAccountData,
   buildPasskeyTestSpendMetadata,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import { type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
-import {
-  buildProcessRefundFrozenDepositRequest,
-  buildProcessRefundFrozenNotesRequest,
-  buildProcessRefundUnprocessedDepositRequest,
-} from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import {
+  type PlainExecutorCall,
+  buildPlainExecutorCall,
+  decodePlainWithdrawalPayload,
+  encodePlainRelayerPayload,
+  encodePlainWithdrawalPayload,
+} from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType, decodeEventLog } from 'viem';
+import type { GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import { findPasskeyTestAccount } from './passkey_accounts.js';
@@ -48,12 +49,6 @@ export function makeSpendMetadataResolver(accounts: PasskeyTestAccountData[]): S
   return nullified =>
     buildPasskeyTestSpendMetadata(findPasskeyTestAccount(accounts, nullified.owner), nullified.creationTxHash);
 }
-
-/**
- * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
- * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
- */
-const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
 
 /** The L2 recipient arguments of a deposit refund: the owner handle and its master nullifier hiding key. */
 type RefundRecipientArgs = Awaited<ReturnType<RollupSetup['refundRecipient']>>;
@@ -75,8 +70,10 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly pool: PoolContract;
-  readonly withdrawalSubsidyManagerAddress: EthAddress;
+  readonly depositSubsidyManagerAddress: EthAddress;
+  readonly withdrawalSubsidyAddress: EthAddress;
+  readonly proverSubsidyAddress: EthAddress;
+  readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -86,6 +83,7 @@ export class Portal {
    * per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
+  private readonly withdrawalPayloads = new Map<string, { userPayload: Buffer; relayerPayload: Buffer }[]>();
 
   constructor(
     private readonly rollupSetup: RollupSetup,
@@ -105,8 +103,10 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.pool = l1Contracts.pool;
-    this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
+    this.depositSubsidyManagerAddress = l1Contracts.depositSubsidyManagerAddress;
+    this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
+    this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
+    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
@@ -136,10 +136,10 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): Promise<l1Ops.WithdrawInitiation> {
-    return await this.withdrawOps(from, l1Recipient, amount, processorTip, proverTip).submit(from);
+    return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -163,10 +163,17 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): this {
-    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount, processorTip, proverTip });
+    this.pendingOperations.push({
+      kind: 'withdraw',
+      from,
+      executor: this.plainWithdrawalExecutorAddress,
+      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip }),
+      amount,
+      proverTip,
+    });
     return this;
   }
 
@@ -186,7 +193,7 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
-    return await l2Ops.submit(this.subCtx(), from, {
+    const result = await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
@@ -199,7 +206,29 @@ export class Portal {
         );
         return { ownerAddressPreimage, masterNullifierHidingKey };
       },
+      plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
+      fpcFundingCut: await this.portal.getFpcFundingCut(),
+      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
+    const payloads = operations
+      .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')
+      .map(operation => {
+        const { relayerTip } = decodePlainWithdrawalPayload(operation.userPayload);
+        return {
+          userPayload: operation.userPayload,
+          relayerPayload: encodePlainRelayerPayload({
+            tipRecipient:
+              relayerTip === 0n
+                ? EthAddress.ZERO
+                : EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
+            withdrawalSubsidy: EthAddress.ZERO,
+          }),
+        };
+      });
+    if (payloads.length > 0) {
+      this.withdrawalPayloads.set(result.receipt.txHash.toString(), payloads);
+    }
+    return result;
   }
 
   /**
@@ -208,7 +237,12 @@ export class Portal {
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdraw');
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
+    const payloads = this.getWithdrawalPayloads(initiation.receipt.txHash);
+    await l1Ops.withdraw(
+      this.l1Ctx(),
+      { initiation, withdrawalIndex, ...payloads[withdrawalIndex] },
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -228,11 +262,20 @@ export class Portal {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
+    const payloads = this.getWithdrawalPayloads(burnTxHash);
     await l1Ops.withdrawPublished(
       this.l1Ctx(signer),
-      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex, ...payloads[withdrawalIndex] },
       { waitForReceipt: true },
     );
+  }
+
+  private getWithdrawalPayloads(txHash: TxHash): { userPayload: Buffer; relayerPayload: Buffer }[] {
+    const payloads = this.withdrawalPayloads.get(txHash.toString());
+    if (!payloads) {
+      throw new Error(`No withdrawal payloads for ${txHash}`);
+    }
+    return payloads;
   }
 
   async registerPeerSigner(): Promise<LocalTeeSigner> {
@@ -297,16 +340,34 @@ export class Portal {
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
     processorTip?: bigint;
+    tipRecipient?: EthAddress;
   }): Promise<void> {
     await l1Ops.refundFrozenNotes(
       this.l1Ctx(),
       {
         ...args,
         owner: this.rollupSetup.passkeyAccount(args.owner),
+        executorCall: this.plainExecutorCall(args),
         resolveSpendMetadata: this.resolveSpendMetadata,
       },
       { waitForReceipt: true },
     );
+  }
+
+  /** L1 account the test harness submits from. */
+  l1Account(): EthAddress {
+    return EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
+  }
+
+  private plainExecutorCall(args: {
+    l1Recipient: EthAddress;
+    processorTip?: bigint;
+    tipRecipient?: EthAddress;
+  }): PlainExecutorCall {
+    return plainExecutorCall(this, args.l1Recipient, {
+      relayerTip: args.processorTip,
+      tipRecipient: args.tipRecipient,
+    });
   }
 
   /**
@@ -320,19 +381,25 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
+    tipRecipient?: EthAddress;
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    await l1Ops.refundFrozenDeposit(this.l1Ctx(), { ...args, ...recipient }, { waitForReceipt: true });
+    await l1Ops.refundFrozenDeposit(
+      this.l1Ctx(),
+      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
+      { waitForReceipt: true },
+    );
   }
 
   async refundUnprocessedDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
+    tipRecipient?: EthAddress;
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
@@ -344,90 +411,9 @@ export class Portal {
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Ctx(),
-      { ...args, ...recipient, inboxSiblingPath },
+      { ...args, ...recipient, executorCall: this.plainExecutorCall(args), inboxSiblingPath },
       { waitForReceipt: true },
     );
-  }
-
-  /**
-   * Frozen-notes refund dispatched through the Atlatl `Pool`.
-   */
-  async processRefundFrozenNotes(args: {
-    owner: AztecAddress;
-    l1Recipient: EthAddress;
-    notesToRefund: NullificationEffectData[];
-    processorTip: bigint;
-  }): Promise<void> {
-    const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
-      ...args,
-      owner: this.rollupSetup.passkeyAccount(args.owner),
-      resolveSpendMetadata: this.resolveSpendMetadata,
-    });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
-  async processRefundFrozenDeposit(args: {
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
-  }): Promise<void> {
-    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), { ...args, ...recipient });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
-  async processRefundUnprocessedDeposit(args: {
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    messageLeafIndex: bigint;
-  }): Promise<void> {
-    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
-    const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
-      ...args,
-      ...recipient,
-      inboxSiblingPath,
-    });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /**
-   * Send a one-entry batch through the Pool and assert the entry actually landed. The Pool skips a withdrawal whose
-   * Portal call reverts and still succeeds, so the tx receipt alone says nothing about the entry's outcome.
-   *
-   * The gas limit is pinned rather than estimated: `eth_estimateGas` converges on the smallest limit at which the tx
-   * succeeds, and a best-effort batch succeeds even when the inner Portal call runs out of gas and is skipped. The
-   * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
-   */
-  private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    const { receipt } = await this.pool.processWithdrawals(
-      this.portal.address,
-      this.withdrawalSubsidyManagerAddress,
-      [request],
-      { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
-    );
-    const processed = receipt!.logs
-      .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
-      .flatMap(log => {
-        try {
-          const event = decodeEventLog({ abi: OxidePortalAbi, data: log.data, topics: log.topics });
-          return event.eventName === 'WithdrawFromAztec' ? [event.args] : [];
-        } catch {
-          return [];
-        }
-      });
-    if (processed.length !== 1) {
-      throw new Error(`Pool skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
-    }
   }
 
   /**
@@ -476,4 +462,22 @@ export class Portal {
       l2Token: this.contract.address,
     };
   }
+}
+
+/**
+ * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
+ * `tipRecipient` (the submitting L1 account by default) and the remainder to `l1Recipient`.
+ */
+export function plainExecutorCall(
+  portal: Portal,
+  l1Recipient: EthAddress,
+  opts: { relayerTip?: bigint; tipRecipient?: EthAddress } = {},
+): PlainExecutorCall {
+  const relayerTip = opts.relayerTip ?? 0n;
+  return buildPlainExecutorCall({
+    executor: portal.plainWithdrawalExecutorAddress,
+    recipient: l1Recipient,
+    relayerTip,
+    tipRecipient: relayerTip > 0n ? (opts.tipRecipient ?? portal.l1Account()) : EthAddress.ZERO,
+  });
 }

@@ -11,8 +11,8 @@ import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './sta
  * here; the infra bootstrap owns the host/ECR/CloudFront handles it reads.
  */
 
-/** Sentinel non-zero pool the resolver-operator record is signed up with before any version re-points it. */
-export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
+/** Sentinel non-zero portal the resolver-operator record is signed up with before any version re-points it. */
+export const PLACEHOLDER_OXIDE_PORTAL = '0x0000000000000000000000000000000000000001';
 
 /** Sentinel non-zero L2 address the resolver-operator record is signed up with; each version cutover sets the real
  * one. */

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {MockDepositPool} from "@test/periphery/registries/mocks/MockDepositPool.sol";
+import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 contract ResolutionTest is RegistriesTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
@@ -131,7 +131,7 @@ contract ResolutionTest is RegistriesTestBase {
   }
 
   function test_resolve_revertsOnRollupVersionMismatch() public {
-    depositPool.setRollupVersion(ROLLUP_VERSION + 1);
+    mockPortal.setRollupVersion(ROLLUP_VERSION + 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.Resolver__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
@@ -186,7 +186,7 @@ contract ResolutionTest is RegistriesTestBase {
 
   function test_resolveWithProof_revertsOnRollupVersionMismatch() public {
     bytes memory response = _response(_validResolution());
-    depositPool.setRollupVersion(ROLLUP_VERSION + 1);
+    mockPortal.setRollupVersion(ROLLUP_VERSION + 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.Resolver__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
@@ -309,13 +309,13 @@ contract ResolutionTest is RegistriesTestBase {
     address funded = _sipaDeployed(ROLLUP_VERSION);
     assertEq(funded, before, "the first resolution's address is the one a payer funds");
 
-    MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION);
-    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
+    MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
     vm.prank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
 
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.oxidePortal = address(nextPool);
+    updated.oxidePortal = address(nextPortal);
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
@@ -339,15 +339,17 @@ contract ResolutionTest is RegistriesTestBase {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
 
-    MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
-    RegistrationSIPA nextRegistration = new RegistrationSIPA(IDepositPool(address(nextPool)), REGISTRATION_SWEEP_FEE);
+    MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION + 1);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
+    RegistrationSIPA nextRegistration = new RegistrationSIPA(
+      IOxidePortal(address(nextPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+    );
     vm.startPrank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
     sipaFactory.bless(address(nextRegistration));
     vm.stopPrank();
     AccountMetadataRegistry.ResolverOperator memory rolled = _resolverOperatorFixture();
-    rolled.oxidePortal = address(nextPool);
+    rolled.oxidePortal = address(nextPortal);
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(rolled);
     vm.prank(userAddr);
@@ -372,13 +374,13 @@ contract ResolutionTest is RegistriesTestBase {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
 
-    address unpointed = address(new MockDepositPool(ROLLUP_VERSION));
+    address unpointed = address(new MockPortal(mockUnderlying, ROLLUP_VERSION));
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
     updated.oxidePortal = unpointed;
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__NoImplementationForPool.selector, unpointed));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__NoImplementationForPortal.selector, unpointed));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 

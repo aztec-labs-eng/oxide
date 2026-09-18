@@ -93,7 +93,7 @@ describe('resolver service e2e', () => {
   let accountMetadataRegistryAddress: Address;
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
-  let depositPoolAddress: Address;
+  let portalAddress: Address;
   let depositToken: Address;
   let operationExecutor: Address;
   let service: ResolverService;
@@ -145,18 +145,13 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({
-      depositPoolAddress,
-      nameRegistryAddress,
-      accountMetadataRegistryAddress,
-      sipaFactoryAddress,
-      sipaResolverAddress,
-    } = await deployResolverStack({
-      deployerWallet,
-      publicClient,
-      deployer,
-      domainOwner,
-    }));
+    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
+      await deployResolverStack({
+        deployerWallet,
+        publicClient,
+        deployer,
+        domainOwner,
+      }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -216,7 +211,7 @@ describe('resolver service e2e', () => {
       user,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      depositPoolAddress,
+      portalAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 

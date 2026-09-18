@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {Errors} from "@periphery/Errors.sol";
@@ -19,20 +19,21 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 contract ReentrantSIPA {
   DepositSubsidyManager internal immutable MANAGER;
-  address internal immutable POOL;
+  address internal immutable PORTAL;
   uint256 internal immutable FEE;
 
-  constructor(DepositSubsidyManager _manager, address _pool, uint256 _fee) {
+  constructor(DepositSubsidyManager _manager, address _portal, uint256 _fee) {
     MANAGER = _manager;
-    POOL = _pool;
+    PORTAL = _portal;
     FEE = _fee;
   }
 
-  function depositPool() external view returns (address) {
-    return POOL;
+  function portal() external view returns (address) {
+    return PORTAL;
   }
 
   function depositFee() external view returns (uint256) {
@@ -83,11 +84,11 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     sm.sweepForSubsidy(ISIPA(address(this)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
-  function test_GivenASIPABoundToAnotherPool_ThenTheSweepIsRefused() external {
-    address foreign = makeAddr("otherPool");
-    vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
-    DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), DEPOSIT_FEE);
-    RegistrationSIPA foreignRegistration = new RegistrationSIPA(IDepositPool(foreign), DEPOSIT_FEE);
+  function test_GivenASIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
+    MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
+    DepositSIPA foreignImplementation = new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE);
+    RegistrationSIPA foreignRegistration =
+      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(foreignImplementation));
     sipaFactory.bless(address(foreignRegistration));
@@ -105,13 +106,13 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     underlying.mint(address(sipa), DEPOSIT);
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.DepositSubsidyManager__SIPABoundToAnotherPool.selector, address(sipa))
+      abi.encodeWithSelector(Errors.DepositSubsidyManager__SIPABoundToAnotherPortal.selector, address(sipa))
     );
     sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("foreign"), "");
   }
 
   function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
-    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), DEPOSIT_FEE);
+    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_FEE);
     vm.mockCall(
       address(sipaFactory),
       abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
@@ -238,7 +239,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
       abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
       abi.encode(SIPABase.Intent.Deposit)
     );
-    GasBurningSIPA fixedWork = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 100_000);
+    GasBurningSIPA fixedWork = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 100_000);
 
     _burnSweep(fixedWork, 3_000_000);
     uint256 tight = _burnSweep(fixedWork, 300_000);

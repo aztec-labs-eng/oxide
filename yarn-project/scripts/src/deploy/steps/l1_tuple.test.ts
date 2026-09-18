@@ -68,10 +68,10 @@ describe('predictTuple', () => {
       expect(v10[node]).toBe(v9[node]);
     }
     for (const node of [
-      'pool',
       'portal',
       'depositSubsidyManager',
-      'withdrawalSubsidyManager',
+      'withdrawalSubsidy',
+      'proverSubsidy',
       'depositSIPAImplementation',
     ] as const) {
       expect(v10[node]).not.toBe(v9[node]);

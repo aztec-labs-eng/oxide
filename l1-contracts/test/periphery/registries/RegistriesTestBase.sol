@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test} from "forge-std/Test.sol";
 
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
-import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 abstract contract RegistriesTestBase is Test {
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
@@ -52,7 +52,8 @@ abstract contract RegistriesTestBase is Test {
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
   MockVerifier internal verifier;
-  MockDepositPool internal depositPool;
+  MockPortal internal mockPortal;
+  IERC20 internal mockUnderlying;
 
   address internal registryOwner;
   address internal domainOwner;
@@ -79,13 +80,16 @@ abstract contract RegistriesTestBase is Test {
     userAddr2 = makeAddr("bob");
 
     verifier = new MockVerifier();
-    depositPool = new MockDepositPool(ROLLUP_VERSION);
+    mockUnderlying = IERC20(makeAddr("mockUnderlying"));
+    mockPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     resolver = new Resolver(nameRegistry, sipaFactory, verifier);
-    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(depositPool)), DEPOSIT_FEE);
-    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(depositPool)), REGISTRATION_SWEEP_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+    );
 
     vm.startPrank(registryOwner);
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
@@ -178,7 +182,7 @@ abstract contract RegistriesTestBase is Test {
       AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
-    resolverOperator.oxidePortal = address(depositPool);
+    resolverOperator.oxidePortal = address(mockPortal);
   }
 
   function _registerDefaultResolverOperator() internal {

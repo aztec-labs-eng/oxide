@@ -31,9 +31,9 @@ import type { ResolutionRecord } from './resolver_store.js';
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
   sipaFactory: EthAddress;
-  /** The deposit implementation serving a deposit pool. Per pool, because the implementation is what fixes the
-   *  pool a clone settles into, so a record must be broadcast against its own pool's. */
-  depositSIPAImplementationFor: (depositPool: EthAddress) => Promise<EthAddress>;
+  /** The deposit implementation serving a portal. Per portal, because the implementation is what fixes the portal a
+   *  clone settles into, so a record must be broadcast against its own portal's. */
+  depositSIPAImplementationFor: (portal: EthAddress) => Promise<EthAddress>;
 }
 
 /** Broadcasts a funded SIPA to L2 such that both the relayers and the recipient are able to find it. */
@@ -44,8 +44,8 @@ export class SipaBroadcaster {
   private node?: AztecNode;
   private initPromise?: Promise<void>;
   private chainIdPromise?: Promise<bigint>;
-  /** Pools the configured subsidy manager was checked against, so the read happens once per pool. */
-  private readonly checkedPools = new Set<string>();
+  /** Portals the configured subsidy manager was checked against, so the read happens once per portal. */
+  private readonly checkedPortals = new Set<string>();
 
   constructor(
     private readonly config: SipaBroadcasterConfig,
@@ -122,10 +122,10 @@ export class SipaBroadcaster {
     }
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const [implementation, deployed, chainId, depositSubsidyManager] = await Promise.all([
-      this.deps.depositSIPAImplementationFor(record.depositPool),
+      this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
       this.#chainId(),
-      this.#subsidyManagerFor(record.depositPool),
+      this.#subsidyManagerFor(record.portal),
     ]);
     const sweepOperation = (token: EthAddress) => {
       const sweep = {
@@ -177,26 +177,26 @@ export class SipaBroadcaster {
   }
 
   /**
-   * The configured subsidy manager, once it is known to serve `depositPool`. `sweepForSubsidy` refuses a SIPA of
-   * another pool, so a mismatch would broadcast a sweep no relayer can execute; refusing here keeps the record
-   * funded and visible until the resolver is cut over to the pool's own manager.
+   * The configured subsidy manager, once it is known to serve `portal`. `sweepForSubsidy` refuses a SIPA of another
+   * portal, so a mismatch would broadcast a sweep no relayer can execute; refusing here keeps the record funded and
+   * visible until the resolver is cut over to the portal's own manager.
    */
-  async #subsidyManagerFor(depositPool: EthAddress): Promise<EthAddress | undefined> {
+  async #subsidyManagerFor(portal: EthAddress): Promise<EthAddress | undefined> {
     const manager = this.config.depositSubsidyManager;
     if (!manager) {
       return undefined;
     }
-    const pool = depositPool.toString().toLowerCase();
-    if (!this.checkedPools.has(pool)) {
+    const key = portal.toString().toLowerCase();
+    if (!this.checkedPortals.has(key)) {
       const served = await this.deps.publicClient.readContract({
         address: manager.toString() as Address,
         abi: DepositSubsidyManagerAbi,
-        functionName: 'POOL',
+        functionName: 'PORTAL',
       });
-      if (served.toLowerCase() !== pool) {
-        throw new Error(`deposit subsidy manager ${manager} serves pool ${served}, not ${depositPool}`);
+      if (served.toLowerCase() !== key) {
+        throw new Error(`deposit subsidy manager ${manager} serves portal ${served}, not ${portal}`);
       }
-      this.checkedPools.add(pool);
+      this.checkedPortals.add(key);
     }
     return manager;
   }

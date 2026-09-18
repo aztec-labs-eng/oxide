@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
@@ -27,7 +26,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     returns (RegistrationRouter.RegisterParams memory p)
   {
     p.recoveryCommitment = _recoveryCommitment("recovery");
-    p.pool = address(pool);
+    p.portal = address(portal);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;

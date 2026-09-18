@@ -3,7 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import {
   DeploymentEnvState,
-  PLACEHOLDER_DEPOSIT_POOL,
+  PLACEHOLDER_OXIDE_PORTAL,
   PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/deployment_env_state.js';
@@ -95,12 +95,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
-    console.error(`Signing up resolver ${owner.address}: url=${url} (placeholder pool)`);
+    console.error(`Signing up resolver ${owner.address}: url=${url} (placeholder gateway)`);
     await setResolverOperator(wallet, publicClient, registry, {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
-      oxidePortal: PLACEHOLDER_DEPOSIT_POOL as Address,
+      oxidePortal: PLACEHOLDER_OXIDE_PORTAL as Address,
     });
     console.error('Resolver signup confirmed.');
   }

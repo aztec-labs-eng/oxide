@@ -13,14 +13,12 @@ import {
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolContract,
   SIPAAbi,
   buildSipaDeployAndSweepOperation,
   deployDepositSubsidyManager,
   deployNameRegistryStack,
   deployOperationExecutor,
   deployOxidePortal,
-  deployPool,
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
@@ -117,7 +115,6 @@ interface DeployedDepositL1 {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
   sipaFactory: Address;
-  depositPool: Address;
   depositSIPAImplementation: Address;
   portal: Address;
   resolverOperator: Address;
@@ -178,7 +175,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       sipaBroadcaster: broadcaster.address.toField(),
       priceFeed: rollupSetup.priceFeed,
       aztec: {
-        rollup: l1ContractAddresses.rollupAddress.toString() as Address,
         registry: l1ContractAddresses.registryAddress.toString() as Address,
         rollupVersion,
       },
@@ -202,7 +198,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal: l1.portal,
-      pool: l1.depositPool,
       rollupVersion,
       nameRegistry: l1.nameRegistry,
       accountMetadataRegistry: l1.accountMetadataRegistry,
@@ -453,8 +448,6 @@ async function deployDepositL1(
     /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
     priceFeed: EthAddress;
     aztec: {
-      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
-      rollup: Address;
       registry: Address;
       rollupVersion: bigint;
     };
@@ -485,22 +478,8 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(
-    l1Client,
-    EthAddress.fromString(args.aztec.rollup),
-    owner,
-    EthAddress.fromString(nameRegistry),
-  );
-  const depositPoolAddress = depositPool.toString() as Address;
-  // The pool reaches a SIPA as an implementation immutable, so deploying the implementations against it and
-  // blessing them is what puts it in the sweep path.
-  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-    sipaFactory,
-    depositPool: depositPoolAddress,
-  });
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    pool: depositPool,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
@@ -519,8 +498,13 @@ async function deployDepositL1(
 
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  const pool = new PoolContract(l1Client, depositPool);
-  await pool.registerPortal(portal.address, { waitForReceipt: true });
+  // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
+  // blessing them is what puts it in the sweep path.
+  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
+    sipaFactory,
+    portal: portalAddress,
+    nameRegistry,
+  });
   const depositSubsidyManager = (
     await deployDepositSubsidyManager(
       l1Client,
@@ -551,8 +535,8 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the deposit pool SIPAs sweep into.
-          oxidePortal: depositPoolAddress,
+          // The entry's `oxidePortal` names the Portal SIPAs sweep into.
+          oxidePortal: portalAddress,
         },
       ],
     }),
@@ -565,7 +549,6 @@ async function deployDepositL1(
     nameRegistry,
     accountMetadataRegistry,
     sipaFactory,
-    depositPool: depositPoolAddress,
     depositSIPAImplementation,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,

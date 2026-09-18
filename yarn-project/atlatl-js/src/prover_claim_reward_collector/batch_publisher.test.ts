@@ -1,8 +1,9 @@
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -11,24 +12,22 @@ import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 
 const POLL_MS = 5;
 
-// Structurally valid claim: goes through toProverClaimArgs + encodeFunctionData with the real PoolAbi.
 const claim: ProverClaim = {
-  claimData: '0x',
+  claimArgs: {
+    content: { executor: EthAddress.random(), userPayloadHash: Fr.random(), amount: 1n, proverTip: 1n, randomness: 0n },
+    checkpointNumber: CheckpointNumber(1),
+    withdrawalId: '0x'.padEnd(66, '0') as any,
+    teeSignature: '0x' as any,
+  },
+  epochNumber: 1n as any,
+  messageLeafIndex: 0n,
   path: [],
   proofLength: 1n,
   checkpointNumber: CheckpointNumber(1),
-  subsidyContext: {
-    operationSelector: '0x12345678',
-    epochNumber: 1n as any,
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: 1n,
-    policyData: '0x',
-  },
 };
 
 const portal = {
-  context: { l1Portal: EthAddress.random(), subsidyManager: EthAddress.random() },
+  context: { l1Portal: EthAddress.random(), proverSubsidy: EthAddress.random() },
 } as ProverPortalConfig;
 
 type MinedReceipt = { blockNumber: bigint; transactionHash: `0x${string}`; status: 'success' | 'reverted' };
@@ -42,9 +41,9 @@ describe('BatchPublisher', () => {
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
   const build = (overrides: Partial<BatchPublisherOptions> = {}) => {
-    const pool = {
+    const portal = {
       address: EthAddress.random(),
-      getContract: () => ({ simulate: { processProverClaims: () => Promise.resolve() } }),
+      getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
     } as any;
     const l1TxUtils = {
       getSenderAddress: () => EthAddress.random(),
@@ -56,7 +55,7 @@ describe('BatchPublisher', () => {
       },
     } as any;
     const publisher = new BatchPublisher({
-      pool,
+      portal,
       l1TxUtils,
       confirmations: 3n,
       confirmationPollIntervalMs: POLL_MS,
@@ -146,7 +145,7 @@ describe('BatchPublisher', () => {
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
 
     const second = await publisher.publish(portal, [claim]);
-    // Confirmations are not chained: the claim pool re-pools the first batch, so a later batch must still settle.
+    // Confirmations are not chained: the collector retries the first batch, so a later batch must still settle.
     await expect(second.confirmed).resolves.toBeUndefined();
   });
 });

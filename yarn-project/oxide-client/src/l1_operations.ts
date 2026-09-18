@@ -1,9 +1,15 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
+import type {
+  ContractWriteResult,
+  DepositEvent,
+  ExecutorCall,
+  OxidePortalContract,
+  WriteOptions,
+} from '@oxide/l1-contracts';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
@@ -59,12 +65,19 @@ export async function withdraw(
     /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. A burn tx may emit
      *  multiple withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
+    userPayload: Buffer;
+    relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromInitiation(args.initiation, args.withdrawalIndex)), archiveRoot: args.archiveRoot },
+    {
+      ...(await fromInitiation(args.initiation, args.withdrawalIndex)),
+      archiveRoot: args.archiveRoot,
+      userPayload: args.userPayload,
+      relayerPayload: args.relayerPayload,
+    },
     options,
   );
 }
@@ -85,6 +98,8 @@ export async function withdrawPublished(
     /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
      *  withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
+    userPayload: Buffer;
+    relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -93,6 +108,8 @@ export async function withdrawPublished(
     {
       ...(await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token)),
       archiveRoot: args.archiveRoot,
+      userPayload: args.userPayload,
+      relayerPayload: args.relayerPayload,
     },
     options,
   );
@@ -101,33 +118,31 @@ export async function withdrawPublished(
 export async function refundFrozenNotes(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    /** Executor the portal hands the refund to, plus the payloads it runs. */
+    executorCall: ExecutorCall;
+    /** Note that notes may mix multiple owners as each is validated against its own owner's keys. */
     notesToRefund: NullificationEffectData[];
     owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
-    /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
-    processorTip?: bigint;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const processorTip = args.processorTip ?? 0n;
   const archive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
-    l1Recipient: args.l1Recipient,
-    processorTip,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     notes: args.notesToRefund,
     owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
   return await ctx.portal.refundFrozenNotes(
-    args.l1Recipient,
+    args.executorCall,
     amount,
-    processorTip,
     finalization.nullifiers,
     proof,
     finalization.signature,
@@ -138,9 +153,8 @@ export async function refundFrozenNotes(
 export async function refundFrozenDeposit(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    executorCall: ExecutorCall;
     amount: bigint;
-    processorTip?: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -149,16 +163,15 @@ export async function refundFrozenDeposit(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const processorTip = args.processorTip ?? 0n;
   const archive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
-    l1Recipient: args.l1Recipient,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     amount: args.amount,
-    processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
@@ -166,9 +179,8 @@ export async function refundFrozenDeposit(
     messageLeafIndex: args.messageLeafIndex,
   });
   return await ctx.portal.refundFrozenDeposit(
-    args.l1Recipient,
+    args.executorCall,
     args.amount,
-    processorTip,
     finalization.siloedNullifier,
     proof,
     finalization.signature,
@@ -179,10 +191,8 @@ export async function refundFrozenDeposit(
 export async function refundUnprocessedDeposit(
   ctx: L1SubmitContext,
   args: {
-    l1Recipient: EthAddress;
+    executorCall: ExecutorCall;
     amount: bigint;
-    /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
-    processorTip?: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -191,25 +201,23 @@ export async function refundUnprocessedDeposit(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const processorTip = args.processorTip ?? 0n;
   const frozenArchive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     frozenArchive,
-    l1Recipient: args.l1Recipient,
+    executor: args.executorCall.executor,
+    userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
     amount: args.amount,
-    processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });
   return await ctx.portal.refundUnprocessedDeposit(
-    args.l1Recipient,
+    args.executorCall,
     args.amount,
-    processorTip,
     finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,
@@ -226,7 +234,7 @@ export async function refundUnprocessedDeposit(
  */
 async function submitWithdrawal(
   ctx: L1SubmitContext,
-  args: WithdrawalInputs & { archiveRoot?: Fr },
+  args: WithdrawalInputs & { archiveRoot?: Fr; userPayload: Buffer; relayerPayload: Buffer },
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
@@ -254,11 +262,13 @@ async function submitWithdrawal(
     messageHash,
   });
   return await ctx.portal.withdraw(
-    args.l1Recipient,
+    args.executor,
+    args.userPayloadHash,
     args.amount,
-    args.processorTip,
     args.proverTip,
     args.randomness,
+    args.userPayload,
+    args.relayerPayload,
     witness.epochNumber,
     witness.numCheckpointsInEpoch,
     witness.leafIndex,

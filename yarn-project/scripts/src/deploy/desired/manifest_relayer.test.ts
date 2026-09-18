@@ -37,6 +37,9 @@ const publish = async (relayer: { signer: { address: string } } | undefined) => 
       addresses: {
         ...historic,
         portal: '0x0000000000000000000000000000000000001234',
+        withdrawalSubsidy: '0x0000000000000000000000000000000000001235',
+        proverSubsidy: '0x0000000000000000000000000000000000001236',
+        plainWithdrawalExecutor: '0x0000000000000000000000000000000000001237',
         frozenNotes: historic.frozenNotesRefundVerifier,
         frozenDeposit: historic.frozenDepositRefundVerifier,
         unprocessedDeposit: historic.unprocessedDepositRefundVerifier,

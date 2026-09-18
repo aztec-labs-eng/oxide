@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
   SipaIntent,
-  deployMockDepositPool,
+  deployMockPortal,
   deploySIPAImplementations,
   encodeDepositIntentData,
   encodeResolve,
@@ -39,6 +39,7 @@ import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
+  MOCK_PORTAL_UNDERLYING,
   NAME,
   NAME_HASH,
   RESOLVER_OPERATOR_PUBLIC_KEY,
@@ -82,7 +83,7 @@ describe('name resolution', () => {
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
     const {
-      depositPoolAddress,
+      portalAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       sipaFactoryAddress,
@@ -101,7 +102,7 @@ describe('name resolution', () => {
       user,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      depositPoolAddress,
+      portalAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -143,7 +144,7 @@ describe('name resolution', () => {
     const implementation = await readSIPAImplementation(
       publicClient,
       sipaFactoryAddress,
-      depositPoolAddress,
+      portalAddress,
       SipaIntent.Deposit,
     );
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
@@ -169,18 +170,19 @@ describe('name resolution', () => {
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
     //
-    // The rotated pool gets its own blessed implementations, so the resolver derives a SIPA for it and finds it
-    // differs. Rotating to a pool with no implementation reverts one gate earlier, on admission, and never reaches
-    // the comparison this is here to cover.
-    const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+    // The rotated portal gets its own blessed implementations, so the resolver derives a SIPA for it and finds it
+    // differs. Rotating to a portal with no implementation reverts one gate earlier, on admission, and never
+    // reaches the comparison this is here to cover.
+    const rotatedPortal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
     await deploySIPAImplementations(deployerWallet, publicClient, {
       sipaFactory: sipaFactoryAddress,
-      depositPool: rotatedPool,
+      portal: rotatedPortal,
+      nameRegistry: nameRegistryAddress,
     });
     const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
     await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
-      oxidePortal: rotatedPool,
+      oxidePortal: rotatedPortal,
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),

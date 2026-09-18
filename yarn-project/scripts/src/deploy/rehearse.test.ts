@@ -1,4 +1,4 @@
-import { WithdrawalSubsidyManagerAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalExecutorAbi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { spawn } from 'node:child_process';
@@ -17,7 +17,7 @@ import {
   selectRehearsalSteps,
   startAnvil,
 } from './rehearse.js';
-import { CREATE2_DEPLOYER } from './steps/l1_tuple.js';
+import { CREATE2_DEPLOYER, TUPLE_NODES } from './steps/l1_tuple.js';
 
 describe('rehearse argument rules', () => {
   it('runs the whole pair, an env-only prefix, or one step, and refuses every other step', () => {
@@ -78,9 +78,13 @@ interface Run {
 }
 
 /** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
-/** Deployer transactions of one full version-layer apply: 15 contracts and 6 bindings (no ownership transfer). */
-const FULL_APPLY_TXS = 21;
-const BINDING_TXS = 6;
+/** Bindings of one full apply: two blessings, the deposit config, a flow pricing per flow, the prover subsidy. */
+const BINDING_TXS = 8;
+/** Deployer transactions of one full version-layer apply: every contract, then the bindings (no ownership transfer). */
+const FULL_APPLY_TXS = TUPLE_NODES.length + BINDING_TXS;
+/** The refused creation below is the WithdrawalSubsidy, so every contract before it in the tuple lands. */
+const CONTRACTS_BEFORE_REFUSAL = TUPLE_NODES.indexOf('withdrawalSubsidy');
+const CONTRACTS_AFTER_REFUSAL = TUPLE_NODES.length - CONTRACTS_BEFORE_REFUSAL;
 
 function runRehearse(args: string[], version: string = VERSION): Promise<Run> {
   return new Promise((resolvePromise, reject) => {
@@ -333,13 +337,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       ]);
       expectExit(envRun, 0);
 
-      const artifact = join(
-        REPO_ROOT,
-        'l1-contracts',
-        'out',
-        'WithdrawalSubsidyManager.sol',
-        'WithdrawalSubsidyManager.json',
-      );
+      const artifact = join(REPO_ROOT, 'l1-contracts', 'out', 'WithdrawalSubsidy.sol', 'WithdrawalSubsidy.json');
       const initCode = JSON.parse(readFileSync(artifact, 'utf8')).bytecode.object as Hex;
       proxy.refuseInitCodePrefix = initCode.slice(0, 202) as Hex;
       const nonceStart = await nonce(anvil.url);
@@ -347,11 +345,11 @@ describeFork('rehearse on a Sepolia fork', () => {
       expectExit(partial, 1);
       expect(proxy.refused.length).toBeGreaterThan(0);
       await dropQueued(anvil.url);
-      // Fourteen contracts landed before the manager's creation was refused; nothing is recorded yet.
-      expect((await nonce(anvil.url)) - nonceStart).toBe(FULL_APPLY_TXS - BINDING_TXS - 1);
+      // Every contract before the WithdrawalSubsidy landed before its creation was refused; nothing is recorded yet.
+      expect((await nonce(anvil.url)) - nonceStart).toBe(CONTRACTS_BEFORE_REFUSAL);
       expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/portal`]).toBeUndefined();
 
-      // The rerun predicts the same addresses, reuses the fourteen, deploys the manager and runs the six bindings;
+      // The rerun predicts the same addresses, reuses what landed, deploys the rest and runs the bindings;
       // the domain owner allowlists the funder once.
       const domainOwnerKey = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/domain-owner-key`] as Hex;
       const domainOwner = privateKeyToAccount(domainOwnerKey).address;
@@ -361,17 +359,22 @@ describeFork('rehearse on a Sepolia fork', () => {
       const nonceBefore = await nonce(anvil.url);
       const rerun = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(rerun, 0);
-      expect((await nonce(anvil.url)) - nonceBefore).toBe(1 + BINDING_TXS);
+      expect((await nonce(anvil.url)) - nonceBefore).toBe(CONTRACTS_AFTER_REFUSAL + BINDING_TXS);
       const ownerNonceComplete = ownerNonceBefore + 1;
       expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
       const recorded = storeParameters(store) as Record<string, { value: string } | undefined>;
       const portal = recorded[`/oxide/${ENV}/versions/${VERSION}/portal`]!.value;
-      const manager = recorded[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy-manager`]!.value as Address;
-      const managerClient = createPublicClient({ transport: http(anvil.url) });
-      const managerRead = (functionName: string): Promise<unknown> =>
-        managerClient.readContract({ address: manager, abi: WithdrawalSubsidyManagerAbi, functionName } as never);
-      expect(String(await managerRead('PORTAL')).toLowerCase()).toBe(portal.toLowerCase());
-      expect(String(await managerRead('owner')).toLowerCase()).toBe(DEPLOYER.toLowerCase());
+      const subsidy = recorded[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy`]!.value as Address;
+      const executor = recorded[`/oxide/${ENV}/versions/${VERSION}/plain-withdrawal-executor`]!.value as Address;
+      const chainClient = createPublicClient({ transport: http(anvil.url) });
+      const read = (address: Address, abi: unknown, functionName: string): Promise<unknown> =>
+        chainClient.readContract({ address, abi, functionName } as never);
+      // The subsidy has no portal of its own; it pays through the executor, which is the one bound to the portal.
+      expect(String(await read(executor, PlainWithdrawalExecutorAbi, 'PORTAL')).toLowerCase()).toBe(
+        portal.toLowerCase(),
+      );
+      expect(String(await read(subsidy, WithdrawalSubsidyAbi, 'EXECUTOR')).toLowerCase()).toBe(executor.toLowerCase());
+      expect(String(await read(subsidy, WithdrawalSubsidyAbi, 'owner')).toLowerCase()).toBe(DEPLOYER.toLowerCase());
 
       // A complete record broadcasts nothing from either signer.
       const nonceComplete = await nonce(anvil.url);
@@ -385,27 +388,27 @@ describeFork('rehearse on a Sepolia fork', () => {
         );
       }
 
-      // A partial record (portal present, pool absent) is refused before any broadcast.
-      const poolKey = `/oxide/${ENV}/versions/${VERSION}/pool`;
-      const withoutPool = JSON.parse(readFileSync(store, 'utf8'));
-      const poolEntry = withoutPool.parameters[poolKey];
-      delete withoutPool.parameters[poolKey];
-      writeFileSync(store, JSON.stringify(withoutPool));
+      // A partial record (portal present, executor absent) is refused before any broadcast.
+      const executorKey = `/oxide/${ENV}/versions/${VERSION}/operation-executor`;
+      const withoutExecutor = JSON.parse(readFileSync(store, 'utf8'));
+      const executorEntry = withoutExecutor.parameters[executorKey];
+      delete withoutExecutor.parameters[executorKey];
+      writeFileSync(store, JSON.stringify(withoutExecutor));
       const partialRecord = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(partialRecord, 1);
-      expect(partialRecord.stderr).toMatch(/records portal 0x[0-9a-fA-F]{40} but no pool\./);
+      expect(partialRecord.stderr).toMatch(/records portal 0x[0-9a-fA-F]{40} but no operationExecutor\./);
       expect(await nonce(anvil.url)).toBe(nonceComplete);
-      withoutPool.parameters[poolKey] = poolEntry;
-      writeFileSync(store, JSON.stringify(withoutPool));
+      withoutExecutor.parameters[executorKey] = executorEntry;
+      writeFileSync(store, JSON.stringify(withoutExecutor));
 
       // A recorded address with code that is not bound to this portal stops the run before any broadcast.
-      const managerKey = `/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy-manager`;
+      const managerKey = `/oxide/${ENV}/versions/${VERSION}/plain-withdrawal-executor`;
       const wrongContract = JSON.parse(readFileSync(store, 'utf8'));
-      wrongContract.parameters[managerKey].value = poolEntry.value;
+      wrongContract.parameters[managerKey].value = executorEntry.value;
       writeFileSync(store, JSON.stringify(wrongContract));
       const unbound = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(unbound, 1);
-      expect(unbound.stderr).toMatch(/recorded tuple: withdrawalSubsidyManager\.PORTAL could not be read/);
+      expect(unbound.stderr).toMatch(/recorded tuple: plainWithdrawalExecutor\.PORTAL could not be read/);
       expect(await nonce(anvil.url)).toBe(nonceComplete);
       expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
 
@@ -416,7 +419,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       writeFileSync(store, JSON.stringify(stored));
       const denied = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(denied, 1);
-      expect(denied.stderr).toMatch(new RegExp(`records withdrawalSubsidyManager=${phantom}, which has no code`));
+      expect(denied.stderr).toMatch(new RegExp(`records plainWithdrawalExecutor=${phantom}, which has no code`));
       expect(await nonce(anvil.url)).toBe(nonceComplete);
     } finally {
       await proxy.stop();
@@ -442,14 +445,14 @@ describeFork('rehearse on a Sepolia fork', () => {
         '01-contracts',
       ]);
       expectExit(envRun, 0);
-      // The fifteen contracts land; the first binding is refused, so the manager exists with no record of it.
+      // Every contract lands; the first binding is refused, so the subsidies exist with no record of them.
       const nonceBefore = await nonce(anvil.url);
       proxy.allowNonceUpTo = nonceBefore + FULL_APPLY_TXS - BINDING_TXS - 1;
       const afterCreation = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(afterCreation, 1);
       await dropQueued(anvil.url);
       expect((await nonce(anvil.url)) - nonceBefore).toBe(FULL_APPLY_TXS - BINDING_TXS);
-      expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy-manager`]).toBeUndefined();
+      expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy`]).toBeUndefined();
 
       proxy.allowNonceUpTo = undefined;
       const nonceRerun = await nonce(anvil.url);
@@ -457,7 +460,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       expectExit(rerun, 0);
       expect((await nonce(anvil.url)) - nonceRerun).toBe(BINDING_TXS);
       const v9 = rerun.result!.outputs;
-      expect(await hasCode(anvil.url, v9.withdrawalSubsidyManager)).toBe(true);
+      expect(await hasCode(anvil.url, v9.withdrawalSubsidy)).toBe(true);
 
       // A second version on the same deployment env reuses the env-scoped contracts and deploys its own generation.
       const nonceV10 = await nonce(anvil.url);
@@ -473,16 +476,10 @@ describeFork('rehearse on a Sepolia fork', () => {
       ]) {
         expect(`${shared}=${v10[shared].toLowerCase()}`).toBe(`${shared}=${v9[shared].toLowerCase()}`);
       }
-      for (const own of [
-        'pool',
-        'portal',
-        'depositSubsidyManager',
-        'withdrawalSubsidyManager',
-        'depositSIPAImplementation',
-      ]) {
+      for (const own of ['portal', 'depositSubsidyManager', 'withdrawalSubsidy', 'depositSIPAImplementation']) {
         expect(v10[own].toLowerCase()).not.toBe(v9[own].toLowerCase());
       }
-      expect((await nonce(anvil.url)) - nonceV10).toBe(7 + BINDING_TXS);
+      expect((await nonce(anvil.url)) - nonceV10).toBe(8 + BINDING_TXS);
     } finally {
       await proxy.stop();
       anvil.child.kill();

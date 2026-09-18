@@ -50,7 +50,7 @@ export class ProverClaimDiscoverer {
     const id = portalId(portal.context.l1Portal);
     try {
       const claims = await portal.adaptor.buildProverClaims(tx, portal.context);
-      return claims.map(({ content, operationSelector, proverTip, policyData, withdrawalIndex, messageIndexInTx }) => {
+      return claims.map(({ content, proverTip, withdrawalIndex, messageIndexInTx }) => {
         const message = computeL2ToL1MessageHash({
           l2Sender: portal.context.l2Portal,
           l1Recipient: portal.context.l1Portal,
@@ -61,12 +61,10 @@ export class ProverClaimDiscoverer {
         const leafIndex = indexer.getLeafIndex(tx, message, messageIndexInTx);
         const siblingPath = indexer.getSiblingPath(tx, message, messageIndexInTx);
         const rewardContext = {
-          operationSelector,
           epochNumber: tx.epochNumber,
           messageLeafIndex: leafIndex,
           pathLength: BigInt(siblingPath.pathSize),
           tip: proverTip,
-          policyData,
         };
         return {
           portalId: id,
