@@ -232,6 +232,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(_args.content.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
+    // solhint-disable-next-line oxide/no-comments
+    // Assert that the userPayload provided via calldata corresponds to the one committed in the withdrawal message.
     require(
       Hash.sha256ToField(_args.userPayload) == _args.content.userPayloadHash, Errors.OxidePortal__InvalidUserPayload()
     );
@@ -342,6 +344,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     publicInputs[4] = $freezeArchive;
     publicInputs[5] = bytes32(_args.amount);
     publicInputs[6] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
     publicInputs[7] = Hash.sha256ToField(_args.userPayload);
 
     for (uint256 i = 0; i < _args.nullifiers.length; i++) {
@@ -391,6 +397,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_args.amount);
     publicInputs[5] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
     publicInputs[6] = Hash.sha256ToField(_args.userPayload);
     publicInputs[7] = _args.siloedNullifier;
 
@@ -434,6 +444,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_args.amount);
     publicInputs[5] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
     publicInputs[6] = Hash.sha256ToField(_args.userPayload);
     publicInputs[7] = _args.messageHash;
     publicInputs[8] = bytes32(_args.messageLeafIndex);

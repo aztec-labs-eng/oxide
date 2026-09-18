@@ -31,7 +31,12 @@ contract CallbackExecutor is IExecutor {
   }
 }
 
-contract OxidePortalExecutorCallbacksTest is OxidePortalBase {
+// solhint-disable oxide/no-comments
+// `withdraw` hands control to an untrusted `IExecutor` after the funds leave the portal, so these tests pin down what
+// that callee can call back into: every exit and state-critical entrypoint must be blocked by the re-entrancy guard,
+// and `deposit` must stay open.
+// solhint-enable oxide/no-comments
+contract OxidePortalReentrancyTest is OxidePortalBase {
   CallbackExecutor private executor;
 
   function setUp() public override {
