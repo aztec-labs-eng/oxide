@@ -5,7 +5,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, test } from '@jest/globals';
-import type { Hex } from 'viem';
+import { type Hex, decodeAbiParameters, parseAbiParameters } from 'viem';
 
 import type { UserRecordArg } from './account_metadata_registry.js';
 import {
@@ -15,6 +15,7 @@ import {
   decodeRegistrationProofs,
   decodeRegistrationRecord,
   encodeDepositIntentData,
+  encodeLegacyRegistrationProofs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
@@ -155,4 +156,16 @@ describe('intent codec', () => {
     expect(r1InstallCallGas(`0x${'00'.repeat(32)}`)).toBe(R1_INSTALL_CALL_GAS_BASE + 2n * R1_INSTALL_CALL_GAS_PER_WORD);
     expect(r1InstallCallGas(`0x${'00'.repeat(33)}`)).toBe(R1_INSTALL_CALL_GAS_BASE + 3n * R1_INSTALL_CALL_GAS_PER_WORD);
   });
+});
+
+test('legacy registration retains its four-field proof encoding', () => {
+  const encoded = encodeLegacyRegistrationProofs(PROOFS);
+  const decoded = decodeAbiParameters(
+    parseAbiParameters(
+      'bytes, (uint256 nonce,uint256 deadline,bytes signature), (uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline,bytes signature), (bytes32 qx,bytes32 qy,bytes metadata,bytes signature)',
+    ),
+    encoded,
+  );
+  expect(decoded).toEqual([PROOFS.consentSig, PROOFS.domainAuth, PROOFS.signedTerms, PROOFS.r1Install]);
+  expect(encoded).not.toEqual(encodeRegistrationProofs(PROOFS));
 });

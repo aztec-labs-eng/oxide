@@ -2,7 +2,9 @@ import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 
 import { readFileSync } from 'node:fs';
 
-export const PRICING_ENV: Record<string, string> = {
+import type { WithdrawalPricing } from './l1_tuple.js';
+
+export const PRICING_ENV: Record<keyof WithdrawalPricing, string> = {
   withdrawalSubsidyStartPriceWei: 'OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI',
   refundSubsidyStartPriceWei: 'OXIDE_REFUND_SUBSIDY_START_PRICE_WEI',
   maxSubsidyPerWithdrawal: 'OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL',
@@ -45,4 +47,16 @@ export function readPricingConfigEnv(argv: readonly string[], fallbackPath?: str
     env[envVar] = value;
   }
   return env;
+}
+
+/** The pricing the withdrawal subsidy manager is set to, from the env map `readPricingConfigEnv` builds; unset is zero. */
+export function pricingFromEnv(env: NodeJS.ProcessEnv): WithdrawalPricing {
+  const value = (field: keyof WithdrawalPricing): bigint => BigInt(env[PRICING_ENV[field]] ?? '0');
+  return {
+    withdrawalSubsidyStartPriceWei: value('withdrawalSubsidyStartPriceWei'),
+    refundSubsidyStartPriceWei: value('refundSubsidyStartPriceWei'),
+    maxSubsidyPerWithdrawal: value('maxSubsidyPerWithdrawal'),
+    maxSubsidyPerRefund: value('maxSubsidyPerRefund'),
+    subsidyPerProverClaim: value('subsidyPerProverClaim'),
+  };
 }

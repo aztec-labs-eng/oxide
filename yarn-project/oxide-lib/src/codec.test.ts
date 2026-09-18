@@ -4,17 +4,13 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { decodeRequest, encodeEncryptedRequest, encodeErrorResponse } from './codec.js';
+import { PortalAddresses } from './types.js';
 
 describe('encrypted request envelope', () => {
   const payload = Buffer.from('sealed bytes');
 
   it('round-trips a context label', async () => {
-    const context = {
-      l1Portal: EthAddress.random(),
-      l1ChainId: 11155111n,
-      l2Portal: await AztecAddress.random(),
-      rollupVersion: 2n,
-    };
+    const context = PortalAddresses.from({ l1Portal: EthAddress.random(), l2Portal: await AztecAddress.random() });
     const decoded = await decodeRequest(encodeEncryptedRequest(payload, context));
     expect(decoded.kind).toBe('encrypted');
     if (decoded.kind !== 'encrypted') {
@@ -22,9 +18,7 @@ describe('encrypted request envelope', () => {
     }
     expect(decoded.payload).toEqual(payload);
     expect(decoded.context?.l1Portal.equals(context.l1Portal)).toBe(true);
-    expect(decoded.context?.l1ChainId).toBe(context.l1ChainId);
     expect(decoded.context?.l2Portal.equals(context.l2Portal)).toBe(true);
-    expect(decoded.context?.rollupVersion).toBe(context.rollupVersion);
   });
 
   it('decodes without a context label', async () => {

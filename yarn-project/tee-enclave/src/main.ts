@@ -6,9 +6,6 @@
 // process: proxy (HTTP :8080) → TCP loopback → socat (oxide-tee-vsock-bridge.service) → VSOCK
 // → this process inside the Nitro enclave. Node lacks native AF_VSOCK support, so socat handles
 // the VSOCK leg in prod.
-//
-// The portal context arrives inside each sealed request. The protocol-wide constant secret is
-// hardcoded in `@oxide/oxide-lib/types.ts`.
 import { NsmAttestationProvider } from './nsm_attestation_provider.js';
 import { startEnclave } from './start.js';
 

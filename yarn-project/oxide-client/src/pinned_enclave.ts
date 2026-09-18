@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/stdlib/block';
+import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
@@ -11,24 +12,25 @@ import {
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
-import type {
-  FrozenDepositRefundFinalizationInput,
-  FrozenDepositRefundFinalizationOutput,
-  FrozenNotesRefundFinalizationInput,
-  FrozenNotesRefundFinalizationOutput,
-  PortalContext,
-  SecpPublicKey,
-  SignTokenOperationOutput,
-  TeeSigner,
-  TokenOperation,
-  UnprocessedDepositRefundFinalizationInput,
-  UnprocessedDepositRefundFinalizationOutput,
-  WithdrawalFinalizationInput,
-  WithdrawalFinalizationOutput,
+import {
+  type FrozenDepositRefundFinalizationInput,
+  type FrozenDepositRefundFinalizationOutput,
+  type FrozenNotesRefundFinalizationInput,
+  type FrozenNotesRefundFinalizationOutput,
+  PortalAddresses,
+  type PortalContext,
+  type SecpPublicKey,
+  type SignTokenOperationOutput,
+  type TeeSigner,
+  type TokenOperation,
+  type UnprocessedDepositRefundFinalizationInput,
+  type UnprocessedDepositRefundFinalizationOutput,
+  type WithdrawalFinalizationInput,
+  type WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
-import { EnclaveRejected, EnclaveUnavailable } from './errors.js';
+import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -47,11 +49,14 @@ export interface SealedCall<M extends RpcMethod> {
  * change under a caller — hold this when you need one that stays put. A pinned enclave that dies stays
  * dead and its calls fail; recovering by moving to another enclave is `FleetSigner`'s job.
  *
- * Nothing here verifies anything. Build these through `FleetSigner.connect`, which checks the
+ * Nothing here verifies the enclave. Build these through `FleetSigner.connect`, which checks the
  * attestation against the portal's registration binding first; the constructor is public only for
- * flows that have already done that check themselves.
+ * flows that have already done that check themselves. The one local check is a fail-fast on request
+ * headers that name another chain than the portal's.
  */
 export class PinnedEnclave implements TeeSigner {
+  // TODO(benesjan): make yarn-project/oxide-client/src/fleet_signer.ts::verifyAndPin a static function
+  // on this class and make this constructor private and de-claudify the class docs.
   constructor(
     readonly url: string,
     readonly attestation: AttestationData,
@@ -106,11 +111,12 @@ export class PinnedEnclave implements TeeSigner {
    * to a different enclave requires preparing again.
    */
   async prepare<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<SealedCall<M>> {
+    this.assertHeaderChain(params);
     const { body, openResponse } = await sealEncryptedRequest(
       this.encryptionPublicKey,
       method,
       params,
-      this.portalContext,
+      PortalAddresses.from(this.portalContext),
     );
     const address = this.ethAddress.toString();
     return {
@@ -123,6 +129,29 @@ export class PinnedEnclave implements TeeSigner {
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
     return await (await this.prepare(method, params)).send();
+  }
+
+  /** Fail fast on a header that names another chain. */
+  private assertHeaderChain(params: unknown): void {
+    const { anchorBlockHeader, frozenTip } = (params ?? {}) as {
+      anchorBlockHeader?: BlockHeader;
+      frozenTip?: BlockHeader;
+    };
+    const header = anchorBlockHeader ?? frozenTip;
+    if (!header) {
+      return;
+    }
+    const globals = header.globalVariables;
+    if (globals.chainId.toBigInt() !== this.portalContext.l1ChainId) {
+      throw new PermanentError(
+        `request header names chain id ${globals.chainId.toBigInt()}, but portal ${this.portalContext.l1Portal} is on ${this.portalContext.l1ChainId}`,
+      );
+    }
+    if (globals.version.toBigInt() !== this.portalContext.rollupVersion) {
+      throw new PermanentError(
+        `request header names rollup version ${globals.version.toBigInt()}, but portal ${this.portalContext.l1Portal} is on ${this.portalContext.rollupVersion}`,
+      );
+    }
   }
 
   /** Unwrap the host-visible outer envelope, then the HPKE-sealed inner one. Only an authenticated

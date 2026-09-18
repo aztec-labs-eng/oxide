@@ -422,19 +422,51 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 
 /**
  * Portal identity a request asks to be signed under. `l2Portal` doubles as the L2 token contract address.
+ * The chain id and rollup version are not part of it: the enclave takes them from the block header.
+ */
+export class PortalAddresses {
+  private constructor(
+    public readonly l1Portal: EthAddress,
+    public readonly l2Portal: AztecAddress,
+  ) {}
+
+  static from({ l1Portal, l2Portal }: { l1Portal: EthAddress; l2Portal: AztecAddress }): PortalAddresses {
+    return new PortalAddresses(l1Portal, l2Portal);
+  }
+
+  static readonly schema: ZodFor<PortalAddresses> = z
+    .object({
+      l1Portal: EthAddress.schema,
+      l2Portal: aztecAddressSchema('portalAddresses.l2Portal'),
+    })
+    .transform(o => PortalAddresses.from(o));
+
+  /** Canonical byte encoding: l1Portal (20 bytes) ‖ l2Portal (32), big-endian. */
+  toBuffer(): Buffer {
+    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Portal.toBuffer()]);
+  }
+
+  equals(other: PortalAddresses): boolean {
+    return this.l1Portal.equals(other.l1Portal) && this.l2Portal.equals(other.l2Portal);
+  }
+}
+
+/**
+ * A request's addresses plus the chain id and rollup version its digests commit to. The enclave fills
+ * the two extra fields from a block header, never from the request.
  */
 export interface PortalContext {
   l1Portal: EthAddress;
-  l1ChainId: bigint;
   l2Portal: AztecAddress;
+  l1ChainId: bigint;
   rollupVersion: bigint;
 }
 
 export const PortalContextSchema = zodFor<PortalContext>()(
   z.object({
     l1Portal: EthAddress.schema,
-    l1ChainId: schemas.BigInt,
     l2Portal: aztecAddressSchema('portalContext.l2Portal'),
+    l1ChainId: schemas.BigInt,
     rollupVersion: schemas.BigInt,
   }),
 );

@@ -6,6 +6,7 @@ import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_d
 import { sealEncryptedRequest } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
+import { PortalAddresses } from '@oxide/oxide-lib/types.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -145,7 +146,7 @@ async function main() {
       target.encryptionKey,
       request.method,
       request.params as never,
-      history.portalContext,
+      PortalAddresses.from(history.portalContext),
     );
     return {
       body: frame(body),

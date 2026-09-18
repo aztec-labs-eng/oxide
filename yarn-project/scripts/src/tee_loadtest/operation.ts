@@ -1,6 +1,7 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
+import { buildRefundAuthorization } from '@oxide/oxide-client/refund_signature.js';
 import type { RpcMethod } from '@oxide/oxide-lib/codec.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import {
@@ -124,15 +125,10 @@ export function buildNoopOperation(anchorBlockHeader: BlockHeader = BlockHeader.
 
 /** The public keys and instance preimage that hash to `owner`'s address, with its passkey authorization. */
 async function passkeyBinding(owner: SyntheticOwner, authMessage: Fr) {
-  const passkey = ownerPasskey(owner);
   return {
     publicKeys: owner.completeAddress.publicKeys,
     instance: owner.instance,
-    auth: {
-      kind: 'passkey' as const,
-      passkey: passkey.publicKey,
-      webauthn: await passkey.sign(authMessage),
-    },
+    auth: await buildRefundAuthorization({ kind: 'passkey', signer: ownerPasskey(owner) }, authMessage),
   };
 }
 
