@@ -29,7 +29,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
   portalAddress: EthAddress;
   plainWithdrawalExecutor: EthAddress;
-  /** Subsidy manager the executor claims from, or zero to claim nothing. */
+  /** Withdrawal subsidy the executor claims from, or zero to claim nothing. */
   withdrawalSubsidy: EthAddress;
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;

@@ -5,7 +5,7 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs epoch proofs and FPC funding for that deployment. In `l1-operations` mode, it also watches the other manifest portals with the same rollup version that support L1 operations. Each worker uses the contracts published for its own deployment. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
+The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs epoch proofs and FPC funding for that deployment. In `l1-operations` mode, it also watches the other manifest portals with the same rollup version that support L1 operations. Each worker uses the contracts published for its own deployment. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy contract that an enabled mode needs.
 
 Run `oxide-relayer run --help` for the full option list.
 

@@ -11,7 +11,7 @@ function tuple(): VersionDeployment {
   const d = deployment('v2', 0x2000);
   return {
     portal: d.portal,
-    depositSubsidyManager: d.depositSubsidyManager,
+    depositSubsidy: d.depositSubsidy,
     withdrawalSubsidy: d.withdrawalSubsidy,
     proverSubsidy: d.proverSubsidy,
     plainWithdrawalExecutor: d.plainWithdrawalExecutor,
@@ -62,7 +62,7 @@ describe('composeDeployment', () => {
       ['fpcFunder', 'fpc-funder'],
       ['fpcBeneficiary', 'fpc-beneficiary'],
       ['fpcBeneficiarySalt', 'fpc-beneficiary-salt'],
-      ['depositSubsidyManager', 'deposit-subsidy-manager'],
+      ['depositSubsidy', 'deposit-subsidy'],
       ['withdrawalSubsidy', 'withdrawal-subsidy'],
       ['proverSubsidy', 'prover-subsidy'],
     ] as const) {

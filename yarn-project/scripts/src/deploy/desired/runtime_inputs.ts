@@ -20,7 +20,7 @@ export async function runtimeInputs(
       'first-prover-proof-submitter': a.firstProverProofSubmitter,
       'deposit-sipa-implementation': a.depositSIPAImplementation,
       'registration-sipa-implementation': a.registrationSIPAImplementation,
-      'deposit-subsidy-manager': a.depositSubsidyManager,
+      'deposit-subsidy': a.depositSubsidy,
       'withdrawal-subsidy': a.withdrawalSubsidy,
       'prover-subsidy': a.proverSubsidy,
       'plain-withdrawal-executor': a.plainWithdrawalExecutor,

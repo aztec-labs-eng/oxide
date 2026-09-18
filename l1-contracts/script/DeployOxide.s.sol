@@ -9,7 +9,7 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -90,7 +90,7 @@ contract DeployOxide is Script {
 
   struct Deployment {
     address portal;
-    address depositSubsidyManager;
+    address depositSubsidy;
     address frozenNotes;
     address frozenDeposit;
     address unprocessedDeposit;
@@ -141,22 +141,22 @@ contract DeployOxide is Script {
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
-      DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
-      depositSubsidyManagerContract.setDepositConfig(
+      DepositSubsidy depositSubsidyContract =
+        new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
+      depositSubsidyContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
       if (i.postDeployOwner != i.owner) {
-        depositSubsidyManagerContract.transferOwnership(i.postDeployOwner);
+        depositSubsidyContract.transferOwnership(i.postDeployOwner);
       }
-      d.depositSubsidyManager = address(depositSubsidyManagerContract);
+      d.depositSubsidy = address(depositSubsidyContract);
     }
 
     vm.stopBroadcast();
 
-    console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
+    console.log("DepositSubsidy                   ", d.depositSubsidy);
     console.log("  owner                          ", i.postDeployOwner);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
@@ -183,7 +183,7 @@ contract DeployOxide is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
-    vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
+    vm.serializeAddress(obj, "depositSubsidy", d.depositSubsidy);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);

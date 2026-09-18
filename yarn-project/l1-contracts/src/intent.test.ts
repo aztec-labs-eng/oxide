@@ -81,7 +81,7 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
       resweepable: false,
     },
     sweepArgs: { token: OWNER, relayer: OWNER, intentData, proofs },
-    depositSubsidyManager: BENEFICIARY,
+    depositSubsidy: BENEFICIARY,
     payoutToken: OWNER,
     condition: L1OperationCondition.immediate(),
   });

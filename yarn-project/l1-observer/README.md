@@ -6,7 +6,7 @@ The manifest is the v4 deployment-env document. Its `deployments` list holds one
 
 `oxide.l1_observer.portal_escrow_balance` is the sum of the underlying ERC-20 balance in each unique portal address in the manifest.
 
-The portal balance metric excludes unswept SIPA balances, subsidy-manager reserves, and FPC-funder balances. It includes unreleased processor and prover tips and direct transfers of the underlying token to a portal. The observer reads the token symbol and decimals from the ERC-20 contract. It uses the token address if the contract does not return a valid symbol. It reports balances smaller than 0.000001 token as zero.
+The portal balance metric excludes unswept SIPA balances, subsidy reserves, and FPC-funder balances. It includes unreleased processor and prover tips and direct transfers of the underlying token to a portal. The observer reads the token symbol and decimals from the ERC-20 contract. It uses the token address if the contract does not return a valid symbol. It reports balances smaller than 0.000001 token as zero.
 
 `oxide.l1_observer.sipa.deployed` is the total number of clone deployments through the distinct SIPA factories in the manifest. It includes deposit SIPAs, registration SIPAs, and clones of other implementations because factory deployment is permissionless. It excludes counterfactual SIPAs that were resolved or funded but not deployed.
 
@@ -17,7 +17,7 @@ The observer derives each of these two counts from the account nonce of each fac
 The observer also publishes current protocol funding and status:
 
 - `oxide.l1_observer.portal.frozen` is the number of portals in the manifest with `$frozen()` set.
-- `oxide.l1_observer.deposit_subsidy.balance` and `oxide.l1_observer.withdrawal_subsidy.balance` are the total portal-token balances held by the distinct subsidy managers in the manifest.
+- `oxide.l1_observer.deposit_subsidy.balance` and `oxide.l1_observer.withdrawal_subsidy.balance` are the total portal-token balances held by the distinct subsidy contracts in the manifest.
 - `oxide.l1_observer.fpc_funder.balance` and `oxide.l1_observer.fpc_funder.bounty` are the total input-token balance and currently quoted caller bounty from the distinct FPC funders in the manifest.
 
 The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. It reads portal events from every portal in the manifest. It reads registration-controller updates from every distinct name registry in the manifest, and registration events from every known controller. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, and known registration controllers. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.

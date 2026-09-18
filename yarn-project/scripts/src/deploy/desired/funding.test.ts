@@ -72,7 +72,7 @@ async function fixture(writeFailure = false) {
   const label = {
     version: 'v10',
     config: { testFunding: { epoch: 0, depositAmount: '100', withdrawalAmount: '0' } },
-    predicted: { addresses: { depositSubsidyManager: `0x${'33'.repeat(20)}` } },
+    predicted: { addresses: { depositSubsidy: `0x${'33'.repeat(20)}` } },
   } as unknown as ResolvedLabel;
   const resources = new Resources();
   const ids = await addTestFunding(resources, context, label, []);

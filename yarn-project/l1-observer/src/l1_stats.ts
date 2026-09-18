@@ -131,7 +131,7 @@ async function readSubsidyReserves(args: {
   blockNumber: bigint;
 }): Promise<{ deposit: bigint; withdrawal: bigint; prover: bigint }> {
   const [deposit, withdrawal, prover] = await Promise.all([
-    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidyManager') }),
+    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
     readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
     readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
   ]);

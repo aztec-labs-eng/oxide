@@ -40,10 +40,10 @@ export async function addTestFunding(
   const signer = await context.signer(context.spec.l1.deployer);
   const ids: string[] = [];
   for (const [recipient, amount] of Object.entries({
-    depositSubsidyManager: funding.depositAmount,
+    depositSubsidy: funding.depositAmount,
     withdrawalSubsidy: funding.withdrawalAmount,
     proverSubsidy: funding.withdrawalAmount,
-  }) as ['depositSubsidyManager' | 'withdrawalSubsidy' | 'proverSubsidy', string][]) {
+  }) as ['depositSubsidy' | 'withdrawalSubsidy' | 'proverSubsidy', string][]) {
     if (BigInt(amount) === 0n) {
       continue;
     }

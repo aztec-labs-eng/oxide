@@ -103,10 +103,10 @@ library Errors {
   error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
   error SIPA__TokenNotPortalUnderlying(address token);
 
-  error DepositSubsidyManager__NotASIPA(address sipa);
-  error DepositSubsidyManager__SIPABoundToAnotherPortal(address sipa);
-  error DepositSubsidyManager__FeedWithoutCode();
-  error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
+  error DepositSubsidy__NotASIPA(address sipa);
+  error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
+  error DepositSubsidy__FeedWithoutCode();
+  error DepositSubsidy__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
 
   error WithdrawalSubsidy__UnauthorizedExecutor();
   error WithdrawalSubsidy__ZeroTipRecipient();

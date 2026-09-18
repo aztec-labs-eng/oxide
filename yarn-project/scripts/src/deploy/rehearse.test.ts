@@ -318,7 +318,7 @@ describeFork('rehearse on a Sepolia fork', () => {
     }
   });
 
-  it('completes a tuple whose manager creation failed, then completes a recorded tuple from the chain', async () => {
+  it('completes a tuple whose subsidy creation failed, then completes a recorded tuple from the chain', async () => {
     const dir = workDir();
     const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
     const proxy = new FailingRpcProxy(anvil.url);
@@ -427,7 +427,7 @@ describeFork('rehearse on a Sepolia fork', () => {
     }
   });
 
-  it('adopts a manager whose creation landed but whose bindings did not, and deploys a second version beside the first', async () => {
+  it('adopts a subsidy contract whose creation landed but whose bindings did not, and deploys a second version beside the first', async () => {
     const dir = workDir();
     const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
     const proxy = new FailingRpcProxy(anvil.url);
@@ -476,7 +476,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       ]) {
         expect(`${shared}=${v10[shared].toLowerCase()}`).toBe(`${shared}=${v9[shared].toLowerCase()}`);
       }
-      for (const own of ['portal', 'depositSubsidyManager', 'withdrawalSubsidy', 'depositSIPAImplementation']) {
+      for (const own of ['portal', 'depositSubsidy', 'withdrawalSubsidy', 'depositSIPAImplementation']) {
         expect(v10[own].toLowerCase()).not.toBe(v9[own].toLowerCase());
       }
       expect((await nonce(anvil.url)) - nonceV10).toBe(8 + BINDING_TXS);

@@ -15,7 +15,7 @@ export type SipaBroadcasterConfig = {
   accountSecret: Hex;
   accountSalt: Hex;
   operationExecutor: EthAddress;
-  depositSubsidyManager?: EthAddress;
+  depositSubsidy?: EthAddress;
 };
 
 /**
@@ -112,7 +112,7 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
-    depositSubsidyManager: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER'),
+    depositSubsidy: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY'),
   };
 }
 

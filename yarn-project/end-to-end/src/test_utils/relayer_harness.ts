@@ -26,7 +26,7 @@ export interface RelayerHarnessDeployment {
   sipaFactory: string;
   broadcaster: string;
   enclaveUrl: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   withdrawalSubsidy: string;
   proverSubsidy: string;
   plainWithdrawalExecutor: string;
@@ -162,7 +162,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   sipaFactory: EthAddress.ZERO.toString(),
   broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
-  depositSubsidyManager: EthAddress.ZERO.toString(),
+  depositSubsidy: EthAddress.ZERO.toString(),
   withdrawalSubsidy: EthAddress.ZERO.toString(),
   proverSubsidy: EthAddress.ZERO.toString(),
   plainWithdrawalExecutor: EthAddress.ZERO.toString(),
@@ -192,7 +192,7 @@ export async function writeRelayerDeploymentEnvManifest(
             accountMetadataRegistry: deployment.accountMetadataRegistry,
             sipaFactory: deployment.sipaFactory,
             l2Broadcaster: deployment.broadcaster,
-            depositSubsidyManager: deployment.depositSubsidyManager,
+            depositSubsidy: deployment.depositSubsidy,
             withdrawalSubsidy: deployment.withdrawalSubsidy,
             proverSubsidy: deployment.proverSubsidy,
             plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,

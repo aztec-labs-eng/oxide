@@ -12,7 +12,7 @@
 
 ## Component Description
 
-The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy managers and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
+The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy contracts and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
 
 ## Interfaces
 
@@ -23,7 +23,7 @@ Anything a user or developer can interact with, directly or indirectly.
    - `AccountRegistry`, `broadcaster` L2 contract
    - Resolver circuit (`resolver_circuit`) proved by the resolver service, verified on L1 by the pinned verifier
    - ERC-4337 stack: `OxideAccount` + factory (account used for name registration)
-   - Tipped withdrawals and prover rewards: `OperationExecutor`, subsidy managers, prover-claim submitters
+   - Tipped withdrawals and prover rewards: `OperationExecutor`, subsidy contracts, prover-claim submitters
    - Clientside library (oxide-client)
 
 2. **Indirect:**
@@ -66,7 +66,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** Keys (subsidy manager owner, pool owner) live in AWS Secrets Manager with no rotation.
+   3. **Justification:** Keys (subsidy contract owner, pool owner) live in AWS Secrets Manager with no rotation.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown
    2. **Status:** RED
@@ -106,7 +106,7 @@ Anything a user or developer can interact with, directly or indirectly.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
-   3. **Justification:** Manual top up of subsidy managers
+   3. **Justification:** Manual top up of subsidy contracts
 
 ## Resilience
 
@@ -130,7 +130,7 @@ Anything a user or developer can interact with, directly or indirectly.
 3. SPOF count
    1. **Value:** 1
    2. **Status:** YELLOW
-   3. **Justification:** The pool owner key. The subsidy managers can be redeployed and should work autonomously even if the key is lost.
+   3. **Justification:** The pool owner key. The subsidy contracts can be redeployed and should work autonomously even if the key is lost.
 
 ## Dependencies
 

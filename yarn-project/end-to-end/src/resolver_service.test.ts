@@ -197,8 +197,8 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
     process.env.OXIDE_RESOLVER_OPERATION_EXECUTOR = operationExecutor;
-    // No subsidy manager: the mock pool has none, so the broadcast sweeps the SIPA directly.
-    delete process.env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER;
+    // No deposit subsidy: the mock portal has none, so the broadcast sweeps the SIPA directly.
+    delete process.env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY;
     // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
@@ -283,7 +283,7 @@ describe('resolver service e2e', () => {
   /**
    * The SIPA a broadcast operation sweeps, and the deploy it commits to. An unfunded SIPA has no code, so the
    * resolver broadcasts the deploy-and-sweep bundle: Multicall3 `aggregate3([deploySIPA, sweep])`, the sweep aimed
-   * at the SIPA itself because no subsidy manager is configured here.
+   * at the SIPA itself because no deposit subsidy is configured here.
    */
   const decodeSweep = async (operation: BroadcastL1Operation) => {
     expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());

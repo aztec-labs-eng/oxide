@@ -28,7 +28,7 @@ const MAX_PRICE_AGE_SECONDS = 60n * 60n;
 
 /**
  * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
- * managers to (infra/scripts/shared-l1.sh), so the oracle prices with the feed the managers price with.
+ * contracts to (infra/scripts/shared-l1.sh), so the oracle prices with the feed the subsidy contracts price with.
  */
 const FEED_BY_CHAIN_ID: Record<string, string> = {
   '1': '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419',

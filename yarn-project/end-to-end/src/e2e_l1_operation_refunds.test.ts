@@ -213,7 +213,7 @@ describe.each([
         sipaFactory: rollupSetup.sipaFactory.toString(),
         broadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
-        depositSubsidyManager: EthAddress.ZERO.toString(),
+        depositSubsidy: EthAddress.ZERO.toString(),
         withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
         proverSubsidy: portal.proverSubsidyAddress.toString(),
         plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),

@@ -45,7 +45,7 @@ export function deployment(label: string, portalNumber: number, overrides: Parti
     frozenNotesRefundVkSha256: 'c'.repeat(64),
     frozenDepositRefundVkSha256: 'd'.repeat(64),
     unprocessedDepositRefundVkSha256: 'e'.repeat(64),
-    depositSubsidyManager: addr(0x24),
+    depositSubsidy: addr(0x24),
     withdrawalSubsidy: addr(0x25),
     proverSubsidy: addr(0x26),
     plainWithdrawalExecutor: addr(0x28),

@@ -55,10 +55,10 @@ import {
  * apply for the later steps and the manifest. `--force` changes nothing here; a changed tuple is a new version label.
  * `--verify` re-runs explorer verification alone from the recorded addresses.
  *
- * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
+ * Withdrawal subsidy pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
  * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
- * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
- * never pay a subsidy.
+ * prod requires the flag — the forge script's env defaults are all-zero, which deploys a withdrawal subsidy
+ * contract that can never pay a subsidy.
  *
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the ClaimFPC
  * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
@@ -234,7 +234,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `Ready to deploy ${toDeploy.map(s => s.node).join(', ') || 'nothing'} and bind ` +
         `${pendingBindings.map(b => b.name).join(', ') || 'nothing'} for '${version}' as ${deployer.address} ` +
-        `(balance ${balance} wei); subsidy managers end up owned by ${inputs.postDeployOwner ?? `${inputs.owner} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
+        `(balance ${balance} wei); subsidy contracts end up owned by ${inputs.postDeployOwner ?? `${inputs.owner} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
     );
     if (!autoYes && process.stdin.isTTY) {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -258,7 +258,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // The record follows the apply. A rerun needs no record to complete the tuple: the addresses follow from the
   // inputs and the chain says which hold code. The record serves the later steps and the manifest.
   await state.setPortal(a.portal);
-  await state.setDepositSubsidyManager(a.depositSubsidyManager);
+  await state.setDepositSubsidy(a.depositSubsidy);
   await state.setWithdrawalSubsidy(a.withdrawalSubsidy);
   await state.setProverSubsidy(a.proverSubsidy);
   await state.setPlainWithdrawalExecutor(a.plainWithdrawalExecutor);
@@ -299,7 +299,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `\nL1 tuple for '${version}': ${applied.deployed.length} deployed, ${applied.bound.length} bound; ` +
-      `portal=${a.portal} depositSubsidyManager=${a.depositSubsidyManager} ` +
+      `portal=${a.portal} depositSubsidy=${a.depositSubsidy} ` +
       `withdrawalSubsidy=${a.withdrawalSubsidy} proverSubsidy=${a.proverSubsidy} ` +
       `plainWithdrawalExecutor=${a.plainWithdrawalExecutor} frozenNotes=${a.frozenNotes} ` +
       `frozenDeposit=${a.frozenDeposit} unprocessedDeposit=${a.unprocessedDeposit} ` +
@@ -340,7 +340,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 function recordedNodes(r: RecordedTuple): Partial<TupleAddresses> {
   return {
     portal: r.portal as Address,
-    depositSubsidyManager: r.depositSubsidyManager as Address,
+    depositSubsidy: r.depositSubsidy as Address,
     ...(r.withdrawalSubsidy ? { withdrawalSubsidy: r.withdrawalSubsidy as Address } : {}),
     ...(r.proverSubsidy ? { proverSubsidy: r.proverSubsidy as Address } : {}),
     plainWithdrawalExecutor: r.plainWithdrawalExecutor as Address,
@@ -432,7 +432,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    depositSubsidyManager,
+    depositSubsidy,
     withdrawalSubsidy,
     proverSubsidy,
     plainWithdrawalExecutor,
@@ -447,7 +447,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getDepositSubsidyManager(),
+    state.getDepositSubsidy(),
     state.getWithdrawalSubsidy(),
     state.getProverSubsidy(),
     state.getPlainWithdrawalExecutor(),
@@ -484,7 +484,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     chainId,
     {
       portal,
-      depositSubsidyManager,
+      depositSubsidy,
       withdrawalSubsidy,
       proverSubsidy,
       plainWithdrawalExecutor,

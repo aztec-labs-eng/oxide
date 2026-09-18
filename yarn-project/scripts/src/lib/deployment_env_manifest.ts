@@ -111,7 +111,7 @@ export type Deployment = SharedConfig & {
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   withdrawalSubsidy: string;
   proverSubsidy: string;
   plainWithdrawalExecutor: string;
@@ -161,13 +161,15 @@ const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib
  *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
  *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
  *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`.
- *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`. */
+ *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`, and `depositSubsidyManager`
+ *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. */
 const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'depositFeeStore',
   'pool',
   'depositGateway',
   'withdrawalSubsidyManager',
   'l2SipaBroadcaster',
+  'depositSubsidyManager',
 ]);
 
 function normalize(value: unknown): unknown {

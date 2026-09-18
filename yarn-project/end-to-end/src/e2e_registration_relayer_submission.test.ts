@@ -23,7 +23,7 @@ import {
   buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
@@ -142,7 +142,7 @@ describe('e2e_registration_relayer_submission', () => {
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
   let registrationImplementation: EthAddress;
-  let depositSubsidyManager: EthAddress;
+  let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
   let recoveryCommitment: Fr;
@@ -209,7 +209,7 @@ describe('e2e_registration_relayer_submission', () => {
     );
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
-    depositSubsidyManager = await deployDepositSubsidyManager(
+    depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(l1Client.account.address),
       portal.portal.address,
@@ -234,7 +234,7 @@ describe('e2e_registration_relayer_submission', () => {
         sipaFactory,
         broadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
-        depositSubsidyManager: depositSubsidyManager.toString(),
+        depositSubsidy: depositSubsidy.toString(),
         withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
         proverSubsidy: portal.proverSubsidyAddress.toString(),
         plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
@@ -369,7 +369,7 @@ describe('e2e_registration_relayer_submission', () => {
         resweepable: false,
       },
       sweepArgs: { token: portal.token.address, relayer: operationExecutor.toString() as Address, intentData, proofs },
-      depositSubsidyManager: depositSubsidyManager.toString() as Address,
+      depositSubsidy: depositSubsidy.toString() as Address,
       payoutToken: portal.token.address,
       condition: L1OperationCondition.immediate(),
     });
@@ -584,7 +584,7 @@ describe('e2e_registration_relayer_submission', () => {
           intentData: fixture.intentData,
           proofs: fixture.proofs,
         },
-        depositSubsidyManager: depositSubsidyManager.toString() as Address,
+        depositSubsidy: depositSubsidy.toString() as Address,
         payoutToken: portal.token.address,
         condition: L1OperationCondition.immediate(),
       });

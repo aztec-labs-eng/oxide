@@ -10,12 +10,12 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
   AccountMetadataRegistryAbi,
-  DepositSubsidyManagerAbi,
+  DepositSubsidyAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   SIPAAbi,
   buildSipaDeployAndSweepOperation,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   deployNameRegistryStack,
   deployOperationExecutor,
   deployOxidePortal,
@@ -86,7 +86,7 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
+// SUBSIDY_MIN_PROFIT equals the store fee — the largest value the deposit subsidy's farming gate quotes for — so the
 // profit and fee legs cancel and the subsidy is exactly the priced gas leg. The max cap and budget are generous
 // so neither binds.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
@@ -118,7 +118,7 @@ interface DeployedDepositL1 {
   depositSIPAImplementation: Address;
   portal: Address;
   resolverOperator: Address;
-  depositSubsidyManager: Address;
+  depositSubsidy: Address;
   operationExecutor: Address;
 }
 
@@ -203,7 +203,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       accountMetadataRegistry: l1.accountMetadataRegistry,
       sipaFactory: l1.sipaFactory,
       broadcaster: broadcaster.address.toString(),
-      depositSubsidyManager: l1.depositSubsidyManager,
+      depositSubsidy: l1.depositSubsidy,
       operationExecutor: l1.operationExecutor,
     });
 
@@ -291,7 +291,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
-  /** The operation the resolver would broadcast for `prepared`: deploy and sweep through the subsidy manager. */
+  /** The operation the resolver would broadcast for `prepared`: deploy and sweep through the deposit subsidy. */
   const sweepOperation = (prepared: PreparedSipa): BroadcastL1Operation =>
     buildSipaDeployAndSweepOperation({
       sipa: prepared.sipa,
@@ -304,7 +304,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         resweepable: true,
       },
       sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData: prepared.intentData, proofs: '0x' },
-      depositSubsidyManager: l1.depositSubsidyManager,
+      depositSubsidy: l1.depositSubsidy,
       payoutToken: l1.token,
       condition: L1OperationCondition.immediate(),
     });
@@ -398,7 +398,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       /**
        * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
        * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote
-       * prices gas a notch under that same price, and the executor's own overhead is on top of what the manager
+       * prices gas a notch under that same price, and the executor's own overhead is on top of what the deposit subsidy
        * metered. `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
        */
       const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, gasPrice: bigint) => {
@@ -411,7 +411,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
       expectNotOverPaid(s1, receipt.gasUsed, receipt.effectiveGasPrice);
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
-      expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
+      expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_BUDGET - s1);
 
       await retryUntil(
         async () => {
@@ -445,7 +445,7 @@ async function deployDepositL1(
   args: {
     l1RpcUrl: string;
     broadcaster: Fr;
-    /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
+    /** The suite's ETH/USD feed, so the deposit subsidy's math and the relayer's profit check agree. */
     priceFeed: EthAddress;
     aztec: {
       registry: Address;
@@ -505,8 +505,8 @@ async function deployDepositL1(
     portal: portalAddress,
     nameRegistry,
   });
-  const depositSubsidyManager = (
-    await deployDepositSubsidyManager(
+  const depositSubsidy = (
+    await deployDepositSubsidy(
       l1Client,
       owner,
       EthAddress.fromString(portalAddress),
@@ -517,13 +517,13 @@ async function deployDepositL1(
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
-      address: depositSubsidyManager,
-      abi: DepositSubsidyManagerAbi,
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
       functionName: 'setDepositConfig',
       args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
     }),
   );
-  await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));
+  await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidy, SUBSIDY_BUDGET]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
@@ -552,7 +552,7 @@ async function deployDepositL1(
     depositSIPAImplementation,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
-    depositSubsidyManager,
+    depositSubsidy,
     operationExecutor,
   };
 }

@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
@@ -30,8 +30,8 @@ contract SixDecERC20 is TestERC20 {
   }
 }
 
-contract DepositSubsidyManagerTest is OxidePortalBase {
-  DepositSubsidyManager internal sm;
+contract DepositSubsidyTest is OxidePortalBase {
+  DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
 
   address internal constant RECIPIENT = address(0xBEEF);
@@ -45,7 +45,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    sm = DepositSubsidyManager(address(depositSubsidyManager));
+    sm = DepositSubsidy(address(depositSubsidy));
     feed = new MockV3Aggregator(8, ETH_USD);
   }
 
@@ -57,8 +57,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenConstructed_ThenPriceFeedStored() external {
-    DepositSubsidyManager fresh =
-      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    DepositSubsidy fresh = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     assertEq(address(fresh.PRICE_FEED()), address(feed));
   }
 
@@ -69,20 +68,20 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new DepositSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    new DepositSubsidy(address(0), address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
   }
 
   function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(makeAddr("eoa-feed")), sipaFactory);
+    vm.expectRevert(Errors.DepositSubsidy__FeedWithoutCode.selector);
+    new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(makeAddr("eoa-feed")), sipaFactory);
 
-    vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0)), sipaFactory);
+    vm.expectRevert(Errors.DepositSubsidy__FeedWithoutCode.selector);
+    new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(0)), sipaFactory);
   }
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit DepositSubsidyManager.DepositConfigSet(FEE, 5e18, FEE);
+    emit DepositSubsidy.DepositConfigSet(FEE, 5e18, FEE);
     vm.prank(OWNER);
     sm.setDepositConfig(FEE, 5e18, FEE);
 
@@ -99,7 +98,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenProfitAboveTheFeeFloor_WhenSetDepositConfig_ThenReverts() external {
     vm.prank(OWNER);
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidyManager__ProfitAboveFeeFloor.selector, FEE + 1, FEE));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__ProfitAboveFeeFloor.selector, FEE + 1, FEE));
     sm.setDepositConfig(FEE + 1, 5e18, FEE);
   }
 
@@ -178,7 +177,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     SixDecERC20 token6 = new SixDecERC20("Six", "S6", address(this));
     FakePortal portal6 = new FakePortal(IERC20(address(token6)));
     _priceGas();
-    sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal6), AggregatorV3Interface(address(feed)), sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(1e5, type(uint128).max, 1e5);
     token6.mint(address(sm), PRICED_GAS + 10e6);
@@ -352,7 +351,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function _newSm(address _feed) internal {
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(_feed), sipaFactory);
   }
 
   function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {

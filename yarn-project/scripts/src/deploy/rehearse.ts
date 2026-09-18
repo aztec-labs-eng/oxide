@@ -4,7 +4,7 @@ import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { RehearsalStore } from '@oxide/deploy-lib/rehearsal_store.js';
 import { type AztecDeployment, VersionState } from '@oxide/deploy-lib/state.js';
 import {
-  DepositSubsidyManagerAbi,
+  DepositSubsidyAbi,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
   ProverSubsidyAbi,
@@ -393,7 +393,7 @@ async function assertEnvPostconditions(
 
 /**
  * What the chain must show after `01-l1`: code at every recorded address, the portal's pins equal to the resolved
- * inputs and the recorded tuple, both subsidy managers bound to the portal with the configured pricing and owned
+ * inputs and the recorded tuple, the subsidy contracts bound to the portal with the configured pricing and owned
  * by the deployer, both implementations blessed,
  * and the funder allowlisted as a registration-fee beneficiary.
  */
@@ -423,7 +423,7 @@ async function assertL1Postconditions(
     v.deployerKey(),
     v.getVerifiers(),
     v.getPortal(),
-    v.getDepositSubsidyManager(),
+    v.getDepositSubsidy(),
     v.getWithdrawalSubsidy(),
     v.getProverSubsidy(),
     v.getPlainWithdrawalExecutor(),
@@ -435,7 +435,7 @@ async function assertL1Postconditions(
   ]);
   const [
     portal,
-    depositSubsidyManager,
+    depositSubsidy,
     withdrawalSubsidy,
     proverSubsidy,
     plainWithdrawalExecutor,
@@ -447,7 +447,7 @@ async function assertL1Postconditions(
   ] = addresses.map(x => x ?? '');
   const recorded: Record<string, string> = {
     portal,
-    depositSubsidyManager,
+    depositSubsidy,
     withdrawalSubsidy,
     proverSubsidy,
     plainWithdrawalExecutor,
@@ -493,13 +493,13 @@ async function assertL1Postconditions(
   const managerRead = (address: string, abi: unknown, functionName: string): Promise<unknown> =>
     client.readContract({ address: address as Address, abi, functionName } as never);
   expectSame(
-    'DepositSubsidyManager.PORTAL',
-    (await managerRead(depositSubsidyManager, DepositSubsidyManagerAbi, 'PORTAL')) as string,
+    'DepositSubsidy.PORTAL',
+    (await managerRead(depositSubsidy, DepositSubsidyAbi, 'PORTAL')) as string,
     portal,
   );
   expectSame(
-    'DepositSubsidyManager.PRICE_FEED',
-    (await managerRead(depositSubsidyManager, DepositSubsidyManagerAbi, 'PRICE_FEED')) as string,
+    'DepositSubsidy.PRICE_FEED',
+    (await managerRead(depositSubsidy, DepositSubsidyAbi, 'PRICE_FEED')) as string,
     priceFeed,
   );
   expectSame(
@@ -519,24 +519,24 @@ async function assertL1Postconditions(
   );
   expectSame('ProverSubsidy.PORTAL', (await managerRead(proverSubsidy, ProverSubsidyAbi, 'PORTAL')) as string, portal);
   for (const [label, address, abi] of [
-    ['DepositSubsidyManager', depositSubsidyManager, DepositSubsidyManagerAbi],
+    ['DepositSubsidy', depositSubsidy, DepositSubsidyAbi],
     ['WithdrawalSubsidy', withdrawalSubsidy, WithdrawalSubsidyAbi],
     ['ProverSubsidy', proverSubsidy, ProverSubsidyAbi],
   ] as const) {
     expectSame(`${label} owner`, (await managerRead(address, abi, 'owner')) as string, deployer);
   }
-  const depositConfig = (await managerRead(depositSubsidyManager, DepositSubsidyManagerAbi, '$depositConfig')) as [
+  const depositConfig = (await managerRead(depositSubsidy, DepositSubsidyAbi, '$depositConfig')) as [
     bigint,
     bigint,
     bigint,
   ];
   expectSame(
-    'DepositSubsidyManager.$depositConfig.approximateMinProfit',
+    'DepositSubsidy.$depositConfig.approximateMinProfit',
     depositConfig[0],
     TUPLE_DEFAULTS.depositConfig.approximateMinProfit,
   );
-  expectSame('DepositSubsidyManager.$depositConfig.max', depositConfig[1], TUPLE_DEFAULTS.depositConfig.max);
-  expectSame('DepositSubsidyManager.$depositConfig.minFee', depositConfig[2], TUPLE_DEFAULTS.depositConfig.minFee);
+  expectSame('DepositSubsidy.$depositConfig.max', depositConfig[1], TUPLE_DEFAULTS.depositConfig.max);
+  expectSame('DepositSubsidy.$depositConfig.minFee', depositConfig[2], TUPLE_DEFAULTS.depositConfig.minFee);
   const pricing = readPricingConfigEnv(a.stepArgv, profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined);
   for (const [flow, wanted] of flowPricing(pricingFromEnv(pricing))) {
     const [startPriceWei, maxSubsidy] = (await client.readContract({

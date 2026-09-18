@@ -43,12 +43,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [nameRegistry, portal, l2Broadcaster, operationExecutor, depositSubsidyManager] = await Promise.all([
+  const [nameRegistry, portal, l2Broadcaster, operationExecutor, depositSubsidy] = await Promise.all([
     deploymentEnvState.getNameRegistry(),
     versionState.getPortal(),
     versionState.getL2Broadcaster(),
     versionState.getOperationExecutor(),
-    versionState.getDepositSubsidyManager(),
+    versionState.getDepositSubsidy(),
   ]);
   if (!nameRegistry) {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
@@ -132,7 +132,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
   console.error(
     `Starting resolver watcher for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
-      `executor=${operationExecutor} subsidyManager=${depositSubsidyManager ?? '(none)'}`,
+      `executor=${operationExecutor} depositSubsidy=${depositSubsidy ?? '(none)'}`,
   );
   await stageServices(deploymentEnvState, {
     force,
@@ -143,7 +143,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       operationExecutor,
-      depositSubsidyManager,
+      depositSubsidy,
       dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
       version,
     },
