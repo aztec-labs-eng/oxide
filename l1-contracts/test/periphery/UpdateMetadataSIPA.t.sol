@@ -12,11 +12,10 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
@@ -165,32 +164,11 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
   function setUp() public override {
     vm.chainId(1);
     super.setUp();
-    vm.etch(address(DAI), address(new MintableToken()).code);
-    vm.etch(address(USDC), address(new MintableToken()).code);
-    vm.etch(address(USDT), address(new MintableToken()).code);
-    vm.etch(address(THREE_POOL), address(new MockCurve3Pool()).code);
-    threePool = MockCurve3Pool(address(THREE_POOL));
-    threePool.setCoins(address(DAI), address(USDC), address(USDT));
+    threePool = StablecoinMocks.install();
     threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
 
-    daiPortal = new OxidePortal(
-      OWNER,
-      address(pool),
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: 0}),
-      certManager,
-      nitroValidator,
-      DAI,
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT
-    );
+    daiPortal = _buildPortal(address(pool), address(DAI));
     vm.startPrank(OWNER);
     daiPortal.initialize(L2_PORTAL);
     pool.registerPortal(ITippedPortal(address(daiPortal)));
