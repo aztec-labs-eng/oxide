@@ -31,7 +31,8 @@ contract UpdateMetadataSIPA is SIPABase {
     address settledToken = ThreePoolLib.swapToDai(token);
     MetadataUpdateIntent memory intent = abi.decode(intentData, (MetadataUpdateIntent));
     require(intent.rollupVersion == PORTAL.ROLLUP_VERSION(), Errors.SIPA__RollupVersionMismatch());
-    IAccountMetadataController(NAME_REGISTRY.registrationController()).updateUser(intentData, abi.decode(proofs, (bytes)));
+    IAccountMetadataController(NAME_REGISTRY.registrationController())
+      .updateUser(intentData, abi.decode(proofs, (bytes)));
     return Routing(settledToken, address(0), 0, intent.recipientCommitment);
   }
 }
