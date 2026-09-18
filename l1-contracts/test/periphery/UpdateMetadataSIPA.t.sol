@@ -28,7 +28,6 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
   UpdateMetadataSIPA internal updateImplementation;
   AccountMetadataRegistry internal destination;
   OxideAccount internal account;
-  DepositSubsidy internal manager;
 
   function setUp() public virtual override {
     super.setUp();
@@ -41,14 +40,6 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
     );
-    manager = new DepositSubsidy(
-      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))), sipaFactory
-    );
-    underlying.mint(address(manager), 1000 ether);
-    vm.prank(OWNER);
-    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
-    vm.fee(PRICED_BASEFEE);
-    vm.txGasPrice(PRICED_BASEFEE);
   }
 
   function _intent() internal view returns (MetadataUpdateIntent memory) {
@@ -247,9 +238,22 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
 }
 
 abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
+  DepositSubsidy internal manager;
   UpdateMetadataSIPA internal sipa;
   bytes internal data;
   bytes internal proofs;
+
+  function setUp() public virtual override {
+    super.setUp();
+    manager = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))), sipaFactory
+    );
+    underlying.mint(address(manager), 1000 ether);
+    vm.prank(OWNER);
+    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
+    vm.fee(PRICED_BASEFEE);
+    vm.txGasPrice(PRICED_BASEFEE);
+  }
 
   function _prepareSweep(bool passkey) internal {
     if (passkey) _installPasskey(12_345);
