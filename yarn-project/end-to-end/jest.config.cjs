@@ -18,6 +18,7 @@ module.exports = {
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],
+  setupFiles: ['<rootDir>/test_utils/l1_fee_env.ts'],
   setupFilesAfterEnv: [
     '<rootDir>/../../node_modules/@aztec/foundation/src/jest/setupAfterEnv.mjs',
     'jest-extended/all',

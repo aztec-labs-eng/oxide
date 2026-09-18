@@ -139,17 +139,8 @@ export class RollupSetup {
     // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
     // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
     // preset.
-    //
-    // `priorityFeeBumpPercentage: 0` keeps the L1 gas price on this anvil honest. The publisher prices each
-    // transaction at the 75th percentile of the tips paid in recent blocks and adds this margin to outbid the senders
-    // it sampled. It is the only sender here, so the margin compounds against its own earlier transactions: the tip
-    // grows by the margin per transaction (measured: 6 gwei after 10 sends, 240 gwei after 30) until it reaches the
-    // `maxGwei` cap, three orders of magnitude above the base fee. With no margin the loop has no gain and the price
-    // stays at the 1 gwei priority fee that anvil suggests as its floor. Suites that assert on settlement economics
-    // need this; the rest are unaffected because nothing here contends for inclusion.
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
-      priorityFeeBumpPercentage: 0,
       // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
       anvilPort: 0,
       ...opts.setupOptions,

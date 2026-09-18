@@ -71,13 +71,11 @@ describe.each([
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const logger = getLogger();
-  const previousPriorityFeeBump = process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
   const previousGasPriceMax = defaultL1TxUtilsConfig.maxGwei;
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 4 });
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
@@ -297,11 +295,6 @@ describe.each([
       try {
         await rollupSetup?.teardown();
       } finally {
-        if (previousPriorityFeeBump === undefined) {
-          delete process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
-        } else {
-          process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = previousPriorityFeeBump;
-        }
         defaultL1TxUtilsConfig.maxGwei = previousGasPriceMax;
       }
     }
