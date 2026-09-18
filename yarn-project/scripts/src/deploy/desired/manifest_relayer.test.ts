@@ -41,6 +41,7 @@ const publish = async (relayer: { signer: { address: string } } | undefined) => 
         proverSubsidy: '0x0000000000000000000000000000000000001236',
         plainWithdrawalExecutor: '0x0000000000000000000000000000000000001237',
         depositSubsidy: '0x0000000000000000000000000000000000001238',
+        updateMetadataSIPAImplementation: '0x0000000000000000000000000000000000001239',
         frozenNotes: historic.frozenNotesRefundVerifier,
         frozenDeposit: historic.frozenDepositRefundVerifier,
         unprocessedDeposit: historic.unprocessedDepositRefundVerifier,

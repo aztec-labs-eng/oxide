@@ -36,6 +36,7 @@ import {
   type RecordedTuple,
   type VerifyManifest,
   assertImplementationsBlessed,
+  assertRecordSupportsMetadata,
   assertTupleBindings,
   readRecordedTuple,
   verifyTargets,
@@ -134,9 +135,11 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // A record is completed, never replaced: its addresses are inputs, and only what it lacks is deployed. Every
   // recorded address must hold code and be bound, or the run stops here. A version deployed before deterministic
-  // addresses keeps its contracts; a changed input means a new version label, not a redeploy under this one.
+  // addresses keeps its contracts; a changed input means a new version label, not a redeploy under this one. A record
+  // that predates the metadata implementation is refused: its factory binds two intents.
   const recorded = await readRecordedTuple(state);
   if (recorded) {
+    assertRecordSupportsMetadata(version, recorded);
     await assertRecordedCode(client, version, recorded);
     await assertTupleBindings(client, recorded);
   }
@@ -263,9 +266,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   await state.setFirstProverProofSubmitter(a.firstProverProofSubmitter);
   await state.setDepositSIPAImplementation(a.depositSIPAImplementation);
   await state.setRegistrationSIPAImplementation(a.registrationSIPAImplementation);
-  if (a.updateMetadataSIPAImplementation) {
-    await state.setUpdateMetadataSIPAImplementation(a.updateMetadataSIPAImplementation);
-  }
+  await state.setUpdateMetadataSIPAImplementation(a.updateMetadataSIPAImplementation);
   await state.setFpcFunder(a.fpcFunder);
   await state.setVerifiers({
     frozenNotes: a.frozenNotes,

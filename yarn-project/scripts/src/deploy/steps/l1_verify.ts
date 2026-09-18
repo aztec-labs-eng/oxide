@@ -415,6 +415,21 @@ export interface RecordedTuple {
 }
 
 /**
+ * A version recorded before the metadata implementation was bound on a SIPA factory that knows two intents. This
+ * code cannot read or write a third binding on that factory, so it refuses the record; the version's own commit can
+ * complete it, and a new version label can carry the metadata implementation.
+ */
+export function assertRecordSupportsMetadata(version: string, recorded: RecordedTuple): void {
+  if (!recorded.updateMetadataSIPAImplementation) {
+    throw new Error(
+      `'${version}' was recorded before the metadata implementation: portal ${recorded.portal} names no ` +
+        'updateMetadataSIPAImplementation, and this code cannot bind one on a two-intent SIPA factory. Rerun the ' +
+        "version from its recorded commit (the snapshot's gitSha), or deploy a new version label.",
+    );
+  }
+}
+
+/**
  * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
  * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
  */

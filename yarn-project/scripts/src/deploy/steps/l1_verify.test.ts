@@ -2,7 +2,13 @@ import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1
 
 import { describe, expect, it } from '@jest/globals';
 
-import { assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
+import {
+  type RecordedTuple,
+  assertImplementationsBlessed,
+  assertRecordSupportsMetadata,
+  linkedLibraries,
+  verifyTargets,
+} from './l1_verify.js';
 
 const LIB = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
 const LIBRARIES = [
@@ -213,5 +219,35 @@ describe('assertImplementationsBlessed', () => {
         expected,
       ),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('assertRecordSupportsMetadata', () => {
+  const recorded: RecordedTuple = {
+    portal: `0x${'22'.repeat(20)}`,
+    depositSubsidy: `0x${'33'.repeat(20)}`,
+    plainWithdrawalExecutor: `0x${'99'.repeat(20)}`,
+    operationExecutor: `0x${'aa'.repeat(20)}`,
+    firstProverProofSubmitter: `0x${'bb'.repeat(20)}`,
+    fpcFunder: `0x${'cc'.repeat(20)}`,
+    depositSIPAImplementation: `0x${'44'.repeat(20)}`,
+    registrationSIPAImplementation: `0x${'55'.repeat(20)}`,
+    verifiers: {
+      frozenNotes: `0x${'dd'.repeat(20)}`,
+      frozenDeposit: `0x${'ee'.repeat(20)}`,
+      unprocessedDeposit: `0x${'ff'.repeat(20)}`,
+    },
+  };
+
+  it('refuses a version recorded before the metadata implementation and names the remedy', () => {
+    expect(() => assertRecordSupportsMetadata('v9', recorded)).toThrow(
+      /'v9' was recorded before the metadata implementation[\s\S]*recorded commit[\s\S]*new version label/,
+    );
+  });
+
+  it('accepts a record that carries the metadata implementation', () => {
+    expect(() =>
+      assertRecordSupportsMetadata('v10', { ...recorded, updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}` }),
+    ).not.toThrow();
   });
 });

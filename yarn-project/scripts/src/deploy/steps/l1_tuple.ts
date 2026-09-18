@@ -306,10 +306,6 @@ export function predictTuple(i: TupleInputs, existing: Partial<TupleAddresses> =
   const initcodes: Partial<Record<TupleNode, Hex>> = {};
   const given: TupleNode[] = [];
   for (const node of TUPLE_NODES) {
-    // A recorded portal without a metadata implementation keeps its two-intent factory bindings.
-    if (node === 'updateMetadataSIPAImplementation' && existing.portal && !existing[node]) {
-      continue;
-    }
     const verifier = VERIFIER_OF[node];
     if (verifier && existing[verifier]) {
       continue;
@@ -366,7 +362,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
           'withdrawalSubsidy',
           'proverSubsidy',
         ] as const
-      ).map(async n => [n, a[n] !== undefined && (await hasCode(client, a[n]))] as const),
+      ).map(async n => [n, await hasCode(client, a[n])] as const),
     ),
   ) as Record<string, boolean>;
   const factoryExists = await hasCode(client, i.sipaFactory);
@@ -378,9 +374,6 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     ['registrationSIPAImplementation', SipaIntent.Registration],
     ['updateMetadataSIPAImplementation', SipaIntent.UpdateMetadata],
   ] as const) {
-    if (!a[impl]) {
-      continue;
-    }
     const blessed =
       codes.portal && factoryExists
         ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [
@@ -514,9 +507,6 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     'registrationSIPAImplementation',
     'updateMetadataSIPAImplementation',
   ] as const) {
-    if (!a[impl]) {
-      continue;
-    }
     add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['portal', impl]);
   }
   add(

@@ -460,8 +460,7 @@ async function assertL1Postconditions(
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    // A version recorded before the metadata intent has no metadata implementation; a rerun does not add one.
-    ...(updateMetadataSIPAImplementation ? { updateMetadataSIPAImplementation } : {}),
+    updateMetadataSIPAImplementation,
   };
   for (const [name, address] of Object.entries(recorded)) {
     if (!address) {
@@ -566,7 +565,7 @@ async function assertL1Postconditions(
     portal: portal as Address,
     depositSIPAImplementation: depositSIPAImplementation as Address,
     registrationSIPAImplementation: registrationSIPAImplementation as Address,
-    updateMetadataSIPAImplementation: (updateMetadataSIPAImplementation || undefined) as Address | undefined,
+    updateMetadataSIPAImplementation: updateMetadataSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
   });
   return recorded;
