@@ -105,10 +105,12 @@ const REFUND_TIP = 1000n * 10n ** 18n;
 const FPC_CUT = 10n ** 17n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const CASES = [
-  { schema: 'current', funding: 'external', accountIndex: 1 },
-  { schema: 'current', funding: 'refund', accountIndex: 2 },
-  { schema: 'v2', funding: 'external', accountIndex: 3 },
-  { schema: 'v2', funding: 'refund', accountIndex: 4 },
+  { schema: 'current', funding: 'external', sourceDeposit: false, accountIndex: 1 },
+  { schema: 'current', funding: 'external', sourceDeposit: true, accountIndex: 2 },
+  { schema: 'current', funding: 'refund', sourceDeposit: true, accountIndex: 3 },
+  { schema: 'v2', funding: 'external', sourceDeposit: false, accountIndex: 4 },
+  { schema: 'v2', funding: 'external', sourceDeposit: true, accountIndex: 5 },
+  { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6 },
 ] as const;
 
 function encodeV2(record: UserRecordArg, tag: Hex): Hex {
@@ -129,9 +131,9 @@ describe('e2e_update_metadata_sipa', () => {
   beforeAll(async () => {
     // Deployment helpers read this setting separately from the node configuration.
     process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
-    sourceSetup = await RollupSetup.create({ numberOfAccounts: 5, setupOptions: { aztecProofSubmissionEpochs: 16 } });
+    sourceSetup = await RollupSetup.create({ numberOfAccounts: 7, setupOptions: { aztecProofSubmissionEpochs: 16 } });
     setup = await RollupSetup.create({
-      numberOfAccounts: 5,
+      numberOfAccounts: 7,
       setupOptions: {
         l1RpcUrls: [getL1RpcUrl(sourceSetup)],
         sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
@@ -164,9 +166,10 @@ describe('e2e_update_metadata_sipa', () => {
     }
   });
 
-  it.each(CASES)('migrates to $schema metadata with $funding funding', async ({ schema, funding, accountIndex }) => {
+  it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
+    const { schema, funding, sourceDeposit, accountIndex } = scenario;
     const logger = getLogger();
-    logger.info(`Starting ${schema} metadata migration with ${funding} funding`);
+    logger.info(`Starting ${schema} metadata migration with ${funding} funding (source deposit: ${sourceDeposit})`);
     const { accounts, wallet, deployL1ContractsValues } = setup.context;
     const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
@@ -186,7 +189,11 @@ describe('e2e_update_metadata_sipa', () => {
     const relayerKey = getL1PrivateKey(9);
     const relayerAddress = privateKeyToAccount(relayerKey).address;
     const factory = new PortalFactory(setup);
-    const source = await new PortalFactory(sourceSetup).deployPortal({ mintAmount: AMOUNT });
+    const sourceDepositAmount = sourceDeposit ? AMOUNT : 0n;
+    const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
+    const source = await new PortalFactory(sourceSetup).deployPortal({
+      mintAmount: sourceDepositAmount + externalFundingAmount,
+    });
     const destinationPool = new PoolContract(
       l1Client,
       await deployPool(
@@ -208,7 +215,7 @@ describe('e2e_update_metadata_sipa', () => {
       waitForReceipt: true,
     });
     const sourceRegistry = await deployAccountMetadataRegistry(l1Client, publicClient, nameRegistry);
-    const nameHash = keccak256(toBytes(`migration-${schema}-${funding}.oxide.eth`));
+    const nameHash = keccak256(toBytes(`migration-${schema}-${funding}-${accountIndex}.oxide.eth`));
     const deadline = (await publicClient.getBlock()).timestamp + 3600n;
     const nonce = BigInt(accountIndex);
 
@@ -354,7 +361,7 @@ describe('e2e_update_metadata_sipa', () => {
     const relayerBalanceBefore = await source.token.read.balanceOf([relayerAddress]);
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
 
-    if (funding === 'refund') {
+    if (sourceDeposit) {
       const depositSecret = Fr.random();
       const sender = sourceSetup.context.accounts[0];
       const deposit = await source.deposit(sender, AMOUNT, depositSecret);
@@ -362,8 +369,12 @@ describe('e2e_update_metadata_sipa', () => {
       await source.storeDeposit(sender, AMOUNT, depositSecret, deposit.event!.leafIndex);
       const materialized = await source.transfer(sender, sourceRecipient, AMOUNT);
       await sourceSetup.waitForReceiptProven(materialized);
-      expect(await source.getPrivateBalance(sourceRecipient)).toBe(AMOUNT);
-      await source.freeze();
+    }
+    expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
+    expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
+    await source.freeze();
+
+    if (funding === 'refund') {
       const notesToRefund = await getRefundableFrozenNotes(
         source.portal,
         source.contract,
@@ -405,8 +416,7 @@ describe('e2e_update_metadata_sipa', () => {
       refundOperationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
     } else {
-      await source.freeze();
-      await waitForL1(l1Client, await source.token.write.transfer([sipa, AMOUNT]));
+      await waitForL1(l1Client, await source.token.write.transfer([sipa, externalFundingAmount]));
     }
 
     const sourceBlockAtFreeze = await sourceSetup.context.aztecNode.getBlockNumber();
@@ -517,17 +527,24 @@ describe('e2e_update_metadata_sipa', () => {
         ).toBe(tag);
       }
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
-      expect(await source.token.read.balanceOf([domainOwner.address])).toBe(balanceBefore - AMOUNT);
+      expect(await source.token.read.balanceOf([domainOwner.address])).toBe(
+        balanceBefore - sourceDepositAmount - externalFundingAmount,
+      );
       expect(await source.token.read.balanceOf([relayerAddress])).toBe(
         relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + (funding === 'refund' ? REFUND_TIP : 0n),
       );
       expect(await destination.getPortalBalance()).toBe(amount);
       expect(await source.token.read.balanceOf([destination.fpcFunderAddress.toString()])).toBe(FPC_CUT);
-      if (funding === 'refund') {
-        const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
-        expect(transfers).toHaveLength(1);
-        expect(transfers[0].args.from?.toLowerCase()).toBe(source.portal.address.toString().toLowerCase());
-        expect(transfers[0].args.value).toBe(AMOUNT - REFUND_TIP);
+      const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
+      expect(transfers).toHaveLength(1);
+      expect(transfers[0].args.from?.toLowerCase()).toBe(
+        (funding === 'refund' ? source.portal.address.toString() : domainOwner.address).toLowerCase(),
+      );
+      expect(transfers[0].args.value).toBe(AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n));
+      if (funding === 'external') {
+        expect(calls).toHaveLength(1);
+        expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
+        expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
       }
       const notifications = await getContract({
         address: namePortal,

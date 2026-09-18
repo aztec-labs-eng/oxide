@@ -17,7 +17,7 @@ Ownable contract that stores:
 - The consumed NameClaim nonces.
 - The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
 
-A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address. 
+A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address.
 
 The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
 
@@ -38,7 +38,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
@@ -53,10 +53,9 @@ Write methods for resolver operators:
 
 - `setResolverOperator(entry)`, which writes the caller's whole operator entry, keyed by `msg.sender`.
 
-
 ## Resolver
 
-The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at. 
+The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at.
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
@@ -99,6 +98,13 @@ For a migration from a frozen rollup, the source refund uses the old deployment 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
 Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+
+The two main user flows are:
+
+- Source deposit exists: recover the funds through the frozen refund and use them to fund the migration.
+- No source deposit: fund the migration with an external L1 transfer.
+
+External funding with an existing source deposit is also possible. A user can update their metadata now and recover their old funds separately later. This is an edge case, not a third primary flow. Metadata migration does not require a source refund and does not require the source balance to be zero.
 
 Later deposits do not require another metadata update.
 
