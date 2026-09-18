@@ -47,7 +47,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     portal: config.portal,
   });
   const currentPublicConfig = manifest.current.publicConfig;
-  assertSubsidyManagersPublished(config, manifest.current);
+  assertProverSubsidyPublished(config, manifest.current);
   // `{portal}` expands to the pinned deployment's portal, so two deployments never share a database.
   const currentStatePath = config.state.sqlitePath.replaceAll(
     '{portal}',
@@ -171,7 +171,15 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         l1TxUtils,
         l1SubmissionBatcher,
         sanctionsList: sdn,
-        withdrawalCompletion: new WithdrawalCompletion(node, portal, currentPublicConfig.l2Token, withdrawalSigner),
+        withdrawalCompletion: new WithdrawalCompletion(
+          node,
+          portal,
+          currentPublicConfig.l2Token,
+          withdrawalSigner,
+          currentPublicConfig.plainWithdrawalExecutor,
+          currentPublicConfig.operationExecutor,
+          currentPublicConfig.withdrawalSubsidy,
+        ),
         predicate: config.predicate,
         logScanWindow: config.logScanWindow,
         priceOracle,
@@ -269,14 +277,14 @@ export async function assertSimulateV1Supported(
 }
 
 // This is a bit messed up as it enforces this now only when epoch proof mode is enabled as in the withdrawals mode
-// the subsidy manager is now encoded directly in the user supplied calldata. This will get purged soon.
-export function assertSubsidyManagersPublished(config: RunConfig, current: ResolvedManifestDeployment): void {
+// the withdrawal subsidy is now encoded directly in the user supplied calldata. This will get purged soon.
+export function assertProverSubsidyPublished(config: RunConfig, current: ResolvedManifestDeployment): void {
   if (config.disableSubmission || !config.modes.includes('epoch-proofs')) {
     return;
   }
-  if (current.publicConfig.withdrawalSubsidyManager.isZero()) {
+  if (current.publicConfig.proverSubsidy.isZero()) {
     throw new Error(
-      `deployment ${current.publicConfig.portal} (${current.label}) publishes the zero address for withdrawalSubsidyManager.`,
+      `deployment ${current.publicConfig.portal} (${current.label}) publishes the zero address for proverSubsidy.`,
     );
   }
 }

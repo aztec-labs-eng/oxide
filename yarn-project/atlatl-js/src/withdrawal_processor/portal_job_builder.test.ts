@@ -64,8 +64,10 @@ describe('PortalJobBuilder', () => {
 
   const message = (withdrawalIndex: number): DecodedMessage => ({
     content: Fr.random(),
-    l1Recipient: EthAddress.random(),
-    processorTip: 100n,
+    executor: EthAddress.random(),
+    userPayloadHash: Fr.random(),
+    recipient: EthAddress.random(),
+    relayerTip: 100n,
     proverTip: 10n,
     withdrawalIndex,
   });
@@ -354,6 +356,17 @@ describe('PortalJobBuilder', () => {
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].status).toBe('failed');
+  });
+
+  it('tombstones a job whose payload must be parked', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
+    buildResult = { status: 'park', reason: 'payload mismatch' };
+
+    await builder.processDiscovered();
+
+    const [job] = await store.getJobs();
+    expect(job.status).toBe('failed');
+    expect((job as any).failureReason).toBe('payload mismatch');
   });
 
   it('rebuilds a retrying job from scratch rather than reusing prior Portal calldata', async () => {

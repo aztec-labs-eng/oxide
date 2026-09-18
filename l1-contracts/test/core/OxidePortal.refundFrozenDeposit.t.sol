@@ -4,6 +4,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
@@ -41,15 +42,15 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     assertEq(publicInputs.length, OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
     assertEq(publicInputs[3], portal.$freezeArchive());
     assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(p.processorTip));
-    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[5], bytes32(uint256(uint160(p.executor))));
+    assertEq(publicInputs[6], p.userPayloadHash);
     assertEq(publicInputs[7], DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -58,7 +59,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositRefund, DEFAULT_SILOED_NULLIFIER, p.executor, p.amount);
 
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
@@ -74,21 +75,20 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 7;
+    _syncPayloadHash(p);
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
-    address submitter = address(0xCA11E);
     uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
-    uint256 submitterBalanceBefore = underlying.balanceOf(submitter);
+    uint256 tipRecipientBalanceBefore = underlying.balanceOf(p.tipRecipient);
 
-    vm.prank(submitter);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     assertEq(underlying.balanceOf(p.recipient), recipientBalanceBefore + p.amount - p.processorTip);
-    assertEq(underlying.balanceOf(submitter), submitterBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(p.tipRecipient), tipRecipientBalanceBefore + p.processorTip);
   }
 
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenDepositIsCalled()
@@ -117,7 +117,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
@@ -153,7 +153,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
@@ -194,7 +194,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(unregisteredPk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
@@ -211,7 +211,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
     bytes32[] memory pretendNullifiers = new bytes32[](1);
@@ -231,7 +231,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 

@@ -88,7 +88,7 @@ describe('Refund prover claim', () => {
       expect(Number(proverClaim.checkpointNumber)).toBe(Number(burnCheckpoint));
 
       const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
-      await proverPortal.claimProverTips(portal.withdrawalSubsidyManagerAddress, [proverClaim], {
+      await proverPortal.claimProverTips(portal.proverSubsidyAddress, [proverClaim], {
         waitForReceipt: true,
       });
 

@@ -22,8 +22,10 @@ describe('InMemoryWithdrawalJobStore', () => {
 
   const message = (withdrawalIndex: number): DiscoveredMessage => ({
     content: Fr.random(),
-    l1Recipient: EthAddress.random(),
-    processorTip: 100n,
+    executor: EthAddress.random(),
+    userPayloadHash: Fr.random(),
+    recipient: EthAddress.random(),
+    relayerTip: 100n,
     proverTip: 10n,
     withdrawalIndex,
     messageHash: Fr.random(),

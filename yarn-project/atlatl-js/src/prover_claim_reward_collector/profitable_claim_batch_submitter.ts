@@ -230,7 +230,7 @@ export class ProfitableClaimBatchSubmitter {
         return { totalGas: 0n, subsidy: 0n };
       }
       const args = [
-        portal.context.subsidyManager.toString(),
+        portal.context.proverSubsidy.toString(),
         subset.map(claim => toProverTipClaim(claim.assembled!)),
       ] as const;
       const totalGas = await portalContract.estimateGas.claimProverTips(args, { account });

@@ -72,9 +72,9 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
-        withdrawal.l1Recipient,
+        withdrawal.executor,
+        withdrawal.userPayloadHash,
         withdrawal.amount,
-        withdrawal.processorTip,
         withdrawal.proverTip,
         withdrawal.randomness,
       ),

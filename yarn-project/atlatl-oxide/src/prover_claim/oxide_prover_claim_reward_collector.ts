@@ -22,7 +22,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   /** Address whose recorded first-prover captures are claimed, and the rewards recipient. */
   proverId: EthAddress;
   portalAddress: EthAddress;
-  subsidyManagerAddress: EthAddress;
+  proverSubsidyAddress: EthAddress;
   /**
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
    * queue and nonces cannot race. Its sender must be `proverId`.
@@ -55,7 +55,7 @@ export class OxideProverClaimRewardCollector {
     const portals = [
       await createClaimPortalConfig({
         portal,
-        subsidyManager: config.subsidyManagerAddress,
+        proverSubsidy: config.proverSubsidyAddress,
         adaptorDeps: { node, portal, rollup, signer: config.signer },
       }),
     ];

@@ -8,6 +8,8 @@ import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationS
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -100,6 +102,8 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(address(DepositSubsidyManager(d.depositSubsidyManager).SIPA_FACTORY()), address(sipaFactory));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
+    assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
+    assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

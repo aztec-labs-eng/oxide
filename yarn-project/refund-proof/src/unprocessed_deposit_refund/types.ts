@@ -17,8 +17,8 @@ export interface UnprocessedDepositRefundProofInput {
   l1Portal: EthAddress;
   frozenArchiveRoot: Fr;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   messageHash: Fr;
   messageLeafIndex: Fr;
   l2Token: AztecAddress;

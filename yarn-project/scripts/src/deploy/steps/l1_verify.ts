@@ -18,7 +18,8 @@ import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 export interface VerifyManifest {
   portal?: string;
   depositSubsidyManager?: string;
-  withdrawalSubsidyManager?: string;
+  withdrawalSubsidy?: string;
+  proverSubsidy?: string;
   operationExecutor?: string;
   firstProverProofSubmitter?: string;
   fpcFunder?: string;
@@ -62,7 +63,8 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
   const plain: Array<[VerifyField, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
-    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
+    ['withdrawalSubsidy', 'src/periphery/WithdrawalSubsidy.sol:WithdrawalSubsidy'],
+    ['proverSubsidy', 'src/periphery/ProverSubsidy.sol:ProverSubsidy'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
     [

@@ -216,6 +216,9 @@ export class PortalJobBuilder {
     if (buildResult.status === 'error') {
       return this.fail(job, `error building Portal calldata: ${buildResult.reason}`);
     }
+    if (buildResult.status === 'park') {
+      return { ...job, status: 'failed', failureReason: buildResult.reason };
+    }
     if (buildResult.status === 'retry') {
       return this.retryOrFail(job, buildResult.reason ?? 'retry requested');
     }
