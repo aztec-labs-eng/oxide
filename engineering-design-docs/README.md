@@ -15,6 +15,7 @@ This index lists the canonical design documents. Read only the document that you
 | [deployment_artifacts.md](./deployment_artifacts.md) | Enclave artifacts: what the build inputs hash covers and when a stored artifact is reused | 8KB |
 | [deployment_l2.md](./deployment_l2.md) | L2 deployment identities: the salts the token and the broadcaster commit to, and how a lost deploy recovers | 4KB |
 | [runtime_generations.md](./runtime_generations.md) | Runtime generations: which root owns each staging resource | 4KB |
+| [resolver_gateway.md](./resolver_gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend | 4KB |
 | [withdrawal_broadcasts.md](./withdrawal_broadcasts.md) | Withdrawal and swap broadcasts: the paired broadcast and how the relayer stores one transaction's operations | 4KB |
 | [legacy_wallet_protocols.md](./legacy_wallet_protocols.md) | Legacy wallet protocols: the recovery and registration interfaces a wallet release retains | 4KB |
 | [staging_wallet_rollout.md](./staging_wallet_rollout.md) | Staging wallet rollout with existing users: the decision, the checks and the gates | 36KB, read sections |

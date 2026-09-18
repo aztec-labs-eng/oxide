@@ -1,4 +1,4 @@
-import { Barretenberg } from '@aztec/bb.js';
+import { BackendType, Barretenberg } from '@aztec/bb.js';
 import type { InputMap } from '@aztec/noir-noir_js';
 
 import { gunzipSync } from 'node:zlib';
@@ -31,7 +31,12 @@ export async function generateResolutionProof(
   const witness = await generateWitness(inputMap, options.noirExecuteBinaryPath);
 
   // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
-  const api = await Barretenberg.initSingleton({ logger: options.logger, threads: options.threads });
+  // Require the native backend so initialization errors cannot silently select WASM.
+  const api = await Barretenberg.initSingleton({
+    logger: options.logger,
+    threads: options.threads,
+    backend: BackendType.NativeUnixSocket,
+  });
   const { proof, publicInputs } = await api.circuitProve({
     circuit: { name: 'resolver_circuit', bytecode: CIRCUIT_BYTECODE, verificationKey: ResolverCircuitVk },
     witness,
