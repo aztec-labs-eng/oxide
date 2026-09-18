@@ -12,7 +12,6 @@ import {
   METADATA_UPDATE_SWEEP_FEE,
   NamePortalAbi,
   OxidePortalAbi,
-  PoolContract,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
   type UserRecordArg,
@@ -25,14 +24,12 @@ import {
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
-  deployPool,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   deploySIPAResolver,
   encodeDepositIntentData,
   encodeMetadataUpdateIntentData,
   encodeMetadataUpdateProofs,
-  encodeProcessWithdrawalsOperation,
   encodeUserRecordMetadata,
   getUserRecord,
   hasUserRecord,
@@ -56,7 +53,7 @@ import {
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { buildProcessRefundFrozenNotesRequest } from '@oxide/oxide-client/atlatl/index.js';
+import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import {
@@ -65,6 +62,7 @@ import {
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
@@ -194,18 +192,8 @@ describe('e2e_update_metadata_sipa', () => {
     const source = await new PortalFactory(sourceSetup).deployPortal({
       mintAmount: sourceDepositAmount + externalFundingAmount,
     });
-    const destinationPool = new PoolContract(
-      l1Client,
-      await deployPool(
-        l1Client,
-        EthAddress.fromString(setup.rollup.address),
-        EthAddress.fromString(domainOwner.address),
-        sourceSetup.nameRegistry,
-      ),
-    );
     const destination = await factory.deployPortal({
       token: source.token,
-      pool: destinationPool,
       fpcFundingCut: FPC_CUT,
     });
     const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
@@ -273,13 +261,14 @@ describe('e2e_update_metadata_sipa', () => {
     await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
     const implementations = await deploySIPAImplementations(l1Client, publicClient, {
       sipaFactory,
-      depositPool: destination.pool.address.toString() as Address,
+      portal: destination.portal.address.toString() as Address,
+      nameRegistry,
     });
     await setResolverOperator(l1Client, publicClient, destinationRegistry, {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       l2Address: accounts[0].toString() as Hex,
       url: RESOLVER_URL,
-      oxidePortal: destination.pool.address.toString() as Address,
+      oxidePortal: destination.portal.address.toString() as Address,
     });
     const record: UserRecordArg = {
       ...sourceRecord,
@@ -384,7 +373,7 @@ describe('e2e_update_metadata_sipa', () => {
       );
       expect(notesToRefund).toHaveLength(1);
       expect(notesToRefund[0].amount.toBigInt()).toBe(AMOUNT);
-      const request = await buildProcessRefundFrozenNotesRequest(
+      const calldata = await buildRefundFrozenNotesPortalCalldata(
         {
           portal: source.portal,
           chain: sourceSetup.context.aztecNode,
@@ -392,24 +381,22 @@ describe('e2e_update_metadata_sipa', () => {
           l2Token: source.contract.address,
         },
         {
-          l1Recipient: EthAddress.fromString(sipa),
-          processorTip: REFUND_TIP,
+          executorCall: buildPlainExecutorCall({
+            executor: source.plainWithdrawalExecutorAddress,
+            recipient: EthAddress.fromString(sipa),
+            relayerTip: REFUND_TIP,
+            tipRecipient: executor,
+            withdrawalSubsidy: source.withdrawalSubsidyAddress,
+          }),
           notesToRefund,
           owner: sourceSetup.passkeyAccount(sourceRecipient),
           resolveSpendMetadata: source.resolveSpendMetadata,
         },
       );
-      const operation = encodeProcessWithdrawalsOperation({
-        pool: source.pool.address.toString() as Address,
-        portal: source.portal.address.toString() as Address,
-        payoutToken: source.token.address,
-        subsidyManager: source.withdrawalSubsidyManagerAddress.toString() as Address,
-        withdrawals: [request],
-      });
       const refundOperation: BroadcastL1Operation = {
-        target: EthAddress.fromString(operation.target),
-        payoutToken: EthAddress.fromString(operation.payoutToken),
-        calldata: Buffer.from(operation.calldata.slice(2), 'hex'),
+        target: source.portal.address,
+        payoutToken: EthAddress.fromString(source.token.address),
+        calldata: Buffer.from(calldata.slice(2), 'hex'),
         condition: L1OperationCondition.immediate(),
       };
       calls.unshift(broadcastL1Operation(broadcaster, refundOperation));
@@ -432,7 +419,6 @@ describe('e2e_update_metadata_sipa', () => {
           chainId,
           label: 'local',
           portal: destination.portal.address.toString(),
-          pool: destination.pool.address.toString(),
           l2Token: destination.contract.address.toString(),
           rollupVersion,
           nameRegistry,
@@ -441,7 +427,9 @@ describe('e2e_update_metadata_sipa', () => {
           broadcaster: broadcaster.address.toString(),
           enclaveUrl: '',
           depositSubsidy: manager.toString(),
-          withdrawalSubsidyManager: destination.withdrawalSubsidyManagerAddress.toString(),
+          withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: destination.proverSubsidyAddress.toString(),
+          plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
           operationExecutor: executor.toString(),
           fpcFunder: destination.fpcFunderAddress.toString(),
         },

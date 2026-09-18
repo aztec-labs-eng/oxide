@@ -6,7 +6,8 @@ import {MetadataV2Registry, MetadataV2Controller} from "@test/periphery/Metadata
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -26,7 +27,9 @@ contract MetadataV2Test is RegistrationTestBase {
     registrationController = new MetadataV2Controller(
       nameRegistry, sipaFactory, accountFactory, namePortal, IERC20(address(underlying)), 0, 0, FEE_BENEFICIARY
     );
-    implementation = new UpdateMetadataSIPA(IDepositPool(address(pool)), METADATA_UPDATE_SWEEP_FEE);
+    implementation = new UpdateMetadataSIPA(
+      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
+    );
     vm.startPrank(OWNER);
     nameRegistry.updateAccountMetadataRegistry(address(destination));
     nameRegistry.updateRegistrationController(address(registrationController));
