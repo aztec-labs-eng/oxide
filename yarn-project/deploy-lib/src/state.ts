@@ -56,7 +56,6 @@ export interface AztecDeployment {
 
 /** Shared tee-fleet substrate handles, written once by the account bootstrap. */
 export interface FleetShared {
-  eifBucket: string;
   ecsCluster: string;
   namespaceId: string;
   namespaceName: string;
@@ -95,7 +94,39 @@ export interface FleetShared {
   otelCollectorEndpoint: string;
 }
 
-/** Per-version fleet handles, written by 01-enclave-fleet and deleted by teardown. */
+/** The fields of {@link EnclaveImageOutputs}. */
+export const ENCLAVE_IMAGE_KEYS = [
+  'pcr0',
+  'eifSha256',
+  'eifBucket',
+  'eifS3Key',
+  'bundleS3Key',
+  'tag',
+  'proxyImage',
+  'routerImage',
+  'registrarImage',
+] as const;
+
+/** Per-version enclave artifact handles, written by 00-enclave-image, consumed by 03-enclave-fleet,
+ *  and deleted by teardown. The artifacts themselves are immutable in ECR/S3; this records where the
+ *  staged build landed and the PCR0 it measured. */
+export type EnclaveImageOutputs = Record<(typeof ENCLAVE_IMAGE_KEYS)[number], string>;
+
+/** Parse and validate a serialized {@link EnclaveImageOutputs}, throwing on the first missing field. */
+export function parseEnclaveImageOutputs(json: string): EnclaveImageOutputs {
+  const parsed = JSON.parse(json) as Partial<EnclaveImageOutputs> | null;
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`enclave-image data is not an object (got: ${json.slice(0, 200)})`);
+  }
+  for (const key of ENCLAVE_IMAGE_KEYS) {
+    if (!parsed[key]) {
+      throw new Error(`enclave-image data missing '${key}'`);
+    }
+  }
+  return parsed as EnclaveImageOutputs;
+}
+
+/** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
 export interface FleetOutputs {
   asgName: string;
   launchTemplateId: string;
@@ -115,11 +146,12 @@ export interface FleetOutputs {
 }
 
 /**
- * Version output keys grouped by what a teardown clears. Fleet-derived outputs + the L2 accounts are
+ * Version output keys grouped by what a teardown clears. Fleet-derived outputs (including the staged
+ * enclave-image record, so the next deploy restages it) + the L2 accounts are
  * cleared on a standard teardown (so the next deploy re-creates the fleet and provisions fresh
  * accounts); the L1/L2 outputs are host-independent and only cleared by a `--complete` teardown.
  */
-export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0', 'fleet'] as const;
+export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0', 'fleet', 'enclave-image'] as const;
 export const L2_ACCOUNT_KEYS = [
   'l2-operator-account',
   'l2-operator-account-secret',
@@ -149,7 +181,7 @@ export const L1_L2_OUTPUT_KEYS = [
  * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
  * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
  * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
- * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 02-l1
+ * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 01-l1
  * from the deployment env's ClaimFPC inputs (see {@link CLAIM_FPC_KEYS}), not seeded by hand; `fpcBeneficiarySalt`
  * is the salt that derivation landed on. `swapEscrowFactory` is the standalone L1 SwapEscrowFactory
  * (`script/DeploySwapOnWithdraw.s.sol`), seeded after its forge deploy so the manifest can carry it. Keyed by
@@ -167,7 +199,7 @@ export const SEED_INPUT_KEYS = {
 } as const;
 
 /** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
- *  class id, the poseidon hash of the claim password, and the salt. 02-l1 refuses a salt whose address was
+ *  class id, the poseidon hash of the claim password, and the salt. 01-l1 refuses a salt whose address was
  *  already baked against retired eligibility constants; re-seed a new one to move on. */
 export const CLAIM_FPC_KEYS = {
   classId: 'claim-fpc/class-id',
@@ -181,7 +213,7 @@ export interface ClaimFpcInputs {
   salt: string;
 }
 
-/** One `(beneficiary, portal)` pair a 02-l1 broadcast baked in. Env-scoped, not version-scoped:
+/** One `(beneficiary, portal)` pair a 01-l1 broadcast baked in. Env-scoped, not version-scoped:
  *  teardown clears version params, and this log has to outlive the bringup it records. */
 export interface FpcBeneficiaryBurn {
   beneficiary: string;
@@ -479,11 +511,13 @@ export class VersionState {
   fleetCloudMapNamespaceName(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name'));
   }
+  eifBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('fleet/eif-bucket'));
+  }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
   async fleetShared(): Promise<FleetShared> {
     const [
-      eifBucket,
       ecsCluster,
       namespaceId,
       namespaceName,
@@ -507,7 +541,6 @@ export class VersionState {
       domainName,
       otelCollectorEndpoint,
     ] = await Promise.all([
-      this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
       this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-id')),
       this.fleetCloudMapNamespaceName(),
@@ -532,7 +565,6 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('otel/collector-endpoint')),
     ]);
     return {
-      eifBucket,
       ecsCluster,
       namespaceId,
       namespaceName,
@@ -583,11 +615,11 @@ export class VersionState {
     }
     return value || undefined;
   }
-  /** The version's FPC beneficiary; pointed error until 02-l1 has derived it. */
+  /** The version's FPC beneficiary; pointed error until 01-l1 has derived it. */
   async fpcBeneficiary(): Promise<string> {
     const value = await this.getFpcBeneficiary();
     if (!value) {
-      throw new Error(`no FPC beneficiary for '${this.version}' — 02-l1 derives it; run the L1 step first.`);
+      throw new Error(`no FPC beneficiary for '${this.version}' — 01-l1 derives it; run the L1 step first.`);
     }
     return value;
   }
@@ -628,7 +660,7 @@ export class VersionState {
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), inputs.salt);
   }
 
-  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 02-l1. */
+  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 01-l1. */
   async getFpcBeneficiaryBurns(): Promise<FpcBeneficiaryBurn[]> {
     const raw = (await this.getOptional(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)))?.trim();
     if (!raw) {
@@ -641,7 +673,7 @@ export class VersionState {
     return parsed as FpcBeneficiaryBurn[];
   }
 
-  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 02-l1 --verify never duplicates. */
+  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 01-l1 --verify never duplicates. */
   async recordFpcBeneficiaryBurn(burn: FpcBeneficiaryBurn): Promise<void> {
     const burns = await this.getFpcBeneficiaryBurns();
     const already = burns.some(
@@ -941,6 +973,25 @@ export class VersionState {
   }
   setFleet(fleet: FleetOutputs): Promise<void> {
     return this.put(this.versionParam('fleet'), JSON.stringify(fleet));
+  }
+
+  async getEnclaveImage(): Promise<EnclaveImageOutputs | undefined> {
+    const value = await this.getOptional(this.versionParam('enclave-image'));
+    if (!value) {
+      return undefined;
+    }
+    try {
+      return parseEnclaveImageOutputs(value);
+    } catch {
+      return undefined;
+    }
+  }
+  /** Raw record presence, unlike the validating {@link getEnclaveImage}: an invalid record still counts. */
+  async hasEnclaveImage(): Promise<boolean> {
+    return Boolean(await this.getOptional(this.versionParam('enclave-image')));
+  }
+  setEnclaveImage(image: EnclaveImageOutputs): Promise<void> {
+    return this.put(this.versionParam('enclave-image'), JSON.stringify(image));
   }
 
   // ── L2 accounts (address + secret pair per role) ─────────────────────────────

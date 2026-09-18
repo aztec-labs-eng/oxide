@@ -18,6 +18,7 @@ import { importDeploymentEnv } from './import_deployment_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
+import { run as enclaveImageStep } from './steps/enclave_image.js';
 import { run as fundSubsidies } from './steps/fund_subsidies.js';
 import { run as l1Step } from './steps/l1.js';
 import { run as relayerStep } from './steps/relayer.js';
@@ -38,7 +39,7 @@ import { run as updateDeploymentEnvManifest } from './update_deployment_env_mani
  *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
  *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…] [--swap-escrow-factory 0x…]
- *     (no relayer key on deployment envs that run none; 02-l1 derives the FPC beneficiary from the ClaimFPC inputs;
+ *     (no relayer key on deployment envs that run none; 01-l1 derives the FPC beneficiary from the ClaimFPC inputs;
  *     the SwapEscrowFactory comes from script/DeploySwapOnWithdraw.s.sol and 05-manifest publishes it)
  *   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>]
  *     [--plan] [--force]
@@ -69,19 +70,22 @@ async function runStep(step: Step, a: DeployArgs, deploymentEnv: DeploymentEnv):
     case 'build':
       runShellStep('build.sh', []);
       break;
-    case '01-enclave-fleet':
-      await enclaveFleetStep(opts);
+    case '00-enclave-image':
+      await enclaveImageStep(opts);
       break;
-    case '02-l1':
+    case '01-l1':
       await l1Step(opts);
       break;
-    case '03-l2':
+    case '02-l2':
       // Every L2 tx is sent from the version's operator account; provision and fund it before the
       // token deploy it pays for.
       if (!a.plan) {
         await ensureL2Account(opts);
       }
       await deployL2Token(opts);
+      break;
+    case '03-enclave-fleet':
+      await enclaveFleetStep(opts);
       break;
     case '04-register':
       await ensureL2Account(opts);
@@ -109,21 +113,24 @@ async function runStep(step: Step, a: DeployArgs, deploymentEnv: DeploymentEnv):
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  const shellsOut = has('build') || has('01-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover');
+  const shellsOut = has('build') || has('00-enclave-image') || has('06-relayer') || has('07-resolver-cutover');
   if (shellsOut) {
     tools.add('bash'); // build.sh / fleet-stage.sh / relayer-stage.sh / deployment-env-services-stage.sh are spawned via bash
   }
-  if (shellsOut || has('02-l1') || has('05-manifest')) {
+  if (shellsOut || has('01-l1') || has('05-manifest')) {
     tools.add('git');
   }
-  if (has('02-l1')) {
+  if (has('01-l1')) {
     tools.add(FORGE); // forge broadcast + keystore's `cast`
     tools.add(CAST);
   }
-  if (has('01-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover')) {
+  if (has('00-enclave-image') || has('06-relayer') || has('07-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {
       tools.add(t);
     }
+  }
+  if (has('03-enclave-fleet')) {
+    tools.add('aws');
   }
   if (has('07-resolver-cutover')) {
     tools.add('curl'); // resolver-gateway-stage.sh smoke-checks the gateway's /health

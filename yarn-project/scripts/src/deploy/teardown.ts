@@ -21,7 +21,7 @@ const DEFAULT_REGION = 'us-east-1';
  * (ASG + launch template, ALB, router service, registrar Lambda + rule, Cloud Map service), then
  * terminates any straggler instances tagged `Name=oxide-tee-<deployment-env>-<version>-host` and the
  * `Name=oxide-relayer-<deployment-env>-<version>-host` relayer (whose SQLite state dies with it), and clears
- * the fleet-derived version SSM outputs (enclave-url, pcr0, fleet) so the next deploy re-creates the
+ * the fleet-derived version SSM outputs (enclave-url, pcr0, fleet, enclave-image) so the next deploy re-creates the
  * fleet instead of treating the dead one as live. Orphaned L1 TEE registrations are harmless — their
  * keys died with enclave memory. The version's relayer key + address are seed inputs and survive
  * teardown, so a redeploy reuses the same funded signer.

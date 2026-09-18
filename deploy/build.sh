@@ -53,4 +53,4 @@ echo "== 6/6  Build @oxide/scripts + its workspace deps =="
 (cd yarn-project && yarn workspaces foreach -Rt --from '@oxide/scripts' run build)
 
 echo
-echo "Build complete. Artifacts ready for: deploy/deploy (01-enclave-fleet … 09-smoke) and service image builds."
+echo "Build complete. Artifacts ready for: deploy/deploy (00-enclave-image … 09-smoke) and service image builds."

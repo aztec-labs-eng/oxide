@@ -64,7 +64,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.l1RpcUrl(),
   ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager || !fpcFunder) {
-    throw new Error(`no subsidy managers / FPC funder for '${version}' — run the 02-l1 step first.`);
+    throw new Error(`no subsidy managers / FPC funder for '${version}' — run the 01-l1 step first.`);
   }
 
   const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);

@@ -17,7 +17,7 @@ import { withVersionState } from './guards.js';
  *   /oxide/<deployment-env>/versions/<version>/relayer-address         derived from relayer-key; published in the
  *                                                           deployment env manifest so operators can fund it
  *   /oxide/<deployment-env>/shared/claim-fpc/{class-id,password-hash,salt}
- *                                                           deployment-env ClaimFPC inputs 02-l1 derives the
+ *                                                           deployment-env ClaimFPC inputs 01-l1 derives the
  *                                                           FPC beneficiary from; shared, so seed them once
  *                                                           (password-hash is a SecureString and is never printed)
  *   /oxide/<deployment-env>/versions/<version>/swap-escrow-factory
@@ -33,7 +33,7 @@ import { withVersionState } from './guards.js';
  * added to an already-seeded version by re-running with just --relayer-key; rotating an existing
  * (funded) key requires --force. The ClaimFPC inputs follow the same rules: add them later with just the
  * three --claim-fpc-* flags, replace existing ones with --force. They are deployment-env-scoped and survive
- * version teardown; when 02-l1 refuses the salt (its address was baked against a since-replaced registry),
+ * version teardown; when 01-l1 refuses the salt (its address was baked against a since-replaced registry),
  * seed a new one with --force.
  *
  * Idempotent on the required inputs: re-running once they exist is a no-op unless `--force`.
@@ -291,7 +291,7 @@ function reportClaimFpcStatus(params: readonly string[], existing: ClaimFpcInput
   if (existing) {
     printClaimFpc(params, existing);
   } else {
-    console.log('No ClaimFPC inputs seeded — 02-l1 requires them (re-run with the three --claim-fpc-* flags).');
+    console.log('No ClaimFPC inputs seeded — 01-l1 requires them (re-run with the three --claim-fpc-* flags).');
   }
 }
 

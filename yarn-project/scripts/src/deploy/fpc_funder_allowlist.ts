@@ -72,7 +72,7 @@ export async function allowlistFunder(a: {
       return 'printed';
     }
     if ((await a.publicClient.getBalance({ address: hot.address })) === 0n) {
-      a.log(`The hot domain owner ${hot.address} holds no gas. Fund it and re-run 02-l1, or: ${call}`);
+      a.log(`The hot domain owner ${hot.address} holds no gas. Fund it and re-run 01-l1, or: ${call}`);
       return 'printed';
     }
     a.log(`Allowlisting FPC funder ${a.fpcFunder} on ${controller} as domainOwner ${hot.address}...`);

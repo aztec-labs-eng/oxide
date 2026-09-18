@@ -516,10 +516,10 @@ describe('VersionState FPC beneficiary', () => {
     expect(await st.getFpcBeneficiarySalt()).toBe('0x07');
   });
 
-  it('points at 02-l1 when the value is missing', async () => {
+  it('points at 01-l1 when the value is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiary()).toBeUndefined();
-    await expect(st.fpcBeneficiary()).rejects.toThrow(/02-l1 derives it/);
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/01-l1 derives it/);
   });
 
   it('round-trips the ClaimFPC inputs on the shared scope, hash as a SecureString', async () => {
@@ -545,7 +545,7 @@ describe('VersionState FPC beneficiary burn log', () => {
   const value = `0x${'11'.repeat(32)}`;
   const rec = { beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' };
 
-  it('is empty before the first 02-l1', async () => {
+  it('is empty before the first 01-l1', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiaryBurns()).toEqual([]);
   });

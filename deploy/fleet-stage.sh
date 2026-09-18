@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Genuinely-shell half of the per-version enclave-fleet step (steps/enclave_fleet.ts wraps this).
+# Genuinely-shell half of the per-version enclave-image step (steps/enclave_image.ts wraps this).
 # Builds the artifacts every fleet host runs, entirely on the operator's box:
 #
 #   1. oxide-tee image (one PCR0 per release), pushed to ECR
@@ -12,7 +12,7 @@
 # Hosts never build anything: they download the exact EIF measured here, so the running PCR0 is the
 # allow-listed one by construction. Emits the result as one JSON line on stdout:
 #
-#   {"pcr0":"…","eifSha256":"…","eifS3Key":"…","bundleS3Key":"…","tag":"…",
+#   {"pcr0":"…","eifSha256":"…","eifBucket":"…","eifS3Key":"…","bundleS3Key":"…","tag":"…",
 #    "proxyImage":"…","routerImage":"…","registrarImage":"…"}
 #
 # All inputs arrive via env (the TS step resolves them from SSM); diagnostics go to stderr. Inputs:
@@ -164,11 +164,12 @@ fi
 jq -nc \
   --arg pcr0 "$PCR0" \
   --arg eifSha256 "$EIF_SHA" \
+  --arg eifBucket "$EIF_BUCKET" \
   --arg eifS3Key "$EIF_S3_KEY" \
   --arg bundleS3Key "$BUNDLE_S3_KEY" \
   --arg tag "$TAG" \
   --arg proxyImage "$PROXY_IMAGE" \
   --arg routerImage "$ROUTER_IMAGE" \
   --arg registrarImage "$REGISTRAR_IMAGE" \
-  '{pcr0:$pcr0, eifSha256:$eifSha256, eifS3Key:$eifS3Key, bundleS3Key:$bundleS3Key, tag:$tag,
+  '{pcr0:$pcr0, eifSha256:$eifSha256, eifBucket:$eifBucket, eifS3Key:$eifS3Key, bundleS3Key:$bundleS3Key, tag:$tag,
     proxyImage:$proxyImage, routerImage:$routerImage, registrarImage:$registrarImage}'

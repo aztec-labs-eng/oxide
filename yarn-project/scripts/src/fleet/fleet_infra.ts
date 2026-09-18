@@ -89,7 +89,7 @@ import {
 } from '@aws-sdk/client-wafv2';
 
 /**
- * Per-version fleet resources, created by 01-enclave-fleet and deleted by teardown. Everything is
+ * Per-version fleet resources, created by 03-enclave-fleet and deleted by teardown. Everything is
  * name-derived from (deployment env, version) so create and delete agree without threading state:
  *
  *   ASG + launch template      oxide-tee-<deployment-env>-<version>
@@ -970,7 +970,7 @@ export async function setFleetCapacity(c: FleetClients, asgName: string, min: nu
 
 // ── CloudWatch alarms ─────────────────────────────────────────────────────────
 
-/** Per-version alarm names, so create (01/04-register) and teardown agree. */
+/** Per-version alarm names, so create (03/04-register) and teardown agree. */
 export function fleetAlarmNames(env: string, version: string) {
   const prefix = `oxide-tee-${env}-${version}`;
   return {
@@ -1158,7 +1158,7 @@ export async function ensureTeeRoutableAlarm(
   );
 }
 
-/** Created by 04-register once it raises the floor, so an as-yet-unraised fleet (01 leaves it at 0)
+/** Created by 04-register once it raises the floor, so an as-yet-unraised fleet (03 leaves it at 0)
  *  doesn't page. 90m tolerance: longer than one full registration cycle including the launch hook
  *  timeout, so a drain/re-up or one slow registration doesn't fire — only sustained failure to hold
  *  the floor does. */

@@ -20,9 +20,10 @@ export function requireVersionLabel(version: string): string {
 /** The full per-version step sequence, in dependency order. */
 export const STEPS = [
   'build',
-  '01-enclave-fleet',
-  '02-l1',
-  '03-l2',
+  '00-enclave-image',
+  '01-l1',
+  '02-l2',
+  '03-enclave-fleet',
   '04-register',
   '05-manifest',
   '06-relayer',
@@ -36,8 +37,8 @@ export type Step = (typeof STEPS)[number];
  *  broadcast, stage or publish for real. */
 const PLAN_CAPABLE: readonly Step[] = [
   'build',
-  '02-l1',
-  '03-l2',
+  '01-l1',
+  '02-l2',
   '05-manifest',
   '06-relayer',
   '07-resolver-cutover',

@@ -63,7 +63,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   const pcr0Hash = getPcr0Hash(attestation);
   const expectedPcr0Hex = await state.getPcr0();
   if (!expectedPcr0Hex) {
-    throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run 01-enclave-fleet first.`);
+    throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run 03-enclave-fleet first.`);
   }
   const actualPcr0 = getPcr0(attestation);
   if (!Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex').equals(actualPcr0)) {

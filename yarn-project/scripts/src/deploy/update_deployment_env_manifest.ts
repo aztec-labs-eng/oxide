@@ -223,7 +223,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 function requireFunder(tuple: VersionDeployment, deploymentEnv: string, label: string): Address {
   if (!tuple.fpcFunder || tuple.fpcFunder === ZERO_ADDRESS) {
     throw new Error(
-      `no fpcFunder for '${label}': /oxide/${deploymentEnv}/versions/${label}/fpc-funder is unset; run 02-l1 before 05-manifest.`,
+      `no fpcFunder for '${label}': /oxide/${deploymentEnv}/versions/${label}/fpc-funder is unset; run 01-l1 before 05-manifest.`,
     );
   }
   return tuple.fpcFunder as Address;

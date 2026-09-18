@@ -7,10 +7,6 @@ import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import {
   enforceAlbHttpsOnly,
   ensureAlb,
@@ -31,31 +27,17 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * 01-enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
+ * 03-enclave-fleet: stand up the version's (empty) fleet from the artifacts 00-enclave-image staged.
  *
- * The TS owns the version state and the AWS resource graph; `deploy/fleet-stage.sh` is the
- * genuinely-shell half (docker builds, nitro-cli EIF assembly + local PCR0 measurement, ECR/S3
- * pushes). The fleet is created at capacity 0 — 04-register approves the locally-measured PCR0 and
- * only then raises the minimum, so no enclave ever boots before its image is allow-listed.
+ * The TS owns the version state and the AWS resource graph; the artifact build lives in
+ * 00-enclave-image. The fleet is created at capacity 0 — 04-register approves the locally-measured
+ * PCR0 and only then raises the minimum, so no enclave ever boots before its image is allow-listed.
  *
- * Idempotent on the `fleet` version param: re-running is a no-op unless --force (which rebuilds the
- * artifacts under a fresh tag and reconverges every resource).
+ * Idempotent on the `fleet` version param: re-running is a no-op unless --force (which updates
+ * every resource from the recorded artifacts; rebuild those with 00-enclave-image --force).
  */
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
-const STAGE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'fleet-stage.sh');
 const ROUTER_PORT = 8080;
-
-interface StageResult {
-  pcr0: string;
-  eifSha256: string;
-  eifS3Key: string;
-  bundleS3Key: string;
-  tag: string;
-  proxyImage: string;
-  routerImage: string;
-  registrarImage: string;
-}
 
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -73,43 +55,35 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (!force && (await state.getFleet())) {
     console.log(`Fleet for '${version}' already staged: ${await state.getEnclaveUrl()}`);
-    console.log('Re-stage with --force.');
+    console.log('Update the fleet resources with --force. Rebuild the image with 00-enclave-image --force.');
     return;
   }
 
-  const [teeUri, proxyUri, routerUri, registrarUri, shared] = await Promise.all([
-    state.ecrTeeUri(),
-    state.ecrProxyUri(),
-    state.ecrRouterUri(),
-    state.ecrRegistrarUri(),
+  const [portal, l2Token, aztecDeployment, staged, shared] = await Promise.all([
+    state.getPortal(),
+    state.getL2Token(),
+    state.getAztecDeployment(),
+    state.getEnclaveImage(),
     state.fleetShared(),
   ]);
-  // Resolve this before building or mutating anything. Staging/prod must never silently downgrade,
+  if (!portal || !l2Token || !aztecDeployment) {
+    throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
+  }
+  if (!staged) {
+    throw new Error(
+      (await state.hasEnclaveImage())
+        ? `03-enclave-fleet: the enclave-image record for '${version}' is invalid. Restage with 00-enclave-image --force.`
+        : `03-enclave-fleet: no staged enclave image for '${version}' — run 00-enclave-image first.`,
+    );
+  }
+  console.log(`Deploying staged image tag=${staged.tag} pcr0=${staged.pcr0}`);
+  // Resolve this before mutating anything. Staging/prod must never silently downgrade,
   // and a partially-published three-parameter config must never produce a dead HTTP URL.
   const https = resolveFleetHttpsConfig(shared, version, profile.teeFleet.httpsRequired);
 
-  // ── Shell half: build + measure + push ──────────────────────────────────────
-  const stageEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    VERSION: version,
-    DEPLOYMENT_ENV_NAME: deploymentEnv,
-    TEE_URI: teeUri,
-    PROXY_URI: proxyUri,
-    ROUTER_URI: routerUri,
-    REGISTRAR_URI: registrarUri,
-    EIF_BUCKET: shared.eifBucket,
-    FORCE: force ? 'true' : 'false',
-  };
-  const result = spawnSync('bash', [STAGE_SCRIPT], { env: stageEnv, stdio: ['inherit', 'pipe', 'inherit'] });
-  if (result.status !== 0) {
-    throw new Error(`fleet-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
-  }
-  const staged = parseStageOutput(result.stdout.toString());
-  console.log(`Artifacts staged: pcr0=${staged.pcr0} tag=${staged.tag}`);
-
   await assertPcr0Registrable(deploymentEnv, version, state, staged.pcr0);
 
-  // ── AWS half: converge the per-version resource graph ───────────────────────
+  // ── Converge the per-version resource graph ─────────────────────────────────
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const names = fleetNames(deploymentEnv, version);
   const clients = fleetClients(region);
@@ -129,7 +103,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       deploymentEnvName: deploymentEnv,
       version,
       region,
-      eifBucket: shared.eifBucket,
+      eifBucket: staged.eifBucket,
       eifS3Key: staged.eifS3Key,
       eifSha256: staged.eifSha256,
       bundleS3Key: staged.bundleS3Key,
@@ -246,7 +220,7 @@ export async function run(opts?: StepOpts): Promise<void> {
  * enclave change needs a new version (new portal). Without this gate the step would happily rewrite
  * the launch template and the version's expected PCR0: running instances keep serving, but every
  * replacement boots the unapprovable image and churns — a fleet that looks healthy right up until a
- * host dies. Checked before anything is mutated; the rebuilt artifacts are immutable and harmless.
+ * host dies. Checked before anything is mutated.
  */
 async function assertPcr0Registrable(
   deploymentEnv: Parameters<typeof hydrateProcessEnvFor>[0],
@@ -255,10 +229,6 @@ async function assertPcr0Registrable(
   pcr0: string,
 ): Promise<void> {
   if ((await state.getPcr0()) === pcr0) {
-    return;
-  }
-  if (!(await state.hasPortal())) {
-    // No portal => any PCR0 is registrable.
     return;
   }
   await hydrateProcessEnvFor(deploymentEnv, version);
@@ -274,38 +244,9 @@ async function assertPcr0Registrable(
     `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
       `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
       `  deploy/deploy seed --deployment-env ${deploymentEnv} --version <next> …  &&  deploy/deploy --deployment-env ${deploymentEnv} --version <next>\n` +
-      `To force-redeploy '${version}' under a fresh portal, run --only 02-l1 --force first, then re-run this step.\n` +
-      `Nothing was changed; '${version}' still runs its registered image.`,
+      `To keep the registered image, re-run 00-enclave-image --force at the registered commit first.\n` +
+      `This step changed nothing. '${version}' still runs its registered image.`,
   );
-}
-
-function parseStageOutput(stdout: string): StageResult {
-  const lines = stdout
-    .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean);
-  const last = lines[lines.length - 1];
-  let parsed: Partial<StageResult>;
-  try {
-    parsed = JSON.parse(last) as Partial<StageResult>;
-  } catch {
-    throw new Error(`fleet-stage.sh emitted no JSON result line (got: ${last?.slice(0, 200)})`);
-  }
-  for (const key of [
-    'pcr0',
-    'eifSha256',
-    'eifS3Key',
-    'bundleS3Key',
-    'tag',
-    'proxyImage',
-    'routerImage',
-    'registrarImage',
-  ] as const) {
-    if (!parsed[key]) {
-      throw new Error(`fleet-stage.sh result missing '${key}'`);
-    }
-  }
-  return parsed as StageResult;
 }
 
 runAsScript(import.meta.url, run);

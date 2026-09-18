@@ -46,13 +46,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
   }
   if (!pool) {
-    throw new Error(`no Pool for '${version}' — run the 02-l1 step first.`);
+    throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
   }
   if (!l2SipaBroadcaster) {
-    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 03-l2 step first.`);
+    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
   }
   if (!operationExecutor) {
-    throw new Error(`no OperationExecutor for '${version}' — run the 02-l1 step first.`);
+    throw new Error(`no OperationExecutor for '${version}' — run the 01-l1 step first.`);
   }
 
   if (plan) {

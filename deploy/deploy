@@ -13,13 +13,14 @@
 #   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>] [--plan] [--force]
 #   deploy/deploy teardown --deployment-env <name> --version v4 [--complete] [--yes]
 #
-# Steps: build, 01-enclave-fleet (build EIF locally + stand up the per-version fleet), 02-l1, 03-l2,
+# Steps: build, 00-enclave-image (build the EIF locally + measure PCR0), 01-l1, 02-l2,
+# 03-enclave-fleet (stand up the per-version fleet from the staged image),
 # 04-register (approve PCR0, renounce, bring the fleet to its floor), 05-manifest, 06-relayer
 # (per-version relayer host), 07-resolver-cutover, 08-fund-subsidies (mint TestERC20 to the subsidy
 # managers), 09-smoke.
 # The deployment env profile (@oxide/deploy-lib deployment_env_profile.ts) trims the sequence; prod skips the subsidy-funding
 # and relayer steps. Every deployment env pays L2 txs with fee juice bridged from L1, so the deployer key
-# must hold the L1 fee asset before 03-l2.
+# must hold the L1 fee asset before 02-l2.
 
 set -euo pipefail
 

@@ -17,7 +17,7 @@ import { withVersionState } from './guards.js';
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
  * aztec-node-url, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
- * 01-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
+ * 00-enclave-image / 03-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both deployment envs' relayers can run at once and sharing a signer would race on
  * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
  * mismatch means the deployment envs are on different L1s.
@@ -182,6 +182,6 @@ export async function importDeploymentEnv(args: readonly string[]): Promise<void
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
   console.log(`\nImported ${written} parameter(s) into '${deploymentEnv}' (${items.length - written} already equal).`);
-  console.log(`Next: deploy/deploy --deployment-env ${deploymentEnv} --version ${a.version} --only 01-enclave-fleet`);
-  console.log(`Then: deploy/deploy --deployment-env ${deploymentEnv} --version ${a.version} --from 04-register`);
+  console.log(`Next: deploy/deploy --deployment-env ${deploymentEnv} --version ${a.version} --only 00-enclave-image`);
+  console.log(`Then: deploy/deploy --deployment-env ${deploymentEnv} --version ${a.version} --from 03-enclave-fleet`);
 }

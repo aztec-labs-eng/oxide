@@ -59,13 +59,13 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const fleet = await state.getFleet();
   if (!fleet) {
-    throw new Error(`no fleet for '${version}' — run the 01-enclave-fleet step first.`);
+    throw new Error(`no fleet for '${version}' — run the 03-enclave-fleet step first.`);
   }
 
   // ── Owner half: approve the locally-measured PCR0, then renounce ────────────
   const pcr0Hex = await state.getPcr0();
   if (!pcr0Hex) {
-    throw new Error(`no pcr0 in SSM for '${version}' — run the 01-enclave-fleet step first.`);
+    throw new Error(`no pcr0 in SSM for '${version}' — run the 03-enclave-fleet step first.`);
   }
   const pcr0Hash = hashPcr0(Buffer.from(pcr0Hex.replace(/^0x/, ''), 'hex'));
   if (await portal.isPcr0Approved(pcr0Hash)) {
@@ -117,7 +117,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`Raising fleet ${names.asg} minimum to ${min}...`);
   await setFleetCapacity(clients, names.asg, min);
 
-  // From here the floor is a promise worth alarming on; 01-enclave-fleet leaves the fleet at 0 deliberately.
+  // From here the floor is a promise worth alarming on; 03 leaves the fleet at 0 deliberately.
   await ensureFleetFloorAlarm(clients, {
     deploymentEnvName: deploymentEnv,
     version,

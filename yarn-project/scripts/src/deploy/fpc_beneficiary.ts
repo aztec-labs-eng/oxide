@@ -87,7 +87,7 @@ export function assertFpcBeneficiaryFresh(
       `'${ctx.deploymentEnv}', and the constants its ClaimFPC binds have since moved: ${moved.join(', ')}. ` +
       `That ClaimFPC's configure is one-shot, so it cannot be rebound, and both OxidePortal.FPC_FUNDER and ` +
       `FPCFunder.L2_BENEFICIARY are immutable, so this pairing cannot be fixed after the broadcast. Seed a new ` +
-      `salt (seed --claim-fpc-salt 0x… --force, with the class id and password hash) so 02-l1 derives a fresh ` +
+      `salt (seed --claim-fpc-salt 0x… --force, with the class id and password hash) so 01-l1 derives a fresh ` +
       `counterfactual.`,
   );
 }
