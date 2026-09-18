@@ -1366,6 +1366,10 @@ module "shared_config" {
       description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
     }
+    "shared/resolver-gateway/provisioned-concurrency" = {
+      description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
+      value       = tostring(var.resolver_gateway_provisioned_concurrency)
+    }
     "shared/resolver-db/proxy-endpoint" = {
       description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."
       value       = module.resolver_db.proxy_endpoint
