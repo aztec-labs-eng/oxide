@@ -10,7 +10,7 @@ import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/proces
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { type PublishedWithdrawal, fetchPublishedWithdrawals } from '@oxide/oxide-client/published_withdrawal.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -46,7 +46,7 @@ export class WithdrawalCompletion {
   async outboxStatus(l2TxHash: string): Promise<OutboxStatus> {
     const txHash = TxHash.fromString(l2TxHash);
     try {
-      const withdrawal = await this.publishedWithdrawal(txHash);
+      const withdrawal = await this.#publishedWithdrawal(txHash);
       // Derived from the preimage alone, so a hash the burn tx never emitted simply has no membership witness.
       const messageHash = computeL2ToL1MessageHash({
         l2Sender: this.l2Token,
@@ -75,7 +75,7 @@ export class WithdrawalCompletion {
    */
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
     const txHash = TxHash.fromString(operation.l2TxHash);
-    const withdrawal = await this.publishedWithdrawal(txHash);
+    const withdrawal = await this.#publishedWithdrawal(txHash);
     const archiveRoot = await resolveBurnCheckpointArchive(this.chain, txHash);
     return await buildWithdrawalPortalCalldata(
       { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
@@ -83,10 +83,7 @@ export class WithdrawalCompletion {
         txHash,
         archiveRoot,
         withdrawalIndex: 0,
-        userPayload: encodePlainWithdrawalPayload({
-          recipient: withdrawal.recipient,
-          relayerTip: withdrawal.relayerTip,
-        }),
+        userPayload: withdrawal.userPayload,
         relayerPayload: encodePlainRelayerPayload({
           tipRecipient: this.operationExecutor,
           withdrawalSubsidy: this.withdrawalSubsidy,
@@ -99,7 +96,7 @@ export class WithdrawalCompletion {
    * The single published withdrawal of the burn tx. Rejects any withdrawal this relayer cannot settle: the
    * payloads are rebuilt from the published metadata, so an executor it does not know has no payload to run.
    */
-  private async publishedWithdrawal(txHash: TxHash): Promise<PublishedWithdrawal> {
+  async #publishedWithdrawal(txHash: TxHash): Promise<PublishedWithdrawal & { userPayload: Buffer }> {
     const { withdrawals } = await fetchPublishedWithdrawals(this.chain, txHash, this.l2Token);
     const withdrawal = withdrawals[0];
     if (!withdrawal) {
@@ -108,6 +105,14 @@ export class WithdrawalCompletion {
     if (!withdrawal.executor.equals(this.plainWithdrawalExecutor)) {
       throw new PermanentError(`Tx ${txHash} withdraws through unknown executor ${withdrawal.executor}`);
     }
-    return withdrawal;
+    // The published recipient and relayer tip are not constrained against the committed payload hash.
+    const userPayload = encodePlainWithdrawalPayload({
+      recipient: withdrawal.recipient,
+      relayerTip: withdrawal.relayerTip,
+    });
+    if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
+      throw new PermanentError(`Tx ${txHash} published a user payload that does not match its user payload hash`);
+    }
+    return { ...withdrawal, userPayload };
   }
 }
