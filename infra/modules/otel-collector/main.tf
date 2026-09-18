@@ -9,7 +9,7 @@ terraform {
 }
 
 # The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide
-# services and forwards them to CloudWatch through the awsemf exporter. The collector owns transport and
+# services and forwards them to CloudWatch and, per env, the global Aztec collector. The collector owns transport and
 # backend policy so services never hold metric-write permissions or import a backend SDK; they export to
 # the endpoint published in SSM (see the bootstrap's shared_config) with @oxide/telemetry.
 #
@@ -33,13 +33,23 @@ locals {
   emf_log_group_name          = "/oxide/${var.env_name}/otel-collector/emf"
   emf_internal_log_group_name = "/oxide/${var.env_name}/otel-collector/emf-internal"
 
+  # Global forwarding is opt-in per env. When off, nothing global is rendered or granted, so a missing
+  # token parameter cannot stop the task and take the CloudWatch path down with it.
+  global_enabled = var.global_otel_endpoint != null
+  # The operator creates this SecureString outside Terraform. ECS reads it at task startup.
+  global_otel_api_key_parameter_name = "/oxide/${var.env_name}/secrets/global-otel-api-key"
+  global_otel_api_key_parameter_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.global_otel_api_key_parameter_name}"
+
   collector_config = templatefile("${path.module}/config.yaml.tftpl", {
     env_name               = var.env_name
+    account_id             = var.account_id
     region                 = var.region
     otlp_port              = var.otlp_port
     heartbeat_metric       = local.heartbeat_metric
     emf_log_group          = local.emf_log_group_name
     emf_internal_log_group = local.emf_internal_log_group_name
+    global_enabled         = local.global_enabled
+    global_otel_endpoint   = var.global_otel_endpoint
   })
 }
 
@@ -98,7 +108,7 @@ resource "aws_route53_zone_association" "peer" {
 
 # Ingress is the producer allowlist: OTLP from the named producer security groups and the peered VPCs'
 # CIDRs, nothing else. Egress stays open for the Docker Hub image pull and the CloudWatch Logs API,
-# both via the subnets' NAT.
+# and the global HTTPS OTLP endpoint, via the subnets' NAT.
 resource "aws_security_group" "collector" {
   name        = local.name
   description = "Oxide OTel collector task"
@@ -130,7 +140,7 @@ resource "aws_vpc_security_group_ingress_rule" "otlp_from_peer" {
 
 resource "aws_vpc_security_group_egress_rule" "collector_all" {
   security_group_id = aws_security_group.collector.id
-  description       = "Image pull (Docker Hub) and CloudWatch Logs API, via the NAT."
+  description       = "Image pull, CloudWatch Logs, SSM, and global OTLP HTTPS, via the NAT."
   ip_protocol       = "-1"
   cidr_ipv4         = "0.0.0.0/0"
 }
@@ -202,14 +212,42 @@ resource "aws_iam_role_policy" "task" {
 }
 
 # The image comes from Docker Hub, so unlike the other execution roles this one needs no ECR grants —
-# only the awslogs driver's writes to the pre-created process log group.
+# awslogs writes and access to the one SSM parameter used for global OTLP authentication.
 resource "aws_iam_role" "execution" {
   name               = "oxide-otel-collector-exec-${var.env_name}"
-  description        = "Oxide OTel collector execution role: awslogs only (public image, no ECR)."
+  description        = "Oxide OTel collector execution role: awslogs and global OTLP token from SSM."
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
 data "aws_iam_policy_document" "execution" {
+  dynamic "statement" {
+    for_each = local.global_enabled ? [1] : []
+    content {
+      sid       = "ReadGlobalOtelApiKey"
+      actions   = ["ssm:GetParameters"]
+      resources = [local.global_otel_api_key_parameter_arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.global_enabled && var.global_otel_api_key_kms_key_arn != null ? [var.global_otel_api_key_kms_key_arn] : []
+    content {
+      sid       = "DecryptGlobalOtelApiKey"
+      actions   = ["kms:Decrypt"]
+      resources = [statement.value]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${var.region}.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:EncryptionContext:PARAMETER_ARN"
+        values   = [local.global_otel_api_key_parameter_arn]
+      }
+    }
+  }
+
   statement {
     sid     = "ShipCollectorLogs"
     actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -246,6 +284,9 @@ resource "aws_ecs_task_definition" "collector" {
       environment = [
         { name = "OTEL_CONFIG", value = local.collector_config },
       ]
+      secrets = local.global_enabled ? [
+        { name = "GLOBAL_OTEL_API_KEY", valueFrom = local.global_otel_api_key_parameter_arn },
+      ] : []
       portMappings = [
         { containerPort = var.otlp_port, protocol = "tcp" },
       ]
@@ -262,6 +303,8 @@ resource "aws_ecs_task_definition" "collector" {
 }
 
 resource "aws_ecs_service" "collector" {
+  depends_on = [aws_iam_role_policy.execution, aws_iam_role_policy.task]
+
   name            = local.name
   cluster         = aws_ecs_cluster.collector.id
   task_definition = aws_ecs_task_definition.collector.arn

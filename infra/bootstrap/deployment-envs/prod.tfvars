@@ -39,3 +39,5 @@ runtime_generations = ["next", "edf0c"]
 
 # The portal token symbol that the L1 observer reads from the token contract.
 l1_observer_token_symbol = "DAI"
+
+global_otel_endpoint = "https://otel.aztec-labs.com"

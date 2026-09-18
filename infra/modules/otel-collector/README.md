@@ -1,6 +1,6 @@
 # otel-collector
 
-The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter. Services export with `@oxide/telemetry` to the endpoint published at `/oxide/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
+The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter and, when the env opts in, to the global Aztec collector through OTLP/HTTP. Services export with `@oxide/telemetry` to the endpoint published at `/oxide/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
 
 The image is the upstream Contrib release pinned by digest, unmodified. The whole collector configuration is rendered by Terraform ([config.yaml.tftpl](./config.yaml.tftpl)) into the task definition's `OTEL_CONFIG` environment variable, so a config change is a plain Terraform diff and no image is ever built. The collector inserts `deployment.environment.name` when a producer omits it, and it bounds CloudWatch dimensions to declared sets: every metric gets `service.name` / `deployment.environment.name` / `service.version`, the tee-router request/failure metrics additionally get their bounded attribute breakdowns (route, status code, outcome, failure kind), the registrar ETH balance gets a version-free set, and the L1 observer token-valued metrics get a version-free token-symbol breakdown. A producer that omits its version lands as `service.version=unknown` (awsemf would otherwise silently skip extraction). Units are normalized for CloudWatch in the same config: plain UCUM units translate natively, `{annotation}` units become `Count`.
 
@@ -9,6 +9,36 @@ Two accepted limitations, documented in the config template: awsemf exposes no e
 Producers reach the collector at a Cloud Map private DNS name (no load balancer; the OTLP exporter's retries absorb the brief DNS gap when the task is replaced). Ingress is an explicit allowlist: the producer security groups plus the CIDRs of peered VPCs, whose private-hosted-zone associations this module also creates.
 
 Self-observability is one heartbeat: the collector scrapes its own internal metrics and drops everything except `otelcol_process_uptime`, exported to the `Oxide/Collector` namespace and watched by a missing-data alarm (`treat_missing_data = breaching`). A dead task, a broken exporter, bad credentials, or a CloudWatch delivery failure all stop the heartbeat.
+
+## Global metrics forwarding
+
+Set `global_otel_endpoint` to render the `metrics/global` pipeline. The bootstrap passes its variable of the same name, set per env in `deployment-envs/<env>.tfvars`. The pipeline sends a copy of all application metrics to that URL. With the input null, the module renders no global pipeline, references no secret, and grants no SSM or KMS access, so the env stays CloudWatch-only. The CloudWatch application pipeline and internal heartbeat pipeline stay in place either way. The global copy keeps the original metric units, adds `project=oxide`, and adds missing AWS account and region attributes. It does not label all producers as ECS workloads because producers can also run on EC2.
+
+The global pipeline fills a missing `cloud.platform` from the service's deployed role:
+
+| Service | Platform | Deployment definition |
+| --- | --- | --- |
+| `oxide-tee-router` | `aws_ecs` | `infra/version/main.tf` (Fargate task) |
+| `oxide-tee-registrar` | `aws_lambda` | `infra/version/main.tf` |
+| `oxide-l1-observer` | `aws_lambda` | `deploy/l1-observer-stage.sh` |
+| `oxide-resolver-gateway` | `aws_lambda` | `infra/environment/main.tf` |
+| `oxide-relayer` | `aws_ec2` | `infra/version/relayer.tf` |
+| `oxide-resolver-watcher` | `aws_ec2` | `yarn-project/scripts/src/deploy/desired/services.ts` (services host) |
+
+Producer-supplied values take precedence. Unknown service names and the combined/local `oxide-resolver` mode remain unset. Update the mapping when a service moves platforms. These are deployment fallbacks, not runtime detection. The CloudWatch pipeline does not apply this transform.
+
+Before the bootstrap apply, create `/oxide/<env>/secrets/global-otel-api-key` as an SSM `SecureString` in the collector's AWS account and region. Store the raw token supplied by the observability operator, without a `Bearer ` prefix or a trailing newline. Use the AWS-managed SSM key by default. If a customer-managed key is required, set the collector module's `global_otel_api_key_kms_key_arn` input and permit its execution role in the key policy.
+
+This parameter is an operator-managed exception to the non-secret `ssm-params` module. Do not add the token to that module, Terraform variables, or an SSM data source. ECS reads the parameter at startup through its execution role and injects `GLOBAL_OTEL_API_KEY`. Terraform holds only the parameter ARN and the collector's environment-variable reference. A missing parameter or denied access prevents new tasks from starting, including their CloudWatch pipeline. To recover, unset `global_otel_endpoint` for the env and apply; that removes the secret reference and the task starts without the token.
+
+After token rotation, force a new deployment and wait for replacement tasks to become stable. A parameter update does not change the environment of a running task:
+
+```sh
+aws ecs update-service --cluster oxide-otel-collector-<env> --service oxide-otel-collector-<env> --force-new-deployment --region <region>
+aws ecs wait services-stable --cluster oxide-otel-collector-<env> --services oxide-otel-collector-<env> --region <region>
+```
+
+The global exporter has a 16 MiB in-memory queue and retries transient failures for up to five minutes. A full queue, a permanent rejection such as HTTP 401, or a task replacement can lose global copies. The separate batch processor and non-blocking queue limit coupling to CloudWatch, but both pipelines share the task's CPU and memory. The CloudWatch heartbeat does not prove global delivery; check collector export errors and confirm the verification metric at the global backend.
 
 ## Verification runbook
 
@@ -24,7 +54,18 @@ After an apply, verify the pipeline end to end before any service depends on it:
    ```
 
 2. Confirm the metric in CloudWatch: namespace `Oxide`, metric `oxide.telemetry.e2e_verification`, dimensions `service.name=oxide-telemetry-e2e-verification`, `deployment.environment.name=<env>`, `service.version=0.0.0`.
-3. Exercise the alarm: scale the ECS service to zero (`aws ecs update-service --cluster oxide-otel-collector-<env> --service oxide-otel-collector-<env> --desired-count 0`); a stopped task alone is replaced before the missing-data window expires. Wait for `oxide-otel-collector-heartbeat-<env>` to go ALARM, restore `--desired-count 1`, and confirm it returns to OK. The scale-down is temporary drift from Terraform state; the restore is part of the procedure.
+3. Confirm the same verification metric in global Prometheus, with `project="oxide"` and the expected environment and service labels. Ask the observability operator to check `oxide_telemetry_e2e_verification{project="oxide"}` and verify no authentication or export failures appear in the collector logs.
+4. Exercise the alarm: scale the ECS service to zero (`aws ecs update-service --cluster oxide-otel-collector-<env> --service oxide-otel-collector-<env> --desired-count 0`); a stopped task alone is replaced before the missing-data window expires. Wait for `oxide-otel-collector-heartbeat-<env>` to go ALARM, restore `--desired-count 1`, and confirm it returns to OK. The scale-down is temporary drift from Terraform state; the restore is part of the procedure.
+
+## Module checks
+
+Run the focused Terraform checks from this module directory. The tests use a mock AWS provider and do not create cloud resources. The test runner requires Terraform 1.7 or newer.
+
+```sh
+terraform init -backend=false
+terraform validate
+terraform test
+```
 
 ## Upgrading the collector
 
@@ -32,7 +73,7 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Inputs
 
-`env_name`, `account_id`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `tags`.
+`env_name`, `account_id`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `global_otel_api_key_kms_key_arn` (default null), `tags`.
 
 ## Outputs
 

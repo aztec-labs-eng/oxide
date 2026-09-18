@@ -54,8 +54,70 @@ processors:
       metric:
         - name != "${heartbeat_metric}"
   batch: {}
+%{ if global_enabled }
+  # Global metrics keep their original units; CloudWatch normalization stays in metrics/app.
+  resource/global:
+    attributes:
+      - key: project
+        value: oxide
+        action: upsert
+      - key: cloud.provider
+        value: aws
+        action: insert
+      - key: cloud.account.id
+        value: "${account_id}"
+        action: insert
+      - key: cloud.region
+        value: ${region}
+        action: insert
+  # Fallbacks for verified deployment roles. Preserve producer-supplied platform identity.
+  # Update this mapping if a service moves platforms; leave unknown/local services unset.
+  transform/cloud_platform:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - >-
+            set(attributes["cloud.platform"], "aws_ecs")
+            where attributes["cloud.platform"] == nil
+            and attributes["service.name"] == "oxide-tee-router"
+          - >-
+            set(attributes["cloud.platform"], "aws_lambda")
+            where attributes["cloud.platform"] == nil
+            and (attributes["service.name"] == "oxide-tee-registrar"
+              or attributes["service.name"] == "oxide-l1-observer"
+              or attributes["service.name"] == "oxide-resolver-gateway")
+          - >-
+            set(attributes["cloud.platform"], "aws_ec2")
+            where attributes["cloud.platform"] == nil
+            and (attributes["service.name"] == "oxide-relayer"
+              or attributes["service.name"] == "oxide-resolver-watcher")
+  batch/global:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 1024
+%{ endif }
 
 exporters:
+%{ if global_enabled }
+  otlphttp/global:
+    endpoint: ${global_otel_endpoint}
+    headers:
+      Authorization: "Bearer $${env:GLOBAL_OTEL_API_KEY}"
+    timeout: 10s
+    # Keep a bounded in-memory queue. A global outage must not block on queue capacity.
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 16777216
+      num_consumers: 2
+      block_on_overflow: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+%{ endif }
   # awsemf writes EMF documents through CloudWatch Logs; CloudWatch extracts the metrics. Only the
   # declared dimension sets become CloudWatch dimensions — service.instance.id deliberately stays a
   # plain attribute so task churn does not mint new time series. NoDimensionRollup stops the exporter
@@ -163,6 +225,12 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, resource/env, transform/units, batch]
       exporters: [awsemf/app]
+%{ if global_enabled }
+    metrics/global:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, batch/global]
+      exporters: [otlphttp/global]
+%{ endif }
     metrics/internal:
       receivers: [prometheus/internal]
       processors: [memory_limiter, filter/heartbeat, resource/env, batch]
