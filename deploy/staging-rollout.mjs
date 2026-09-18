@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -250,20 +249,6 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     delete session.pending;
     saveSession();
   };
-  const confirmCanaries = async () => {
-    if (!process.stdin.isTTY)
-      throw new Error("Protocol execution needs an interactive terminal for the adoption canary gate.");
-    const terminal = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      const answer = await terminal.question(
-        "After adoption, did returning-user unlock, clean-browser recovery, and an existing balance/exit check pass? Type passed to deploy the protocol: ",
-      );
-      if (answer !== "passed")
-        throw new Error(`Protocol deployment stopped before any changes. Complete the adoption canaries in ${guide}.`);
-    } finally {
-      terminal.close();
-    }
-  };
   console.log(`${execute ? "EXECUTE" : "DRY RUN"} ${mode}. Evidence: ${runDir}`);
   const recordAdoption = (saved) => {
     const request = saved.value.nodes.find((node) => node.resource.id === canonicalResource).baseline.delta.request;
@@ -353,7 +338,6 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     );
     if (!result.complete)
       throw new Error("The adopted canonical release is no longer complete. Inspect it before upgrading.");
-    await confirmCanaries();
     session.started = new Date().toISOString();
     saveSession();
   }

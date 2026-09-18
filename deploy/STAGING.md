@@ -9,7 +9,7 @@ Run these commands from the prepared Oxide worktree. Keep the wallet worktree at
 ./deploy/staging-upgrade --execute
 ```
 
-Run the first command, then do the adoption checks below. The second command asks you to confirm those checks before it changes staging. Each command defaults to a dry run when you omit `--execute`.
+Run the first command, then do the adoption checks below before you run the second command. Each command defaults to a dry run when you omit `--execute`.
 
 To repeat the preparation checks without deploying:
 
