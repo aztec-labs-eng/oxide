@@ -45,6 +45,11 @@ contract PlainWithdrawalExecutor is IExecutor {
       ASSET.safeTransfer(tipRecipient, relayerTip);
     }
 
+    // solhint-disable oxide/no-comments
+    // `paySubsidy` reverts when `tipRecipient` is zero and we don't check if `tipRecipient` is non-zero here as it's
+    // relayer provided and just ignoring subsidy payout here could mask it and result in relayer liveness issues (if
+    // subsidy was not getting paid out relayers might just not be relaying).
+    // solhint-enable oxide/no-comments
     if (withdrawalSubsidy != address(0)) {
       IWithdrawalSubsidy(withdrawalSubsidy).paySubsidy(_flow, tipRecipient);
     }
