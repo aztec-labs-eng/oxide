@@ -143,13 +143,16 @@ export const ManagedLabelSchema = z.strictObject({
   resolver: L2AccountSchema,
   registrar: SignerSchema,
   fleet: FleetSchema,
-  relayer: z.strictObject({
-    signer: SignerSchema,
-    image: ImageSchema,
-    modes: z.array(z.enum(['l1-operations', 'fpc-funding'])).min(1),
-    allowUnprofitable: z.boolean(),
-    proverNodeUrl: HttpUrl.optional(),
-  }),
+  // A label without a relayer block runs no relayer host or service; its manifest entry carries no relayer address.
+  relayer: z
+    .strictObject({
+      signer: SignerSchema,
+      image: ImageSchema,
+      modes: z.array(z.enum(['l1-operations', 'fpc-funding'])).min(1),
+      allowUnprofitable: z.boolean(),
+      proverNodeUrl: HttpUrl.optional(),
+    })
+    .optional(),
   swapEscrowFactory: NonzeroAddress.optional(),
   testFunding: z
     .strictObject({ epoch: z.number().int().min(0), depositAmount: Uint, withdrawalAmount: Uint })

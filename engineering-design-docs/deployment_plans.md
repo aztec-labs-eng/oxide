@@ -37,7 +37,7 @@ For Terraform, save the binary plan and its JSON review output, then apply that 
 
 ## Ownership and services
 
-The version root owns that version's fleet and relayer resources. A separate environment root owns the service host, IP association and gateway Lambda. Bootstrap owns the IP allocation and gateway API. Bootstrap resources remain external. Existing resources must be imported before these roots manage them.
+The version root owns that version's fleet resources, and its relayer host when the label declares a relayer. A separate environment root owns the service host, IP association and gateway Lambda. Bootstrap owns the IP allocation and gateway API. Bootstrap resources remain external. Existing resources must be imported before these roots manage them.
 
 The account service, resolver watcher and gateway have separate desired configurations and deltas. Watcher and gateway use the same resolved resolver image digest. Host configuration uses a pinned payload; image builds and AWS resource creation are separate from its execution. Read back the container digest, configuration and health after a rollout. Serialize shared service rollout and resolver cutover for cooperating deployers, and retain the prior configuration for recovery. An environment lock does not stop changes made by another tool.
 

@@ -405,7 +405,7 @@ export async function addArtifactResources(
       proxy: image('proxy', label.config.fleet.proxy),
       router: image('router', label.config.fleet.router),
       registrar: image('registrar', label.config.fleet.registrar),
-      relayer: image('relayer', label.config.relayer.image),
+      ...(label.config.relayer ? { relayer: image('relayer', label.config.relayer.image) } : {}),
     };
     versions.set(version, {
       ids: [id, bootId, ...Object.values(images).map(i => i.id)],

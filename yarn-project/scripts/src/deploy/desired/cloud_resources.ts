@@ -144,7 +144,7 @@ export async function addVersionCloud(
           ['proxy_image']: refs.images.proxy,
           ['router_image']: refs.images.router,
           ['registrar_image']: refs.images.registrar,
-          ['manage_relayer']: true,
+          ['manage_relayer']: label.config.relayer !== undefined,
           ['runtime_inputs']: JSON.stringify(runtime),
           pcr0: refs.enclave.pcr0,
           ...(context.spec.l1.priorityFeeGwei ? { ['l1_priority_fee_gwei']: context.spec.l1.priorityFeeGwei } : {}),
