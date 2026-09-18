@@ -16,6 +16,7 @@ import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 
@@ -519,12 +520,7 @@ contract DepositSIPAStableSettleTest is Test {
 
   function setUp() public {
     vm.chainId(1);
-    vm.etch(address(DAI), address(new MintableToken()).code);
-    vm.etch(address(USDC), address(new MintableToken()).code);
-    vm.etch(address(USDT), address(new MintableToken()).code);
-    vm.etch(address(THREE_POOL), address(new MockCurve3Pool()).code);
-    threePool = MockCurve3Pool(address(THREE_POOL));
-    threePool.setCoins(address(DAI), address(USDC), address(USDT));
+    threePool = StablecoinMocks.install();
     threePool.setRate(address(DAI), PAR_RATE);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
