@@ -95,9 +95,9 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           sipaBroadcaster: primaryBroadcaster.address.toString(),
           operationExecutor: executor,
           // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-          withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-          proverSubsidy: portal.proverSubsidyAddress.toString(),
+          plainWithdrawalExecutor: primaryPortal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidy: primaryPortal.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: primaryPortal.proverSubsidyAddress.toString(),
         });
 
         if (mode !== 'current') {
@@ -109,7 +109,9 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             l2SipaBroadcaster: broadcaster.address.toString(),
-            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+            plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+            withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+            proverSubsidy: portal.proverSubsidyAddress.toString(),
           });
           await writeFile(deploymentEnvManifestPath, JSON.stringify(manifest));
         }
