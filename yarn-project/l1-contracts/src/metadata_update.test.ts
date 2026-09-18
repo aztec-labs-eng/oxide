@@ -121,7 +121,7 @@ describe('metadata update', () => {
   });
 
   it('exposes when an update exceeds the combined SIPA broadcast capacity', () => {
-    const { operation } = metadataUpdateOperation(`0x${'ab'.repeat(1024)}`);
+    const { operation } = metadataUpdateOperation(`0x${'ab'.repeat(4096)}`);
     expect(operation.calldata.length).toBeGreaterThan(SIPA_BROADCAST_CALLDATA_FIELDS * 31);
   });
 
