@@ -40,7 +40,6 @@ export async function buildProcessRefundFrozenNotesRequest(
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     l1Recipient: args.l1Recipient,
     processorTip: args.processorTip,
@@ -99,7 +98,6 @@ export async function buildProcessRefundFrozenDepositRequest(
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
@@ -156,7 +154,6 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     frozenArchive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,

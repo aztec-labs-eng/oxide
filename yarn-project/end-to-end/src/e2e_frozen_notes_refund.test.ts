@@ -124,7 +124,6 @@ describe('e2e_frozen_notes_refund', () => {
     return buildFrozenNotesRefundProof(portal.portal, {
       chain: snapshot,
       signer: opts.signer ?? portal.signer,
-      l2Token: portal.contract.address,
       archive,
       l1Recipient,
       processorTip: 0n,

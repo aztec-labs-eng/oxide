@@ -388,12 +388,11 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
-    publicInputs[3] = $l2Portal;
-    publicInputs[4] = $freezeArchive;
-    publicInputs[5] = bytes32(_args.amount);
-    publicInputs[6] = bytes32(_args.processorTip);
-    publicInputs[7] = bytes32(uint256(uint160(_args.recipient)));
-    publicInputs[8] = _args.siloedNullifier;
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_args.amount);
+    publicInputs[5] = bytes32(_args.processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[7] = _args.siloedNullifier;
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
@@ -437,14 +436,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
-    publicInputs[3] = $l2Portal;
-    publicInputs[4] = $freezeArchive;
-    publicInputs[5] = bytes32(_args.amount);
-    publicInputs[6] = bytes32(_args.processorTip);
-    publicInputs[7] = bytes32(uint256(uint160(_args.recipient)));
-    publicInputs[8] = _args.messageHash;
-    publicInputs[9] = bytes32(_args.messageLeafIndex);
-    publicInputs[10] = _args.siloedNullifier;
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_args.amount);
+    publicInputs[5] = bytes32(_args.processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[7] = _args.messageHash;
+    publicInputs[8] = bytes32(_args.messageLeafIndex);
+    publicInputs[9] = _args.siloedNullifier;
     require(
       UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs),
       Errors.OxidePortal__InvalidUnprocessedDepositRefundProof()

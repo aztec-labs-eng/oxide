@@ -28,7 +28,6 @@ import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { buildRefundAuthorization } from './refund_signature.js';
-import { getPortalContextForToken } from './utils/portal_context.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -37,7 +36,6 @@ export async function buildFrozenDepositRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
@@ -49,8 +47,6 @@ export async function buildFrozenDepositRefundProof(
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  const portalContext = await getPortalContextForToken(portal, args.l2Token);
-
   const l2Recipient: AztecAddress = args.l2Recipient.address;
   const derived = await deriveRefundOwnerAddress(args.l2Recipient);
   if (!derived.equals(l2Recipient)) {
@@ -84,6 +80,7 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
+  const portalContext = await portal.getContext();
   const messageHash = await computeDepositMessageHash(portalContext, {
     sharedSecretSalt: args.sharedSecretSalt,
     recipient: l2Recipient,
@@ -147,7 +144,7 @@ export async function buildFrozenDepositRefundProof(
     {
       chainId: portalContext.l1ChainId,
       rollupVersion: portalContext.rollupVersion,
-      l2Token: args.l2Token,
+      l2Token: portalContext.l2Portal,
       archiveRoot: args.archive.root,
       amount: args.amount,
       processorTip: args.processorTip,

@@ -539,7 +539,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     input: UnprocessedDepositRefundFinalizationInput;
     messageHash: Fr;
   }> {
-    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(globalsFrom(context));
+    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(context);
     const messageHash = await computeDepositMessageHash(context, {
       sharedSecretSalt,
       recipient: account.address,
@@ -694,7 +694,8 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalAddresses', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalAddresses, budget);
-    // Vary a field the anchor-header check does not cover, so the clone still signs the fixture ops.
+    // The varied l1Portal is safe here: the op has no spends, so no creation attestation is re-verified
+    // against the clone's addresses.
     const clone = signer.withPortalAddresses(
       PortalAddresses.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Portal: portalContext.l2Portal }),
     );
@@ -902,11 +903,11 @@ async function depositFixture(amounts: bigint[], context: PortalContext = portal
 }
 
 // A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture(tipGlobals = globalsFrom(portalContext)) {
+async function frozenTipFixture(context: PortalContext = portalContext) {
   const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
   const frozenTip = BlockHeader.empty({
     lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
-    globalVariables: tipGlobals,
+    globalVariables: globalsFrom(context),
   });
   const blockHash = new Fr((await frozenTip.hash()).toBuffer());
   const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);

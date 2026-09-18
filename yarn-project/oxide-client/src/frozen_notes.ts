@@ -26,7 +26,6 @@ import {
   buildTokenOperation,
   collectAccountingEffects,
 } from './token_operations_collector.js';
-import { getPortalContextForToken } from './utils/portal_context.js';
 
 const logger = createLogger('oxide-client:frozen_notes');
 
@@ -107,7 +106,6 @@ export async function buildFrozenNotesRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     notes: NullificationEffectData[];
@@ -117,7 +115,7 @@ export async function buildFrozenNotesRefundProof(
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
-  const portalContext = await getPortalContextForToken(portal, args.l2Token);
+  const portalContext = await portal.getContext();
 
   if (args.notes.length === 0) {
     throw new PermanentError(`Cannot refund an empty set of notes`);
@@ -153,7 +151,7 @@ export async function buildFrozenNotesRefundProof(
   }
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
-    args.l2Token,
+    portalContext.l2Portal,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
@@ -162,7 +160,7 @@ export async function buildFrozenNotesRefundProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, portalContext.l2Portal, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -222,7 +220,7 @@ export async function buildFrozenNotesRefundProof(
       chainId: portalContext.l1ChainId,
       rollupVersion: portalContext.rollupVersion,
       l1Portal: portalContext.l1Portal,
-      l2Token: args.l2Token,
+      l2Token: portalContext.l2Portal,
       frozenArchiveRoot,
       amount,
       processorTip: args.processorTip,

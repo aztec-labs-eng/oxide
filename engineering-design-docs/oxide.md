@@ -113,12 +113,7 @@ The contract maintains an `approved_signers` map in the public data tree. Entrie
 
 The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal context it wants signatures under: the L1 portal address and the L2 token address.
 
-This is safe because the signed data itself says which portal a signature is for, so a signature made for one portal is useless at any other:
-
-- The signatures L1 verifies (withdrawal and refund finalisation) hash the portal context into the signed digest, either directly or through a deposit or withdrawal message hash, which commits to all four context fields.
-- Note and withdrawal attestations hash in the token address, the L1 portal address, and the anchor block hash. The token contract verifies note attestations against the portal it stores, and the enclave verifies withdrawal attestations against the addresses the request names. The anchor's header names the chain id and rollup version, which every verifier checks against its own chain.
-
-Two bindings work together: the L1 allow-list of PCR0 measurements fixes which enclave code a deployment accepts, and the signed digests fix which portal each signature is for.
+This is safe because each signature commits to the portal it was made for, and each verifier rebuilds the digest from values it trusts instead of taking it from the request: L1 rebuilds finalisation digests from its own storage, and the token contract rebuilds note attestation digests with the portal address it stores. A signature made for another portal never verifies.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -261,6 +256,7 @@ The enclave then performs the following flow:
 - For each new note, sign over (domain = NOTE):
   - `anchorBlockHash`
   - `tokenAddress`
+  - `l1Portal`
   - `siloedNoteHash`
   - `requiredNullifiers`
   - `teeNotes`
@@ -284,7 +280,7 @@ The user sends the tx. The recipient, on receiving the notes, runs sync code tha
 
 ### Signature domain separation
 
-A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` slot prevents replay across deployments.
+A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` and `l1Portal` slots prevent replay across deployments and portals.
 
 ## Withdrawal
 
@@ -310,6 +306,7 @@ It then produces one standard NOTE-domain signature per change note, and one WIT
 
 - `anchorBlockHash`
 - `tokenAddress`
+- `l1Portal`
 - `messageHash`
 - `requiredNullifiers`
 - `teeNotes`
@@ -510,7 +507,7 @@ A Noir circuit and the TEE perform these 3 checks:
 3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to the key of the authorization mode and verify the authorization over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
    A leak of the full deposit message preimage is not enough to steal the funds.
 
-The portal pins `l1Portal`, `l2Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them. Pinning `l2Portal` is defense in depth: the deposit message hash already commits to the token, so a wrong token could not produce a valid proof even without the pin.
+The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
@@ -604,7 +601,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
 4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to the key of the authorization mode and verify one authorization over $(\texttt{l1Recipient}, \texttt{processorTip}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
    One assertion covers the whole batch, so one biometric confirmation authorizes every note and one tip across the whole refund. A leak of the note material is not enough to steal the funds.
 
-The portal pins `l1Portal`, `l2Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, with the same effect as in the frozen deposit refund path: the `l1Portal` pin closes the cross-portal drain, and the `l2Portal` pin is defense in depth.
+The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 The portal records each consumed per-note nullifier so the same note cannot be refunded twice.

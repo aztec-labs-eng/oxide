@@ -68,7 +68,6 @@ describe('proof_validation frozen-deposit refund', () => {
       const { proof, publicInputs } = await buildFrozenDepositRefundProof(portal.portal, {
         chain: rollupSetup.context.aztecNode,
         signer: portal.signer,
-        l2Token: portal.contract.address,
         archive,
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,

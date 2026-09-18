@@ -529,12 +529,11 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.$l2Portal();
-    publicInputs[4] = portal.$freezeArchive();
-    publicInputs[5] = bytes32(_amount);
-    publicInputs[6] = bytes32(_processorTip);
-    publicInputs[7] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[8] = _siloedNullifier;
+    publicInputs[3] = portal.$freezeArchive();
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(_processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[7] = _siloedNullifier;
     return publicInputs;
   }
 
@@ -550,14 +549,13 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.$l2Portal();
-    publicInputs[4] = portal.$freezeArchive();
-    publicInputs[5] = bytes32(_amount);
-    publicInputs[6] = bytes32(_processorTip);
-    publicInputs[7] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[8] = _unprocessedMsgHash;
-    publicInputs[9] = bytes32(_messageLeafIndex);
-    publicInputs[10] = _siloedNullifier;
+    publicInputs[3] = portal.$freezeArchive();
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(_processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[7] = _unprocessedMsgHash;
+    publicInputs[8] = bytes32(_messageLeafIndex);
+    publicInputs[9] = _siloedNullifier;
     return publicInputs;
   }
 
