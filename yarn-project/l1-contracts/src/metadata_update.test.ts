@@ -64,6 +64,7 @@ function metadataUpdateOperation(signature: Hex) {
 }
 
 describe('metadata update', () => {
+  // Keep these golden values in sync with l1-contracts/test/periphery/registration/MetadataEncoding.t.sol.
   it('matches the Solidity MetadataEncodingTest vectors', () => {
     const intentData = encodeMetadataUpdateIntentData(INTENT);
     const consent = digest(intentData);

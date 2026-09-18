@@ -14,7 +14,7 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract MetadataEncodingTest is Test {
-  function test_matchesClientVectorsAndAccountSignature() public {
+  function test_matchesTypeScriptMetadataUpdateGoldenVectorsAndAccountSignature() public {
     vm.chainId(31_337);
     address owner = 0x1111111111111111111111111111111111111111;
     bytes memory metadata = abi.encode(
