@@ -1,4 +1,5 @@
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import { createLogger } from '@aztec/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
@@ -14,6 +15,7 @@ import { zeroAddress } from 'viem';
 import type { RunConfig } from './cli/config.js';
 import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
+import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { assertNotFlashbots } from './l1_submission_rpc.js';
@@ -24,8 +26,8 @@ import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
-import { openSqliteStateStore } from './state/sqlite_store.js';
-import type { RelayerDeployment } from './state/types.js';
+import { statePathForPortal } from './state/path.js';
+import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -48,14 +50,26 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   });
   const currentPublicConfig = manifest.current.publicConfig;
   assertProverSubsidyPublished(config, manifest.current);
-  // `{portal}` expands to the pinned deployment's portal, so two deployments never share a database.
-  const currentStatePath = config.state.sqlitePath.replaceAll(
-    '{portal}',
-    currentPublicConfig.portal.toString().toLowerCase(),
+  const historical = config.modes.includes('l1-operations') ? manifest.historical : [];
+  const currentStatePath = statePathForPortal(
+    config.state.sqlitePath,
+    currentPublicConfig.portal,
+    historical.length + 1,
   );
+  const historicalPaths = historical.map(deployment => ({
+    deployment,
+    path: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, historical.length + 1),
+  }));
 
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
+  const identity = ({ publicConfig }: ResolvedManifestDeployment) => ({
+    chainId,
+    portal: publicConfig.portal.toString(),
+    l2Token: publicConfig.l2Token.toString(),
+    rollupVersion: publicConfig.rollupVersion,
+    ...(config.modes.includes('l1-operations') ? { sipaBroadcaster: publicConfig.sipaBroadcaster.toString() } : {}),
+  });
 
   let signer: LoadedSigner | undefined;
   let l1TxUtils: RelayerL1TxUtils | undefined;
@@ -80,16 +94,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     });
   }
 
-  const deployment: RelayerDeployment = {
-    chainId,
-    portal: currentPublicConfig.portal.toString(),
-    l2Token: currentPublicConfig.l2Token.toString(),
-    rollupVersion: currentPublicConfig.rollupVersion,
-  };
-  if (config.modes.includes('l1-operations')) {
-    deployment.sipaBroadcaster = currentPublicConfig.sipaBroadcaster.toString();
-  }
-
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
   // and every instrument is a no-op. The pinned entry's label is service.version.
   const telemetryClient = await initTelemetry({
@@ -98,15 +102,18 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
 
-  const needsSdn = config.modes.includes('l1-operations') && !config.disableSubmission;
-  const sdn = needsSdn ? await OfacSdnList.start(config.sdnUrl) : undefined;
-  if (sdn) {
-    telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
-  }
-
-  const state = await openSqliteStateStore(currentStatePath, deployment);
+  let sdn: OfacSdnList | undefined;
+  let state: SqliteStateStore | undefined;
+  const historicalSupervisors: HistoricalDeploymentSupervisor[] = [];
+  const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
+    if (config.modes.includes('l1-operations') && !config.disableSubmission) {
+      const list = await OfacSdnList.start(config.sdnUrl);
+      sdn = list;
+      telemetry.observeSdnListAge(() => list.lastRefreshedAt);
+    }
+    state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
       [
@@ -142,52 +149,88 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       telemetry.observeSignerBalance(() => publicClient.getBalance({ address }));
     }
     if (config.modes.includes('l1-operations')) {
-      telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);
-      telemetry.observeL1OperationWaiting(async () => {
-        const [balance, proven] = await Promise.all([
-          state.listWaitingL1Operations(L1OperationConditionKind.Balance),
-          state.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox),
-        ]);
-        return balance.length + proven.length;
-      });
-
-      if (config.l1OperationsSubmission) {
+      const sum = async (counts: Iterable<Promise<number>>) => (await Promise.all(counts)).reduce((a, b) => a + b, 0);
+      telemetry.observeL1OperationBacklog(() =>
+        sum([...operationStores].map(async store => (await store.listPendingL1Operations()).length)),
+      );
+      telemetry.observeL1OperationWaiting(() =>
+        sum(
+          [...operationStores].map(async store => {
+            const [balance, outbox] = await Promise.all([
+              store.listWaitingL1Operations(L1OperationConditionKind.Balance),
+              store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox),
+            ]);
+            return balance.length + outbox.length;
+          }),
+        ),
+      );
+      if (config.l1OperationsSubmission && !config.disableSubmission) {
         await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
       }
-      const portal = new OxidePortalContract(publicClient, currentPublicConfig.portal);
-      if (!opts.teeSigner && !currentPublicConfig.enclaveUrl) {
-        throw new Error('no enclave is published for this deployment; withdrawal operations cannot be completed.');
-      }
-      const withdrawalSigner = opts.teeSigner ?? (await FleetSigner.connect(currentPublicConfig.enclaveUrl, portal));
-      const l1Operations = L1OperationRelayer.create({
-        node,
-        publicClient,
-        store: state,
-        sipaBroadcaster: currentPublicConfig.sipaBroadcaster,
-        supportedTokens: depositTokensFor(chainId, await portal.getUnderlying()),
-        l1OperationsSubmission: config.l1OperationsSubmission,
-        allowUnprofitable: config.allowUnprofitable,
-        executor: currentPublicConfig.operationExecutor,
-        l1TxUtils,
-        l1SubmissionBatcher,
-        sanctionsList: sdn,
-        withdrawalCompletion: new WithdrawalCompletion(
+      const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
+        const { publicConfig, label } = deployment;
+        const portal = new OxidePortalContract(publicClient, publicConfig.portal);
+        if (!opts.teeSigner && !publicConfig.enclaveUrl) {
+          throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
+        }
+        const withdrawalSigner = opts.teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
+        const worker = L1OperationRelayer.create({
           node,
-          portal,
-          currentPublicConfig.l2Token,
-          withdrawalSigner,
-          currentPublicConfig.plainWithdrawalExecutor,
-          currentPublicConfig.operationExecutor,
-          currentPublicConfig.withdrawalSubsidy,
-        ),
-        predicate: config.predicate,
-        logScanWindow: config.logScanWindow,
-        priceOracle,
-        telemetry,
-        pollIntervalMs: config.l1OperationsPollIntervalMs,
-      });
-      l1Operations.start();
-      currentServices.push(l1Operations);
+          publicClient,
+          store,
+          sipaBroadcaster: publicConfig.sipaBroadcaster,
+          supportedTokens: depositTokensFor(chainId, await portal.getUnderlying()),
+          l1OperationsSubmission: config.disableSubmission ? undefined : config.l1OperationsSubmission,
+          allowUnprofitable: config.allowUnprofitable,
+          executor: publicConfig.operationExecutor,
+          l1TxUtils,
+          l1SubmissionBatcher,
+          sanctionsList: sdn,
+          withdrawalCompletion: new WithdrawalCompletion(
+            node,
+            portal,
+            publicConfig.l2Token,
+            withdrawalSigner,
+            publicConfig.plainWithdrawalExecutor,
+            publicConfig.operationExecutor,
+            publicConfig.withdrawalSubsidy,
+          ),
+          predicate: config.predicate,
+          logScanWindow: config.logScanWindow,
+          priceOracle,
+          telemetry,
+          pollIntervalMs: config.l1OperationsPollIntervalMs,
+          logger: createLogger(`oxide-relayer:${label}:${publicConfig.portal.toString().toLowerCase()}`),
+        });
+        worker.start();
+        operationStores.add(store);
+        return worker;
+      };
+      currentServices.push(await start(manifest.current, state));
+      for (const { deployment, path } of historicalPaths) {
+        const supervisor = new HistoricalDeploymentSupervisor({
+          label: deployment.label,
+          portal: deployment.publicConfig.portal.toString(),
+          start: async () => {
+            const historicalState = await openSqliteStateStore(path, identity(deployment));
+            try {
+              const worker = await start(deployment, historicalState);
+              return {
+                stop: () => worker.stop(),
+                close: async () => {
+                  operationStores.delete(historicalState);
+                  await historicalState.close();
+                },
+              };
+            } catch (error) {
+              await historicalState.close();
+              throw error;
+            }
+          },
+        });
+        historicalSupervisors.push(supervisor);
+        supervisor.start();
+      }
     }
 
     const earlyProofs =
@@ -235,6 +278,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
     await waitForShutdown(opts.shutdownSignal);
   } finally {
+    await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
     await Promise.allSettled(currentServices.map(service => service.stop()));
     if (l1SubmissionBatcher) {
       await Promise.allSettled([l1SubmissionBatcher.stop()]);
@@ -246,7 +290,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),
       ]),
     ]);
-    await state.close();
+    await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.close()));
+    await state?.close();
     sdn?.stop();
   }
 }
