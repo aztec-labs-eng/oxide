@@ -194,7 +194,7 @@ The rules:
 
 `05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles in SSM at publish time. Its modes: publish (upsert), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
 
-Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches withdrawals on the other same-rollup entries; the L1 observer reads every entry.
+Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
 
 ## Deposit
 
@@ -288,7 +288,7 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The relayer for the selected deployment also watches withdrawals for all manifest deployments that use the same rollup version. Each deployment uses its own portal, pool, operation executor, enclave URL, and persistent state.
+The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer reads the manifest at startup and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 

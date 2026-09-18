@@ -19,6 +19,7 @@ const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     label: 'v4',
+    withdrawalProtocol: 'l1-operation',
     portal: PORTAL,
     l2Token: L2_TOKEN,
     rollupVersion: '4',
@@ -77,12 +78,13 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(v3)).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
   });
 
-  it('pins the requested portal and ignores every other entry', async () => {
+  it('pins the requested portal and selects historical entries on the same rollup', async () => {
     const v5 = entry({ label: 'v5', portal: OTHER_PORTAL });
     const v6 = entry({ label: 'v6', portal: THIRD_PORTAL, rollupVersion: '5' });
     const manifest = await resolve(document(v6, entry(), v5));
     expect(manifest.current.label).toBe('v4');
     expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(manifest.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
   });
 
   it('rejects a document with two entries that share a portal, whatever its case, naming both', async () => {
@@ -128,5 +130,33 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
       /deployment \(no portal\) \(v10\): portal missing/,
     );
+  });
+});
+
+describe('historical L1-operation deployment selection', () => {
+  it.each([undefined, 'legacy', 'unknown'])(
+    'skips historical protocol %s while retaining modern entries',
+    async withdrawalProtocol => {
+      const result = await resolve(
+        document(
+          entry({ withdrawalProtocol: undefined }),
+          entry({ label: 'old', portal: OTHER_PORTAL, withdrawalProtocol }),
+          entry({ label: 'compatible', portal: THIRD_PORTAL }),
+        ),
+      );
+      expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+      expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([THIRD_PORTAL]);
+    },
+  );
+
+  it.each([false, true])('uses rollup and portal, not labels or entry order (reversed=%s)', async reverse => {
+    const entries = [
+      entry({ label: 'z-current' }),
+      entry({ label: 'unrelated-name', portal: OTHER_PORTAL }),
+      entry({ label: 'a-new', portal: THIRD_PORTAL, rollupVersion: '99' }),
+    ];
+    const result = await resolve(document(...(reverse ? entries.reverse() : entries)));
+    expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
   });
 });
