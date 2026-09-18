@@ -19,6 +19,8 @@ const DEPOSIT_SUBSIDY_A = '0x0000000000000000000000000000000000000007' as Addres
 const DEPOSIT_SUBSIDY_B = '0x0000000000000000000000000000000000000017' as Address;
 const WITHDRAWAL_SUBSIDY_A = '0x0000000000000000000000000000000000000008' as Address;
 const WITHDRAWAL_SUBSIDY_B = '0x0000000000000000000000000000000000000018' as Address;
+const PROVER_SUBSIDY_A = '0x0000000000000000000000000000000000000028' as Address;
+const PROVER_SUBSIDY_B = '0x0000000000000000000000000000000000000038' as Address;
 const FPC_FUNDER_A = '0x0000000000000000000000000000000000000009' as Address;
 const FPC_FUNDER_B = '0x0000000000000000000000000000000000000019' as Address;
 const OTHER_TOKEN = '0x0000000000000000000000000000000000000021' as Address;
@@ -33,6 +35,8 @@ describe('readL1Stats', () => {
         [DEPOSIT_SUBSIDY_B]: 40_000_000n,
         [WITHDRAWAL_SUBSIDY_A]: 5_000_000n,
         [WITHDRAWAL_SUBSIDY_B]: 50_000_000n,
+        [PROVER_SUBSIDY_A]: 7_000_000n,
+        [PROVER_SUBSIDY_B]: 70_000_000n,
         [FPC_FUNDER_A]: 6_000_000n,
         [FPC_FUNDER_B]: 60_000_000n,
       },
@@ -51,10 +55,11 @@ describe('readL1Stats', () => {
       fpcFunderBounty: 6_600_000n,
       frozenPortalCount: 1,
       portalCount: 2,
+      proverSubsidyBalance: 77_000_000n,
       tokenSymbol: 'TST',
       withdrawalSubsidyBalance: 55_000_000n,
     });
-    expect(client.blockNumbers).toHaveLength(28);
+    expect(client.blockNumbers).toHaveLength(30);
     expect(client.blockNumbers.every(blockNumber => blockNumber === 123n)).toBe(true);
   });
 
@@ -91,7 +96,7 @@ describe('readL1Stats', () => {
   it('skips a zero subsidy manager or FPC funder', async () => {
     const client = new FakeL1Client({ balances: { [ZERO]: 1_000_000n } });
     const manifest = manifest4([
-      entry({ depositSubsidyManager: ZERO, withdrawalSubsidyManager: ZERO, fpcFunder: ZERO }),
+      entry({ depositSubsidyManager: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -99,6 +104,7 @@ describe('readL1Stats', () => {
       fpcFunderBalance: 0n,
       fpcFunderBounty: 0n,
       withdrawalSubsidyBalance: 0n,
+      proverSubsidyBalance: 0n,
     });
   });
 
@@ -303,7 +309,8 @@ function twoEntryManifest(): DeploymentManifest {
       sipaFactory: SIPA_FACTORY_B,
       accountFactory: ACCOUNT_FACTORY_B,
       depositSubsidyManager: DEPOSIT_SUBSIDY_B,
-      withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_B,
+      withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,
+      proverSubsidy: PROVER_SUBSIDY_B,
       fpcFunder: FPC_FUNDER_B,
     }),
   ]);
@@ -323,7 +330,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     accountFactory: ACCOUNT_FACTORY_A,
     nameRegistry: NAME_REGISTRY_A,
     depositSubsidyManager: DEPOSIT_SUBSIDY_A,
-    withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_A,
+    withdrawalSubsidy: WITHDRAWAL_SUBSIDY_A,
+    proverSubsidy: PROVER_SUBSIDY_A,
     fpcFunder: FPC_FUNDER_A,
     ...overrides,
   };

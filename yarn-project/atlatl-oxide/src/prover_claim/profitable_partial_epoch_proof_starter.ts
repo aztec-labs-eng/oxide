@@ -22,11 +22,8 @@ export interface ProfitablePartialEpochProofStarterConfig {
   nodeApiKey?: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
-  poolAddress: EthAddress;
-  portalAddresses: EthAddress[];
-  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`.
-   *  Also the source of the forward-looking flat prover subsidy quote. */
-  subsidyManagerAddresses: EthAddress[];
+  portalAddress: EthAddress;
+  proverSubsidyAddress: EthAddress;
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
   l1Client: ViemClient;
@@ -47,9 +44,6 @@ export class ProfitablePartialEpochProofStarter {
   ) {}
 
   static async create(config: ProfitablePartialEpochProofStarterConfig): Promise<ProfitablePartialEpochProofStarter> {
-    if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
-      throw new Error('subsidyManagerAddresses must align with portalAddresses');
-    }
     const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
@@ -61,17 +55,15 @@ export class ProfitablePartialEpochProofStarter {
       },
     );
 
-    const portals = await Promise.all(
-      config.portalAddresses.map((address, i) =>
-        createPortalConfig({
-          portal: new OxidePortalContract(config.l1Client, address),
-          subsidyManager: config.subsidyManagerAddresses[i],
-        }),
-      ),
-    );
+    const portals = [
+      await createPortalConfig({
+        portal: new OxidePortalContract(config.l1Client, config.portalAddress),
+        proverSubsidy: config.proverSubsidyAddress,
+      }),
+    ];
 
     const policy = await ProfitablePartialEpochPolicy.create({
-      poolAddress: config.poolAddress,
+      portalAddress: config.portalAddress,
       l1Client: config.l1Client,
       portals,
       priceOracle: config.priceOracle,

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
@@ -50,7 +49,7 @@ contract PreservedMetadataRegistryTest is RegistriesTestBase {
         publicKey: AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y),
         l2Address: RESOLVER_OPERATOR_L2_ADDRESS,
         url: RESOLVER_OPERATOR_URL,
-        oxidePortal: address(depositPool),
+        oxidePortal: address(mockPortal),
         depositFeeStore: makeAddr("depositFeeStore")
       })
     );

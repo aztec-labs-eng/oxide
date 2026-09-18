@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
@@ -22,6 +21,8 @@ interface INitroValidator {
     CborElement userData;
     CborElement nonce;
   }
+
+  function certManager() external view returns (ICertManager);
 
   function validateAttestation(bytes memory attestationTbs, bytes memory signature) external returns (Ptrs memory);
 
@@ -48,10 +49,10 @@ library TEERegistrationLib {
     TEEKeys keys;
   }
 
-  struct PortalContext {
+  struct RegistrationContext {
     INitroValidator validator;
     IInbox inbox;
-    bytes32 l2Portal;
+    bytes32 l2Recipient;
     uint256 rollupVersion;
     bytes32 constantSecretHash;
     uint256 maxAttestationAge;
@@ -79,9 +80,13 @@ library TEERegistrationLib {
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
   event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
-  function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
+  function validatePcr0Hash(bytes32 _pcr0Hash) internal pure {
     require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
     require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, Errors.TEERegistration__DebugModeTEEPcr0Hash());
+  }
+
+  function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
+    validatePcr0Hash(_pcr0Hash);
     _approvedPcr0[_pcr0Hash] = true;
     emit TEEPcr0Approved(_pcr0Hash);
   }
@@ -126,25 +131,27 @@ library TEERegistrationLib {
     bytes calldata _signature,
     mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
     mapping(address tee => TEEBinding binding) storage _bindings,
-    PortalContext memory _ctx,
+    RegistrationContext memory _ctx,
     TEEKeys memory _keys
   ) internal returns (address tee, bytes32 key, uint256 index) {
-    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
-    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
-    bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _keys);
+    tee = teeAddress(_keys);
+    bytes32 pcr0Hash = validateAttestation(_ctx.validator, _ctx.maxAttestationAge, _attestationTbs, _signature, _keys);
+    require(_approvedPcr0[pcr0Hash], Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
     (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
   }
 
-  function _validateAttestation(
+  function validateAttestation(
+    INitroValidator _validator,
+    uint256 _maxAttestationAge,
     bytes calldata _attestationTbs,
     bytes calldata _signature,
-    mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    PortalContext memory _ctx,
     TEEKeys memory _keys
-  ) private returns (bytes32 pcr0Hash) {
-    INitroValidator.Ptrs memory ptrs = _ctx.validator.validateAttestation(_attestationTbs, _signature);
-    pcr0Hash = validatePcr0(_attestationTbs, ptrs, _approvedPcr0, _ctx.maxAttestationAge);
-    validateUserData(
+  ) internal returns (bytes32 pcr0Hash) {
+    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
+    INitroValidator.Ptrs memory ptrs = _validator.validateAttestation(_attestationTbs, _signature);
+    pcr0Hash = _getPcr0HashFromAttestation(_attestationTbs, ptrs);
+    _validateFreshness(ptrs, _maxAttestationAge);
+    _validateUserData(
       _attestationTbs,
       ptrs,
       UserDataBinding({
@@ -155,12 +162,11 @@ library TEERegistrationLib {
 
   function _recordBinding(
     mapping(address tee => TEEBinding binding) storage _bindings,
-    PortalContext memory _ctx,
+    RegistrationContext memory _ctx,
     address _tee,
     TEEKeys memory _keys,
     bytes32 _pcr0Hash
   ) private returns (bytes32 key, uint256 index) {
-    require(_tee != address(0), Errors.TEERegistration__ZeroTEE());
     require(_bindings[_tee].pcr0Hash == bytes32(0), Errors.TEERegistration__AlreadyRegistered());
     _bindings[_tee] = TEEBinding({pcr0Hash: _pcr0Hash, keys: _keys});
 
@@ -169,12 +175,17 @@ library TEERegistrationLib {
 
     (key, index) = _ctx.inbox
       .sendL2Message(
-        DataStructures.L2Actor({actor: _ctx.l2Portal, version: _ctx.rollupVersion}),
+        DataStructures.L2Actor({actor: _ctx.l2Recipient, version: _ctx.rollupVersion}),
         contentHash,
         _ctx.constantSecretHash
       );
 
     emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
+  }
+
+  function teeAddress(TEEKeys memory _keys) internal pure returns (address tee) {
+    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
+    require(tee != address(0), Errors.TEERegistration__ZeroTEE());
   }
 
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
@@ -185,6 +196,7 @@ library TEERegistrationLib {
     if (x >= SECP256K1_P || y >= SECP256K1_P) {
       return false;
     }
+
     if (x == 0 && y == 0) {
       return false;
     }
@@ -193,26 +205,27 @@ library TEERegistrationLib {
     return lhs == rhs;
   }
 
-  function validatePcr0(
-    bytes calldata _attestationTbs,
-    INitroValidator.Ptrs memory _ptrs,
-    mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    uint256 _maxAge
-  ) internal view returns (bytes32 pcr0Hash) {
+  function _getPcr0HashFromAttestation(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs)
+    private
+    pure
+    returns (bytes32 pcr0Hash)
+  {
     if (_ptrs.pcrs.length == 0 || _ptrs.pcrs[0].length() == 0) {
       revert Errors.TEERegistration__MissingTEEPcr0();
     }
 
     pcr0Hash = keccak256(sliceCalldata(_attestationTbs, _ptrs.pcrs[0].start(), _ptrs.pcrs[0].length()));
-    require(_approvedPcr0[pcr0Hash], Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
+  }
+
+  function _validateFreshness(INitroValidator.Ptrs memory _ptrs, uint256 _maxAge) private view {
     require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 
-  function validateUserData(
+  function _validateUserData(
     bytes calldata _attestationTbs,
     INitroValidator.Ptrs memory _ptrs,
     UserDataBinding memory _binding
-  ) internal pure {
+  ) private pure {
     if (_ptrs.userData.isNull() || _ptrs.userData.length() != 32) {
       revert Errors.TEERegistration__InvalidTEERegistrationUserData();
     }

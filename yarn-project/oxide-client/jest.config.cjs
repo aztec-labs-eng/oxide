@@ -2,7 +2,7 @@
 // foundation setup files initialise globals (e.g. BarretenbergSync) the crypto helpers need.
 module.exports = {
   extensionsToTreatAsEsm: ['.ts'],
-  testRegex: './src/.*\\.test\\.(js|mjs|ts)$',
+  testRegex: '.*\\.test\\.(js|mjs|ts)$',
   rootDir: './src',
   transform: {
     '^.+\\.tsx?$': [

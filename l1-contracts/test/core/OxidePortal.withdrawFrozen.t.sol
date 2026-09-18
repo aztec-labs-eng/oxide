@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -197,54 +195,5 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
     vm.expectRevert(CoreErrors.OxidePortal__WithdrawalAlreadyClaimed.selector);
     _withdrawFrozen(p, 2, 0, path, sig);
-  }
-
-  function test_GivenPoolDispatchesFreezeEpochWithdraw_WhenProcessWithdrawalIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen-pool-dispatch")
-  {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.epochNumber = 4;
-    p.processorTip = 1 ether;
-    p.proverTip = 2 ether;
-    uint256 expectedRecipientAmount = p.amount - p.processorTip - p.proverTip;
-    _freezeFreezeEpoch(2);
-
-    bytes32[] memory path = new bytes32[](0);
-    underlying.mint(address(portal), p.amount);
-    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
-
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.WithdrawArgs({
-          content: _content(p),
-          epochNumber: p.epochNumber,
-          numCheckpointsInEpoch: 2,
-          leafIndex: uint256(0),
-          path: path,
-          checkpointNumber: p.checkpointNumber,
-          withdrawalId: p.withdrawalId,
-          teeSignature: sig
-        })
-      )
-    );
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
-
-    vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
-
-    assertEq(ctx.operationSelector, IOxidePortal.withdraw.selector);
-    assertEq(ctx.epochNumber, p.epochNumber);
-    assertEq(ctx.messageLeafIndex, 0);
-    assertEq(ctx.tip, p.processorTip);
-
-    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
-    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }

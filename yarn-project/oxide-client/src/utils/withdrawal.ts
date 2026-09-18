@@ -42,9 +42,9 @@ export interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
   withdrawalSignature: K1NoteSignature;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
 }
@@ -69,9 +69,9 @@ export async function fromInitiation(
     txHash: initiation.receipt.txHash,
     anchorBlockHash: await initiation.tokenOperation.anchorBlockHeader.hash(),
     withdrawalSignature,
-    l1Recipient: withdrawal.l1Recipient,
+    executor: withdrawal.executor,
+    userPayloadHash: withdrawal.userPayloadHash,
     amount: withdrawal.amount,
-    processorTip: withdrawal.processorTip,
     proverTip: withdrawal.proverTip,
     randomness: withdrawal.randomness,
   };
@@ -95,9 +95,9 @@ export async function fromPublished(
     txHash,
     anchorBlockHash,
     withdrawalSignature: entry.signature,
-    l1Recipient: entry.l1Recipient,
+    executor: entry.executor,
+    userPayloadHash: entry.userPayloadHash,
     amount: entry.amount,
-    processorTip: entry.processorTip,
     proverTip: entry.proverTip,
     randomness: entry.randomness,
   };
@@ -139,7 +139,7 @@ export async function computeWithdrawalWitness(args: {
 /**
  * Compute the outbox membership path a prover claim needs: the burn message proven under the root
  * the claimed proof inserted, built over the epoch tree truncated to exactly `claimProofLength`
- * checkpoints (dropped checkpoints re-padded with zeros). The Pool verifies the claim's `path`
+ * checkpoints (dropped checkpoints re-padded with zeros). The Portal verifies the claim's `path`
  * against that same root, so building at the claimed depth guarantees the path matches the proof's
  * root slot. Returns the message's own epoch/checkpoint/leaf coordinates.
  */

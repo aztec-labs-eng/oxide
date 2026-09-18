@@ -105,7 +105,7 @@ export async function buildCreationTx(args: {
     computeL2ToL1MessageHash({
       l2Sender: portal.l2Portal,
       l1Recipient: portal.l1Portal,
-      content: getWithdrawContentHash(w.l1Recipient, w.amount, w.processorTip, w.proverTip, w.randomness),
+      content: getWithdrawContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness),
       rollupVersion: new Fr(portal.rollupVersion),
       chainId: new Fr(portal.l1ChainId),
     }),

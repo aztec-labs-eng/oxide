@@ -2,16 +2,16 @@ import { describe, expect, it } from '@jest/globals';
 
 import { teardownBlockers } from './version_liveness.js';
 
-const POOL = '0x00000000000000000000000000000000000000A1';
 const PORTAL = '0x00000000000000000000000000000000000000B2';
-const V9 = { version: 'v9', pool: POOL, portal: PORTAL };
+const OTHER_PORTAL = '0x00000000000000000000000000000000000000C3';
+const V9 = { version: 'v9', portal: PORTAL };
 const none = { manifestPortals: [], manifestLabels: [] };
 
 describe('teardownBlockers', () => {
-  it('blocks a version whose pool the resolver record names', () => {
-    const blockers = teardownBlockers({ ...none, resolverRecordPool: POOL }, V9);
+  it('blocks a version whose Portal the resolver record names', () => {
+    const blockers = teardownBlockers({ ...none, resolverRecordPortal: PORTAL }, V9);
     expect(blockers).toHaveLength(1);
-    expect(blockers[0]).toMatch(/resolver record names its pool .*07-resolver-cutover/);
+    expect(blockers[0]).toMatch(/resolver record names its Portal .*07-resolver-cutover/);
   });
 
   it('blocks a version whose portal the published manifest lists', () => {
@@ -31,24 +31,24 @@ describe('teardownBlockers', () => {
 
   it('reports both blockers when routing and publication both bind users to the version', () => {
     expect(
-      teardownBlockers({ resolverRecordPool: POOL, manifestPortals: [PORTAL], manifestLabels: ['v9'] }, V9),
+      teardownBlockers({ resolverRecordPortal: PORTAL, manifestPortals: [PORTAL], manifestLabels: ['v9'] }, V9),
     ).toHaveLength(2);
   });
 
   it('compares addresses without regard to case', () => {
     const live = {
-      resolverRecordPool: POOL.toLowerCase(),
+      resolverRecordPortal: PORTAL.toLowerCase(),
       manifestPortals: [PORTAL.toLowerCase()],
       manifestLabels: [],
     };
-    expect(teardownBlockers(live, { ...V9, pool: POOL.toUpperCase().replace('0X', '0x') })).toHaveLength(2);
+    expect(teardownBlockers(live, { ...V9, portal: PORTAL.toUpperCase().replace('0X', '0x') })).toHaveLength(2);
   });
 
   it('passes a version that nothing routes to or advertises, and a version with no recorded tuple', () => {
     expect(
       teardownBlockers(
         {
-          resolverRecordPool: '0x00000000000000000000000000000000000000C3',
+          resolverRecordPortal: OTHER_PORTAL,
           manifestPortals: ['0x4'],
           manifestLabels: ['v8'],
         },
@@ -57,7 +57,7 @@ describe('teardownBlockers', () => {
     ).toEqual([]);
     expect(
       teardownBlockers(
-        { resolverRecordPool: POOL, manifestPortals: [PORTAL], manifestLabels: ['v8'] },
+        { resolverRecordPortal: PORTAL, manifestPortals: [PORTAL], manifestLabels: ['v8'] },
         { version: 'v9' },
       ),
     ).toEqual([]);

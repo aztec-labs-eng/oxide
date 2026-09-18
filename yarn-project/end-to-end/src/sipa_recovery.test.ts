@@ -17,7 +17,9 @@ import {
   buildUserOp,
   deployAccount,
   deployContract,
-  deployMockDepositPool,
+  deployMockLegacyDepositPool,
+  deployMockPortal,
+  deployNameRegistry,
   deployOxideAccountFactory,
   deploySIPAFactory,
   deploySIPAImplementations,
@@ -74,6 +76,8 @@ const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efc
 const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
 
 const ROLLUP_VERSION = 7n;
+/** The underlying the mock portal reports. Recovery never sweeps, so no token has to sit behind it. */
+const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 const FUNDED_AMOUNT = 1_000n;
 const ETH_AMOUNT = parseEther('0.5');
 
@@ -189,7 +193,7 @@ describe('sipa recovery', () => {
       const legacy = JSON.parse(
         readFileSync(new URL('./test_utils/fixtures/legacy_sipa.json', import.meta.url), 'utf8'),
       );
-      const pool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+      const pool = await deployMockLegacyDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
       const factory = await deployContract(
         deployerWallet,
         publicClient,
@@ -383,12 +387,14 @@ describe('sipa recovery', () => {
   }
 
   async function deploySipaStack(): Promise<void> {
-    // Recovery never reaches the pool, so the mock is only there to give the implementations a version to pin.
-    const depositPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+    // Recovery never reaches the portal, so the mock is only there to give the implementations a version to pin.
+    const portal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+    const nameRegistry = await deployNameRegistry(deployerWallet, publicClient, deployer.address, deployer.address);
     sipaFactory = await deploySIPAFactory(deployerWallet, publicClient, deployer.address);
     ({ depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
       sipaFactory,
-      depositPool,
+      portal,
+      nameRegistry,
     }));
   }
 

@@ -42,11 +42,11 @@ describe('resolveResumeCursor', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
-      l1Recipient: EthAddress.random(),
-      processorTip: 100n,
+      executor: EthAddress.random(),
+      userPayloadHash: Fr.random(),
+      recipient: EthAddress.random(),
+      relayerTip: 100n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
       messageIndexInTx: 0,
@@ -59,7 +59,6 @@ describe('resolveResumeCursor', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
   });
 

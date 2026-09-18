@@ -40,8 +40,7 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
-- simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce
-a lower gas estimate
+- simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate
 - setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
 - submitting the transaction via the Flashbots Protect RPC so that the relayer does not pay for reverts and is protected against frontrunning by MEV searcher bots that constantly scan the public Ethereum mempool.
 
@@ -68,3 +67,9 @@ Then we screen the contract address that emitted each event, the `from` and `to`
 These addresses are screened against the OFAC SDN list, and then against Predicate when configured.
 
 On a match, the relayer drops the operation.
+
+## Deployment compatibility
+
+The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Labels do not determine compatibility. The manifest is read only at startup.
+
+Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.

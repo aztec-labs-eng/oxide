@@ -90,7 +90,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
     // The relayer reads its condition token list off the portal's underlying, the same way it does in production.
-    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token]);
+    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token, BigInt(rollupVersion)]);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
     dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));

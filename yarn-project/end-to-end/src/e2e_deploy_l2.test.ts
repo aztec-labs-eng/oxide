@@ -29,7 +29,6 @@ test('the production L2 tuple recovers a published initializer and a lost L1 res
   const owner = EthAddress.fromString(l1Client.account.address);
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    pool: rollup.pool.address,
     fpcFunder: owner,
     fpcFundingCut: 0n,
     certManager: owner,

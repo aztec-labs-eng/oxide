@@ -46,6 +46,7 @@ async function variantFor(indexes: number[], notes = 0, withdrawals = 0): Promis
     withdrawalRandomness: Array.from({ length: withdrawals }, () => Fr.random()),
     l2Owner: await AztecAddress.random(),
     l1Recipient: EthAddress.random(),
+    refundExecutor: EthAddress.random(),
   };
 }
 

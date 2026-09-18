@@ -2,13 +2,13 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {ThreePoolLib} from "./ThreePoolLib.sol";
 
 uint256 constant DEPOSIT_FEE = 25e16;
 
 contract DepositSIPA is SIPABase {
-  constructor(IDepositPool pool, uint256 fee) SIPABase(pool, fee) {}
+  constructor(IOxidePortal portal_, uint256 fee) SIPABase(portal_, fee) {}
 
   function INTENT() external pure override returns (Intent) {
     return Intent.Deposit;

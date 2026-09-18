@@ -2,23 +2,18 @@
 pragma solidity >=0.8.27;
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {Pool} from "@periphery/Pool.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
-import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {console2} from "forge-std/console2.sol";
 
@@ -39,6 +34,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   uint256 internal constant REGISTRATION_QUOTE_6DEC = 15e6;
   uint256 internal constant REGISTRATION_QUOTE_18DEC = 15e18;
 
+  address internal donationHolder = makeAddr("donationHolder");
   uint256 internal sipaNonce;
   bytes32 internal constant RECIPIENT = keccak256("swap-recipient");
 
@@ -50,8 +46,13 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     RegistrationTestBase.setUp();
 
     daiPortal = _buildPortal(address(DAI));
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+    );
     vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    sipaFactory.bless(address(depositSIPAImplementation));
+    sipaFactory.bless(address(registrationSIPAImplementation));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
@@ -89,8 +90,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     assertEq(DAI.balanceOf(relayer), fee);
     assertEq(USDC.balanceOf(relayer), 0);
     assertEq(USDC.balanceOf(address(THREE_POOL)) - threePoolUsdcBefore, AMOUNT_6DEC);
-    assertEq(USDC.balanceOf(address(pool)), 0);
-    assertEq(DAI.balanceOf(address(pool)), 0);
+    assertEq(USDC.balanceOf(address(daiPortal)), 0);
   }
 
   function test_GivenUsdt_WhenDeposited_ThenRoutesThroughThreePool() external {
@@ -100,20 +100,19 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     assertGt(forwardedAmount + fee, 2450e18);
     assertLt(forwardedAmount + fee, 2550e18);
     assertEq(DAI.balanceOf(relayer), fee);
-    assertEq(USDT.balanceOf(address(pool)), 0);
-    assertEq(DAI.balanceOf(address(pool)), 0);
+    assertEq(USDT.balanceOf(address(daiPortal)), 0);
   }
 
   function test_GivenDonatedDai_WhenUsdtDeposited_ThenDonationIsNotForwarded() external {
     uint256 donation = 1_000_000e18;
-    deal(address(DAI), address(pool), donation);
+    deal(address(DAI), donationHolder, donation);
 
     _sweep(_sipa(), USDT, AMOUNT_6DEC);
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
     assertGt(forwardedAmount + fee, 2450e18);
     assertLt(forwardedAmount + fee, 2550e18);
-    assertEq(DAI.balanceOf(address(pool)), donation);
+    assertEq(DAI.balanceOf(donationHolder), donation);
   }
 
   function test_GivenIdleDaiInTheSipa_WhenUsdcDeposited_ThenItIsSweptAlong() external {
@@ -187,7 +186,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     DepositSIPA sipa = _sipa();
     deal(address(USDC), address(sipa), 2e5);
 
-    vm.expectPartialRevert(Errors.Pool__DepositBelowFee.selector);
+    vm.expectPartialRevert(Errors.SIPA__SweepBelowDepositFee.selector);
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
@@ -196,7 +195,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), AMOUNT_6DEC);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
   }
 
@@ -205,20 +204,18 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
     vm.chainId(31_337);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(USDC)));
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
   function test_GivenNonMainnetChainWithAPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(usdcPortal)));
+    vm.prank(OWNER);
     usdcPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(THREE_POOL));
     vm.chainId(31_337);
 
-    DepositSIPA sixDecImplementation = new DepositSIPA(IDepositPool(address(pool)), 25e4);
+    DepositSIPA sixDecImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4);
     _sweep(_sipaOf(address(sixDecImplementation)), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC - 25e4);
@@ -226,13 +223,15 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
   }
 
-  function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
-    DepositSIPA freshImplementation = new DepositSIPA(IDepositPool(address(freshPool)), DEPOSIT_FEE);
+  function test_GivenAUsdcPortal_WhenTheSwapSettlesInDai_ThenReverts() external {
+    OxidePortal usdcPortal = _buildPortal(address(USDC));
+    vm.prank(OWNER);
+    usdcPortal.initialize(L2_PORTAL);
+    DepositSIPA freshImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), DEPOSIT_FEE);
     DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(DAI)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(DAI)));
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
@@ -402,25 +401,5 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     deal(address(_token), address(_sipaContract), _amount);
     return DepositSubsidyManager(_sm)
       .sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
-  }
-
-  function _buildPortal(address _underlying) internal returns (OxidePortal) {
-    return new OxidePortal(
-      OWNER,
-      address(pool),
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
-      IERC20(_underlying),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT
-    );
   }
 }

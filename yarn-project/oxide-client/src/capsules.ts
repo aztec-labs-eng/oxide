@@ -39,15 +39,45 @@ export async function buildWithdrawalSignatureCapsule(
   signature: K1NoteSignature,
 ): Promise<Capsule> {
   const contentHash = getWithdrawContentHash(
-    withdrawal.l1Recipient,
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
     withdrawal.amount,
-    withdrawal.processorTip,
     withdrawal.proverTip,
     withdrawal.randomness,
   );
   const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
 }
+
+// -------------------------------------------------------------------------------------------
+// TEMPORARY: plain-executor user payload recovery.
+//
+// Remove this block with:
+// https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability
+// -------------------------------------------------------------------------------------------
+
+const PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT = sha256ToField([
+  Buffer.from('OXIDE_TOKEN::PLAIN_EXECUTOR_USER_PAYLOAD'),
+]);
+
+export async function buildPlainExecutorUserPayloadCapsule(
+  contractAddress: AztecAddress,
+  withdrawal: OutboxWithdrawal,
+  recipient: Fr,
+  relayerTip: bigint,
+): Promise<Capsule> {
+  const contentHash = getWithdrawContentHash(
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
+    withdrawal.amount,
+    withdrawal.proverTip,
+    withdrawal.randomness,
+  );
+  const slot = await poseidon2Hash([PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT, contentHash]);
+  return new Capsule(contractAddress, slot, [recipient, new Fr(relayerTip)]);
+}
+
+// ----------------------------------- end TEMPORARY -----------------------------------------
 
 /**
  * Strict-mode capsule: when present, the contract aborts if a per-note signature

@@ -86,7 +86,7 @@ A contract that needs an address the owner can change reads it through the NameR
 
 Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy manager and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
 
-That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. A Pool of an earlier generation reads the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave that Pool's funded SIPAs unable to settle. The pointer stays where the earlier Pool needs it.
+That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
 Every reader outside the chain takes the resolver address from the recorded deployment env state, which names the module clients must reach: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts.
 

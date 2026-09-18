@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {NamePortal} from "@periphery/NamePortal.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";

@@ -1,7 +1,6 @@
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 
 import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
 
@@ -22,19 +21,15 @@ export async function startEarlyProofStarter(
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
   }
 
-  const subsidyManager = publicConfig.withdrawalSubsidyManager;
-
-  const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const poolAddress = await portalContract.getPool();
+  const proverSubsidy = publicConfig.proverSubsidy;
 
   const starter = await ProfitablePartialEpochProofStarter.create({
     nodeUrl: config.aztecNodeUrl,
     nodeApiKey: config.aztecNodeApiKey,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
-    poolAddress,
-    portalAddresses: [publicConfig.portal],
-    subsidyManagerAddresses: [subsidyManager],
+    portalAddress: publicConfig.portal,
+    proverSubsidyAddress: proverSubsidy,
     rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,

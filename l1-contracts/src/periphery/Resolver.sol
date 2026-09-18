@@ -6,7 +6,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
@@ -59,7 +59,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     user = registry.getUserRecord(userAddress);
     resolverOperator = registry.getResolverOperator(user.resolverOperator);
 
-    uint256 resolverOperatorVersion = IDepositPool(resolverOperator.oxidePortal).rollupVersion();
+    uint256 resolverOperatorVersion = IOxidePortal(resolverOperator.oxidePortal).ROLLUP_VERSION();
     if (resolverOperatorVersion != user.rollupVersion) {
       revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }
@@ -123,10 +123,10 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     ResolutionPublicInputs memory resolution,
     address userAddress,
     uint256 rollupVersion,
-    address pool
+    address portal
   ) internal view returns (address) {
-    address implementation = SIPA_FACTORY.implementationFor(pool, SIPABase.Intent.Deposit);
-    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPool(pool);
+    address implementation = SIPA_FACTORY.implementationFor(portal, SIPABase.Intent.Deposit);
+    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPortal(portal);
 
     return SIPA_FACTORY.predictSIPA(
       implementation,

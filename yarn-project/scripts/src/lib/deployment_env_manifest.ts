@@ -101,7 +101,6 @@ export type Deployment = SharedConfig & {
   updatedAt: string;
   gitSha: string;
   rollupVersion: string;
-  pool: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   enclaveUrl: string;
@@ -113,7 +112,9 @@ export type Deployment = SharedConfig & {
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
   fpcBeneficiary: string;
@@ -157,8 +158,15 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
- *  frozen, not mutable — and a new entry never gains one. */
-const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore']);
+ *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
+ *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
+ *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set([
+  'depositFeeStore',
+  'pool',
+  'depositGateway',
+  'withdrawalSubsidyManager',
+]);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;

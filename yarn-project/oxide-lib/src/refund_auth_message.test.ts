@@ -8,56 +8,56 @@ import { DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND } from './oxide
 import { computeFrozenNotesRefundAuthMessage } from './refund_auth_message.js';
 
 describe('computeFrozenNotesRefundAuthMessage', () => {
-  const l1Recipient = EthAddress.fromField(new Fr(0xabcd));
-  const processorTip = 7n;
+  const executor = EthAddress.fromField(new Fr(0xabcd));
+  const userPayloadHash = new Fr(7);
   const hashes = [new Fr(11), new Fr(22), new Fr(33)];
 
-  it('hashes [l1_recipient, processor_tip, h_0..h_9] with zero padding, as the frozen_notes_refund circuit does', async () => {
+  it('hashes [executor, user_payload_hash, h_0..h_9] with zero padding, as the frozen_notes_refund circuit does', async () => {
     const expected = await poseidon2HashWithSeparator(
       [
-        l1Recipient.toField(),
-        new Fr(processorTip),
+        executor.toField(),
+        userPayloadHash,
         ...hashes,
         ...Array(MAX_FROZEN_NOTES_PER_REFUND - hashes.length).fill(Fr.ZERO),
       ],
       DOM_SEP__FROZEN_NOTES_AUTH,
     );
-    expect(await computeFrozenNotesRefundAuthMessage(hashes, l1Recipient, processorTip)).toEqual(expected);
+    expect(await computeFrozenNotesRefundAuthMessage(hashes, executor, userPayloadHash)).toEqual(expected);
   });
 
   it('accepts a full set of notes without padding', async () => {
     const full = Array.from({ length: MAX_FROZEN_NOTES_PER_REFUND }, (_, i) => new Fr(i + 1));
     const expected = await poseidon2HashWithSeparator(
-      [l1Recipient.toField(), new Fr(processorTip), ...full],
+      [executor.toField(), userPayloadHash, ...full],
       DOM_SEP__FROZEN_NOTES_AUTH,
     );
-    expect(await computeFrozenNotesRefundAuthMessage(full, l1Recipient, processorTip)).toEqual(expected);
+    expect(await computeFrozenNotesRefundAuthMessage(full, executor, userPayloadHash)).toEqual(expected);
   });
 
   it('depends on the note order', async () => {
-    const inOrder = await computeFrozenNotesRefundAuthMessage(hashes, l1Recipient, processorTip);
+    const inOrder = await computeFrozenNotesRefundAuthMessage(hashes, executor, userPayloadHash);
     const swapped = await computeFrozenNotesRefundAuthMessage(
       [hashes[1]!, hashes[0]!, hashes[2]!],
-      l1Recipient,
-      processorTip,
+      executor,
+      userPayloadHash,
     );
     expect(swapped).not.toEqual(inOrder);
   });
 
-  it('binds the destination and the tip', async () => {
-    const base = await computeFrozenNotesRefundAuthMessage(hashes, l1Recipient, processorTip);
-    const otherRecipient = await computeFrozenNotesRefundAuthMessage(
+  it('binds the executor and the payload', async () => {
+    const base = await computeFrozenNotesRefundAuthMessage(hashes, executor, userPayloadHash);
+    const otherExecutor = await computeFrozenNotesRefundAuthMessage(
       hashes,
       EthAddress.fromField(new Fr(0xdcba)),
-      processorTip,
+      userPayloadHash,
     );
-    const otherTip = await computeFrozenNotesRefundAuthMessage(hashes, l1Recipient, processorTip + 1n);
-    expect(otherRecipient).not.toEqual(base);
-    expect(otherTip).not.toEqual(base);
+    const otherPayload = await computeFrozenNotesRefundAuthMessage(hashes, executor, new Fr(8));
+    expect(otherExecutor).not.toEqual(base);
+    expect(otherPayload).not.toEqual(base);
   });
 
   it('rejects more notes than the circuit accepts', async () => {
     const over = Array.from({ length: MAX_FROZEN_NOTES_PER_REFUND + 1 }, (_, i) => new Fr(i + 1));
-    await expect(computeFrozenNotesRefundAuthMessage(over, l1Recipient, processorTip)).rejects.toThrow(/max 10/);
+    await expect(computeFrozenNotesRefundAuthMessage(over, executor, userPayloadHash)).rejects.toThrow(/max 10/);
   });
 });

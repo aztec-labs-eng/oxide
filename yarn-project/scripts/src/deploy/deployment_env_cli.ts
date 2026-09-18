@@ -11,7 +11,7 @@ import { accountGuard, requireTools } from './guards.js';
 
 /**
  * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
- * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
+ * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder gateway),
  * the off-chain service hosting. The per-release stack is `cli.ts`'s job.
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]

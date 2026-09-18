@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -12,20 +11,21 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
+import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
-import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {Decoder} from "./lib/Decoder.sol";
+import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
+import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
+import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract OxidePortal is Caps, Ownable, IOxidePortal {
+contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
 
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -45,8 +45,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
 
-  address public immutable POOL;
-
   address public immutable FPC_FUNDER;
 
   uint256 public immutable FPC_FUNDING_CUT;
@@ -62,6 +60,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
+
+  mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
@@ -80,9 +81,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
 
-  event WithdrawFromAztec(address indexed recipient, uint256 amount);
+  event WithdrawalOrRefund(
+    IExecutor.Flow indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount
+  );
 
   event TipReleased(address indexed to, uint256 amount);
+  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct RefundVerifiers {
     IVerifier frozenNotes;
@@ -97,7 +101,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   constructor(
     address _owner,
-    address _pool,
     FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
@@ -108,7 +111,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
-    POOL = _pool;
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
@@ -177,11 +179,11 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     );
   }
 
-  function _portalContext() internal view returns (TEERegistrationLib.PortalContext memory) {
-    return TEERegistrationLib.PortalContext({
+  function _portalContext() internal view returns (TEERegistrationLib.RegistrationContext memory) {
+    return TEERegistrationLib.RegistrationContext({
       validator: TEE_NITRO_VALIDATOR,
       inbox: INBOX,
-      l2Portal: $l2Portal,
+      l2Recipient: $l2Portal,
       rollupVersion: ROLLUP_VERSION,
       constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
       maxAttestationAge: TEE_ATTESTATION_MAX_AGE
@@ -196,13 +198,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     emit Initialized(_l2Portal);
   }
 
-  function L2_PORTAL() external view override(ITippedPortal) returns (bytes32) {
+  function L2_PORTAL() external view returns (bytes32) {
     return $l2Portal;
   }
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
-    override(IOxidePortalDeposit)
+    override(IOxidePortal)
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
@@ -227,13 +229,15 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
 
-  function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.content.processorTip);
-    _runWithdraw(_args);
-  }
-
-  function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
+  function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
     require($initialized, Errors.OxidePortal__Uninitialized());
+    require(_args.content.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
+    // solhint-disable-next-line oxide/no-comments
+    // Assert that the userPayload provided via calldata corresponds to the one committed in the withdrawal message.
+    require(
+      Hash.sha256ToField(_args.userPayload) == _args.content.userPayloadHash, Errors.OxidePortal__InvalidUserPayload()
+    );
+    require(_args.content.proverTip <= _args.content.amount, Errors.OxidePortal__ProverTipExceedsAmount());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
@@ -243,6 +247,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
+
     require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
 
     bytes32 messageHash = Hash.sha256ToField(message);
@@ -250,15 +255,17 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path);
 
-    netAfterTips = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
-    uint256 fpcCut = _fpcFundingCutOn(netAfterTips);
-    uint256 recipientAmount = netAfterTips - fpcCut;
+    uint256 netAfterProverTip = _args.content.amount - _args.content.proverTip;
+    uint256 fpcCut = _fpcFundingCutOn(netAfterProverTip);
+    uint256 executionAmount = netAfterProverTip - fpcCut;
     if (fpcCut > 0) {
       UNDERLYING.safeTransfer(FPC_FUNDER, fpcCut);
     }
-    UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
+    UNDERLYING.safeTransfer(_args.content.executor, executionAmount);
+    IExecutor(_args.content.executor)
+      .execute(IExecutor.Flow.Withdrawal, executionAmount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
+    emit WithdrawalOrRefund(IExecutor.Flow.Withdrawal, _args.withdrawalId, _args.content.executor, executionAmount);
   }
 
   function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
@@ -281,7 +288,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     }
   }
 
-  function freeze() external override(IOxidePortal) {
+  function freeze() external override(IOxidePortal) nonReentrant {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__AlreadyFrozen());
 
@@ -314,17 +321,14 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, freezeCheckpointCount);
   }
 
-  function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundFrozenNotes(_args);
-  }
-
-  function _runRefundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
-    internal
-    returns (uint256 recipientAmount)
+  function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
+    external
+    override(IOxidePortal)
+    nonReentrant
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
+    require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.nullifiers.length > 0, Errors.OxidePortal__EmptyFrozenNotesRefundNullifiers());
     require(
       _args.nullifiers.length <= OxideConstants.MAX_FROZEN_NOTES_PER_REFUND,
@@ -339,8 +343,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     publicInputs[3] = $l2Portal;
     publicInputs[4] = $freezeArchive;
     publicInputs[5] = bytes32(_args.amount);
-    publicInputs[6] = bytes32(_args.processorTip);
-    publicInputs[7] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[6] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
+    publicInputs[7] = Hash.sha256ToField(_args.userPayload);
 
     for (uint256 i = 0; i < _args.nullifiers.length; i++) {
       bytes32 nullifier = _args.nullifiers[i];
@@ -359,23 +367,21 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       Errors.OxidePortal__InvalidFrozenNotesRefundProof()
     );
 
-    recipientAmount = _args.amount - _args.processorTip;
-    UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    UNDERLYING.safeTransfer(_args.executor, _args.amount);
+    IExecutor(_args.executor)
+      .execute(IExecutor.Flow.FrozenNotesRefund, _args.amount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawFromAztec(_args.recipient, recipientAmount);
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenNotesRefund, _args.nullifiers[0], _args.executor, _args.amount);
   }
 
-  function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundFrozenDeposit(_args);
-  }
-
-  function _runRefundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
-    internal
-    returns (uint256 recipientAmount)
+  function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
+    external
+    override(IOxidePortal)
+    nonReentrant
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
+    require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.siloedNullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
     require(
       !$isRefundNullifierSpent[_args.siloedNullifier],
@@ -390,8 +396,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_args.amount);
-    publicInputs[5] = bytes32(_args.processorTip);
-    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[5] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
+    publicInputs[6] = Hash.sha256ToField(_args.userPayload);
     publicInputs[7] = _args.siloedNullifier;
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
@@ -403,26 +413,21 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       Errors.OxidePortal__InvalidFrozenDepositRefundProof()
     );
 
-    recipientAmount = _args.amount - _args.processorTip;
-    UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    UNDERLYING.safeTransfer(_args.executor, _args.amount);
+    IExecutor(_args.executor)
+      .execute(IExecutor.Flow.FrozenDepositRefund, _args.amount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawFromAztec(_args.recipient, recipientAmount);
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositRefund, _args.siloedNullifier, _args.executor, _args.amount);
   }
 
   function refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
     external
     override(IOxidePortal)
-  {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundUnprocessedDeposit(_args);
-  }
-
-  function _runRefundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
-    internal
-    returns (uint256 recipientAmount)
+    nonReentrant
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
+    require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.siloedNullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
     require(
       !$isRefundNullifierSpent[_args.siloedNullifier],
@@ -438,8 +443,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_args.amount);
-    publicInputs[5] = bytes32(_args.processorTip);
-    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[5] = bytes32(uint256(uint160(_args.executor)));
+    // solhint-disable oxide/no-comments
+    // In a standard withdrawal, the withdrawal message commits to the user payload. Here the payload is
+    // part of the public inputs of the refund circuit instead.
+    // solhint-enable oxide/no-comments
+    publicInputs[6] = Hash.sha256ToField(_args.userPayload);
     publicInputs[7] = _args.messageHash;
     publicInputs[8] = bytes32(_args.messageLeafIndex);
     publicInputs[9] = _args.siloedNullifier;
@@ -452,10 +461,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     $isRefundNullifierSpent[_args.siloedNullifier] = true;
 
-    recipientAmount = _args.amount - _args.processorTip;
-    UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    UNDERLYING.safeTransfer(_args.executor, _args.amount);
+    IExecutor(_args.executor)
+      .execute(IExecutor.Flow.UnprocessedDepositRefund, _args.amount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawFromAztec(_args.recipient, recipientAmount);
+    emit WithdrawalOrRefund(
+      IExecutor.Flow.UnprocessedDepositRefund, _args.siloedNullifier, _args.executor, _args.amount
+    );
   }
 
   function _verifyInboxMembership(
@@ -480,102 +492,36 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  function processWithdrawal(bytes calldata _processData)
+  function claimProverTips(IProverSubsidy _proverSubsidy, IOxidePortal.ProverTipClaim[] calldata _claims)
     external
-    override(ITippedPortal)
-    returns (ITippedPortal.RewardContext memory portalContext)
+    nonReentrant
+    returns (uint256 totalSubsidy)
   {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    bytes4 selector = Decoder.selectorOf(_processData);
-
-    if (selector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      uint256 netAfterTips = _runWithdraw(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        messageLeafIndex: args.leafIndex,
-        pathLength: args.path.length,
-        tip: args.content.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: netAfterTips})
-        )
-      });
+    require(address(_proverSubsidy) != address(0), Errors.OxidePortal__InvalidProver());
+    uint256 totalTip;
+    ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
+    for (uint256 i = 0; i < _claims.length; i++) {
+      IOxidePortal.ProverClaimArgs calldata claimArgs = _claims[i].args;
+      ProverClaimLib.ProverClaim calldata proof = _claims[i].proof;
+      bytes32 messageContent = _consumeWithdrawProverClaim(claimArgs, proof);
+      ProverClaimLib.verify(msg.sender, proof, messageContent, chainEnv, $claimed, $firstProver);
+      totalTip += claimArgs.content.proverTip;
     }
-
-    if (selector == IOxidePortal.refundFrozenNotes.selector) {
-      IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      uint256 recipientAmount = _runRefundFrozenNotes(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: args.recipient, recipientAmount: recipientAmount, frozenNoteCount: args.nullifiers.length
-          })
-        )
-      });
+    if (totalTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, totalTip);
+      emit TipReleased(msg.sender, totalTip);
     }
-
-    if (selector == IOxidePortal.refundFrozenDeposit.selector) {
-      IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      uint256 recipientAmount = _runRefundFrozenDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
-    }
-
-    if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
-      IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      uint256 recipientAmount = _runRefundUnprocessedDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        messageLeafIndex: args.messageLeafIndex,
-        pathLength: args.inboxSiblingPath.length,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
-    }
-
-    revert Errors.OxidePortal__UnsupportedOperation(selector);
-  }
-
-  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    external
-    override(ITippedPortal)
-    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
-  {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    operationSelector = Decoder.selectorOf(_claimData);
-
-    if (operationSelector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
-    } else {
-      revert Errors.OxidePortal__UnsupportedOperation(operationSelector);
-    }
+    totalSubsidy = _proverSubsidy.paySubsidy(_claims.length, msg.sender);
   }
 
   function _consumeWithdrawProverClaim(
     IOxidePortal.ProverClaimArgs calldata _args,
-    uint256 _epochNumber,
-    uint256 _proofLength
-  ) internal returns (bytes32 messageContent, uint256 tip, bytes memory policyData) {
+    ProverClaimLib.ProverClaim calldata _proof
+  ) internal returns (bytes32 messageContent) {
+    require(_args.content.proverTip <= _args.content.amount, Errors.OxidePortal__ProverTipExceedsAmount());
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    _enforceFreezeGate(_args.checkpointNumber, _epochNumber, _proofLength);
+
+    _enforceFreezeGate(_args.checkpointNumber, _proof.epochNumber, _proof.proofLength);
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],
@@ -585,29 +531,57 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
+
     require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
     messageContent = _withdrawalContentHash(_args.content);
-    tip = _args.content.proverTip;
-    policyData = abi.encode(
-      IOxidePortal.OxidePortalProverClaimPolicyData({
-        recipient: _args.content.recipient,
-        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
-      })
+  }
+
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
+    require(_prover != address(0), Errors.OxidePortal__InvalidProver());
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    assembly {
+      tstore(slot, 1)
+    }
+  }
+
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    uint256 prepared;
+    assembly {
+      prepared := tload(slot)
+    }
+    require(prepared == 1, Errors.OxidePortal__FirstProverNotPrepared(_checkpointNumber, _prover));
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
+    address existing = $firstProver[_checkpointNumber];
+    require(existing == address(0), Errors.OxidePortal__FirstProverAlreadyRecorded(_checkpointNumber, existing));
+    require(
+      _proofLength > 0 && _proofLength <= _checkpointNumber,
+      Errors.OxidePortal__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
     );
+    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
+    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
+    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
+    require(
+      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
+      Errors.OxidePortal__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+    );
+    $firstProver[_checkpointNumber] = _prover;
+    emit FirstProverRecorded(_checkpointNumber, _prover);
   }
 
-  function release(uint256 _amount, address _to) external override(ITippedPortal) {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
-    UNDERLYING.safeTransfer(_to, _amount);
-    emit TipReleased(_to, _amount);
+  function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
+    return ProverClaimLib.ChainEnv({
+      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
+    });
   }
 
-  function _enforceDirectCallRule(uint256 _processorTip) internal view {
-    require(msg.sender != POOL, Errors.OxidePortal__PoolMustUseDispatch());
-    require(_processorTip == 0, Errors.OxidePortal__DirectCallTipped());
+  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
   }
 
   function _enforceTxCap(uint256 _amount) internal pure {
@@ -637,10 +611,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   function _withdrawalContentHash(WithdrawContent memory _content) internal pure returns (bytes32) {
     return Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        _content.recipient,
+        "withdraw(address,bytes32,uint256,uint256,uint256)",
+        _content.executor,
+        _content.userPayloadHash,
         _content.amount,
-        _content.processorTip,
         _content.proverTip,
         _content.randomness
       )

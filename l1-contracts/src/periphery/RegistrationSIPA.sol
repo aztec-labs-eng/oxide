@@ -4,15 +4,20 @@ pragma solidity >=0.8.27;
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController} from "./interfaces/IRegistrationController.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {ThreePoolLib} from "./ThreePoolLib.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
 
 contract RegistrationSIPA is SIPABase {
-  constructor(IDepositPool pool, uint256 fee) SIPABase(pool, fee) {}
+  INameRegistry public immutable NAME_REGISTRY;
+
+  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee) SIPABase(portal_, fee) {
+    require(address(nameRegistry) != address(0), Errors.RegistrationSIPA__ZeroNameRegistry());
+    NAME_REGISTRY = nameRegistry;
+  }
 
   function INTENT() external pure override returns (Intent) {
     return Intent.Registration;
@@ -26,8 +31,7 @@ contract RegistrationSIPA is SIPABase {
     address settledToken = ThreePoolLib.swapToDai(token);
     (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
       abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
-    address nameRegistry = IPoolRegistry(address(DEPOSIT_POOL)).NAME_REGISTRY();
-    IRegistrationController controller = IRegistrationController(INameRegistry(nameRegistry).registrationController());
+    IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     controller.register(settledToken, IERC20(settledToken).balanceOf(address(this)), intentData, proofs);
     return Routing({token: settledToken, feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
   }

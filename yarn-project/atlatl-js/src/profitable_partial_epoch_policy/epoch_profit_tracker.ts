@@ -2,7 +2,7 @@ import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
@@ -20,7 +20,7 @@ interface EpochCache {
 
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
-  pool: PoolContract;
+  portal: OxidePortalContract;
   portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   /** The per-gas price the proof submission tx is expected to pay. */
@@ -117,11 +117,11 @@ export class EpochProfitTracker {
    * most the current decision; the next evaluation re-reads and recovers.
    */
   private async coveredThrough(checkpoints: Checkpoint[]): Promise<CheckpointNumber> {
-    const head = await this.options.pool.client.getBlockNumber();
+    const head = await this.options.portal.client.getBlockNumber();
     // The common early-proof case has nothing covered, which reads every checkpoint; issue them concurrently.
     // All reads are pinned to one block so the boundary comes from a single consistent snapshot.
     const provers = await Promise.all(
-      checkpoints.map(c => this.options.pool.firstProver(c.number, { blockNumber: head })),
+      checkpoints.map(c => this.options.portal.firstProver(c.number, { blockNumber: head })),
     );
     for (let i = checkpoints.length - 1; i >= 0; i--) {
       if (!provers[i].isZero()) {

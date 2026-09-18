@@ -41,6 +41,9 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
         addresses: {
           ...historic,
           portal: '0x0000000000000000000000000000000000001234',
+          withdrawalSubsidy: '0x0000000000000000000000000000000000001235',
+          proverSubsidy: '0x0000000000000000000000000000000000001236',
+          plainWithdrawalExecutor: '0x0000000000000000000000000000000000001237',
           frozenNotes: historic.frozenNotesRefundVerifier,
           frozenDeposit: historic.frozenDepositRefundVerifier,
           unprocessedDeposit: historic.unprocessedDepositRefundVerifier,
@@ -87,7 +90,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
     const current = after.deployments.find(entry => entry.label === 'v10')!;
     expect(current.resolverGatewayUrl).toBe('https://gateway.example/{sender}/{data}.json');
     expect(current.resolverGatewayUrl).toBe(cutover.target.url);
-    expect(current.pool.toLowerCase()).toBe(cutover.target.oxidePortal.toLowerCase());
+    expect(current.portal.toLowerCase()).toBe(cutover.target.oxidePortal.toLowerCase());
     expect(after.deployments.find(entry => entry.label === 'v9')).toEqual(historic);
     expect(before.deployments).toEqual([historic]);
     expect(await manifest.intended(after)).toEqual(after);

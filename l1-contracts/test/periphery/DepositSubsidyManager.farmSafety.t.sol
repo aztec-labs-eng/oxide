@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 
@@ -121,9 +120,9 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   function test_GivenPaddingUnderTheCeiling_ThenItEarnsTheFarmerNothing() external {
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
 
-    _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 60_000));
-    (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 60_000));
-    (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 120_000));
+    _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 60_000));
+    (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 60_000));
+    (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 120_000));
 
     uint256 pricedDelta = _pricedGas(paddedSubsidy, DEPOSIT_FEE) - _pricedGas(leanSubsidy, DEPOSIT_FEE);
     uint256 burntDelta = paddedGas - leanGas;
@@ -142,8 +141,8 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     vm.prank(OWNER);
     fm.setDepositConfig(fee, type(uint128).max, fee);
 
-    GasBurningSIPA lean = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 400_000);
-    GasBurningSIPA padded = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 700_000);
+    GasBurningSIPA lean = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 400_000);
+    GasBurningSIPA padded = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 700_000);
 
     (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(lean);
     (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(padded);
