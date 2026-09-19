@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   assertBootstrapPlan,
   blockedPreviewNodes,
@@ -104,4 +107,34 @@ test("the chain preview rejects what the apply gate rejects: blocked nodes and i
     blockedPreviewNodes(nodes).map((n) => n.resource.id),
     ["absent", "drifted"],
   );
+});
+test("an unsealed or changed upgrade input stops the rollout before any command runs", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "rollout-root-"));
+  mkdirSync(path.join(root, "deploy"));
+  const script = path.join(root, "deploy", "staging-rollout.mjs");
+  copyFileSync(fileURLToPath(new URL("./staging-rollout.mjs", import.meta.url)), script);
+  const bundle = path.join(root, ".deploy-plans", "staging");
+  mkdirSync(bundle, { recursive: true });
+  const upgrade = JSON.stringify({ environment: "staging" });
+  writeFileSync(path.join(bundle, "upgrade.json"), upgrade);
+  const spawned = [];
+  const original = childProcess.spawnSync;
+  childProcess.spawnSync = (binary) => {
+    spawned.push(binary);
+    throw new Error(`unexpected command ${binary}`);
+  };
+  syncBuiltinESMExports();
+  try {
+    const { main } = await import(pathToFileURL(script).href);
+    writeFileSync(path.join(bundle, "release.json"), JSON.stringify({ files: {} }));
+    await assert.rejects(main(["upgrade", "--dry-run"], "staging"), /Unsealed release input: upgrade.json/);
+    const sealed = createHash("sha256").update(upgrade).digest("hex");
+    writeFileSync(path.join(bundle, "release.json"), JSON.stringify({ files: { "upgrade.json": sealed } }));
+    writeFileSync(path.join(bundle, "upgrade.json"), JSON.stringify({ environment: "prod" }));
+    await assert.rejects(main(["upgrade", "--dry-run"], "staging"), /Prepared release input changed: upgrade.json/);
+    assert.deepEqual(spawned, []);
+  } finally {
+    childProcess.spawnSync = original;
+    syncBuiltinESMExports();
+  }
 });
