@@ -63,7 +63,7 @@ import {
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the ClaimFPC
  * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
  * salt) and written back as the version's `fpc-beneficiary` + `fpc-beneficiary-salt` so the manifest carries
- * the pair zkmoney deploys against. A salt whose address was already baked against a since-replaced
+ * the pair the wallet deploys against. A salt whose address was already baked against a since-replaced
  * NameRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
  * salt. The portal's funding cut comes from the deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the

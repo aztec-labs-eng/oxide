@@ -28,6 +28,38 @@ test('old step and force flags are rejected', async () => {
   await expect(run(['apply', ...base, '--from', '01-l1'])).rejects.toThrow();
 });
 
+test('a wallet checkout, a wallet profile and a frontend command are rejected', async () => {
+  await expect(
+    run(['plan', ...base, '--out', '/tmp/unused-plan.json', '--frontend-checkout', '/wallet']),
+  ).rejects.toThrow('frontend-checkout');
+  await expect(run(['plan', ...base, '--out', '/tmp/unused-plan.json', '--frontend-profile', 'zk'])).rejects.toThrow(
+    'frontend-profile',
+  );
+  await expect(run(['frontend', ...base, '--plan', '/tmp/unused-plan.json'])).rejects.toThrow('Unknown desired');
+});
+
+test('the desired file declares no wallet block and no wallet-held signing key', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  expect(() => DesiredEnvironmentSchema.parse({ ...input, zkMoney: { target: 'canonical-staging' } })).toThrow(
+    'zkMoney',
+  );
+  expect(() =>
+    DesiredEnvironmentSchema.parse({
+      ...input,
+      registrationOwner: {
+        kind: 'kms',
+        address: input.registrationOwner.address,
+        keyArn: 'arn:x',
+        region: 'eu-west-2',
+      },
+    }),
+  ).toThrow('kind');
+  expect(DesiredEnvironmentSchema.parse(input).registrationOwner).toEqual({
+    kind: 'external',
+    address: input.registrationOwner.address,
+  });
+});
+
 test('invalid deposit bounds are rejected in desired state before planning transactions', () => {
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
   input.labels.v10.deposits.approximateMinProfit = String(2n ** 128n);

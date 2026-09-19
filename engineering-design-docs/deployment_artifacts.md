@@ -31,7 +31,7 @@ deploy/deploy plan --env staging --file deployments/staging.json --profile oxide
 deploy/deploy apply --env staging --file deployments/staging.json --profile oxide-staging --plan .deploy-plans/artifacts.json
 ```
 
-A desired file that selects zk.money also needs `--frontend-checkout` and `--frontend-profile` on both commands. Use the reviewed frontend revision. See [the saved-plan command flow](deployment_plans.md).
+See [the saved-plan command flow](deployment_plans.md).
 
 After artifact preparation, save a new deployment plan. Inspect its resolved image digests, EIF digest and PCR0. Artifact preparation does not approve a PCR0 or change a running fleet.
 

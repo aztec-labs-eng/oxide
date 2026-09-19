@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const phases = ["converge", "approve-pcr0", "publish", "cutover", "frontend"];
+const phases = ["converge", "approve-pcr0", "publish", "cutover", "fund"];
 const bootstrapTargets = [
   "aws_ssm_parameter.generation_handles",
   "aws_vpc_security_group_ingress_rule.generation_cache",
@@ -71,38 +71,27 @@ export function readyTargets(nodes, phase) {
     .map((node) => node.resource.id);
 }
 
-export function assertAdoptionPlan(plan, target = "canonical-staging") {
-  const selected = new Set(plan.selected);
-  for (const { resource } of plan.nodes) {
-    if (
-      selected.has(resource.id) &&
-      resource.operation !== "read" &&
-      resource.id !== `frontend/${target}` &&
-      !resource.id.startsWith("frontend/artifacts/")
-    )
-      throw new Error(`Adoption would write ${resource.id}`);
-  }
+export function incompleteNodes(nodes) {
+  return nodes
+    .filter((node) => !node.baseline.complete || node.baseline.blocked)
+    .map((node) => `${node.resource.id}${node.baseline.blocked ? `: ${node.baseline.blocked}` : ""}`);
 }
 
 export async function main(argv = process.argv.slice(2), environment = "staging") {
   if (!["staging", "prod"].includes(environment)) throw new Error("Unsupported rollout environment");
   const production = environment === "prod";
-  const canonicalTarget = production ? "canonical-production" : "canonical-staging";
-  const canonicalResource = `frontend/${canonicalTarget}`;
   const oxideAccount = production ? "432342420910" : "469938015483";
-  const walletAccount = production ? "478111025638" : "482881544723";
   const oxideProfile = `oxide-${environment}`;
-  const walletProfile = `zkmoney-${environment}`;
   const guide = production ? "deploy/PRODUCTION.md" : "deploy/STAGING.md";
 
   const [mode, ...args] = argv;
   if (
-    !["adopt", "upgrade"].includes(mode) ||
+    mode !== "upgrade" ||
     args.some((arg) => !["--execute", "--dry-run"].includes(arg)) ||
     new Set(args).size !== args.length ||
     args.length > 1
   )
-    throw new Error(`Usage: deploy/${environment}-adopt|${environment}-upgrade [--dry-run|--execute]`);
+    throw new Error(`Usage: deploy/${environment}-upgrade [--dry-run|--execute]`);
   const execute = args.includes("--execute");
   const bundle = path.join(root, `.deploy-plans/${environment}`);
   const releaseFile = path.join(bundle, "release.json");
@@ -119,18 +108,10 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
       throw new Error(`Prepared release input changed: ${file}`);
   }
   if (production) {
-    for (const name of ["adopt.json", "upgrade.json"]) {
-      if (!release.files[name]) throw new Error(`Unsealed production input: ${name}`);
-      const spec = read(path.join(bundle, name));
-      if (
-        spec.environment !== "prod" ||
-        spec.aws.accountId !== oxideAccount ||
-        spec.l1.chainId !== "1" ||
-        spec.zkMoney?.target !== canonicalTarget ||
-        spec.zkMoney.accountId !== walletAccount
-      )
-        throw new Error(`Production identity differs in ${name}`);
-    }
+    if (!release.files["upgrade.json"]) throw new Error("Unsealed production input: upgrade.json");
+    const spec = read(path.join(bundle, "upgrade.json"));
+    if (spec.environment !== "prod" || spec.aws.accountId !== oxideAccount || spec.l1.chainId !== "1")
+      throw new Error("Production identity differs in upgrade.json");
     if (execute) {
       if (!release.files["readiness.json"]) throw new Error("Production execution requires sealed readiness evidence");
       const readiness = read(path.join(bundle, "readiness.json"));
@@ -164,12 +145,10 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     if (result.error || result.status !== 0) throw new Error(`${binary} failed; inspect ${log}`);
     return result.stdout;
   };
-  const revision = (checkout) => command("git", ["-C", checkout, "rev-parse", "HEAD"]).trim();
-  if (revision(root) !== release.oxideRevision || revision(release.walletCheckout) !== release.walletRevision)
-    throw new Error("A checkout moved from its prepared revision. Prepare a new release bundle.");
-  for (const checkout of [root, release.walletCheckout])
-    if (command("git", ["-C", checkout, "status", "--porcelain", "--untracked-files=no"]).trim())
-      throw new Error(`Tracked deployment inputs are dirty: ${checkout}`);
+  if (command("git", ["-C", root, "rev-parse", "HEAD"]).trim() !== release.oxideRevision)
+    throw new Error("The checkout moved from its prepared revision. Prepare a new release bundle.");
+  if (command("git", ["-C", root, "status", "--porcelain", "--untracked-files=no"]).trim())
+    throw new Error(`Tracked deployment inputs are dirty: ${root}`);
   const awsEnv = (profile) => {
     const result = spawnSync("aws", ["configure", "export-credentials", "--profile", profile, "--format", "process"], {
       encoding: "utf8",
@@ -187,33 +166,17 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     delete env.AWS_PROFILE;
     return env;
   };
-  for (const [profile, expected] of [
-    [oxideProfile, oxideAccount],
-    [walletProfile, walletAccount],
-  ]) {
-    const account = command("aws", ["sts", "get-caller-identity", "--query", "Account", "--output", "text"], {
-      env: awsEnv(profile),
-    }).trim();
-    if (account !== expected) throw new Error(`${profile} selects another account`);
-  }
+  const account = command("aws", ["sts", "get-caller-identity", "--query", "Account", "--output", "text"], {
+    env: awsEnv(oxideProfile),
+  }).trim();
+  if (account !== oxideAccount) throw new Error(`${oxideProfile} selects another account`);
   const api = (name) =>
     import(pathToFileURL(path.join(root, "yarn-project/scripts/dest/deploy/desired", `${name}.js`)).href);
   const { implementationDigest } = await api("implementation");
   if (implementationDigest() !== release.implementationDigest)
     throw new Error("Built deployment implementation differs from the prepared bundle.");
-  const { readPlan, savePlan, writePlan, assertApplicable } = await api("plan");
-  const baseArgs = (file) => [
-    "--env",
-    environment,
-    "--file",
-    file,
-    "--profile",
-    oxideProfile,
-    "--frontend-profile",
-    walletProfile,
-    "--frontend-checkout",
-    release.walletCheckout,
-  ];
+  const { readPlan, assertApplicable } = await api("plan");
+  const baseArgs = (file) => ["--env", environment, "--file", file, "--profile", oxideProfile];
   const plan = (file, phase, targets = []) => {
     const out = path.join(runDir, `${String(++serial).padStart(3, "0")}-${phase}.plan.json`);
     console.log(`Plan ${phase}${targets.length ? `: ${targets.join(", ")}` : ""}`);
@@ -240,8 +203,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     if (!execute) throw new Error("Dry run cannot apply a plan");
     assertApplicable(saved.value);
     const phase = saved.value.phase;
-    const action =
-      phase === "converge" ? ["apply"] : ["publish", "frontend"].includes(phase) ? [phase] : ["action", phase];
+    const action = phase === "converge" ? ["apply"] : phase === "publish" ? [phase] : ["action", phase];
     session.pending = { file, out: saved.out };
     saveSession();
     console.log(`Apply ${phase}: ${saved.out}`);
@@ -250,96 +212,10 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     saveSession();
   };
   console.log(`${execute ? "EXECUTE" : "DRY RUN"} ${mode}. Evidence: ${runDir}`);
-  const recordAdoption = (saved) => {
-    const request = saved.value.nodes.find((node) => node.resource.id === canonicalResource).baseline.delta.request;
-    writeFileSync(
-      path.join(bundle, "adopt-receipt.json"),
-      JSON.stringify({ request, completedAt: new Date().toISOString(), plan: saved.out }, null, 2),
-      { mode: 0o600 },
-    );
-  };
   if (execute && session.pending) {
     const pending = { out: session.pending.out, value: readPlan(session.pending.out) };
-    if (mode === "adopt") assertAdoptionPlan(pending.value, canonicalTarget);
     console.log(`Resume saved plan ${pending.out}`);
     apply(session.pending.file, pending);
-    if (mode === "adopt" && pending.value.targets.includes(canonicalResource)) {
-      recordAdoption(pending);
-      console.log(`Adoption resumed and completed. Run the browser canaries in ${guide}.`);
-      return;
-    }
-  }
-  if (mode === "adopt") {
-    const file = path.join(bundle, "adopt.json");
-    const receiptFile = path.join(bundle, "adopt-receipt.json");
-    if (execute && existsSync(receiptFile)) {
-      const receipt = read(receiptFile);
-      const output = command(process.execPath, [".github/scripts/canonical-wallet.mjs", "inspect"], {
-        cwd: release.walletCheckout,
-        env: {
-          ...awsEnv(walletProfile),
-          AWS_REGION: "eu-west-2",
-          AWS_DEFAULT_REGION: "eu-west-2",
-          DESIRED_REQUEST: JSON.stringify(receipt.request),
-        },
-      });
-      const result = JSON.parse(
-        output
-          .split("\n")
-          .find((line) => line.startsWith("CANONICAL_RESULT="))
-          .slice("CANONICAL_RESULT=".length),
-      );
-      if (!result.complete)
-        throw new Error("The recorded adoption has drifted. Inspect it before preparing a residual release.");
-      console.log("The adopted release is already complete; no publication needed.");
-      return;
-    }
-    const artifacts = plan(file, "frontend", ["frontend/artifacts"]);
-    assertAdoptionPlan(artifacts.value, canonicalTarget);
-    assertApplicable(artifacts.value);
-    if (!execute) {
-      const { schema: _schema, digest: _digest, createdAt: _createdAt, selected: _selected, ...body } = artifacts.value;
-      const preview = savePlan({ ...body, targets: [canonicalResource] });
-      assertAdoptionPlan(preview, canonicalTarget);
-      writePlan(path.join(runDir, "frontend-preview.plan.json"), preview);
-      console.log(
-        "Artifact plan is applicable. Frontend preview waits for public artifact delivery; zero contract writes.",
-      );
-      return;
-    }
-    apply(file, artifacts);
-    const frontend = plan(file, "frontend", [canonicalResource]);
-    assertAdoptionPlan(frontend.value, canonicalTarget);
-    apply(file, frontend);
-    recordAdoption(frontend);
-    console.log(
-      `Adoption completed. Run the browser canaries in ${guide}, then deploy/${environment}-upgrade --execute.`,
-    );
-    return;
-  }
-  if (execute && !session.started) {
-    const receiptFile = path.join(bundle, "adopt-receipt.json");
-    if (!existsSync(receiptFile)) throw new Error(`Run deploy/${environment}-adopt --execute first.`);
-    const receipt = read(receiptFile);
-    const output = command(process.execPath, [".github/scripts/canonical-wallet.mjs", "inspect"], {
-      cwd: release.walletCheckout,
-      env: {
-        ...awsEnv(walletProfile),
-        AWS_REGION: "eu-west-2",
-        AWS_DEFAULT_REGION: "eu-west-2",
-        DESIRED_REQUEST: JSON.stringify(receipt.request),
-      },
-    });
-    const result = JSON.parse(
-      output
-        .split("\n")
-        .find((line) => line.startsWith("CANONICAL_RESULT="))
-        .slice("CANONICAL_RESULT=".length),
-    );
-    if (!result.complete)
-      throw new Error("The adopted canonical release is no longer complete. Inspect it before upgrading.");
-    session.started = new Date().toISOString();
-    saveSession();
   }
   const { readDesiredEnvironment } = await api("spec");
   const { createDesiredContext } = await api("context");
@@ -446,16 +322,13 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     throw new Error("Resolved deployment inputs changed during the rollout.");
   for (let round = 0; round < 30; round++) {
     const observed = plan(resolved, "converge");
-    const frontend = observed.value.nodes.find((node) => node.resource.id === canonicalResource);
-    if (frontend?.baseline.complete) {
+    if (!incompleteNodes(observed.value.nodes).length) {
       writeFileSync(
         path.join(bundle, "upgrade-receipt.json"),
         JSON.stringify({ completedAt: new Date().toISOString(), plan: observed.out }),
         { mode: 0o600 },
       );
-      console.log(
-        `Protocol and canonical wallet promotion completed. Keep old services running; perform the final canaries in ${guide}.`,
-      );
+      console.log(`Protocol deployment completed. Keep old services running; perform the final checks in ${guide}.`);
       return;
     }
     let progressed = false;
@@ -467,7 +340,10 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
       progressed = true;
       break;
     }
-    if (!progressed) throw new Error(`No phase can advance. Inspect ${observed.out}; do not bypass dependency checks.`);
+    if (!progressed)
+      throw new Error(
+        `No phase can advance. Inspect ${observed.out}; do not bypass dependency checks. Incomplete:\n  ${incompleteNodes(observed.value.nodes).join("\n  ")}`,
+      );
   }
   throw new Error("Deployment did not converge within 30 phases. Inspect the saved plans.");
 }

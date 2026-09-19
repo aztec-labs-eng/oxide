@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertAdoptionPlan, assertBootstrapPlan, readyTargets } from "./staging-rollout.mjs";
+import { assertBootstrapPlan, incompleteNodes, readyTargets } from "./staging-rollout.mjs";
 const node = (id, phase, dependencies = [], complete = false, operation = "converge", blocked) => ({
   resource: { id, phase, dependencies, operation },
   baseline: { complete, blocked },
@@ -13,11 +13,11 @@ test("cross-phase dependencies stop promotion until their checks pass", () => {
     node("manifest", "publish", ["approval"]),
     node("health", "cutover", ["manifest"]),
     node("pointer", "cutover", ["health"]),
-    node("compatibility", "frontend", ["pointer"], false, "read"),
-    node("wallet", "frontend", ["compatibility"]),
+    node("liveness", "fund", ["pointer"], false, "read"),
+    node("funding", "fund", ["liveness"]),
   ];
   assert.deepEqual(readyTargets(nodes, "converge"), ["contracts"]);
-  for (const phase of ["approve-pcr0", "publish", "cutover", "frontend"])
+  for (const phase of ["approve-pcr0", "publish", "cutover", "fund"])
     assert.deepEqual(readyTargets(nodes, phase), []);
   nodes[1].baseline.complete = true;
   assert.deepEqual(readyTargets(nodes, "approve-pcr0"), ["approval"]);
@@ -27,18 +27,21 @@ test("cross-phase dependencies stop promotion until their checks pass", () => {
   nodes[4].baseline.blocked = "unhealthy";
   assert.deepEqual(readyTargets(nodes, "cutover"), []);
   nodes[5].baseline.complete = true;
-  assert.deepEqual(readyTargets(nodes, "frontend"), []);
+  assert.deepEqual(readyTargets(nodes, "fund"), []);
 });
-test("adoption cannot select contract, service, funding, or database writes", () => {
-  for (const id of [
-    "environment/contracts/registry",
-    "labels/v10/funding",
-    "environment/services/account",
-    "database/schema",
-  ])
-    assert.throws(() => assertAdoptionPlan({ selected: [id], nodes: [node(id)] }), /Adoption would write/);
-  assert.doesNotThrow(() =>
-    assertAdoptionPlan({ selected: ["frontend/artifacts/a"], nodes: [node("frontend/artifacts/a")] }),
+test("the rollout is complete only when every node is complete and unblocked", () => {
+  const complete = (id, phase, dependencies, operation) => node(id, phase, dependencies, true, operation);
+  assert.deepEqual(
+    incompleteNodes([complete("identity", "converge", [], "read"), complete("contracts", "converge", ["identity"])]),
+    [],
+  );
+  assert.deepEqual(
+    incompleteNodes([node("identity", "converge", [], false, "read"), complete("contracts", "converge", ["identity"])]),
+    ["identity"],
+  );
+  assert.deepEqual(
+    incompleteNodes([node("health", "cutover", [], true, "converge", "unhealthy"), node("funding", "fund", ["health"])]),
+    ["health: unhealthy", "funding"],
   );
 });
 test("bootstrap rejects replacements and unrelated creates or updates", () => {
@@ -57,15 +60,4 @@ test("bootstrap rejects replacements and unrelated creates or updates", () => {
     /Unreviewed/,
   );
   assert.doesNotThrow(() => assertBootstrapPlan(plan('aws_eip.generation_services["next"]', ["create"])));
-});
-
-test("production adoption cannot publish staging or select protocol writes", () => {
-  const plan = (id) => ({ selected: [id], nodes: [node(id)] });
-  assert.doesNotThrow(() => assertAdoptionPlan(plan("frontend/canonical-production"), "canonical-production"));
-  assert.throws(
-    () => assertAdoptionPlan(plan("frontend/canonical-staging"), "canonical-production"),
-    /Adoption would write/,
-  );
-  assert.throws(() => assertAdoptionPlan(plan("frontend/canonical-production")), /Adoption would write/);
-  assert.throws(() => assertAdoptionPlan(plan("labels/v4/funding"), "canonical-production"), /Adoption would write/);
 });

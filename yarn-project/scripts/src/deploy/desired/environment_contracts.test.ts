@@ -1,6 +1,6 @@
 import { startAnvil } from '@aztec/ethereum/test';
 
-import { CANONICAL_ENTRY_POINT_V08, readResolverOperator } from '@oxide/l1-contracts';
+import { CANONICAL_ENTRY_POINT_V08, addBeneficiary, readResolverOperator } from '@oxide/l1-contracts';
 import { NameRegistryAbi, OxideAccountFactoryAbi } from '@oxide/l1-contracts/artifacts.js';
 
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
@@ -16,7 +16,7 @@ import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
 import { addEnvironmentContracts, predictEnvironment } from './environment_contracts.js';
 import type { addL2Resources } from './l2_resources.js';
-import { digest, savePlan } from './plan.js';
+import { assertApplicable, digest, savePlan } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
 import { ResolvedSecret } from './secrets.js';
@@ -311,5 +311,48 @@ describe('managed environment generation on Anvil', () => {
     expect(record.oxidePortal.toLowerCase()).toBe(funder);
     expect(record.l2Address).toBe(`0x${'00'.repeat(31)}01`);
     expect((await fresh.resources.byId.get(cutover)!.observe()).complete).toBe(true);
+  }, 120000);
+
+  test('an external registration owner makes the funder binding a read that blocks until the owner allowlists the funder', async () => {
+    const spec = generation('external-owner');
+    spec.registrationOwner = { kind: 'external', address: deployer.address.toLowerCase() };
+    const fresh = await graph('external-owner', spec);
+    await applyResources(fresh.plan, fresh.resources, fresh.identity, () => {});
+    const funder = fresh.context.contracts.accountFactory.address as Address;
+    const label = {
+      version: 'v10',
+      inputs: { nameRegistry: fresh.context.contracts.nameRegistry.address },
+      predicted: { addresses: { fpcFunder: funder, portal: funder } },
+    } as unknown as ResolvedLabel;
+    const id = await addFunderBinding(
+      fresh.resources,
+      fresh.context,
+      label,
+      'environment/contracts/accountFactory',
+      fresh.environmentBindings,
+    );
+    const binding = fresh.resources.byId.get(id)!;
+    expect(binding.declaration.operation).toBe('read');
+    expect(binding.apply).toBeUndefined();
+    expect(binding.declaration.inputs).toEqual({
+      controller: fresh.context.contracts.registrationController.address,
+      funder,
+      signer: { kind: 'external', address: deployer.address.toLowerCase() },
+    });
+    const absent = await binding.observe();
+    expect(absent.complete).toBe(false);
+    expect(absent.blocked).toContain(`addBeneficiary(${funder})`);
+    expect(absent.blocked).toContain(deployer.address.toLowerCase());
+    const plan = savePlan({
+      ...fresh.identity,
+      phase: 'converge',
+      targets: [id],
+      nodes: await fresh.resources.observe(),
+    });
+    expect(() => assertApplicable(plan)).toThrow('addBeneficiary');
+    await addBeneficiary(wallet, client, fresh.context.contracts.registrationController.address as Address, funder);
+    const present = await binding.observe();
+    expect(present.complete).toBe(true);
+    expect(present.blocked).toBeUndefined();
   }, 120000);
 });

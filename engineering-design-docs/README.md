@@ -18,7 +18,6 @@ This index lists the canonical design documents. Read only the document that you
 | [resolver_gateway.md](./resolver_gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend | 4KB |
 | [withdrawal_broadcasts.md](./withdrawal_broadcasts.md) | Withdrawal and swap broadcasts: the paired broadcast and how the relayer stores one transaction's operations | 4KB |
 | [legacy_wallet_protocols.md](./legacy_wallet_protocols.md) | Legacy wallet protocols: the recovery and registration interfaces a wallet release retains | 4KB |
-| [staging_wallet_rollout.md](./staging_wallet_rollout.md) | Staging wallet rollout with existing users: the decision, the checks and the gates | 36KB, read sections |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.
 Implementation plans are ephemeral. Delete them after the work merges, and do not index them.

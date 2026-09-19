@@ -42,7 +42,7 @@ export function predictEnvironment(spec: DesiredEnvironment) {
   }
   const owner = spec.l1.deployer.address as Address;
   const domainOwner =
-    spec.registrationOwner.kind === 'kms' ? spec.registrationOwner.address : spec.registrationOwner.signer.address;
+    spec.registrationOwner.kind === 'external' ? spec.registrationOwner.address : spec.registrationOwner.signer.address;
   const nodes: Record<
     string,
     {

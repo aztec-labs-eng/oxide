@@ -232,9 +232,7 @@
     }
   },
   "registrationOwner": {
-    "kind": "kms",
-    "address": "0x9b224b8f24ab76170771a361c68a3a470d9db059",
-    "keyArn": "arn:aws:kms:eu-west-2:482881544723:key/38e2b034-d754-40c8-a6c9-8a93d6b5788e",
-    "region": "eu-west-2"
+    "kind": "external",
+    "address": "0x9b224b8f24ab76170771a361c68a3a470d9db059"
   }
 }
