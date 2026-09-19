@@ -185,7 +185,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
   const { implementationDigest } = await api("implementation");
   if (implementationDigest() !== release.implementationDigest)
     throw new Error("Built deployment implementation differs from the prepared bundle.");
-  const { readPlan, assertApplicable, PhaseSchema } = await api("plan");
+  const { readPlan, assertApplicable, digest, PhaseSchema } = await api("plan");
   const baseArgs = (file) => ["--env", environment, "--file", file, "--profile", oxideProfile];
   const plan = (file, phase, targets = []) => {
     const out = path.join(runDir, `${String(++serial).padStart(3, "0")}-${phase}.plan.json`);
@@ -228,7 +228,6 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     apply(session.pending.file, pending);
   }
   const { DesiredEnvironmentSchema } = await api("spec");
-  const { digest } = await api("plan");
   const { createDesiredContext } = await api("context");
   const { resolveChainResources } = await api("resolve");
   const desired = DesiredEnvironmentSchema.parse(upgrade);

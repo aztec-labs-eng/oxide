@@ -96,7 +96,7 @@ test("a release input is consumed only as the sealed bytes", () => {
     /Prepared release input changed: upgrade.json/,
   );
 });
-test("the chain preview rejects what the apply gate rejects: blocked nodes and incomplete reads", () => {
+test("the chain preview rejects a blocked node and an incomplete read", () => {
   const nodes = [
     node("identity", "converge", [], true, "read"),
     node("absent", "converge", [], false, "read"),
