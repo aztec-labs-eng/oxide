@@ -20,4 +20,6 @@ The upgrade applies saved plans in dependency order. It prepares contracts and i
 
 After the rollout, the wallet publishes its own profile and frontend against the published manifest. Test registration, deposit, private transfer and withdrawal from that frontend. Check settlement and service health before calling the deployment complete.
 
+A bundle sealed before the current deployment implementation holds plans that the implementation digest refuses. Inspect the pending operations in its session and reconcile them. Move the whole bundle directory, with its session and receipts, out of `.deploy-plans/prod/` as a record. Seal a fresh bundle at that path and run the command again. A retired session left in place stops the command: it names another release bundle.
+
 If a command fails, inspect its evidence directory and saved pending plan. Do not replace a partially applied plan or clear a release lock without checking ownership and the actual state. Before cutover, retain the old serving system. After new users or funds reach the new protocol, recovery must preserve both histories. Do not remove a funded version from the manifest.

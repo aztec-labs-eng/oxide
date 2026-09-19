@@ -36,6 +36,8 @@ Each run prints its evidence directory under `.deploy-plans/staging/runs/`. Keep
 
 If a deployment phase stops, inspect its log and retry the same command. The session resumes its exact pending saved plan.
 
+A bundle sealed before the current deployment implementation holds plans that the implementation digest refuses. Inspect the pending operations in its session and reconcile them. Move the whole bundle directory, with its session and receipts, out of `.deploy-plans/staging/` as a record. Seal a fresh bundle at that path and run the command again. A retired session left in place stops the command: it names another release bundle.
+
 An interrupted bootstrap apply requires inspection and a reviewed residual Terraform plan. The script stops instead of replacing that plan automatically. Input drift also requires a new reviewed release. Do not delete the session, receipt or cloud lock to force progress.
 
 Keep other staging publishers idle during the rollout. Do not destroy the old fleet or freeze the old portal as part of this run.

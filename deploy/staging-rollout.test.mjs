@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertBootstrapPlan, incompleteNodes, readyTargets } from "./staging-rollout.mjs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  assertBootstrapPlan,
+  blockedPreviewNodes,
+  incompleteNodes,
+  readyTargets,
+  sealedInput,
+} from "./staging-rollout.mjs";
 const node = (id, phase, dependencies = [], complete = false, operation = "converge", blocked) => ({
   resource: { id, phase, dependencies, operation },
   baseline: { complete, blocked },
@@ -17,8 +27,7 @@ test("cross-phase dependencies stop promotion until their checks pass", () => {
     node("funding", "fund", ["liveness"]),
   ];
   assert.deepEqual(readyTargets(nodes, "converge"), ["contracts"]);
-  for (const phase of ["approve-pcr0", "publish", "cutover", "fund"])
-    assert.deepEqual(readyTargets(nodes, phase), []);
+  for (const phase of ["approve-pcr0", "publish", "cutover", "fund"]) assert.deepEqual(readyTargets(nodes, phase), []);
   nodes[1].baseline.complete = true;
   assert.deepEqual(readyTargets(nodes, "approve-pcr0"), ["approval"]);
   nodes[2].baseline.complete = true;
@@ -40,7 +49,10 @@ test("the rollout is complete only when every node is complete and unblocked", (
     ["identity"],
   );
   assert.deepEqual(
-    incompleteNodes([node("health", "cutover", [], true, "converge", "unhealthy"), node("funding", "fund", ["health"])]),
+    incompleteNodes([
+      node("health", "cutover", [], true, "converge", "unhealthy"),
+      node("funding", "fund", ["health"]),
+    ]),
     ["health: unhealthy", "funding"],
   );
 });
@@ -53,11 +65,43 @@ test("bootstrap rejects replacements and unrelated creates or updates", () => {
   assert.throws(() => assertBootstrapPlan(plan("module.otel_collector.service", ["update"])), /Unreviewed/);
   assert.throws(() => assertBootstrapPlan(plan("module.other", ["create"])), /Unreviewed/);
   assert.doesNotThrow(() =>
-    assertBootstrapPlan(plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]', ["update"])),
+    assertBootstrapPlan(
+      plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]', ["update"]),
+    ),
   );
   assert.throws(
-    () => assertBootstrapPlan(plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:other"]', ["update"])),
+    () =>
+      assertBootstrapPlan(
+        plan('module.deploy_role.module.oidc.aws_iam_role_policy.inline["deploy:other"]', ["update"]),
+      ),
     /Unreviewed/,
   );
   assert.doesNotThrow(() => assertBootstrapPlan(plan('aws_eip.generation_services["next"]', ["create"])));
+});
+test("a release input is consumed only as the sealed bytes", () => {
+  const bundle = mkdtempSync(path.join(tmpdir(), "rollout-seal-"));
+  const bytes = JSON.stringify({ environment: "staging" });
+  writeFileSync(path.join(bundle, "upgrade.json"), bytes);
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  assert.throws(() => sealedInput(bundle, { files: {} }, "upgrade.json"), /Unsealed release input: upgrade.json/);
+  assert.deepEqual(sealedInput(bundle, { files: { "upgrade.json": checksum } }, "upgrade.json"), {
+    environment: "staging",
+  });
+  writeFileSync(path.join(bundle, "upgrade.json"), JSON.stringify({ environment: "prod" }));
+  assert.throws(
+    () => sealedInput(bundle, { files: { "upgrade.json": checksum } }, "upgrade.json"),
+    /Prepared release input changed: upgrade.json/,
+  );
+});
+test("the chain preview rejects what the apply gate rejects: blocked nodes and incomplete reads", () => {
+  const nodes = [
+    node("identity", "converge", [], true, "read"),
+    node("absent", "converge", [], false, "read"),
+    node("drifted", "converge", [], false, "converge", "differs"),
+    node("contracts", "converge", ["identity"]),
+  ];
+  assert.deepEqual(
+    blockedPreviewNodes(nodes).map((n) => n.resource.id),
+    ["absent", "drifted"],
+  );
 });

@@ -8,7 +8,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const phases = ["converge", "approve-pcr0", "publish", "cutover", "fund"];
 const bootstrapTargets = [
   "aws_ssm_parameter.generation_handles",
   "aws_vpc_security_group_ingress_rule.generation_cache",
@@ -71,6 +70,19 @@ export function readyTargets(nodes, phase) {
     .map((node) => node.resource.id);
 }
 
+export function sealedInput(bundle, release, name) {
+  if (!release.files[name]) throw new Error(`Unsealed release input: ${name}`);
+  const bytes = readFileSync(path.join(bundle, name));
+  if (hash(bytes) !== release.files[name]) throw new Error(`Prepared release input changed: ${name}`);
+  return JSON.parse(bytes.toString("utf8"));
+}
+
+export function blockedPreviewNodes(nodes) {
+  return nodes.filter(
+    (node) => node.baseline.blocked || (node.resource.operation === "read" && !node.baseline.complete),
+  );
+}
+
 export function incompleteNodes(nodes) {
   return nodes
     .filter((node) => !node.baseline.complete || node.baseline.blocked)
@@ -107,14 +119,12 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     )
       throw new Error(`Prepared release input changed: ${file}`);
   }
+  const upgrade = sealedInput(bundle, release, "upgrade.json");
   if (production) {
-    if (!release.files["upgrade.json"]) throw new Error("Unsealed production input: upgrade.json");
-    const spec = read(path.join(bundle, "upgrade.json"));
-    if (spec.environment !== "prod" || spec.aws.accountId !== oxideAccount || spec.l1.chainId !== "1")
+    if (upgrade.environment !== "prod" || upgrade.aws.accountId !== oxideAccount || upgrade.l1.chainId !== "1")
       throw new Error("Production identity differs in upgrade.json");
     if (execute) {
-      if (!release.files["readiness.json"]) throw new Error("Production execution requires sealed readiness evidence");
-      const readiness = read(path.join(bundle, "readiness.json"));
+      const readiness = sealedInput(bundle, release, "readiness.json");
       if (
         readiness.environment !== "prod" ||
         !Array.isArray(readiness.blockers) ||
@@ -175,7 +185,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
   const { implementationDigest } = await api("implementation");
   if (implementationDigest() !== release.implementationDigest)
     throw new Error("Built deployment implementation differs from the prepared bundle.");
-  const { readPlan, assertApplicable } = await api("plan");
+  const { readPlan, assertApplicable, PhaseSchema } = await api("plan");
   const baseArgs = (file) => ["--env", environment, "--file", file, "--profile", oxideProfile];
   const plan = (file, phase, targets = []) => {
     const out = path.join(runDir, `${String(++serial).padStart(3, "0")}-${phase}.plan.json`);
@@ -217,21 +227,21 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     console.log(`Resume saved plan ${pending.out}`);
     apply(session.pending.file, pending);
   }
-  const { readDesiredEnvironment } = await api("spec");
+  const { DesiredEnvironmentSchema } = await api("spec");
+  const { digest } = await api("plan");
   const { createDesiredContext } = await api("context");
   const { resolveChainResources } = await api("resolve");
-  const file = path.join(bundle, "upgrade.json");
-  const desired = readDesiredEnvironment(file);
-  const context = await createDesiredContext(desired.spec, oxideProfile);
+  const desired = DesiredEnvironmentSchema.parse(upgrade);
+  const context = await createDesiredContext(desired, oxideProfile);
   try {
     const graph = await resolveChainResources(context);
     const nodes = await graph.resources.observe();
-    const blocked = nodes.filter((node) => node.baseline.blocked);
+    const blocked = blockedPreviewNodes(nodes);
     if (blocked.length)
       throw new Error(`Chain preview is blocked: ${blocked.map((node) => node.resource.id).join(", ")}`);
     writeFileSync(
       path.join(runDir, "chain-preview.json"),
-      JSON.stringify({ kind: "preview-not-an-apply-plan", desiredDigest: desired.digest, nodes }, null, 2),
+      JSON.stringify({ kind: "preview-not-an-apply-plan", desiredDigest: digest(desired), nodes }, null, 2),
       { mode: 0o600 },
     );
     redactions.push(context.rpc.value());
@@ -274,7 +284,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     writeFileSync(path.join(runDir, "bootstrap-plan.json"), JSON.stringify(tfjson), { mode: 0o600 });
     if (!execute) {
       console.log(
-        "Chain and fork checks passed. Bootstrap plan has no removals. Full service plans require the new gateway handles after bootstrap apply; no apply was run.",
+        "Chain checks passed. Bootstrap plan has no removals. Full service plans require the new gateway handles after bootstrap apply; no apply was run.",
       );
       return;
     }
@@ -287,7 +297,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
     saveSession();
     tf(["apply", "-input=false", tfplan]);
     delete session.pendingBootstrap;
-    const spec = read(file);
+    const spec = structuredClone(upgrade);
     for (const [key, parameter] of [
       ["resolverGatewayUrl", "resolver-gateway/public-url"],
       ["accountServiceUrl", "account-service-url"],
@@ -332,7 +342,7 @@ export async function main(argv = process.argv.slice(2), environment = "staging"
       return;
     }
     let progressed = false;
-    for (const phase of phases) {
+    for (const phase of PhaseSchema.options) {
       const targets = readyTargets(observed.value.nodes, phase);
       if (!targets.length) continue;
       const next = plan(resolved, phase, targets);
