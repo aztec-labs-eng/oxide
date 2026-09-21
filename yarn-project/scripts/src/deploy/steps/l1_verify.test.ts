@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
+import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -122,7 +122,7 @@ describe('assertImplementationsBlessed', () => {
       [`PORTAL:${REGISTRATION}`]: PORTAL,
       [`PORTAL:${UPDATE}`]: PORTAL,
       [`NAME_REGISTRY:${UPDATE}`]: NAME_REGISTRY,
-      [`DEPOSIT_FEE:${UPDATE}`]: REGISTRATION_SWEEP_FEE,
+      [`DEPOSIT_FEE:${UPDATE}`]: METADATA_UPDATE_SWEEP_FEE,
       [`SIPA_FACTORY:${CONTROLLER}`]: FACTORY,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
