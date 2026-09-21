@@ -1,8 +1,6 @@
 # @oxide/resolver-service
 
-The SIPA Resolver. It resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment
-Address) and broadcasts funded SIPAs to L2 so the recipient receives a `SIPANote` and an unencrypted log is
-emitted for relayers.
+The SIPA resolver resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment Address). It broadcasts funded SIPAs on L2.
 
 Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
@@ -10,9 +8,7 @@ Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting
   allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`, generates
   the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
   `resolveWithProof` consumes to yield the SIPA.
-- **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
-  them to L2 via a `SipaBroadcaster`: the recipient's `SIPANote` plus, for relayers, the sweep as an ordinary L1
-  operation `(target, payoutToken, calldata)`.
+- **SIPA Watcher** — watches resolved SIPAs and broadcasts them on L2 when funded.
 
 | mode      | runs               | store                                             | rate limiter          |
 | --------- | ------------------ | ------------------------------------------------- | --------------------- |

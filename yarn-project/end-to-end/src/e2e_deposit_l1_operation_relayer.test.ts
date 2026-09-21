@@ -24,12 +24,8 @@ import {
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -122,12 +118,7 @@ interface DeployedDepositL1 {
   operationExecutor: Address;
 }
 
-/**
- * A deposit relayed as an L1 operation, end to end over the real relayer in its `l1-operations` mode: the SIPA is
- * broadcast the way the resolver broadcasts it (a `SIPANote` plus the deploy-and-sweep bundle with the operation
- * executor as the paid relayer), the relayer discovers it from the broadcast's public call arguments, screens it,
- * executes it through the executor, and is paid the fee plus the subsidy.
- */
+// TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
 describe('e2e_deposit_l1_operation_relayer', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
@@ -280,44 +271,14 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       rollupVersion,
       true,
     );
-    return { sharedSecretSalt, intentData, intentHash, sipa };
+    return { intentData, intentHash, sipa };
   };
-  type PreparedSipa = Awaited<ReturnType<typeof prepareSipa>>;
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
     const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
     await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: SWEEP_BASE_FEE_WEI });
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
-  };
-
-  /** The operation the resolver would broadcast for `prepared`: deploy and sweep through the deposit subsidy. */
-  const sweepOperation = (prepared: PreparedSipa): BroadcastL1Operation =>
-    buildSipaDeployAndSweepOperation({
-      sipa: prepared.sipa,
-      sipaFactory: l1.sipaFactory,
-      deployArgs: {
-        implementation: implementation.toString() as Address,
-        intentHash: prepared.intentHash,
-        recoveryCommitment: recoveryCommitment.toString() as Hex,
-        rollupVersion,
-        resweepable: true,
-      },
-      sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData: prepared.intentData, proofs: '0x' },
-      depositSubsidy: l1.depositSubsidy,
-      payoutToken: l1.token,
-      condition: L1OperationCondition.immediate(),
-    });
-
-  /** Broadcasts the SIPA's note plus its first sweep, as the resolver does, and waits for the relayer to see it. */
-  const broadcastNoteAndSweep = async (prepared: PreparedSipa): Promise<PendingL1Operation> => {
-    const operation = sweepOperation(prepared);
-    await broadcastSipa(
-      broadcaster,
-      { recipient, sharedSecretSalt: prepared.sharedSecretSalt, resweepable: true, intentHash: prepared.intentHash },
-      operation,
-    ).send({ from: recipient });
-    return await waitForDiscovery(computeL1OperationId(operation));
   };
 
   const waitForDiscovery = (operationId: Hex): Promise<PendingL1Operation> =>
@@ -367,22 +328,39 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   it(
     'sweeps a broadcast SIPA through the executor and pays the relayer the fee plus the subsidy',
     async () => {
-      const prepared = await prepareSipa();
-      await expectNoContractCode(l1Client, prepared.sipa);
-      await fundSipa(prepared.sipa);
+      const { sipa, intentHash, intentData } = await prepareSipa();
+      await expectNoContractCode(l1Client, sipa);
+      await fundSipa(sipa);
 
-      const discovered = await broadcastNoteAndSweep(prepared);
+      const operation = buildSipaDeployAndSweepOperation({
+        sipa,
+        sipaFactory: l1.sipaFactory,
+        deployArgs: {
+          implementation: implementation.toString() as Address,
+          intentHash,
+          recoveryCommitment: recoveryCommitment.toString() as Hex,
+          rollupVersion,
+          resweepable: true,
+        },
+        sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData, proofs: '0x' },
+        depositSubsidy: l1.depositSubsidy,
+        payoutToken: l1.token,
+        condition: L1OperationCondition.immediate(),
+      });
+      await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
+
+      const discovered = await waitForDiscovery(computeL1OperationId(operation));
       expect(discovered.target.toString().toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
       expect(discovered.payoutToken.toString().toLowerCase()).toBe(l1.token.toLowerCase());
       await waitForStatus(discovered.operationId, 'executed');
 
-      const [receipt] = await findSweepReceipt(prepared.sipa);
+      const [receipt] = await findSweepReceipt(sipa);
       expect(receipt).toBeDefined();
       // The relayer sent the executor, and the executor ran the Multicall3 bundle.
       expect(receipt.to?.toLowerCase()).toBe(l1.operationExecutor.toLowerCase());
       expect(receipt.from.toLowerCase()).toBe(relayerAddress.toLowerCase());
-      await expectContractCode(l1Client, prepared.sipa);
-      expect(await token.read.balanceOf([prepared.sipa])).toBe(0n);
+      await expectContractCode(l1Client, sipa);
+      expect(await token.read.balanceOf([sipa])).toBe(0n);
       expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
 
       // The fee a sweep charges is its implementation's own immutable, and the same number the subsidy quotes

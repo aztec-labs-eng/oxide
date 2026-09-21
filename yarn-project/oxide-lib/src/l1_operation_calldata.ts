@@ -1,5 +1,3 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import type { Fr } from '@aztec/aztec.js/fields';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -69,12 +67,6 @@ export class L1OperationCondition {
   }
 }
 
-/**
- * The `Broadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
- * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`. The 2k tier carries a SIPA
- * deploy-and-sweep bundle (a deposit's or a registration's), the 4k tier is headroom for a larger intent, and
- * the larger tiers carry refund proofs.
- */
 export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_2k', fields: L1_OPERATION_CALLDATA_FIELDS_2K },
   { method: 'broadcast_l1_operation_4k', fields: L1_OPERATION_CALLDATA_FIELDS_4K },
@@ -84,54 +76,6 @@ export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_128k', fields: L1_OPERATION_CALLDATA_FIELDS_128K },
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
-
-/** The slice of the Broadcaster bindings that broadcasting an L1 operation uses. */
-export interface L1OperationBroadcaster {
-  methods: {
-    [M in L1OperationBroadcastTier['method']]: (
-      target: EthAddress,
-      payoutToken: EthAddress,
-      bytesLen: number,
-      fields: Fr[],
-      condition: L1OperationCondition,
-    ) => ContractFunctionInteraction;
-  };
-}
-
-export interface L1OperationPairBroadcaster {
-  methods: {
-    ['broadcast_l1_operation_pair_2k']: (
-      targets: EthAddress[],
-      payoutTokens: EthAddress[],
-      bytesLens: number[],
-      fields: Fr[][],
-      conditions: L1OperationCondition[],
-    ) => ContractFunctionInteraction;
-  };
-}
-
-export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_4K;
-
-/**
- * The slice of the Broadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
- * operation that sweeps the SIPA, enqueued exactly like a `broadcast_l1_operation_*` call.
- */
-export interface SipaBroadcaster {
-  methods: {
-    broadcast_sipa: (
-      recipient: AztecAddress,
-      sharedSecretSalt: Fr,
-      resweepable: boolean,
-      intentHashHi: bigint,
-      intentHashLo: bigint,
-      target: EthAddress,
-      payoutToken: EthAddress,
-      bytesLen: number,
-      fields: Fr[],
-      condition: L1OperationCondition,
-    ) => ContractFunctionInteraction;
-  };
-}
 
 /** An Ethereum tx's maximum calldata; the 128k tier is sized to carry exactly this. */
 export const MAX_L1_OPERATION_CALLDATA_BYTES = 128 * 1024;
@@ -164,13 +108,6 @@ export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffe
   return unpackFieldsToBytes(bytesLen, fields);
 }
 
-/**
- * Recovering broadcast L1 operations from a tx's public call arguments. The `L1Operation` public log carries no
- * payload; the payload is the calldata of the enqueued `l1_operation_event()` call, which the node only holds
- * until the tx finalizes.
- */
-
-/** One expected calldata length per broadcast size tier. */
 const L1_OPERATION_EVENT_CALLDATA_LENS = new Set(
   L1_OPERATION_BROADCAST_TIERS.map(tier => L1_OPERATION_EVENT_PREFIX_FIELDS + tier.fields),
 );

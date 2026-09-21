@@ -13,8 +13,8 @@ import {
   readAccountMetadataRegistry,
   readResolverOperator,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
@@ -28,7 +28,7 @@ import { recipientKeysFor } from './recipient_keys.js';
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
  * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never spent on L2. The
  * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
- * the deposit facts are re-derived from chain state: the Broadcaster notes carry each deposit's
+ * the deposit facts are re-derived from chain state: the token contract's SIPA events carry each deposit's
  * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
  * to) carries the message key + inbox leaf index. Each unspent deposit gets the TEE-signed
  * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
@@ -71,7 +71,7 @@ async function main() {
   const masterNullifierHidingKey = recipientKeys.l2RecipientMasterNullifierHidingKey;
 
   // Same discovery path as the deposit sync: the metadata record (keyed by the account's L1 smart
-  // account) names the resolver whose L2 account published the SIPA notes; each note's shared_secret_salt
+  // account) names the resolver whose L2 account published the SIPA events; each event's shared_secret_salt
   // identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
@@ -89,12 +89,11 @@ async function main() {
       (await readResolverOperator(publicClient, registry, user.resolverOperator)).l2Address,
     );
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
-  const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
-  const notes = await fetchSipaNotes(broadcaster, recipient);
-  if (notes.length === 0) {
-    throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
+  const events = await fetchSipaEvents(wallet, l2Token.address, recipient);
+  if (events.length === 0) {
+    throw new Error(`${alias} has no SIPA events — nothing to refund.`);
   }
-  console.log(`${alias}: ${notes.length} SIPA note(s); scanning portal Deposit events...`);
+  console.log(`${alias}: ${events.length} SIPA event(s); scanning portal Deposit events...`);
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks.
   const head = await publicClient.getBlockNumber();
@@ -106,8 +105,8 @@ async function main() {
   let refunded = 0n;
   let alreadyRefunded = 0;
   const failures: string[] = [];
-  for (const note of notes) {
-    const sharedSecretSalt = note.sharedSecretSalt;
+  for (const event of events) {
+    const sharedSecretSalt = event.sharedSecretSalt;
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,

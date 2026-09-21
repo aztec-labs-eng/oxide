@@ -1,29 +1,12 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import type { L1OperationBroadcaster, SipaBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
-
-import type { SipaNoteReader } from './broadcaster_calls.js';
-
-export {
-  broadcastL1Operation,
-  broadcastSipa,
-  fetchSipaNotes,
-  type SipaNote,
-  type SipaNoteArgs,
-  type SipaNoteReader,
-} from './broadcaster_calls.js';
-
-// Compile-time: the generated bindings satisfy the structural types the artifact-free
-// `broadcaster_calls.ts` is written against, so contract or codegen drift surfaces here as a type error
-// instead of in clients without the artifact.
-type Satisfies<T extends U, U> = T;
-type _BindingsSatisfyStructuralTypes = Satisfies<
-  BroadcasterContract,
-  L1OperationBroadcaster & SipaBroadcaster & SipaNoteReader
->;
+import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
+import { type BroadcastL1Operation, encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 /**
  * Register the Broadcaster with the wallet's PXE and return a handle to it.
@@ -39,4 +22,36 @@ export async function registerBroadcaster(
   }
   await wallet.registerContract(instance, BroadcasterContract.artifact);
   return BroadcasterContract.at(broadcaster, wallet);
+}
+
+/** Broadcast an L1 operation in the smallest size tier that fits its calldata. */
+export function broadcastL1Operation(
+  broadcaster: BroadcasterContract,
+  operation: BroadcastL1Operation,
+): ContractFunctionInteraction {
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(operation.calldata);
+  return broadcaster.methods[tier.method](
+    operation.target,
+    operation.payoutToken,
+    bytesLen,
+    fields,
+    operation.condition,
+  );
+}
+
+export function broadcastL1OperationPair(
+  broadcaster: BroadcasterContract,
+  operations: readonly [BroadcastL1Operation, BroadcastL1Operation],
+): ContractFunctionInteraction {
+  if (operations.length !== 2) {
+    throw new Error('A paired broadcast requires exactly two operations.');
+  }
+  const fields = operations.map(operation => packBytesToFields(operation.calldata, L1_OPERATION_CALLDATA_FIELDS_2K));
+  return broadcaster.methods.broadcast_l1_operation_pair_2k(
+    operations.map(operation => operation.target),
+    operations.map(operation => operation.payoutToken),
+    operations.map(operation => operation.calldata.length),
+    fields,
+    operations.map(operation => operation.condition),
+  );
 }
