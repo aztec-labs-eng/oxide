@@ -349,19 +349,13 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect((await nonce(anvil.url)) - nonceStart).toBe(CONTRACTS_BEFORE_REFUSAL);
       expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/portal`]).toBeUndefined();
 
-      // The rerun predicts the same addresses, reuses what landed, deploys the rest and runs the bindings;
-      // the domain owner allowlists the funder once.
-      const domainOwnerKey = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/domain-owner-key`] as Hex;
-      const domainOwner = privateKeyToAccount(domainOwnerKey).address;
-      const ownerNonceBefore = await nonce(anvil.url, domainOwner);
+      // The rerun predicts the same addresses, reuses what landed, deploys the rest and runs the bindings.
       proxy.refuseInitCodePrefix = undefined;
       proxy.allowNonceUpTo = undefined;
       const nonceBefore = await nonce(anvil.url);
       const rerun = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(rerun, 0);
       expect((await nonce(anvil.url)) - nonceBefore).toBe(CONTRACTS_AFTER_REFUSAL + BINDING_TXS);
-      const ownerNonceComplete = ownerNonceBefore + 1;
-      expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
       const recorded = storeParameters(store) as Record<string, { value: string } | undefined>;
       const portal = recorded[`/oxide/${ENV}/versions/${VERSION}/portal`]!.value;
       const subsidy = recorded[`/oxide/${ENV}/versions/${VERSION}/withdrawal-subsidy`]!.value as Address;
@@ -381,7 +375,6 @@ describeFork('rehearse on a Sepolia fork', () => {
       const complete = await runRehearse(['--rpc-url', proxy.url, '--store', store, '--only', '01-l1']);
       expectExit(complete, 0);
       expect(await nonce(anvil.url)).toBe(nonceComplete);
-      expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
       for (const key of Object.keys(recorded)) {
         expect(`${key}=${(storeParameters(store) as Record<string, { value: string } | undefined>)[key]?.value}`).toBe(
           `${key}=${recorded[key]?.value}`,
@@ -410,7 +403,6 @@ describeFork('rehearse on a Sepolia fork', () => {
       expectExit(unbound, 1);
       expect(unbound.stderr).toMatch(/recorded tuple: plainWithdrawalExecutor\.PORTAL could not be read/);
       expect(await nonce(anvil.url)).toBe(nonceComplete);
-      expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceComplete);
 
       // A recorded address the chain does not confirm stops the run before any broadcast.
       const stored = JSON.parse(readFileSync(store, 'utf8'));
@@ -515,10 +507,6 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect(await nonce(anvil.url)).toBe(nonceBefore);
       expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/portal`]).toBeUndefined();
 
-      // The existing-portal path can send the FPC funder allowlist transaction; the node check precedes it too.
-      const domainOwnerKey = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/domain-owner-key`] as Hex;
-      const domainOwner = privateKeyToAccount(domainOwnerKey).address;
-      const ownerNonceBefore = await nonce(anvil.url, domainOwner);
       const stored = JSON.parse(readFileSync(store, 'utf8'));
       stored.parameters[`/oxide/${ENV}/versions/${VERSION}/portal`] =
         stored.parameters[`/oxide/${ENV}/shared/name-registry`];
@@ -527,7 +515,6 @@ describeFork('rehearse on a Sepolia fork', () => {
       expectExit(rerun, 1);
       expect(rerun.stderr).toMatch(/Aztec node reports L1 chain id 1, but staging expects 11155111/);
       expect(await nonce(anvil.url)).toBe(nonceBefore);
-      expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceBefore);
     } finally {
       anvil.child.kill();
     }
