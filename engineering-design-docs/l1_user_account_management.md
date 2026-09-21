@@ -100,7 +100,7 @@ Later deposits do not require another metadata update.
 
 ### Deployment and legacy settlement
 
-The destination factory and controller must support the same intent types. Earlier factories cannot decode the new intent identifier. New factories expose `getImplementations(pool)` so a relayer can discover all supported intent implementations without decoding their payloads. The client falls back to the two original intent pointers when this getter is absent. RPC failures do not select that fallback.
+The destination factory and controller must support the same intent types. Earlier factories cannot decode the new intent identifier. New factories expose `getImplementations(pool)` so a relayer can discover all supported intent implementations without decoding their payloads.
 
 The destination factory must admit `UpdateMetadataSIPA` alongside DepositSIPA and RegistrationSIPA. The metadata implementation must use the destination pool and active metadata controller. The subsidy manager must use the same destination factory.
 
