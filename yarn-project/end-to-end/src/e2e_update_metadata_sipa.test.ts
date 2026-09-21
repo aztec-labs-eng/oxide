@@ -526,7 +526,7 @@ describe('e2e_update_metadata_sipa', () => {
       const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
       expect(transfers).toHaveLength(1);
       expect(transfers[0].args.from?.toLowerCase()).toBe(
-        (funding === 'refund' ? source.portal.address.toString() : domainOwner.address).toLowerCase(),
+        (funding === 'refund' ? source.plainWithdrawalExecutorAddress.toString() : domainOwner.address).toLowerCase(),
       );
       expect(transfers[0].args.value).toBe(AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n));
       if (funding === 'external') {
