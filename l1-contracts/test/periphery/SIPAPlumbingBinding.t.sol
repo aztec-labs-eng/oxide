@@ -9,7 +9,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -124,8 +124,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenASelfFundedSweep_ThenItDrawsLessThanItCost() external {
     uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidyManager sm =
-      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, 12e18, fee);
@@ -160,8 +159,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenEachIntent_ThenTheQuoteIsKeyedOnIt() external {
     uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidyManager sm =
-      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, type(uint128).max, fee);

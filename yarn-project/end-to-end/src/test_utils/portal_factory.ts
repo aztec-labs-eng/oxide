@@ -10,7 +10,7 @@ import {
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyAbi,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -160,7 +160,7 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
-  depositSubsidyManagerAddress: EthAddress;
+  depositSubsidyAddress: EthAddress;
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
@@ -240,11 +240,11 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
-     * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
+     * Pricing to write onto the withdrawal subsidy. Omitted, the withdrawal subsidy is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
      */
     subsidyPricing?: SubsidyPricing;
-    /** Underlying tokens minted to the withdrawal subsidy manager so it can pay out. */
+    /** Underlying tokens minted to the withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
     /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
     fpcFundingCut?: bigint;
@@ -320,7 +320,7 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const depositSubsidyManagerAddress = await deployDepositSubsidyManager(
+    const depositSubsidyAddress = await deployDepositSubsidy(
       l1Client,
       owner,
       portal.address,
@@ -396,7 +396,7 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
-      depositSubsidyManagerAddress,
+      depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
       plainWithdrawalExecutorAddress,

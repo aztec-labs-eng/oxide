@@ -412,11 +412,11 @@ describe('DeploymentEnvState relayer secrets', () => {
 describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
-    ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
+    ssm.seed(st.versionParam('deposit-subsidy'), '0xsubsidy');
     ssm.seed(st.versionParam('withdrawal-subsidy'), '0xexitsubsidy');
     ssm.seed(st.versionParam('prover-subsidy'), '0xproversubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
-    ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
+    ssm.seed(st.versionParam('l2-broadcaster'), '0xpub');
     ssm.seed(
       st.versionParam('verifiers'),
       JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
@@ -443,11 +443,11 @@ describe('VersionState.readDeployment', () => {
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
-      depositSubsidyManager: '0xsubsidy',
+      depositSubsidy: '0xsubsidy',
       withdrawalSubsidy: '0xexitsubsidy',
       proverSubsidy: '0xproversubsidy',
       l2Token: '0xl2',
-      l2SipaBroadcaster: '0xpub',
+      l2Broadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
       frozenDepositRefundVerifier: '0xfm',
       unprocessedDepositRefundVerifier: '0xfu',

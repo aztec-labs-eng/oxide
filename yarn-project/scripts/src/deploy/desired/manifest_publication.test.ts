@@ -21,7 +21,7 @@ const { addManifestResource } = await import('./manifest.js');
 const repo = new URL('../../../../../', import.meta.url);
 const historic = JSON.parse(
   fs.readFileSync(new URL('deployments/snapshots/staging-v9.json', repo), 'utf8'),
-) as Deployment;
+) as Deployment & { l2SipaBroadcaster: string };
 const spec = DesiredEnvironmentSchema.parse(
   JSON.parse(fs.readFileSync(new URL('deployments/staging.json', repo), 'utf8')),
 );
@@ -44,6 +44,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
           withdrawalSubsidy: '0x0000000000000000000000000000000000001235',
           proverSubsidy: '0x0000000000000000000000000000000000001236',
           plainWithdrawalExecutor: '0x0000000000000000000000000000000000001237',
+          depositSubsidy: '0x0000000000000000000000000000000000001238',
           frozenNotes: historic.frozenNotesRefundVerifier,
           frozenDeposit: historic.frozenDepositRefundVerifier,
           unprocessedDeposit: historic.unprocessedDepositRefundVerifier,

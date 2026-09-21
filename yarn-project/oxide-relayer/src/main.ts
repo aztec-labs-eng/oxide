@@ -68,7 +68,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     portal: publicConfig.portal.toString(),
     l2Token: publicConfig.l2Token.toString(),
     rollupVersion: publicConfig.rollupVersion,
-    ...(config.modes.includes('l1-operations') ? { sipaBroadcaster: publicConfig.sipaBroadcaster.toString() } : {}),
+    ...(config.modes.includes('l1-operations') ? { broadcaster: publicConfig.broadcaster.toString() } : {}),
   });
 
   let signer: LoadedSigner | undefined;
@@ -178,7 +178,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           node,
           publicClient,
           store,
-          sipaBroadcaster: publicConfig.sipaBroadcaster,
+          broadcaster: publicConfig.broadcaster,
           supportedTokens: depositTokensFor(chainId, await portal.getUnderlying()),
           l1OperationsSubmission: config.disableSubmission ? undefined : config.l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,

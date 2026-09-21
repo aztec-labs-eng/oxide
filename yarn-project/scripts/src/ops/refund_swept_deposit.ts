@@ -13,7 +13,7 @@ import {
   readAccountMetadataRegistry,
   readResolverOperator,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -28,7 +28,7 @@ import { recipientKeysFor } from './recipient_keys.js';
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
  * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never spent on L2. The
  * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
- * the deposit facts are re-derived from chain state: the SIPABroadcaster notes carry each deposit's
+ * the deposit facts are re-derived from chain state: the Broadcaster notes carry each deposit's
  * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
  * to) carries the message key + inbox leaf index. Each unspent deposit gets the TEE-signed
  * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
@@ -89,7 +89,7 @@ async function main() {
       (await readResolverOperator(publicClient, registry, user.resolverOperator)).l2Address,
     );
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
-  const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);
   if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);

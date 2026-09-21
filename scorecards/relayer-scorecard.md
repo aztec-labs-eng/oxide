@@ -133,6 +133,6 @@ Every component or component group this one depends on. Both external and intern
 3. TEE / enclave - internal - when it fails: relayer cannot obtain the enclave co-signature needed to finalize a withdrawal
 4. Resolver - internal - when it fails: no new SIPA broadcasts to act on
 5. Deployment-env manifest - internal - when stale or wrong: the relayer configures itself against the wrong contracts at startup
-6. Oxide Periphery (subsidy managers) - internal - when subsidy run dry: work turns unprofitable and is deferred, or eventually tombstoned for withdrawals
+6. Oxide Periphery (subsidy contracts) - internal - when subsidy run dry: work turns unprofitable and is deferred, or eventually tombstoned for withdrawals
 
 [← All scorecards](README.md#component-groupings)

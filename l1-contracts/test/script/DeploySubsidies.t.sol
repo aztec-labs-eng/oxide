@@ -29,7 +29,9 @@ contract DeploySubsidiesTest is Test {
     assertEq(p.withdrawal.maxSubsidy, 0, "an unset cap deploys withdrawals switched off");
     assertEq(p.refund.maxSubsidy, 0, "an unset refund cap deploys refunds switched off");
     assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
-    assertEq(p.plainWithdrawalExecutor, address(0xE5EC), "the executor the manager binds to comes from the env");
+    assertEq(
+      p.plainWithdrawalExecutor, address(0xE5EC), "the executor the withdrawal subsidy binds to comes from the env"
+    );
 
     vm.setEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");
     vm.setEnv("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", "3000000000");

@@ -17,7 +17,7 @@ import {
   L1_OPERATION_METADATA_FIELDS,
 } from './oxide_constants.gen.js';
 
-/** Mirrors `Condition` in `noir-projects/sipa_broadcaster_contract/src/condition.nr`. */
+/** Mirrors `Condition` in `noir-projects/broadcaster_contract/src/condition.nr`. */
 export enum L1OperationConditionKind {
   Immediate = 0,
   Balance = 1,
@@ -70,7 +70,7 @@ export class L1OperationCondition {
 }
 
 /**
- * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
+ * The `Broadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
  * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`. The 2k tier carries a SIPA
  * deploy-and-sweep bundle (a deposit's or a registration's), the 4k tier is headroom for a larger intent, and
  * the larger tiers carry refund proofs.
@@ -85,7 +85,7 @@ export const L1_OPERATION_BROADCAST_TIERS = [
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
 
-/** The slice of the SIPABroadcaster bindings that broadcasting an L1 operation uses. */
+/** The slice of the Broadcaster bindings that broadcasting an L1 operation uses. */
 export interface L1OperationBroadcaster {
   methods: {
     [M in L1OperationBroadcastTier['method']]: (
@@ -113,7 +113,7 @@ export interface L1OperationPairBroadcaster {
 export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_4K;
 
 /**
- * The slice of the SIPABroadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
+ * The slice of the Broadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
  * operation that sweeps the SIPA, enqueued exactly like a `broadcast_l1_operation_*` call.
  */
 export interface SipaBroadcaster {

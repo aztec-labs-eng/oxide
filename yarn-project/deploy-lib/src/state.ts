@@ -129,13 +129,14 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
-  // Retired keys of versions deployed before the deposit gateway was purged and before the withdrawal
-  // subsidy manager split in two; cleared so a stale address cannot resolve on a later deploy of the
-  // same version.
+  // Retired keys of versions deployed before the deposit gateway was purged, before the withdrawal
+  // subsidy manager split in two and before the deposit subsidy manager was renamed; cleared so a stale
+  // address cannot resolve on a later deploy of the same version.
   'deposit-gateway',
   'pool',
   'withdrawal-subsidy-manager',
   'deposit-subsidy-manager',
+  'deposit-subsidy',
   'withdrawal-subsidy',
   'prover-subsidy',
   'operation-executor',
@@ -150,7 +151,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'aztec-deployment',
   'l2-token',
   'l2-instantiation',
-  'l2-sipa-broadcaster',
+  'l2-broadcaster',
 ] as const;
 
 /**
@@ -226,11 +227,11 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are read from the env's SSM scope and written into the same entry. */
 export interface VersionDeployment {
   portal: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   withdrawalSubsidy: string;
   proverSubsidy: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
+  l2Broadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -445,7 +446,7 @@ export class VersionState {
     }
     return value;
   }
-  /** The network's Chainlink ETH/USD feed the subsidy managers are bound to. */
+  /** The network's Chainlink ETH/USD feed the subsidy contracts are bound to. */
   async priceFeed(): Promise<string> {
     const value = await this.getOptional(this.l1Param('price-feed'));
     if (!value) {
@@ -880,12 +881,12 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
-  getDepositSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('deposit-subsidy-manager'));
+  /** The DepositSubsidy — the relayer's deposit sweeps read its gas-priced top-up. */
+  getDepositSubsidy(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-subsidy'));
   }
-  setDepositSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('deposit-subsidy-manager'), address);
+  setDepositSubsidy(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-subsidy'), address);
   }
   /** The WithdrawalSubsidy — pays the gas-priced profit on withdrawal and refund flows. */
   getWithdrawalSubsidy(): Promise<string | undefined> {
@@ -951,12 +952,12 @@ export class VersionState {
   setSwapEscrowFactory(address: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
   }
-  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
-  getL2SipaBroadcaster(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
+  /** The version's L2 Broadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
+  getL2Broadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-broadcaster'));
   }
-  setL2SipaBroadcaster(address: string): Promise<void> {
-    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
+  setL2Broadcaster(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-broadcaster'), address);
   }
 
   getPcr0(): Promise<string | undefined> {
@@ -1041,22 +1042,22 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
-      depositSubsidyManager,
+      depositSubsidy,
       withdrawalSubsidy,
       proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       verifiers,
       pcr0,
       enclaveUrl,
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('deposit-subsidy-manager')),
+      this.getRequired(this.versionParam('deposit-subsidy')),
       this.getRequired(this.versionParam('withdrawal-subsidy')),
       this.getRequired(this.versionParam('prover-subsidy')),
       this.getRequired(this.versionParam('l2-token')),
-      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
+      this.getRequired(this.versionParam('l2-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
       this.getRequired(this.versionParam('pcr0')),
       this.getRequired(this.versionParam('enclave-url')),
@@ -1082,11 +1083,11 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
-      depositSubsidyManager,
+      depositSubsidy,
       withdrawalSubsidy,
       proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,

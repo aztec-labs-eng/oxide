@@ -115,7 +115,7 @@ describe('EpochProfitTracker', () => {
     expect(decision.submit).toBe(true);
     expect(decision.details?.provingCostValue).toBe(0n);
     expect(decision.details?.profit).toBe(PROFIT_BEFORE_PROVING);
-    // The manager is asked for its flat quote for the one discovered claim.
+    // The prover subsidy is asked for its flat quote for the one discovered claim.
     expect(quotedClaimCounts).toEqual([1n]);
   });
 

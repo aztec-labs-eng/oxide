@@ -350,7 +350,7 @@ export const L1_OBSERVER_PORTAL_FROZEN = defineMetric({
 export const L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.deposit_subsidy.balance',
-  description: 'Total token balance available from current deposit subsidy managers.',
+  description: 'Total token balance available from current deposit subsidy contracts.',
   unit: '{token}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,

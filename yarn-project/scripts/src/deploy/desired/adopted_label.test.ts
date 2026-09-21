@@ -25,7 +25,7 @@ function fixture() {
   const l2 = Object.fromEntries(
     [
       ['token', 'l2Token'],
-      ['broadcaster', 'l2SipaBroadcaster'],
+      ['broadcaster', 'l2Broadcaster'],
       ['claimFpc', 'fpcBeneficiary'],
     ].map(([name, key]) => [
       name,
@@ -70,6 +70,18 @@ test('adoption cannot upgrade the recorded protocol or substitute an L2 instance
   config.capabilities.sipaRecovery = 'legacy-eoa';
   config.l2.token.address = field(999);
   expect(() => adoptedEntry(directory, 'v9', config)).toThrow('token address');
+});
+
+test('adoption reads the Broadcaster of an entry recorded before its rename', () => {
+  const { directory, entry, config } = fixture();
+  const { l2Broadcaster, ...rest } = entry;
+  const recorded = { ...rest, l2SipaBroadcaster: l2Broadcaster };
+  const bytes = JSON.stringify(recorded);
+  writeFileSync(path.join(directory, 'snapshot.json'), bytes);
+  config.snapshotSha256 = createHash('sha256').update(bytes).digest('hex');
+  expect(adoptedEntry(directory, 'v9', config)).toEqual(recorded);
+  config.l2.broadcaster.address = field(999);
+  expect(() => adoptedEntry(directory, 'v9', config)).toThrow('broadcaster address');
 });
 
 test('snapshot and artifact bytes must match the reviewed checksum', () => {

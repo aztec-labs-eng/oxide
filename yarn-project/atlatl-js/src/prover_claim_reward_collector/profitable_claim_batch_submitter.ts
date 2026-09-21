@@ -217,7 +217,7 @@ export class ProfitableClaimBatchSubmitter {
 
   /**
    * Quote a batch the way the chain will price it: `estimateGas` for the tx gas, and a simulation at the same
-   * price for the subsidy the subsidy manager pays out.
+   * price for the subsidy the prover subsidy pays out.
    */
   #quoteFor(
     portal: ProverClaimPortalConfig,

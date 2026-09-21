@@ -56,7 +56,7 @@ export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<st
     const expected = {
       portal: label.predicted.addresses.portal,
       l2Token: label.l2.token.instance.address,
-      l2SipaBroadcaster: label.l2.broadcaster.instance.address,
+      l2Broadcaster: label.l2.broadcaster.instance.address,
       fpcBeneficiary: label.inputs.fpcBeneficiary,
       rollupVersion: label.config.rollupVersion,
     };
@@ -141,7 +141,7 @@ export function addManifestResource(
         label: version,
         portal: a.portal,
         l2Token: label.l2.token.instance.address,
-        l2SipaBroadcaster: label.l2.broadcaster.instance.address,
+        l2Broadcaster: label.l2.broadcaster.instance.address,
         rollupVersion: label.config.rollupVersion,
         fpcFunder: a.fpcFunder,
         fpcBeneficiary: label.inputs.fpcBeneficiary,
@@ -154,7 +154,7 @@ export function addManifestResource(
         firstProverProofSubmitter: a.firstProverProofSubmitter,
         depositSIPAImplementation: a.depositSIPAImplementation,
         registrationSIPAImplementation: a.registrationSIPAImplementation,
-        depositSubsidyManager: a.depositSubsidyManager,
+        depositSubsidy: a.depositSubsidy,
         withdrawalSubsidy: a.withdrawalSubsidy,
         proverSubsidy: a.proverSubsidy,
         plainWithdrawalExecutor: a.plainWithdrawalExecutor,

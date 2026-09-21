@@ -70,7 +70,7 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly depositSubsidyManagerAddress: EthAddress;
+  readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
   readonly plainWithdrawalExecutorAddress: EthAddress;
@@ -103,7 +103,7 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.depositSubsidyManagerAddress = l1Contracts.depositSubsidyManagerAddress;
+    this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;

@@ -22,7 +22,7 @@ const SEPOLIA_L1_MIN_PRIORITY_FEE_GWEI = '1';
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
- * deployment-env-manifest entry (the relayer reads the subsidy managers, the operation executor and the FPC funder
+ * deployment-env-manifest entry (the relayer reads the subsidy contracts, the operation executor and the FPC funder
  * from that entry) and Aztec node, signing with the version-scoped relayer key. During a migration, the new relayer
  * also watches withdrawals for prior deployments on the same rollup version. Relayers run side by side until an
  * operator stops the old host. The version teardown terminates the host; its SQLite state dies with it.

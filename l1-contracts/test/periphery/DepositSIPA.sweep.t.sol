@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -42,7 +42,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
-  function test_theFeeChargedIsTheFeeTheManagerQuotes() external {
+  function test_theFeeChargedIsTheFeeTheDepositSubsidyQuotes() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
@@ -54,10 +54,10 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(relayer), quoted);
   }
 
-  function test_sweepPaysOnlyTheFeeWhateverManagerIsNamed() external {
+  function test_sweepPaysOnlyTheFeeWhateverDepositSubsidyIsNamed() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
-    address named = makeAddr("wellFundedManager");
+    address named = makeAddr("wellFundedDepositSubsidy");
     underlying.mint(named, 3 ether);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -65,7 +65,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee);
-    assertEq(underlying.balanceOf(named), 3 ether, "the named manager is untouched");
+    assertEq(underlying.balanceOf(named), 3 ether, "the named deposit subsidy is untouched");
   }
 
   function test_bareSweepPaysTheFeeAndDrawsNoSubsidy() external {
@@ -73,7 +73,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator, sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), aggregator, sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     underlying.mint(address(sm), 100 ether);
@@ -86,7 +86,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(sm)), 100 ether, "the budget is untouched");
   }
 
-  function test_sweepWithoutASubsidyManagerStillBridges() external {
+  function test_sweepWithoutADepositSubsidyStillBridges() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));

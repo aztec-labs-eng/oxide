@@ -34,7 +34,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   depositSIPAImplementation: ['portal'],
   registrationSIPAImplementation: ['portal'],
   firstProverProofSubmitter: ['portal'],
-  depositSubsidyManager: ['portal'],
+  depositSubsidy: ['portal'],
   plainWithdrawalExecutor: ['portal'],
   withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
   proverSubsidy: ['portal'],
@@ -98,7 +98,7 @@ export function tupleImmutables(
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
     },
-    depositSubsidyManager: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
+    depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,

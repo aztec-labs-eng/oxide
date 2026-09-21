@@ -52,7 +52,7 @@ contract PlainWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 0, userPayload, abi.encode(address(0), address(0)));
   }
 
-  function testIncompatibleSubsidyManagerRollsBack() external {
+  function testIncompatibleWithdrawalSubsidyRollsBack() external {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
     vm.expectRevert();
@@ -69,7 +69,7 @@ contract PlainWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encode(address(0), address(0)));
   }
 
-  function testForwardsZeroTipRecipientToTheSubsidyManager() external {
+  function testForwardsZeroTipRecipientToTheWithdrawalSubsidy() external {
     RecordingSubsidy subsidy = new RecordingSubsidy();
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
@@ -83,7 +83,7 @@ contract PlainWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encode(address(0), address(0)));
   }
 
-  function testForwardsTheCallingFlowToTheSubsidyManager() external {
+  function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
     RecordingSubsidy subsidy = new RecordingSubsidy();
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);

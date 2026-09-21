@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
@@ -19,10 +19,10 @@ interface VmCool {
   function cool(address) external;
 }
 
-contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
+contract DepositSubsidySweepGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
-  DepositSubsidyManager internal sm;
+  DepositSubsidy internal sm;
 
   DepositSIPA internal warmSipa;
   SIPABase internal regWarmupSipa;
@@ -39,7 +39,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
@@ -211,9 +211,8 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
-    return abi.encodeCall(
-      DepositSubsidyManager.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs)
-    );
+    return
+      abi.encodeCall(DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs));
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {

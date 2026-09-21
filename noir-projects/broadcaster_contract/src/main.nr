@@ -4,7 +4,7 @@ pub mod condition;
 pub mod sipa_note;
 
 #[aztec]
-pub contract SIPABroadcaster {
+pub contract Broadcaster {
     use crate::condition::Condition;
     use crate::sipa_note::SIPANote;
     use aztec::{

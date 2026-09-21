@@ -203,16 +203,15 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     uint256 proverTip = 2 ether;
     uint256 subsidy = 1 ether;
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(proverTip);
-    ProverSubsidy manager = proverSubsidy;
     vm.prank(OWNER);
-    manager.setSubsidy(subsidy);
+    proverSubsidy.setSubsidy(subsidy);
     underlying.mint(address(portal), proverTip);
-    underlying.mint(address(manager), subsidy);
+    underlying.mint(address(proverSubsidy), subsidy);
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](1);
     claims[0] = IOxidePortal.ProverTipClaim({args: args, proof: claim});
 
     vm.prank(PROVER);
-    uint256 claimedSubsidy = portal.claimProverTips(manager, claims);
+    uint256 claimedSubsidy = portal.claimProverTips(proverSubsidy, claims);
 
     assertEq(claimedSubsidy, subsidy);
     assertEq(underlying.balanceOf(PROVER), proverTip + subsidy);

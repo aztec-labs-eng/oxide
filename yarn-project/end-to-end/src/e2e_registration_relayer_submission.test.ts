@@ -23,7 +23,7 @@ import {
   buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
@@ -44,7 +44,7 @@ import {
   readUserAddress,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation, broadcastSipa, fetchSipaNotes } from '@oxide/oxide-client/broadcaster_calls.js';
 import {
   type BroadcastL1Operation,
@@ -133,7 +133,7 @@ describe('e2e_registration_relayer_submission', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let publicClient: PublicClient;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
@@ -142,7 +142,7 @@ describe('e2e_registration_relayer_submission', () => {
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
   let registrationImplementation: EthAddress;
-  let depositSubsidyManager: EthAddress;
+  let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
   let recoveryCommitment: Fr;
@@ -167,7 +167,7 @@ describe('e2e_registration_relayer_submission', () => {
     await deployCanonicalEntryPoint(l1Client, publicClient);
 
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
-    broadcaster = (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
@@ -209,7 +209,7 @@ describe('e2e_registration_relayer_submission', () => {
     );
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
-    depositSubsidyManager = await deployDepositSubsidyManager(
+    depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(l1Client.account.address),
       portal.portal.address,
@@ -232,9 +232,9 @@ describe('e2e_registration_relayer_submission', () => {
         nameRegistry,
         accountMetadataRegistry,
         sipaFactory,
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
         enclaveUrl: '',
-        depositSubsidyManager: depositSubsidyManager.toString(),
+        depositSubsidy: depositSubsidy.toString(),
         withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
         proverSubsidy: portal.proverSubsidyAddress.toString(),
         plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
@@ -369,7 +369,7 @@ describe('e2e_registration_relayer_submission', () => {
         resweepable: false,
       },
       sweepArgs: { token: portal.token.address, relayer: operationExecutor.toString() as Address, intentData, proofs },
-      depositSubsidyManager: depositSubsidyManager.toString() as Address,
+      depositSubsidy: depositSubsidy.toString() as Address,
       payoutToken: portal.token.address,
       condition: L1OperationCondition.immediate(),
     });
@@ -584,7 +584,7 @@ describe('e2e_registration_relayer_submission', () => {
           intentData: fixture.intentData,
           proofs: fixture.proofs,
         },
-        depositSubsidyManager: depositSubsidyManager.toString() as Address,
+        depositSubsidy: depositSubsidy.toString() as Address,
         payoutToken: portal.token.address,
         condition: L1OperationCondition.immediate(),
       });

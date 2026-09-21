@@ -10,14 +10,14 @@ import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import {
-  DepositSubsidyManagerAbi,
+  DepositSubsidyAbi,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   depositPayoutTokenFor,
   encodeDepositIntentData,
   isContractDeployed,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
@@ -44,7 +44,7 @@ export class SipaBroadcaster {
   private node?: AztecNode;
   private initPromise?: Promise<void>;
   private chainIdPromise?: Promise<bigint>;
-  /** Portals the configured subsidy manager was checked against, so the read happens once per portal. */
+  /** Portals the configured deposit subsidy was checked against, so the read happens once per portal. */
   private readonly checkedPortals = new Set<string>();
 
   constructor(
@@ -71,12 +71,12 @@ export class SipaBroadcaster {
       throw new Error(`resolver L2 account ${account.address} is not deployed — run the resolver cutover first`);
     }
 
-    // Register the SIPABroadcaster contract in resolver's wallet.
-    const broadcasterInstance = await node.getContract(this.config.sipaBroadcasterAddress);
+    // Register the Broadcaster contract in resolver's wallet.
+    const broadcasterInstance = await node.getContract(this.config.broadcasterAddress);
     if (!broadcasterInstance) {
-      throw new Error(`SIPABroadcaster not registered at ${this.config.sipaBroadcasterAddress}`);
+      throw new Error(`Broadcaster not registered at ${this.config.broadcasterAddress}`);
     }
-    await wallet.registerContract(broadcasterInstance, SIPABroadcasterContract.artifact);
+    await wallet.registerContract(broadcasterInstance, BroadcasterContract.artifact);
 
     this.wallet = wallet;
     this.account = account;
@@ -121,11 +121,11 @@ export class SipaBroadcaster {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
     const intentData = encodeDepositIntentData(record.recipientCommitment);
-    const [implementation, deployed, chainId, depositSubsidyManager] = await Promise.all([
+    const [implementation, deployed, chainId, depositSubsidy] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
       this.#chainId(),
-      this.#subsidyManagerFor(record.portal),
+      this.#depositSubsidyFor(record.portal),
     ]);
     const sweepOperation = (token: EthAddress) => {
       const sweep = {
@@ -136,7 +136,7 @@ export class SipaBroadcaster {
           intentData,
           proofs: '0x' as const,
         },
-        depositSubsidyManager: depositSubsidyManager?.toString() as Address | undefined,
+        depositSubsidy: depositSubsidy?.toString() as Address | undefined,
         payoutToken: depositPayoutTokenFor(chainId, token).toString() as Address,
         // The resolver broadcasts a SIPA only after it sees the deposit land, so the sweep is ready the moment
         // the relayer discovers the operation.
@@ -157,7 +157,7 @@ export class SipaBroadcaster {
           });
     };
 
-    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
+    const broadcaster = BroadcasterContract.at(this.config.broadcasterAddress, this.wallet!);
     const note = {
       recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
       sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),
@@ -177,27 +177,27 @@ export class SipaBroadcaster {
   }
 
   /**
-   * The configured subsidy manager, once it is known to serve `portal`. `sweepForSubsidy` refuses a SIPA of another
+   * The configured deposit subsidy, once it is known to serve `portal`. `sweepForSubsidy` refuses a SIPA of another
    * portal, so a mismatch would broadcast a sweep no relayer can execute; refusing here keeps the record funded and
-   * visible until the resolver is cut over to the portal's own manager.
+   * visible until the resolver is cut over to the portal's own deposit subsidy.
    */
-  async #subsidyManagerFor(portal: EthAddress): Promise<EthAddress | undefined> {
-    const manager = this.config.depositSubsidyManager;
-    if (!manager) {
+  async #depositSubsidyFor(portal: EthAddress): Promise<EthAddress | undefined> {
+    const depositSubsidy = this.config.depositSubsidy;
+    if (!depositSubsidy) {
       return undefined;
     }
     const key = portal.toString().toLowerCase();
     if (!this.checkedPortals.has(key)) {
       const served = await this.deps.publicClient.readContract({
-        address: manager.toString() as Address,
-        abi: DepositSubsidyManagerAbi,
+        address: depositSubsidy.toString() as Address,
+        abi: DepositSubsidyAbi,
         functionName: 'PORTAL',
       });
       if (served.toLowerCase() !== key) {
-        throw new Error(`deposit subsidy manager ${manager} serves portal ${served}, not ${portal}`);
+        throw new Error(`deposit subsidy ${depositSubsidy} serves portal ${served}, not ${portal}`);
       }
       this.checkedPortals.add(key);
     }
-    return manager;
+    return depositSubsidy;
   }
 }

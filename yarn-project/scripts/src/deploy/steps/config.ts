@@ -49,7 +49,7 @@ export function readPricingConfigEnv(argv: readonly string[], fallbackPath?: str
   return env;
 }
 
-/** The pricing the withdrawal subsidy manager is set to, from the env map `readPricingConfigEnv` builds; unset is zero. */
+/** The pricing the withdrawal subsidy is set to, from the env map `readPricingConfigEnv` builds; unset is zero. */
 export function pricingFromEnv(env: NodeJS.ProcessEnv): WithdrawalPricing {
   const value = (field: keyof WithdrawalPricing): bigint => BigInt(env[PRICING_ENV[field]] ?? '0');
   return {

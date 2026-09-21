@@ -16,7 +16,7 @@ import { type FundedDeposit, waitForFPCDepositToBeClaimableAndClaim } from '../.
 import { mirrorOperatorFromSsm } from '../../lib/operator_alias.js';
 import type { StepOpts } from '../cli_args.js';
 
-/** Whole tokens each subsidy manager is topped up to (scaled by the token's live decimals). */
+/** Whole tokens each subsidy contract is topped up to (scaled by the token's live decimals). */
 const TARGET_TOKENS = 10_000n;
 /** Whole tokens the FPCFunder is topped up to — small, since the uniswap testnet pools are not large. */
 const FPC_FUNDER_TOKENS = 100n;
@@ -26,7 +26,7 @@ const FPC_SWAP_POLL_MS = 10_000;
 
 /**
  * Mint the test token to the version's subsidy contracts so they can pay out. Each settles subsidies from
- * its own token balance: the DepositSubsidyManager tops up sweep rewards, the WithdrawalSubsidy pays
+ * its own token balance: the DepositSubsidy tops up sweep rewards, the WithdrawalSubsidy pays
  * withdrawal and refund profits, and the ProverSubsidy pays prover batch profits. Tops each up to
  * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Also tops the FPCFunder up to
  * {@link FPC_FUNDER_TOKENS} tokens, waits until a relayer swaps them into fee juice, and claims the
@@ -55,17 +55,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [token, depositSubsidyManager, withdrawalSubsidy, proverSubsidy, fpcFunder, chainId, l1RpcUrl] =
-    await Promise.all([
-      state.token(),
-      state.getDepositSubsidyManager(),
-      state.getWithdrawalSubsidy(),
-      state.getProverSubsidy(),
-      state.getFpcFunder(),
-      state.chainId(),
-      state.l1RpcUrl(),
-    ]);
-  if (!depositSubsidyManager || !withdrawalSubsidy || !proverSubsidy || !fpcFunder) {
+  const [token, depositSubsidy, withdrawalSubsidy, proverSubsidy, fpcFunder, chainId, l1RpcUrl] = await Promise.all([
+    state.token(),
+    state.getDepositSubsidy(),
+    state.getWithdrawalSubsidy(),
+    state.getProverSubsidy(),
+    state.getFpcFunder(),
+    state.chainId(),
+    state.l1RpcUrl(),
+  ]);
+  if (!depositSubsidy || !withdrawalSubsidy || !proverSubsidy || !fpcFunder) {
     throw new Error(`no subsidy contracts / FPC funder for '${version}' — run the 01-l1 step first.`);
   }
 
@@ -84,7 +83,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const fpcFunderTarget = FPC_FUNDER_TOKENS * 10n ** BigInt(decimals);
 
   const recipients: [string, Address, bigint][] = [
-    ['DepositSubsidyManager', depositSubsidyManager as Address, target],
+    ['DepositSubsidy', depositSubsidy as Address, target],
     ['WithdrawalSubsidy', withdrawalSubsidy as Address, target],
     ['ProverSubsidy', proverSubsidy as Address, target],
     ['FPCFunder', fpcFunder as Address, fpcFunderTarget],
@@ -122,7 +121,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
     for (const [label, address, amount] of shortfalls) {
       console.error(`Minting ${formatUnits(amount, decimals)} tokens to the ${label} (${address})...`);
-      // Pad the gas estimate 50%: the first mint to a manager grows a new balance slot (cold SSTORE),
+      // Pad the gas estimate 50%: the first mint to a subsidy contract grows a new balance slot (cold SSTORE),
       // which some RPCs' eth_estimateGas comes up short on. The pad is refunded if unused.
       const call = {
         address: token as Address,

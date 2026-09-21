@@ -39,7 +39,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly signer: TeeSigner,
     private readonly operationExecutor: EthAddress,
     private readonly plainWithdrawalExecutor: EthAddress,
-    /** Subsidy manager the executor claims from, or zero to claim nothing. */
+    /** Withdrawal subsidy the executor claims from, or zero to claim nothing. */
     private readonly withdrawalSubsidy: EthAddress,
     /** Siloed tag identifying this portal's withdrawal logs. */
     private readonly siloedWithdrawalTag: Fr,

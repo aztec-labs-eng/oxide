@@ -24,9 +24,9 @@ export interface RelayerHarnessDeployment {
   nameRegistry: string;
   accountMetadataRegistry: string;
   sipaFactory: string;
-  sipaBroadcaster: string;
+  broadcaster: string;
   enclaveUrl: string;
-  depositSubsidyManager: string;
+  depositSubsidy: string;
   withdrawalSubsidy: string;
   proverSubsidy: string;
   plainWithdrawalExecutor: string;
@@ -76,7 +76,7 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        sipaBroadcaster: args.deployment.sipaBroadcaster,
+        broadcaster: args.deployment.broadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
@@ -160,9 +160,9 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
   sipaFactory: EthAddress.ZERO.toString(),
-  sipaBroadcaster: AztecAddress.ZERO.toString(),
+  broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
-  depositSubsidyManager: EthAddress.ZERO.toString(),
+  depositSubsidy: EthAddress.ZERO.toString(),
   withdrawalSubsidy: EthAddress.ZERO.toString(),
   proverSubsidy: EthAddress.ZERO.toString(),
   plainWithdrawalExecutor: EthAddress.ZERO.toString(),
@@ -191,8 +191,8 @@ export async function writeRelayerDeploymentEnvManifest(
             nameRegistry: deployment.nameRegistry,
             accountMetadataRegistry: deployment.accountMetadataRegistry,
             sipaFactory: deployment.sipaFactory,
-            l2SipaBroadcaster: deployment.sipaBroadcaster,
-            depositSubsidyManager: deployment.depositSubsidyManager,
+            l2Broadcaster: deployment.broadcaster,
+            depositSubsidy: deployment.depositSubsidy,
             withdrawalSubsidy: deployment.withdrawalSubsidy,
             proverSubsidy: deployment.proverSubsidy,
             plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,

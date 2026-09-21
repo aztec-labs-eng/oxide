@@ -56,7 +56,7 @@ type SimulatedCall =
 
 const OPERATION: PendingL1Operation = {
   operationId: OPERATION_ID,
-  sipaBroadcaster: AztecAddress.fromBigIntUnsafe(7n),
+  broadcaster: AztecAddress.fromBigIntUnsafe(7n),
   l2TxHash: '0xl2tx',
   l2BlockNumber: 5n,
   target: TARGET,
