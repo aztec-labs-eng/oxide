@@ -121,7 +121,7 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `OxidePortal` contract needs some initialization parameters:
 
-- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing. The token circuit and the portal are the only enforcers of the per-tx cap, and that is sufficient: the portal checks the cap on every L1 payout path and the token circuit refuses to create an over-cap note or withdrawal, so an over-cap amount can neither exist on L2 nor exit on L1. The enclave does not check the cap. Its guard against an attacker is the balance invariant, not the cap
 - Aztec L2 deployment
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
@@ -282,7 +282,6 @@ The enclave then performs the following flow:
 - For each spend: validate as above, compute the nullifier and add it to a local set of `requiredNullifiers`, add the amount to `amountSpent`
 - For each new note created: compute `amountCreated` and its `siloedNoteHash`
 - Check `amountCreated == amountSpent` (extended to `amountCreated + amountWithdrawn == amountSpent + amountDeposited` once deposits/withdrawals are in the picture)
-- Check every created note and withdrawal is within the per-tx cap
 - Compute the siloed note hashes of new notes. For simplicity, `teeNotes` = `siloedNoteHashes`. If multiple TEE-signed token contracts shared a tx, `teeNotes` would be the union.
 - For each new note, sign over (domain = NOTE):
   - `anchorBlockHash`

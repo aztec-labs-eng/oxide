@@ -30,7 +30,6 @@ import {
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
 import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
-  TX_AMOUNT_CAP,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_FLAGS_OFFSET,
   WEBAUTHN_FLAG_USER_PRESENT,
@@ -103,48 +102,6 @@ const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => (
 describe('LocalTeeSigner token operations', () => {
   const signer = LocalTeeSigner.random(portalLink);
 
-  it('rejects a created note one base-unit over the cap', async () => {
-    await expect(
-      signer.signTokenOperation(operation({ createdNotes: [createdNote(TX_AMOUNT_CAP + 1n)] })),
-    ).rejects.toThrow(/exceeds cap/);
-  });
-
-  it('rejects a withdrawal one base-unit over the cap', async () => {
-    await expect(
-      signer.signTokenOperation(operation({ withdrawals: [withdrawal(TX_AMOUNT_CAP + 1n)] })),
-    ).rejects.toThrow(/exceeds cap/);
-  });
-
-  it('signs a created note at exactly the cap when a deposit balances it', async () => {
-    const deposits = await depositFixture([TX_AMOUNT_CAP]);
-    const output = await signer.signTokenOperation(
-      operation({
-        anchorBlockHeader: deposits.anchorBlockHeader,
-        deposits: deposits.deposits,
-        createdNotes: [createdNote(TX_AMOUNT_CAP)],
-      }),
-    );
-
-    expect(output.signatures).toHaveLength(1);
-    expect(output.withdrawalSignatures).toHaveLength(0);
-    expectFields(output.requiredNullifiers, deposits.nullifiers);
-  });
-
-  it('signs a withdrawal at exactly the cap when a deposit balances it', async () => {
-    const deposits = await depositFixture([TX_AMOUNT_CAP]);
-    const output = await signer.signTokenOperation(
-      operation({
-        anchorBlockHeader: deposits.anchorBlockHeader,
-        deposits: deposits.deposits,
-        withdrawals: [withdrawal(TX_AMOUNT_CAP)],
-      }),
-    );
-
-    expect(output.signatures).toHaveLength(0);
-    expect(output.withdrawalSignatures).toHaveLength(1);
-    expectFields(output.requiredNullifiers, deposits.nullifiers);
-  });
-
   it('rejects an operation whose deposited value does not balance outputs', async () => {
     const deposits = await depositFixture([7n]);
 
@@ -176,15 +133,15 @@ describe('LocalTeeSigner token operations', () => {
     expectFields(output.requiredNullifiers, deposits.nullifiers);
   });
 
-  it('signs mixed outputs whose aggregate value exceeds the single-output cap', async () => {
-    const deposits = await depositFixture([TX_AMOUNT_CAP, TX_AMOUNT_CAP]);
+  it('signs multiple outputs balanced by multiple deposits', async () => {
+    const deposits = await depositFixture([10n, 7n]);
     const output = await signer.signTokenOperation(
       operation({
         anchorBlockHeader: deposits.anchorBlockHeader,
         deposits: deposits.deposits,
         createdNotes: [
-          createdNote(TX_AMOUNT_CAP, AztecAddress.fromFieldUnsafe(new Fr(2)), new Fr(11)),
-          createdNote(TX_AMOUNT_CAP - 1n, AztecAddress.fromFieldUnsafe(new Fr(3)), new Fr(12)),
+          createdNote(9n, AztecAddress.fromFieldUnsafe(new Fr(2)), new Fr(11)),
+          createdNote(7n, AztecAddress.fromFieldUnsafe(new Fr(3)), new Fr(12)),
         ],
         withdrawals: [withdrawal(1n, EthAddress.fromField(new Fr(5)), new Fr(13))],
       }),
