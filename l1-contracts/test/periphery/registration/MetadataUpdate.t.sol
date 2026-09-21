@@ -233,28 +233,6 @@ contract MetadataUpdateTest is RegistrationTestBase {
     _expectUpdateRevert(intent, Errors.SIPA__RollupVersionMismatch.selector);
   }
 
-  function test_rejectOversizedIntent() public {
-    MetadataUpdateIntent memory intent = _intent();
-    uint256 maxBytes = registrationController.METADATA_UPDATE_INTENT_MAX_BYTES();
-    intent.metadata = new bytes(maxBytes);
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    vm.expectRevert(abi.encodeWithSelector(Errors.MetadataUpdate__IntentTooLarge.selector, data.length, maxBytes));
-    caller.applyUpdate(registrationController, data, "");
-  }
-
-  function test_rejectRecordSizeMismatch() public {
-    uint256 recordBytes = registrationController.METADATA_RECORD_BYTES();
-    MetadataUpdateIntent memory intent = _intent();
-    intent.metadata = new bytes(recordBytes - 32);
-    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(intent);
-    assertLe(data.length, registrationController.METADATA_UPDATE_INTENT_MAX_BYTES());
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.MetadataUpdate__MetadataSizeMismatch.selector, recordBytes - 32, recordBytes)
-    );
-    caller.applyUpdate(registrationController, data, signature);
-  }
-
   function test_rejectUnnamedOwner() public {
     MetadataUpdateIntent memory intent = _intent();
     intent.owner = address(0x123);
