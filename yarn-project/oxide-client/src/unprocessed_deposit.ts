@@ -57,8 +57,8 @@ export async function buildUnprocessedDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.frozenArchive.root}`);
   }
 
-  const portalContext = await portal.getContext();
-  const messageHash = await computeDepositMessageHash(portalContext, {
+  const portalDomain = await portal.getPortalDomain();
+  const messageHash = await computeDepositMessageHash(portalDomain, {
     sharedSecretSalt: args.sharedSecretSalt,
     recipient: l2Recipient,
     amount: args.amount,
@@ -91,9 +91,9 @@ export async function buildUnprocessedDepositRefundProof(
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateUnprocessedDepositRefundProof(
     {
-      chainId: portalContext.l1ChainId,
-      rollupVersion: portalContext.rollupVersion,
-      l2Token: portalContext.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,
@@ -102,7 +102,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageLeafIndex: new Fr(args.messageLeafIndex),
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portalContext.l1Portal,
+      l1Portal: portalDomain.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

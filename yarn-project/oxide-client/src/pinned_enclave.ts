@@ -12,21 +12,20 @@ import {
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
-import {
-  type FrozenDepositRefundFinalizationInput,
-  type FrozenDepositRefundFinalizationOutput,
-  type FrozenNotesRefundFinalizationInput,
-  type FrozenNotesRefundFinalizationOutput,
-  type PortalContext,
-  PortalTokenPair,
-  type SecpPublicKey,
-  type SignTokenOperationOutput,
-  type TeeSigner,
-  type TokenOperation,
-  type UnprocessedDepositRefundFinalizationInput,
-  type UnprocessedDepositRefundFinalizationOutput,
-  type WithdrawalFinalizationInput,
-  type WithdrawalFinalizationOutput,
+import type {
+  FrozenDepositRefundFinalizationInput,
+  FrozenDepositRefundFinalizationOutput,
+  FrozenNotesRefundFinalizationInput,
+  FrozenNotesRefundFinalizationOutput,
+  PortalDomain,
+  SecpPublicKey,
+  SignTokenOperationOutput,
+  TeeSigner,
+  TokenOperation,
+  UnprocessedDepositRefundFinalizationInput,
+  UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
@@ -61,7 +60,7 @@ export class PinnedEnclave implements TeeSigner {
     readonly url: string,
     readonly attestation: AttestationData,
     private readonly timeouts: Timeouts,
-    readonly portalContext: PortalContext,
+    readonly portalDomain: PortalDomain,
   ) {}
 
   get publicKey(): SecpPublicKey {
@@ -116,7 +115,8 @@ export class PinnedEnclave implements TeeSigner {
       this.encryptionPublicKey,
       method,
       params,
-      PortalTokenPair.from(this.portalContext),
+      this.portalDomain,
+      { discloseDomain: false },
     );
     const address = this.ethAddress.toString();
     return {
@@ -142,14 +142,14 @@ export class PinnedEnclave implements TeeSigner {
       return;
     }
     const globals = header.globalVariables;
-    if (globals.chainId.toBigInt() !== this.portalContext.l1ChainId) {
+    if (globals.chainId.toBigInt() !== this.portalDomain.l1ChainId) {
       throw new PermanentError(
-        `request header names chain id ${globals.chainId.toBigInt()}, but portal ${this.portalContext.l1Portal} is on ${this.portalContext.l1ChainId}`,
+        `request header names chain id ${globals.chainId.toBigInt()}, but portal ${this.portalDomain.l1Portal} is on ${this.portalDomain.l1ChainId}`,
       );
     }
-    if (globals.version.toBigInt() !== this.portalContext.rollupVersion) {
+    if (globals.version.toBigInt() !== this.portalDomain.rollupVersion) {
       throw new PermanentError(
-        `request header names rollup version ${globals.version.toBigInt()}, but portal ${this.portalContext.l1Portal} is on ${this.portalContext.rollupVersion}`,
+        `request header names rollup version ${globals.version.toBigInt()}, but portal ${this.portalDomain.l1Portal} is on ${this.portalDomain.rollupVersion}`,
       );
     }
   }

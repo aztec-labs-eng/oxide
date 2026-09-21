@@ -8,7 +8,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalTokenPair } from '@oxide/oxide-lib/types.js';
+import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
 
 import * as net from 'node:net';
 
@@ -17,11 +17,16 @@ import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
-  handle(method: RpcMethod, params: unknown, context: PortalTokenPair | undefined): Promise<unknown>;
+  handle(
+    method: RpcMethod,
+    params: unknown,
+    link: PortalLink | undefined,
+    disclosedDomain?: PortalDomain,
+  ): Promise<unknown>;
   isPlaintextAllowed(method: RpcMethod): boolean;
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalTokenPair | undefined,
+    disclosedDomain?: PortalDomain,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
@@ -49,24 +54,32 @@ export class EnclaveSession implements EnclaveDispatcher {
 
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalTokenPair | undefined,
+    disclosedDomain?: PortalDomain,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
   }> {
-    return openRequest(this.material.encryptionKeypair, payload, context);
+    return openRequest(this.material.encryptionKeypair, payload, disclosedDomain);
   }
 
-  /** @dev `context` is optional only for `getAttestation`; every other method throws without one. */
-  async handle(method: RpcMethod, rawParams: unknown, context: PortalTokenPair | undefined): Promise<unknown> {
+  /** @dev `link` is optional only for `getAttestation`. Every other method throws without one. */
+  async handle(
+    method: RpcMethod,
+    rawParams: unknown,
+    link: PortalLink | undefined,
+    disclosedDomain?: PortalDomain,
+  ): Promise<unknown> {
     if (method === 'getAttestation') {
       return this.material.attestation;
     }
-    if (!context) {
-      throw new Error(`${method} requires a portal context in the sealed request`);
+    if (!link) {
+      throw new Error(`${method} requires a portal link in the sealed request`);
+    }
+    if (disclosedDomain && !PortalLink.from(disclosedDomain).equals(link)) {
+      throw new Error('disclosed domain does not name the sealed portal link');
     }
     const params = await parseParams(method, rawParams);
-    const signer = new LocalTeeSigner(this.material.signingKey, context, this.budget);
+    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget, disclosedDomain);
     return await signer[method](params as never);
   }
 }
@@ -158,10 +171,10 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
     const result = await dispatcher.handle(req.method, req.params, undefined);
     return encodeOkResponse(result);
   }
-  // The plaintext context is the payload's AAD, so opening fails if the sender did not seal under it.
-  const opened = await dispatcher.openEncryptedPayload(req.payload, req.context);
+  // The disclosed plaintext domain is the payload's AAD, so opening fails if the sender did not seal under it.
+  const opened = await dispatcher.openEncryptedPayload(req.payload, req.domain);
   const innerJson = opened.innerPlaintext.toString('utf8');
-  const innerResponseJson = await dispatchInner(dispatcher, innerJson, req.context);
+  const innerResponseJson = await dispatchInner(dispatcher, innerJson, req.domain);
   const sealed = await opened.sealResponse(Buffer.from(innerResponseJson, 'utf8'));
   return encodeEncryptedResponse(sealed);
 }
@@ -169,18 +182,16 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
 async function dispatchInner(
   dispatcher: EnclaveDispatcher,
   innerJson: string,
-  plaintextContext: PortalTokenPair | undefined,
+  disclosedDomain: PortalDomain | undefined,
 ): Promise<string> {
   try {
     const inner = await decodeRequest(innerJson);
     if (inner.kind !== 'plaintext') {
       throw new Error('encrypted-in-encrypted requests are not allowed');
     }
-    // Reject a request whose plaintext context disagrees with the one inside the sealed payload.
-    if (plaintextContext && (!inner.context || !plaintextContext.equals(inner.context))) {
-      throw new Error('plaintext context label does not match the sealed portal context');
-    }
-    const result = await dispatcher.handle(inner.method, inner.params, inner.context);
+    // A disclosed domain whose addresses disagree with the sealed link is rejected by the signer's
+    // constructor. Its chain id and rollup version are asserted against the block header in `domainFrom`.
+    const result = await dispatcher.handle(inner.method, inner.params, inner.link, disclosedDomain);
     return encodeOkResponse(result);
   } catch (err) {
     logEnclaveError('inner', err);

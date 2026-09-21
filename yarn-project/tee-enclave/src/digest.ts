@@ -16,7 +16,7 @@ import {
   TEE_SIG_DOMAIN_WITHDRAWAL,
   TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
+import { type PortalDomain, TeeSignedData } from '@oxide/oxide-lib/types.js';
 
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
@@ -106,7 +106,7 @@ export function buildWithdrawalFinalDigest(input: {
 // ---------------------------------------------------------------------------
 
 export function buildFrozenNotesRefundFinalDigest(input: {
-  portal: PortalContext;
+  portal: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -141,7 +141,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
 }
 
 export function buildFrozenDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portal: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -169,7 +169,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
 }
 
 export function buildUnprocessedDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portal: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;

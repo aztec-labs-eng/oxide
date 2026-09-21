@@ -13,7 +13,7 @@ import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/account_address.
 import {
   K1NoteSignatureSchema,
   OutboxWithdrawalSchema,
-  PortalContextSchema,
+  PortalDomainSchema,
   SpentDepositSchema,
   TxEffectsHintsSchema,
 } from '@oxide/oxide-lib/types.js';
@@ -84,7 +84,7 @@ const frozenTipFields = {
 
 const SpendHistoryFileSchema = z.object({
   kind: z.enum(['spend', 'frozen-notes-refund', 'withdrawal-finalization']),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
   sharedHints: TxEffectsHintsSchema,
   anchorBlockHashMembershipWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
@@ -98,7 +98,7 @@ const SpendHistoryFileSchema = z.object({
 
 const DepositHistoryFileSchema = z.object({
   kind: z.enum(['deposit', 'frozen-deposit-refund', 'unprocessed-deposit-refund']),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
   deposits: z.array(SpentDepositSchema),
   recipients: z.array(SyntheticOwnerSchema),
@@ -109,7 +109,7 @@ const DepositHistoryFileSchema = z.object({
 
 const NoopHistoryFileSchema = z.object({
   kind: z.literal('noop'),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
 });
 
@@ -123,7 +123,7 @@ const HistoryFileSchema = z.union([SpendHistoryFileSchema, DepositHistoryFileSch
 export type HistoryFile =
   | ({ kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization' } & SpendHistory)
   | ({ kind: 'deposit' | 'frozen-deposit-refund' | 'unprocessed-deposit-refund' } & DepositHistory)
-  | { kind: 'noop'; portalContext: z.output<typeof PortalContextSchema>; anchorBlockHeader: BlockHeader };
+  | { kind: 'noop'; portalDomain: z.output<typeof PortalDomainSchema>; anchorBlockHeader: BlockHeader };
 
 /**
  * Per-request small data. `indexes` select the inputs (notes or deposits) from the history; the two
@@ -154,7 +154,7 @@ export interface Manifest {
   histories: number;
   variantsPerHistory: number;
   /** Portal context in string form for eyeballing; the parsed one lives in each history file. */
-  portalContext: Record<string, string>;
+  portalDomain: Record<string, string>;
   params: Record<string, number>;
   approxRequestBytes: number;
 }

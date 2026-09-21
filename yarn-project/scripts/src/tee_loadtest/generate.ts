@@ -20,7 +20,7 @@ import {
 } from './corpus.js';
 import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory, globalsFrom } from './history.js';
 import { assembleRequest } from './operation.js';
-import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.js';
+import { hydratePortalEnvFromAws, portalDomainFromEnv } from './portal_domain.js';
 
 /**
  * Fabricates a load-test corpus: K histories (the expensive, shareable part: blob fields, trees, signatures) times
@@ -93,10 +93,10 @@ async function main() {
     throw new Error('need at least one output (--out-notes / --out-withdrawals) to absorb the operation value');
   }
 
-  const { portalContext, usedDefaults } = portalContextFromEnv();
+  const { portalDomain, usedDefaults } = portalDomainFromEnv();
   if (usedDefaults) {
     console.warn(
-      'WARNING: portal context env vars missing; using local-dev defaults. Enclaves sign whatever context a ' +
+      'WARNING: portal domain env vars missing; using local-dev defaults. Enclaves sign whatever portal link a ' +
         'request names, so replaying this corpus against a real fleet still spends its signature budget.',
     );
   }
@@ -119,7 +119,7 @@ async function main() {
         histories.push({
           kind: opClass as 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization',
           ...(await buildSpendHistory({
-            portalContext,
+            portalDomain,
             creationTxs,
             notesPerTx,
             targetBlobFields: blobFields,
@@ -130,14 +130,14 @@ async function main() {
       case 'deposit':
         histories.push({
           kind: opClass as 'deposit' | 'frozen-deposit-refund' | 'unprocessed-deposit-refund',
-          ...(await buildDepositHistory({ portalContext, numDeposits: pool, amount: INPUT_UNIT_AMOUNT })),
+          ...(await buildDepositHistory({ portalDomain, numDeposits: pool, amount: INPUT_UNIT_AMOUNT })),
         });
         break;
       case 'noop':
         histories.push({
           kind: 'noop',
-          portalContext,
-          anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalContext, 0) }),
+          portalDomain,
+          anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalDomain, 0) }),
         });
         break;
     }
@@ -168,11 +168,11 @@ async function main() {
     opClass,
     histories: numHistories,
     variantsPerHistory,
-    portalContext: {
-      l1Portal: portalContext.l1Portal.toString(),
-      l1ChainId: portalContext.l1ChainId.toString(),
-      l2Portal: portalContext.l2Token.toString(),
-      rollupVersion: portalContext.rollupVersion.toString(),
+    portalDomain: {
+      l1Portal: portalDomain.l1Portal.toString(),
+      l1ChainId: portalDomain.l1ChainId.toString(),
+      l2Portal: portalDomain.l2Token.toString(),
+      rollupVersion: portalDomain.rollupVersion.toString(),
     },
     params: {
       spends,

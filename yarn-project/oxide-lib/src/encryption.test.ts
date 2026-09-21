@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
-import { PortalTokenPair } from './types.js';
+import type { PortalDomain } from './types.js';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
@@ -34,34 +34,46 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     await expect(openRequest(enclave, tampered)).rejects.toThrow();
   });
 
-  it('round-trips a request sealed under a context label', async () => {
+  it('round-trips a request sealed under a disclosed domain', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalTokenPair();
-    const plaintext = Buffer.from('labeled payload');
-    const sealed = await sealRequest(enclave.publicKey, plaintext, context);
-    const opened = await openRequest(enclave, sealed.wirePayload, context);
+    const domain = await randomPortalDomain();
+    const plaintext = Buffer.from('disclosed payload');
+    const sealed = await sealRequest(enclave.publicKey, plaintext, domain);
+    const opened = await openRequest(enclave, sealed.wirePayload, domain);
     expect(Buffer.from(opened.innerPlaintext)).toEqual(plaintext);
   });
 
-  it('fails to open when the label is stripped', async () => {
+  it('fails to open when the disclosed domain is stripped', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalTokenPair();
-    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
+    const domain = await randomPortalDomain();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), domain);
     await expect(openRequest(enclave, sealed.wirePayload)).rejects.toThrow();
   });
 
-  it('fails to open when a label is injected', async () => {
+  it('fails to open when a disclosed domain is injected', async () => {
     const enclave = await generateEncryptionKeypair();
     const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'));
-    await expect(openRequest(enclave, sealed.wirePayload, await randomPortalTokenPair())).rejects.toThrow();
+    await expect(openRequest(enclave, sealed.wirePayload, await randomPortalDomain())).rejects.toThrow();
   });
 
-  it('fails to open when the label differs from the sealed context', async () => {
+  it('fails to open when the disclosed domain names another portal than the sealed one', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalTokenPair();
-    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
-    const swapped = PortalTokenPair.from({ l1Portal: EthAddress.random(), l2Token: context.l2Token });
+    const domain = await randomPortalDomain();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), domain);
+    const swapped = { ...domain, l1Portal: EthAddress.random() };
     await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
+  });
+
+  it('fails to open when the disclosed domain names another chain or rollup version than the sealed one', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const domain = await randomPortalDomain();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), domain);
+    await expect(
+      openRequest(enclave, sealed.wirePayload, { ...domain, l1ChainId: domain.l1ChainId + 1n }),
+    ).rejects.toThrow();
+    await expect(
+      openRequest(enclave, sealed.wirePayload, { ...domain, rollupVersion: domain.rollupVersion + 1n }),
+    ).rejects.toThrow();
   });
 
   it('round-trips through toSec1Uncompressed / fromSec1Uncompressed', () => {
@@ -84,7 +96,12 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
   });
 
-  async function randomPortalTokenPair(): Promise<PortalTokenPair> {
-    return PortalTokenPair.from({ l1Portal: EthAddress.random(), l2Token: await AztecAddress.random() });
+  async function randomPortalDomain(): Promise<PortalDomain> {
+    return {
+      l1Portal: EthAddress.random(),
+      l2Token: await AztecAddress.random(),
+      l1ChainId: 31337n,
+      rollupVersion: 1n,
+    };
   }
 });

@@ -421,51 +421,51 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Portal identity a request asks to be signed under: the L1 portal address and the L2 token contract address.
- * The chain id and rollup version are not part of it: the enclave takes them from the block header.
+ * The two ends of one portal deployment, the L1 portal and its L2 token, that a request asks to be signed
+ * under. Travels sealed inside the request. Chain id and rollup version come from the block header instead.
  */
-export class PortalTokenPair {
+export class PortalLink {
   private constructor(
     public readonly l1Portal: EthAddress,
     public readonly l2Token: AztecAddress,
   ) {}
 
-  static from({ l1Portal, l2Token }: { l1Portal: EthAddress; l2Token: AztecAddress }): PortalTokenPair {
-    return new PortalTokenPair(l1Portal, l2Token);
+  static from({ l1Portal, l2Token }: { l1Portal: EthAddress; l2Token: AztecAddress }): PortalLink {
+    return new PortalLink(l1Portal, l2Token);
   }
 
-  static readonly schema: ZodFor<PortalTokenPair> = z
+  static readonly schema: ZodFor<PortalLink> = z
     .object({
       l1Portal: EthAddress.schema,
-      l2Token: aztecAddressSchema('portalTokenPair.l2Token'),
+      l2Token: aztecAddressSchema('portalLink.l2Token'),
     })
-    .transform(o => PortalTokenPair.from(o));
+    .transform(o => PortalLink.from(o));
 
   /** Canonical byte encoding: l1Portal (20 bytes) ‖ l2Token (32), big-endian. */
   toBuffer(): Buffer {
     return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer()]);
   }
 
-  equals(other: PortalTokenPair): boolean {
+  equals(other: PortalLink): boolean {
     return this.l1Portal.equals(other.l1Portal) && this.l2Token.equals(other.l2Token);
   }
 }
 
 /**
- * A request's addresses plus the chain id and rollup version its digests commit to. The enclave fills
- * the two extra fields from a block header, never from the request.
+ * A link plus the chain id and rollup version: everything the enclave's digests commit to, with the two extra
+ * fields always taken from the block header. Optionally disclosed in plaintext for in-path filtering.
  */
-export interface PortalContext {
+export interface PortalDomain {
   l1Portal: EthAddress;
   l2Token: AztecAddress;
   l1ChainId: bigint;
   rollupVersion: bigint;
 }
 
-export const PortalContextSchema = zodFor<PortalContext>()(
+export const PortalDomainSchema = zodFor<PortalDomain>()(
   z.object({
     l1Portal: EthAddress.schema,
-    l2Token: aztecAddressSchema('portalContext.l2Token'),
+    l2Token: aztecAddressSchema('portalDomain.l2Token'),
     l1ChainId: schemas.BigInt,
     rollupVersion: schemas.BigInt,
   }),

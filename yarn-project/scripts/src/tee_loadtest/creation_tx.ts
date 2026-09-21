@@ -19,7 +19,7 @@ import {
 import {
   type K1NoteSignature,
   type OutboxWithdrawal,
-  type PortalContext,
+  type PortalDomain,
   type SecpPublicKey,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
@@ -89,7 +89,7 @@ async function daLog(tag: bigint, payload: Fr[], l2Portal: AztecAddress): Promis
  * The metadata anchors to `metadataAnchorHash`, which the history builder places in the anchor block's archive.
  */
 export async function buildCreationTx(args: {
-  portal: PortalContext;
+  portal: PortalDomain;
   creationTee: CreationTee;
   metadataAnchorHash: Fr;
   /** Owner of every note the tx creates. */

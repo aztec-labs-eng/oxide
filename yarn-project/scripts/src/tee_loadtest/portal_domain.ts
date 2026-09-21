@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/stdlib/block';
 
 import type { DeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import type { PortalContext } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 /**
  * Portal context for the target deployment. The fabricated data binds it, so it must name the portal the fleet
@@ -17,8 +17,8 @@ export const LOCAL_DEV_PORTAL_ENV = {
 } as const;
 
 /**
- * Resolve the portal context (and TEE_ENCLAVE_HTTP_URL) for a deployed version from SSM into the env vars
- * `portalContextFromEnv` reads. Explicit env vars win. Reads only SSM parameters, never the deployer secret.
+ * Resolve the portal domain (and TEE_ENCLAVE_HTTP_URL) for a deployed version from SSM into the env vars
+ * `portalDomainFromEnv` reads. Explicit env vars win. Reads only SSM parameters, never the deployer secret.
  */
 export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
@@ -48,13 +48,13 @@ export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, vers
   }
 }
 
-export function portalContextFromEnv(): { portalContext: PortalContext; usedDefaults: boolean } {
+export function portalDomainFromEnv(): { portalDomain: PortalDomain; usedDefaults: boolean } {
   const usedDefaults = ['PORTAL_ADDRESS', 'L1_CHAIN_ID', 'L2_TOKEN_ADDRESS', 'ROLLUP_VERSION'].some(
     name => !process.env[name],
   );
   const get = (name: keyof typeof LOCAL_DEV_PORTAL_ENV) => process.env[name] || LOCAL_DEV_PORTAL_ENV[name];
   return {
-    portalContext: {
+    portalDomain: {
       l1Portal: EthAddress.fromString(get('PORTAL_ADDRESS')),
       l1ChainId: BigInt(get('L1_CHAIN_ID')),
       l2Token: AztecAddress.fromStringUnsafe(get('L2_TOKEN_ADDRESS')),
