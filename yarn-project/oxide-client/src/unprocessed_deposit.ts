@@ -93,7 +93,7 @@ export async function buildUnprocessedDepositRefundProof(
     {
       chainId: portalContext.l1ChainId,
       rollupVersion: portalContext.rollupVersion,
-      l2Token: portalContext.l2Portal,
+      l2Token: portalContext.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,

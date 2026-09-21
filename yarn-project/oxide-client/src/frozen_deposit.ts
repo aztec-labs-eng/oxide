@@ -144,7 +144,7 @@ export async function buildFrozenDepositRefundProof(
     {
       chainId: portalContext.l1ChainId,
       rollupVersion: portalContext.rollupVersion,
-      l2Token: portalContext.l2Portal,
+      l2Token: portalContext.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,

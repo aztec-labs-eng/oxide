@@ -150,7 +150,7 @@ export async function buildFrozenNotesRefundProof(
   }
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
-    portalContext.l2Portal,
+    portalContext.l2Token,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
@@ -159,7 +159,7 @@ export async function buildFrozenNotesRefundProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, portalContext.l2Portal, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, portalContext.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -219,7 +219,7 @@ export async function buildFrozenNotesRefundProof(
       chainId: portalContext.l1ChainId,
       rollupVersion: portalContext.rollupVersion,
       l1Portal: portalContext.l1Portal,
-      l2Token: portalContext.l2Portal,
+      l2Token: portalContext.l2Token,
       frozenArchiveRoot,
       amount,
       userPayloadHash: args.userPayloadHash,
