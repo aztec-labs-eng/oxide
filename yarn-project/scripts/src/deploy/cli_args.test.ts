@@ -288,7 +288,6 @@ describe('rejectUnknownFlags', () => {
       ['--frozen-deposit-refund-vk-sha256', 'd'.repeat(64)],
       ['--unprocessed-deposit-refund-vk-sha256', 'e'.repeat(64)],
       ['--preserve-legacy-settlement', 'v1'],
-      ['--preserve-legacy-registrations', '0x' + '3'.repeat(40)],
       ['--retire-legacy-registrations', '0x' + '3'.repeat(40)],
       ['--patch-endpoints'],
       ['--remove', '0x' + '2'.repeat(40)],
