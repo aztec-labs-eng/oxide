@@ -7,7 +7,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import type { PortalContext } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import {
   type GetContractReturnType,
@@ -242,7 +242,7 @@ export class OxidePortalContract {
   }
 
   /** The portal identity requests are signed under. Throws until `initialize` sets the L2 portal. */
-  async getContext(): Promise<PortalContext> {
+  async getPortalDomain(): Promise<PortalDomain> {
     const [l2Portal, rollupVersion] = await Promise.all([this.getL2Portal(), this.getRollupVersion()]);
     if (l2Portal.isZero()) {
       throw new Error(`portal ${this.address} names no L2 portal (not initialized)`);

@@ -94,7 +94,7 @@ class FakeFleet {
 
     let replyJson = reply.json;
     if (replyJson === undefined && decoded.kind === 'encrypted') {
-      const opened = await openRequest(this.keypair, decoded.payload, decoded.context);
+      const opened = await openRequest(this.keypair, decoded.payload, decoded.domain);
       const sealed = await opened.sealResponse(Buffer.from(encodeErrorResponse(new Error('scripted refusal')), 'utf8'));
       replyJson = encodeEncryptedResponse(sealed);
     }
@@ -120,7 +120,7 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
     getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
     address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
-    getContext: async () => ({
+    getPortalDomain: async () => ({
       l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
       l1ChainId: 31337n,
       l2Token: await AztecAddress.random(),

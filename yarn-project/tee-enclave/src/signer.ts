@@ -48,8 +48,8 @@ import {
   type K1NoteSignature,
   type OutboxWithdrawal,
   P256PublicKey,
-  PortalContext,
-  type PortalTokenPair,
+  PortalDomain,
+  PortalLink,
   type SecpPublicKey,
   SignTokenOperationOutput,
   type SpendValidationData,
@@ -114,11 +114,13 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
 export class LocalTeeSigner implements TeeSigner {
   public readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
-
   constructor(
     private readonly privateKey: Buffer32,
-    private readonly portalTokenPair: PortalTokenPair,
+    private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
+    // The request's chain id and rollup version claims. We will reject a request whose claims 
+    // disagree with the block header.
+    private readonly disclosed?: { l1ChainId: bigint; rollupVersion: bigint },
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
@@ -137,20 +139,19 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   get tokenAddress(): AztecAddress {
-    return this.portalTokenPair.l2Token;
+    return this.portalLink.l2Token;
   }
 
-  static random(portalTokenPair: PortalTokenPair): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), portalTokenPair, SignatureBudget.create());
+  static random(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
+    return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
   }
 
   /**
-   * Returns a new `LocalTeeSigner` with the same key material but different `PortalTokenPair`.
-   * Used when a TEE is shared across multiple portals so the same secp256k1 identity (eth address
-   * + pubkey) can be registered on each portal.
+   * Returns a new `LocalTeeSigner` with the same key material but a different portal. Used when a TEE is shared across
+   * multiple portals so the same secp256k1 identity (eth address + pubkey) can be registered on each portal.
    */
-  withPortalTokenPair(portalTokenPair: PortalTokenPair): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, portalTokenPair, this.budget);
+  withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
+    return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -300,7 +301,7 @@ export class LocalTeeSigner implements TeeSigner {
   private async validateDeposits(
     deposits: SpentDeposit[],
     anchorBlockHeader: Constrained<BlockHeader>,
-    portal: PortalContext,
+    portal: PortalDomain,
   ): Promise<{ depositMessageNullifiers: Fr[]; amountDeposited: bigint }> {
     if (deposits.length === 0) {
       return { depositMessageNullifiers: [], amountDeposited: 0n };
@@ -346,7 +347,7 @@ export class LocalTeeSigner implements TeeSigner {
   /** Compute each withdrawal's L2->L1 message hash and enforce the per-withdrawal cap. */
   private validateWithdrawals(
     withdrawals: OutboxWithdrawal[],
-    portal: PortalContext,
+    portal: PortalDomain,
   ): {
     withdrawalMessageHashes: Fr[];
     amountWithdrawn: bigint;
@@ -495,14 +496,24 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  /** Complete the addresses with the header's chain id and rollup version. */
-  private contextFrom(header: Constrained<BlockHeader>): PortalContext {
+  /** Complete the link with the header's chain id and rollup version, rejecting a disclosed domain that disagrees. */
+  private domainFrom(header: Constrained<BlockHeader>): PortalDomain {
     const globals = derive(header, h => h.globalVariables);
-    return {
-      ...this.portalTokenPair,
+    const domain = {
+      ...this.portalLink,
       l1ChainId: globals.chainId.toBigInt(),
       rollupVersion: globals.version.toBigInt(),
     };
+    if (
+      this.disclosed &&
+      (this.disclosed.l1ChainId !== domain.l1ChainId || this.disclosed.rollupVersion !== domain.rollupVersion)
+    ) {
+      throw new Error(
+        `disclosed domain names chain id ${this.disclosed.l1ChainId} and rollup version ` +
+          `${this.disclosed.rollupVersion}, but the block header names ${domain.l1ChainId} and ${domain.rollupVersion}`,
+      );
+    }
+    return domain;
   }
 
   private async buildOperationCommitments(operation: TokenOperation): Promise<{
@@ -520,7 +531,7 @@ export class LocalTeeSigner implements TeeSigner {
       "anchor block header is the operation's root of trust",
     );
     const anchorBlockHash = await anchorBlockHeader.hash();
-    const portal = this.contextFrom(anchorBlockHeader);
+    const portal = this.domainFrom(anchorBlockHeader);
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
       operation.spentNotes,
@@ -766,7 +777,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
-      portal: this.contextFrom(frozenTip),
+      portal: this.domainFrom(frozenTip),
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       executor: input.executor,
@@ -789,7 +800,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portal = this.contextFrom(frozenTip);
+    const portal = this.domainFrom(frozenTip);
 
     // 2. Recompute the deposit message hash and verify the message is in the tip.
     const messageHash = await computeDepositMessageHash(portal, {
@@ -860,7 +871,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portal = this.contextFrom(frozenTip);
+    const portal = this.domainFrom(frozenTip);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //

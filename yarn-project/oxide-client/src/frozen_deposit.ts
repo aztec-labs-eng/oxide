@@ -81,15 +81,15 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const portalContext = await portal.getContext();
-  const messageHash = await computeDepositMessageHash(portalContext, {
+  const portalDomain = await portal.getPortalDomain();
+  const messageHash = await computeDepositMessageHash(portalDomain, {
     sharedSecretSalt: args.sharedSecretSalt,
     recipient: l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
-    portalContext.l2Token,
+    portalDomain.l2Token,
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );

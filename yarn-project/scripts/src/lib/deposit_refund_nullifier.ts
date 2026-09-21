@@ -5,7 +5,7 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PortalContext } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 /** Deposit facts a recovery run recovers from chain events, enough to re-derive the deposit's refund nullifier. */
 export interface DepositRefundRef {
@@ -22,14 +22,14 @@ export interface DepositRefundRef {
  * L2 spend state says nothing about an L1-side refund.
  */
 export async function computeDepositRefundNullifier(
-  portalContext: PortalContext,
+  portalDomain: PortalDomain,
   deposit: DepositRefundRef,
 ): Promise<Fr> {
-  const messageHash = await computeDepositMessageHash(portalContext, {
+  const messageHash = await computeDepositMessageHash(portalDomain, {
     sharedSecretSalt: deposit.sharedSecretSalt,
     recipient: deposit.recipient,
     amount: deposit.amount,
     messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
-  return computeSiloedDepositMessageNullifier(portalContext.l2Token, messageHash, deposit.masterNullifierHidingKey);
+  return computeSiloedDepositMessageNullifier(portalDomain.l2Token, messageHash, deposit.masterNullifierHidingKey);
 }

@@ -28,7 +28,7 @@ import {
   encodePlainRelayerPayload,
   encodePlainWithdrawalPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
-import { type PortalContext, PortalTokenPair, type TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
@@ -91,7 +91,7 @@ export class Portal {
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: OxideTokenContract,
     /** Portal identity bound at signer construction time. */
-    public readonly portalContext: PortalContext,
+    public readonly portalDomain: PortalDomain,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
     public readonly signer: TeeSigner,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
@@ -279,7 +279,7 @@ export class Portal {
   }
 
   async registerPeerSigner(): Promise<LocalTeeSigner> {
-    const peer = LocalTeeSigner.random(PortalTokenPair.from(this.portalContext));
+    const peer = LocalTeeSigner.random(this.portalDomain);
     await registerTeeSigner({
       portal: this.portal,
       l2Token: this.contract,

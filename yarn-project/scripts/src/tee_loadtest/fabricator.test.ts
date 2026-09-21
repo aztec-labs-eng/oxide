@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/stdlib/block';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { type RpcMethod, decodeRequest, encodeRequest, parseParams } from '@oxide/oxide-lib/codec.js';
-import { PortalTokenPair } from '@oxide/oxide-lib/types.js';
+import { PortalLink } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { describe, expect, it } from '@jest/globals';
@@ -15,10 +15,10 @@ import { join } from 'node:path';
 import { type HistoryFile, type Manifest, type OpClass, type Variant, loadCorpus, writeCorpus } from './corpus.js';
 import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory, globalsFrom } from './history.js';
 import { type FabricatedRequest, assembleRequest } from './operation.js';
-import { portalContextFromEnv } from './portal_context.js';
+import { portalDomainFromEnv } from './portal_domain.js';
 
-const { portalContext } = portalContextFromEnv();
-const signer = LocalTeeSigner.random(PortalTokenPair.from(portalContext));
+const { portalDomain } = portalDomainFromEnv();
+const signer = LocalTeeSigner.random(PortalLink.from(portalDomain));
 
 /** Dispatch table mirroring the enclave's, so a request is signed by exactly the RPC it names. */
 const SIGN: Record<string, (s: LocalTeeSigner, params: never) => Promise<unknown>> = {
@@ -52,7 +52,7 @@ async function variantFor(indexes: number[], notes = 0, withdrawals = 0): Promis
 
 const spendHistory = (kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization', withdrawals = 0) =>
   buildSpendHistory({
-    portalContext,
+    portalDomain,
     creationTxs: 2,
     notesPerTx: 3,
     targetBlobFields: 900,
@@ -60,7 +60,7 @@ const spendHistory = (kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finali
   }).then(h => ({ kind, ...h }) as HistoryFile);
 
 const depositHistory = (kind: 'deposit' | 'frozen-deposit-refund' | 'unprocessed-deposit-refund') =>
-  buildDepositHistory({ portalContext, numDeposits: 4, amount: INPUT_UNIT_AMOUNT }).then(
+  buildDepositHistory({ portalDomain, numDeposits: 4, amount: INPUT_UNIT_AMOUNT }).then(
     h => ({ kind, ...h }) as HistoryFile,
   );
 
@@ -100,8 +100,8 @@ describe('signTokenOperation classes', () => {
   it('signs a noop', async () => {
     const noop: HistoryFile = {
       kind: 'noop',
-      portalContext,
-      anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalContext, 0) }),
+      portalDomain,
+      anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalDomain, 0) }),
     };
     const output = (await signViaCodec(await assembleRequest(noop, await variantFor([])))) as {
       signatures: unknown[];
@@ -165,7 +165,7 @@ describe('corpus round-trip', () => {
         opClass,
         histories: 1,
         variantsPerHistory: 1,
-        portalContext: {},
+        portalDomain: {},
         params: {},
         approxRequestBytes: 0,
       };

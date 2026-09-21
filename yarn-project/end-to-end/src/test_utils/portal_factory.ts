@@ -21,7 +21,7 @@ import {
   deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { type PortalContext, PortalTokenPair, type TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
@@ -269,15 +269,15 @@ export class PortalFactory {
     }
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real portal context isn't known until the portal + L2 contract exist. `withPortalTokenPair`
+    // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
     // returns a fresh wrapper around the same key material, so no key churn.
-    const draftPortalContext: PortalContext = {
+    const draftPortalDomain: PortalDomain = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: BigInt(l1Client.chain.id),
       l2Token: AztecAddress.ZERO,
       rollupVersion: BigInt(rollupVersion),
     };
-    const draftSigner = existingSigner ?? LocalTeeSigner.random(PortalTokenPair.from(draftPortalContext));
+    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalDomain);
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -358,17 +358,14 @@ export class PortalFactory {
     logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
-    // Reify the signer with the real portal context now that we know the portal + l2Portal.
-    const portalContext: PortalContext = {
+    // Reify the signer with the real portal domain now that we know the portal + l2Portal.
+    const portalDomain: PortalDomain = {
       l1Portal: portal.address,
       l1ChainId: BigInt(l1Client.chain.id),
       l2Token: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const signer =
-      draftSigner instanceof LocalTeeSigner
-        ? draftSigner.withPortalTokenPair(PortalTokenPair.from(portalContext))
-        : draftSigner;
+    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalLink(portalDomain) : draftSigner;
 
     await registerTeeSigner({
       portal,
@@ -407,7 +404,7 @@ export class PortalFactory {
       this.rollupSetup,
       l1Contracts,
       contract,
-      portalContext,
+      portalDomain,
       signer,
       deployer,
       attestation,

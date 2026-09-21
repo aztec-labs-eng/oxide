@@ -6,7 +6,6 @@ import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_d
 import { sealEncryptedRequest } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
-import { PortalTokenPair } from '@oxide/oxide-lib/types.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -16,7 +15,7 @@ import { fleetClients, fleetNames } from '../fleet/fleet_infra.js';
 import { loadCorpus } from './corpus.js';
 import { type PreparedRequest, type StepSpec, runLoadSteps } from './driver.js';
 import { assembleRequest } from './operation.js';
-import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.js';
+import { hydratePortalEnvFromAws, portalDomainFromEnv } from './portal_domain.js';
 
 function parseSteps(spec: string): StepSpec[] {
   return spec.split(',').map(part => {
@@ -106,26 +105,26 @@ async function main() {
   }
 
   const corpus = await loadCorpus(values.corpus);
-  // The enclave signs whatever context the request names, so fail fast on a corpus fabricated for another portal.
+  // The enclave signs whatever portal link the request names, so fail fast on a corpus fabricated for another portal.
   if (values['deployment-env']) {
-    const { portalContext } = portalContextFromEnv();
-    const m = corpus.manifest.portalContext;
+    const { portalDomain } = portalDomainFromEnv();
+    const m = corpus.manifest.portalDomain;
     const mismatches = [
-      ['l1Portal', m.l1Portal?.toLowerCase(), portalContext.l1Portal.toString().toLowerCase()],
-      ['l1ChainId', m.l1ChainId, portalContext.l1ChainId.toString()],
-      ['l2Portal', m.l2Portal?.toLowerCase(), portalContext.l2Token.toString().toLowerCase()],
-      ['rollupVersion', m.rollupVersion, portalContext.rollupVersion.toString()],
+      ['l1Portal', m.l1Portal?.toLowerCase(), portalDomain.l1Portal.toString().toLowerCase()],
+      ['l1ChainId', m.l1ChainId, portalDomain.l1ChainId.toString()],
+      ['l2Portal', m.l2Portal?.toLowerCase(), portalDomain.l2Token.toString().toLowerCase()],
+      ['rollupVersion', m.rollupVersion, portalDomain.rollupVersion.toString()],
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
       throw new Error(
-        `corpus portal context does not match ${values['deployment-env']}/${values.version}: ` +
+        `corpus portal domain does not match ${values['deployment-env']}/${values.version}: ` +
           mismatches.map(([k, a, b]) => `${k} corpus=${a} env=${b}`).join(', '),
       );
     }
   }
   console.log(
     `corpus: ${corpus.manifest.opClass}, ${corpus.histories.length} histories x ${corpus.manifest.variantsPerHistory} variants, ` +
-      `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
+      `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalDomain)}`,
   );
 
   const targets = deploymentEnv
@@ -146,7 +145,7 @@ async function main() {
       target.encryptionKey,
       request.method,
       request.params as never,
-      PortalTokenPair.from(history.portalContext),
+      history.portalDomain,
     );
     return {
       body: frame(body),

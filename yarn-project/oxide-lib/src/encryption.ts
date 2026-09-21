@@ -15,10 +15,10 @@ import {
   HkdfSha256,
 } from '@hpke/core';
 
-import type { PortalTokenPair } from './types.js';
+import type { PortalDomain } from './types.js';
 
-const REQUEST_AAD_WITHOUT_CONTEXT = new TextEncoder().encode('oxide-tee/v1/req');
-const REQUEST_AAD_WITH_CONTEXT_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-ctx');
+const REQUEST_AAD_WITHOUT_DOMAIN = new TextEncoder().encode('oxide-tee/v1/req');
+const REQUEST_AAD_WITH_DOMAIN_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-domain');
 const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
 // AES-128-GCM key size.
@@ -86,15 +86,23 @@ export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeyp
 }
 
 /**
- * Build the additional authenticated data (AAD) for a sealed request. With a context, the AAD commits to
- * its addresses, so decryption fails unless the opener sees the same plaintext context. Without one, it is
- * a fixed marker, so decryption fails if a context is injected.
+ * Build the additional authenticated data (AAD) for a sealed request. With a disclosed domain, the AAD
+ * commits to all four of its values, so decryption fails unless the opener sees the same plaintext domain.
+ * Without one, it is a fixed marker, so decryption fails if a domain is injected.
  */
-function aadFor(context?: PortalTokenPair): Uint8Array {
-  if (!context) {
-    return REQUEST_AAD_WITHOUT_CONTEXT;
+function aadFor(domain?: PortalDomain): Uint8Array {
+  if (!domain) {
+    return REQUEST_AAD_WITHOUT_DOMAIN;
   }
-  return Buffer.concat([REQUEST_AAD_WITH_CONTEXT_PREFIX, context.toBuffer()]);
+  return Buffer.concat([REQUEST_AAD_WITH_DOMAIN_PREFIX, domainBytes(domain)]);
+}
+
+/** Canonical domain encoding: l1Portal (20 bytes) ‖ l2Token (32) ‖ l1ChainId (8) ‖ rollupVersion (8), big-endian. */
+function domainBytes(domain: PortalDomain): Buffer {
+  const tail = Buffer.alloc(16);
+  tail.writeBigUInt64BE(domain.l1ChainId, 0);
+  tail.writeBigUInt64BE(domain.rollupVersion, 8);
+  return Buffer.concat([domain.l1Portal.toBuffer(), domain.l2Token.toBuffer(), tail]);
 }
 
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
@@ -105,17 +113,17 @@ export interface SealedRequest {
 
 /**
  * Client side: seal an inner JSON-RPC request to the enclave's pubkey. Wire layout: [enc (65 bytes) ‖ AEAD
- * ciphertext+tag]. A `context`, when given, must also travel in plaintext with the payload.
+ * ciphertext+tag]. A `domain`, when given, must also travel in plaintext with the payload.
  */
 export async function sealRequest(
   recipientPublicKey: P256PublicKey,
   plaintext: Buffer,
-  context?: PortalTokenPair,
+  domain?: PortalDomain,
 ): Promise<SealedRequest> {
   const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
   const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
   const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
-  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), toArrayBuffer(aadFor(context)));
+  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), toArrayBuffer(aadFor(domain)));
 
   const enc = Buffer.from(senderCtx.enc);
   if (enc.length !== KEM_PUBKEY_BYTES) {
@@ -138,13 +146,13 @@ export interface OpenedRequest {
 }
 
 /**
- * Enclave side: open the wire payload, return inner plaintext + a sealer for the response. `context` is the plaintext
- * label that came with the payload, if any: a mismatch with what the sender sealed under fails the open.
+ * Enclave side: open the wire payload, return inner plaintext + a sealer for the response. `domain` is the plaintext
+ * portal domain that came with the payload, if any: a mismatch with what the sender sealed under fails the open.
  */
 export async function openRequest(
   keypair: EnclaveEncryptionKeypair,
   wirePayload: Buffer,
-  context?: PortalTokenPair,
+  domain?: PortalDomain,
 ): Promise<OpenedRequest> {
   if (wirePayload.length < KEM_PUBKEY_BYTES) {
     throw new Error('encrypted payload too short');
@@ -155,7 +163,7 @@ export async function openRequest(
     recipientKey: keypair.privateKey,
     enc: toArrayBuffer(enc),
   });
-  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), toArrayBuffer(aadFor(context)));
+  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), toArrayBuffer(aadFor(domain)));
   const responseKeyBytes = Buffer.from(await recipientCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
     innerPlaintext: Buffer.from(plaintext),

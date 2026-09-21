@@ -9,7 +9,9 @@ import {
   FrozenDepositRefundFinalizationOutputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationOutputSchema,
-  PortalTokenPair,
+  type PortalDomain,
+  PortalDomainSchema,
+  PortalLink,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
@@ -62,9 +64,9 @@ const RpcRequestEnvelopeSchema = z.union([
   z.object({
     method: z.literal(ENCRYPTED_OUTER_METHOD),
     payload: z.string(),
-    context: PortalTokenPair.schema.optional(),
+    domain: PortalDomainSchema.optional(),
   }),
-  z.object({ method: z.string(), params: z.unknown().optional(), context: PortalTokenPair.schema.optional() }),
+  z.object({ method: z.string(), params: z.unknown().optional(), link: PortalLink.schema.optional() }),
 ]);
 
 const RpcResponseEnvelopeSchema = z.union([
@@ -73,43 +75,49 @@ const RpcResponseEnvelopeSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 
-export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>, context?: PortalTokenPair): string {
-  return jsonStringify({ method, params, ...(context ? { context } : {}) });
+export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>, link?: PortalLink): string {
+  return jsonStringify({ method, params, ...(link ? { link } : {}) });
 }
 
-export function encodeEncryptedRequest(payload: Buffer, context?: PortalTokenPair): string {
+export function encodeEncryptedRequest(payload: Buffer, domain?: PortalDomain): string {
   return jsonStringify({
     method: ENCRYPTED_OUTER_METHOD,
     payload: payload.toString('base64'),
-    ...(context ? { context } : {}),
+    ...(domain ? { domain } : {}),
   });
 }
 
-/** Encode, seal, and envelope one RPC request. */
+/**
+ * Encode, seal, and envelope one RPC request. The domain's link travels sealed. With `discloseDomain`, the
+ * domain also travels in plaintext, AAD-bound, so in-path filters can read it (the default reveals nothing).
+ */
 export async function sealEncryptedRequest<M extends RpcMethod>(
   recipientPublicKey: P256PublicKey,
   method: M,
   params: RpcParams<M>,
-  context?: PortalTokenPair,
+  domain: PortalDomain,
+  { discloseDomain = false }: { discloseDomain?: boolean } = {},
 ): Promise<{ body: string; openResponse: (responseCiphertext: Buffer) => Promise<Buffer> }> {
+  const link = PortalLink.from(domain);
+  const disclosed = discloseDomain ? domain : undefined;
   const sealed = await sealRequest(
     recipientPublicKey,
-    Buffer.from(encodeRequest(method, params, context), 'utf8'),
-    context,
+    Buffer.from(encodeRequest(method, params, link), 'utf8'),
+    disclosed,
   );
-  return { body: encodeEncryptedRequest(sealed.wirePayload, context), openResponse: sealed.openResponse };
+  return { body: encodeEncryptedRequest(sealed.wirePayload, disclosed), openResponse: sealed.openResponse };
 }
 
 export type DecodedRequest =
-  | { kind: 'plaintext'; method: RpcMethod; params: unknown; context?: PortalTokenPair }
-  | { kind: 'encrypted'; payload: Buffer; context?: PortalTokenPair };
+  | { kind: 'plaintext'; method: RpcMethod; params: unknown; link?: PortalLink }
+  | { kind: 'encrypted'; payload: Buffer; domain?: PortalDomain };
 
 // Async-parse path: some sub-schemas (e.g. CompleteAddress) hydrate via async transforms,
 // so the whole pipeline must use `parseAsync`. The transport layer is already async.
 export async function decodeRequest(json: string): Promise<DecodedRequest> {
   const env = await RpcRequestEnvelopeSchema.parseAsync(JSON.parse(json));
   if (env.method === ENCRYPTED_OUTER_METHOD && 'payload' in env) {
-    return { kind: 'encrypted', payload: Buffer.from(env.payload, 'base64'), context: env.context };
+    return { kind: 'encrypted', payload: Buffer.from(env.payload, 'base64'), domain: env.domain };
   }
   if (!Object.hasOwn(RPC_METHODS, env.method)) {
     throw new Error(`Unknown RPC method: ${env.method}`);
@@ -119,7 +127,7 @@ export async function decodeRequest(json: string): Promise<DecodedRequest> {
     kind: 'plaintext',
     method: env.method as RpcMethod,
     params: 'params' in env ? env.params : undefined,
-    context: env.context,
+    link: 'link' in env ? env.link : undefined,
   };
 }
 

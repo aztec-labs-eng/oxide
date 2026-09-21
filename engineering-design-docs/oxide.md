@@ -138,9 +138,9 @@ The contract maintains an `approved_signers` map in the public data tree. Entrie
 
 ### Enclave
 
-The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal context it wants signatures under: the L1 portal address and the L2 token address.
+The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal link it wants signatures under: the L1 portal address and the L2 token address.
 
-The L1 portal then verifies that the TEE signature was made for its own portal context and it verifies it was done by an enclave with approved PCR0.
+The L1 portal then verifies that the TEE signature was made for its own portal domain and it verifies it was done by an enclave with approved PCR0.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -161,9 +161,11 @@ Encryption hides content, not size. Sizes reveal the operation's note/withdrawal
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.
 Hence this is an information leak only if users run their own node but not their own enclave.
 
-A request may also carry its portal context as plaintext and the enclave then asserts that it matches the encrypted context, so a label cannot name a different portal than the sealed request. An in-path component that wants to serve only some tokens can require the label and refuse other requests.
+A request may also carry a plaintext copy of its portal domain, so that an in-path component can see which deployment the request is for and refuse the ones it does not serve. This disclosure is optional, and the reference client does not send it by default.
 
-The context binds to the ciphertext through the AEAD's additional authenticated data (AAD): `oxide-tee/v1/req` without a context, `oxide-tee/v1/req-ctx` ‖ l1Portal (20 bytes) ‖ l2Token (32 bytes) with one. The AEAD checks the AAD bytes exactly, so decryption fails unless the opener supplies the same context the sealer used.
+The enclave never trusts the plaintext copy: its addresses must match the sealed portal link, its chain id and rollup version must match the block header, and digests always use the header values.
+
+The disclosed domain binds to the ciphertext through the AEAD's additional authenticated data (AAD), so decryption fails unless the opener supplies the exact domain the sealer used: `oxide-tee/v1/req` without one, `oxide-tee/v1/req-domain` ‖ l1Portal (20 bytes) ‖ l2Token (32) ‖ l1ChainId (8) ‖ rollupVersion (8) with one, integers big-endian.
 
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 

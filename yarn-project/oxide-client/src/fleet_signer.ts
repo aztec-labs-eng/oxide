@@ -183,7 +183,7 @@ export async function verifyAndPin(
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
-  const [portalContext, binding] = await Promise.all([portal.getContext(), portal.getTeeBinding(ethAddress)]);
+  const [portalDomain, binding] = await Promise.all([portal.getPortalDomain(), portal.getTeeBinding(ethAddress)]);
   if (!binding || binding.pcr0Hash.isZero()) {
     throw new Error(`TEE ${ethAddress} not registered in portal`);
   }
@@ -198,7 +198,7 @@ export async function verifyAndPin(
   ) {
     throw new Error(`TEE ${ethAddress} attestation does not match the data registered in the portal`);
   }
-  return new PinnedEnclave(url, attestation, timeouts, portalContext);
+  return new PinnedEnclave(url, attestation, timeouts, portalDomain);
 }
 
 /**

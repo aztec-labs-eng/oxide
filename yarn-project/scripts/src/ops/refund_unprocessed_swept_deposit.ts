@@ -128,7 +128,7 @@ async function main() {
   const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;
   const inbox = new InboxContract(l1Client, inboxAddress);
 
-  const portalContext = await portal.getContext();
+  const portalDomain = await portal.getPortalDomain();
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -154,7 +154,7 @@ async function main() {
       const amount = log.args.amount!;
       const leafIndex = log.args.index!;
 
-      const nullifier = await computeDepositRefundNullifier(portalContext, {
+      const nullifier = await computeDepositRefundNullifier(portalDomain, {
         sharedSecretSalt,
         recipient,
         amount,

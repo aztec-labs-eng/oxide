@@ -35,7 +35,7 @@ import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
-  PortalContext,
+  PortalDomain,
   SpentDeposit,
   TxEffectsHints,
 } from '@oxide/oxide-lib/types.js';
@@ -74,7 +74,7 @@ export interface FrozenTip {
  * hints; only `txIndexInBlock` differs per spend.
  */
 export interface SpendHistory extends FrozenTip {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   anchorBlockHeader: BlockHeader;
   sharedHints: TxEffectsHints;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -93,7 +93,7 @@ export interface SpendHistory extends FrozenTip {
 
 /** Spendable deposits against a fabricated L1->L2 message tree, plus the anchor header carrying its root. */
 export interface DepositHistory extends FrozenTip {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   anchorBlockHeader: BlockHeader;
   deposits: SpentDeposit[];
   /** Recipients in deposit order — refunds need their passkeys to sign the auth message. */
@@ -108,7 +108,7 @@ const PREV_BLOCK_NUMBER = 1;
 const ANCHOR_BLOCK_NUMBER = 2;
 
 /** Globals for a fabricated anchor header */
-export function globalsFrom(context: PortalContext, height: number): GlobalVariables {
+export function globalsFrom(context: PortalDomain, height: number): GlobalVariables {
   return GlobalVariables.empty({
     chainId: new Fr(context.l1ChainId),
     version: new Fr(context.rollupVersion),
@@ -172,7 +172,7 @@ const FILLER_SHAPES = [
 ];
 
 export async function buildSpendHistory(args: {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   creationTxs: number;
   notesPerTx: number;
   /** Total blob fields to aim for (capped at the sponge maximum); padding never goes over. */
@@ -180,7 +180,7 @@ export async function buildSpendHistory(args: {
   /** Withdrawals the creation tx emits, so `signWithdrawalFinalization` has something to finalize. */
   withdrawalsInCreationTx?: number;
 }): Promise<SpendHistory> {
-  const { portalContext } = args;
+  const { portalDomain } = args;
   const creationTee = new CreationTee();
   // Stands in for the hash of the (older) block the creation operation anchored to.
   const metadataAnchorHash = Fr.random();
@@ -213,7 +213,7 @@ export async function buildSpendHistory(args: {
       notes: txNotes,
       withdrawals: txWithdrawals,
     } = await buildCreationTx({
-      portal: portalContext,
+      portal: portalDomain,
       creationTee,
       metadataAnchorHash,
       owner,
@@ -265,7 +265,7 @@ export async function buildSpendHistory(args: {
     DomainSeparator.MERKLE_HASH,
   );
 
-  const approvalSlot = await computeSignerApprovalLeafSlot(portalContext.l2Token, creationTee.publicKey);
+  const approvalSlot = await computeSignerApprovalLeafSlot(portalDomain.l2Token, creationTee.publicKey);
   const approvalPreimage = new PublicDataTreeLeafPreimage(new PublicDataTreeLeaf(approvalSlot, new Fr(1)), Fr.ZERO, 0n);
   const approvalLeafHash = await poseidon2Hash(approvalPreimage.toHashInputs());
   const publicDataTree = await SparseTree.build(
@@ -310,7 +310,7 @@ export async function buildSpendHistory(args: {
       ),
     ),
     spongeBlobHash,
-    globalVariables: globalsFrom(portalContext, ANCHOR_BLOCK_NUMBER),
+    globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
   const sharedHints: TxEffectsHints = {
@@ -330,7 +330,7 @@ export async function buildSpendHistory(args: {
   );
 
   return {
-    portalContext,
+    portalDomain,
     anchorBlockHeader,
     sharedHints,
     anchorBlockHashMembershipWitness: archive.membershipWitness(0),
@@ -346,15 +346,15 @@ export async function buildSpendHistory(args: {
 }
 
 export async function buildDepositHistory(args: {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   numDeposits: number;
   amount: bigint;
 }): Promise<DepositHistory> {
-  const { portalContext } = args;
+  const { portalDomain } = args;
   const recipients = await Promise.all(Array.from({ length: args.numDeposits }, makeSyntheticOwner));
   const messageHashes = await Promise.all(
     recipients.map((recipient, i) =>
-      computeDepositMessageHash(portalContext, {
+      computeDepositMessageHash(portalDomain, {
         sharedSecretSalt: new Fr(i + 1),
         recipient: recipient.completeAddress.address,
         amount: args.amount,
@@ -389,14 +389,14 @@ export async function buildDepositHistory(args: {
         emptyState.partial.publicDataTree,
       ),
     ),
-    globalVariables: globalsFrom(portalContext, ANCHOR_BLOCK_NUMBER),
+    globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());
   const frozen = await buildFrozenArchive(archiveLeaves, anchorBlockHash, ANCHOR_BLOCK_NUMBER);
 
   return {
-    portalContext,
+    portalDomain,
     anchorBlockHeader,
     deposits,
     recipients,

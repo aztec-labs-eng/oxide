@@ -13,7 +13,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalContext, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
@@ -22,7 +22,7 @@ import { PinnedEnclave } from './pinned_enclave.js';
 
 const STUB_INPUT = {} as WithdrawalFinalizationInput;
 const TIMEOUTS = { attestationMs: 5_000, operationMs: 5_000 };
-const STUB_CONTEXT: PortalContext = {
+const STUB_CONTEXT: PortalDomain = {
   l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
   l1ChainId: 31337n,
   l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
@@ -65,7 +65,7 @@ function authenticatingProxy(keypair: EnclaveEncryptionKeypair, innerJson: strin
     if (outer.kind !== 'encrypted') {
       throw new Error('expected encrypted request');
     }
-    const opened = await openRequest(keypair, outer.payload, outer.context);
+    const opened = await openRequest(keypair, outer.payload, outer.domain);
     const sealed = await opened.sealResponse(Buffer.from(innerJson, 'utf8'));
     return framedResponse(encodeEncryptedResponse(sealed));
   };

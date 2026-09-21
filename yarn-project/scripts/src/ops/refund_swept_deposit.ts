@@ -101,7 +101,7 @@ async function main() {
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
-  const portalContext = await portal.getContext();
+  const portalDomain = await portal.getPortalDomain();
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -141,7 +141,7 @@ async function main() {
         }
       }
 
-      const nullifier = await computeDepositRefundNullifier(portalContext, {
+      const nullifier = await computeDepositRefundNullifier(portalDomain, {
         sharedSecretSalt,
         recipient,
         amount,
