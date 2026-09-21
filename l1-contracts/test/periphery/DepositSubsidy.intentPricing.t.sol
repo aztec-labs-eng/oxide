@@ -5,7 +5,7 @@ import {console2} from "forge-std/console2.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -22,12 +22,12 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 contract ReentrantSIPA {
-  DepositSubsidyManager internal immutable MANAGER;
+  DepositSubsidy internal immutable DEPOSIT_SUBSIDY;
   address internal immutable PORTAL;
   uint256 internal immutable FEE;
 
-  constructor(DepositSubsidyManager _manager, address _portal, uint256 _fee) {
-    MANAGER = _manager;
+  constructor(DepositSubsidy _depositSubsidy, address _portal, uint256 _fee) {
+    DEPOSIT_SUBSIDY = _depositSubsidy;
     PORTAL = _portal;
     FEE = _fee;
   }
@@ -41,20 +41,20 @@ contract ReentrantSIPA {
   }
 
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
-    MANAGER.sweepForSubsidy(ISIPA(address(this)), token, relayer, intentData, proofs);
+    DEPOSIT_SUBSIDY.sweepForSubsidy(ISIPA(address(this)), token, relayer, intentData, proofs);
   }
 }
 
-contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
+contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
-  DepositSubsidyManager internal sm;
+  DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
 
   function setUp() public virtual override {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
 
     vm.prank(OWNER);
@@ -80,7 +80,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   }
 
   function test_GivenANonSIPATarget_ThenTheSweepIsRefused() external {
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidyManager__NotASIPA.selector, address(this)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(this)));
     sm.sweepForSubsidy(ISIPA(address(this)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
@@ -105,9 +105,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     );
     underlying.mint(address(sipa), DEPOSIT);
 
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.DepositSubsidyManager__SIPABoundToAnotherPortal.selector, address(sipa))
-    );
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__SIPABoundToAnotherPortal.selector, address(sipa)));
     sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("foreign"), "");
   }
 
@@ -123,10 +121,10 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
-  function test_GivenAnUnfundedManager_ThenTheSweepStillLands() external {
+  function test_GivenAnUnfundedDepositSubsidy_ThenTheSweepStillLands() external {
     vm.prank(OWNER);
     sm.defund();
-    assertEq(underlying.balanceOf(address(sm)), 0, "the manager must start empty");
+    assertEq(underlying.balanceOf(address(sm)), 0, "the deposit subsidy must start empty");
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("unfunded"));
     underlying.mint(address(sipa), DEPOSIT);
@@ -164,7 +162,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);

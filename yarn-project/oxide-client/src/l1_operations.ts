@@ -238,7 +238,7 @@ async function submitWithdrawal(
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const messageHash = computeWithdrawMessageHash(
     {
-      l2Portal: ctx.l2Token,
+      l2Token: ctx.l2Token,
       l1Portal: ctx.portal.address,
       rollupVersion: await ctx.portal.getRollupVersion(),
       l1ChainId: ctx.portal.getChainId(),

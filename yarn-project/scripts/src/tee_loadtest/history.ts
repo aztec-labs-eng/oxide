@@ -262,7 +262,7 @@ export async function buildSpendHistory(args: {
     DomainSeparator.MERKLE_HASH,
   );
 
-  const approvalSlot = await computeSignerApprovalLeafSlot(portalContext.l2Portal, creationTee.publicKey);
+  const approvalSlot = await computeSignerApprovalLeafSlot(portalContext.l2Token, creationTee.publicKey);
   const approvalPreimage = new PublicDataTreeLeafPreimage(new PublicDataTreeLeaf(approvalSlot, new Fr(1)), Fr.ZERO, 0n);
   const approvalLeafHash = await poseidon2Hash(approvalPreimage.toHashInputs());
   const publicDataTree = await SparseTree.build(

@@ -78,7 +78,7 @@ export function l2TokenAddress(): AztecAddress {
   return AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS'));
 }
 
-/** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
-export function sipaBroadcasterAddress(): AztecAddress {
-  return AztecAddress.fromStringUnsafe(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
+/** L2 Broadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
+export function broadcasterAddress(): AztecAddress {
+  return AztecAddress.fromStringUnsafe(requireEnv('L2_BROADCASTER_ADDRESS'));
 }

@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
-import { PortalAddresses, type WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import { PortalTokenPair, type WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
@@ -73,13 +73,13 @@ describe('EnclaveSession portal context handling', () => {
     attest: (userData: Buffer) => Promise.resolve(Buffer.concat([Buffer.from('stub-attestation:'), userData])),
   };
 
-  const CONTEXT = PortalAddresses.from({
+  const CONTEXT = PortalTokenPair.from({
     l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
-    l2Portal: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+    l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
   });
-  const OTHER_CONTEXT = PortalAddresses.from({
+  const OTHER_CONTEXT = PortalTokenPair.from({
     l1Portal: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
-    l2Portal: CONTEXT.l2Portal,
+    l2Token: CONTEXT.l2Token,
   });
 
   const STUB_INPUT = {} as WithdrawalFinalizationInput;
@@ -125,9 +125,9 @@ describe('EnclaveSession portal context handling', () => {
   async function dispatch(
     session: EnclaveSession,
     material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
-    inner: { context?: PortalAddresses },
-    seal: { context?: PortalAddresses },
-    label?: PortalAddresses,
+    inner: { context?: PortalTokenPair },
+    seal: { context?: PortalTokenPair },
+    label?: PortalTokenPair,
   ) {
     const innerJson = encodeRequest('signWithdrawalFinalization', STUB_INPUT, inner.context);
     const sealed = await sealRequest(

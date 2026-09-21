@@ -36,10 +36,10 @@ export interface BuildSipaSweepOperationParams {
   /** `relayer` MUST be the operation executor: it is the address the sweep pays, and the executor forwards the payout. */
   sweepArgs: SweepArgs;
   /**
-   * The subsidy manager that drives the sweep through `sweepForSubsidy`, so the sweep is measured and paid the
+   * The deposit subsidy that drives the sweep through `sweepForSubsidy`, so the sweep is measured and paid the
    * subsidy on top of the fee. Without one the SIPA is swept directly and the operation earns the fee alone.
    */
-  depositSubsidyManager?: Address;
+  depositSubsidy?: Address;
   /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */
   payoutToken: Address;
   condition: L1OperationCondition;
@@ -52,11 +52,11 @@ export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOp
   multicall3?: Address;
 }
 
-/** The sweep sub-call: through the subsidy manager when there is one, straight at the SIPA otherwise. */
+/** The sweep sub-call: through the deposit subsidy when there is one, straight at the SIPA otherwise. */
 function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
-  return params.depositSubsidyManager
+  return params.depositSubsidy
     ? {
-        target: params.depositSubsidyManager,
+        target: params.depositSubsidy,
         allowFailure: false,
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }

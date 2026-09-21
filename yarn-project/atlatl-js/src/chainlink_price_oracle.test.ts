@@ -36,7 +36,7 @@ describe('ChainlinkPriceOracle', () => {
   });
 
   describe('weiToUSD', () => {
-    it('converts wei to USD-18 with the DepositSubsidyManager formula', async () => {
+    it('converts wei to USD-18 with the DepositSubsidy formula', async () => {
       // 1 ETH at $3000 is 3000 USD, i.e. 3000e18 — which is also 3000 units of the 18-decimal USD-pegged token.
       await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
@@ -65,7 +65,7 @@ describe('ChainlinkPriceOracle', () => {
       await expect(makeOracle().weiToUSD(10n ** 18n)).rejects.toThrow(/stale/);
     });
 
-    it('takes the max price age as its boundary, as the subsidy managers do', async () => {
+    it('takes the max price age as its boundary, as the subsidy contracts do', async () => {
       updatedAt = l1Timestamp - HOUR; // exactly the 1h max age, which the `>` comparison still calls fresh
       await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
 

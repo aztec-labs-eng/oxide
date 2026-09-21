@@ -57,7 +57,7 @@ export function portalContextFromEnv(): { portalContext: PortalContext; usedDefa
     portalContext: {
       l1Portal: EthAddress.fromString(get('PORTAL_ADDRESS')),
       l1ChainId: BigInt(get('L1_CHAIN_ID')),
-      l2Portal: AztecAddress.fromStringUnsafe(get('L2_TOKEN_ADDRESS')),
+      l2Token: AztecAddress.fromStringUnsafe(get('L2_TOKEN_ADDRESS')),
       rollupVersion: BigInt(get('ROLLUP_VERSION')),
     },
     usedDefaults,

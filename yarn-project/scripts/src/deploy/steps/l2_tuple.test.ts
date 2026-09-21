@@ -5,8 +5,8 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { PublicKeys } from '@aztec/stdlib/keys';
 
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
@@ -36,7 +36,7 @@ const inputs: L2Inputs = {
 const wallet = {} as Wallet;
 const sender = { wallet, address: AztecAddress.fromFieldUnsafe(new Fr(123)) };
 const originalTokenDeploy = OxideTokenContract.deploy;
-const originalBroadcasterDeploy = SIPABroadcasterContract.deploy;
+const originalBroadcasterDeploy = BroadcasterContract.deploy;
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -83,7 +83,7 @@ async function fixture(tuple?: L2Tuple) {
     });
     return method;
   });
-  jest.spyOn(SIPABroadcasterContract, 'deploy').mockImplementation((...args) => {
+  jest.spyOn(BroadcasterContract, 'deploy').mockImplementation((...args) => {
     const method = originalBroadcasterDeploy(...args);
     jest.spyOn(method, 'send').mockImplementation(async () => {
       sends.broadcaster++;
@@ -252,7 +252,7 @@ describe('L2 identities and recovery', () => {
       deployer: sender.address,
       constructorArgs: [EthAddress.fromString(inputs.portal), inputs.name, inputs.symbol, inputs.decimals],
     });
-    const broadcaster = await getContractInstanceFromInstantiationParams(SIPABroadcasterContract.artifact, {
+    const broadcaster = await getContractInstanceFromInstantiationParams(BroadcasterContract.artifact, {
       salt: new Fr(82),
       deployer: sender.address,
     });

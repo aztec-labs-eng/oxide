@@ -25,7 +25,7 @@ const TIMEOUTS = { attestationMs: 5_000, operationMs: 5_000 };
 const STUB_CONTEXT: PortalContext = {
   l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
   l1ChainId: 31337n,
-  l2Portal: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+  l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
   rollupVersion: 1n,
 };
 

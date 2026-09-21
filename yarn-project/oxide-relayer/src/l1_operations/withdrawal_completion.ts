@@ -38,7 +38,7 @@ export class WithdrawalCompletion {
     private readonly plainWithdrawalExecutor: EthAddress,
     /** Contract the executor pays the relayer tip to; it forwards the payout to the submitting relayer. */
     private readonly operationExecutor: EthAddress,
-    /** Subsidy manager the executor claims from, or zero to claim nothing. */
+    /** Withdrawal subsidy the executor claims from, or zero to claim nothing. */
     private readonly withdrawalSubsidy: EthAddress,
   ) {}
 

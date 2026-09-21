@@ -5,7 +5,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
@@ -61,14 +61,14 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
 
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const dai = EthAddress.fromString(portal.token.address);
-      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+      const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
       const primaryPortal = mode === 'current' ? portal : await new PortalFactory(rollupSetup).deployPortal();
       const primaryBroadcaster =
         mode === 'current'
           ? broadcaster
-          : (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+          : (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-withdrawal-l1-op-e2e-'));
       const stateTemplate = path.join(dir, 'state-{portal}.sqlite');
       const statePath = stateTemplate.replace('{portal}', portal.portal.address.toString().toLowerCase());
@@ -78,7 +78,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         portal: portal.portal.address.toString() as Address,
         l2Token: portal.contract.address.toString(),
         rollupVersion: BigInt(rollupVersion),
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
       });
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
@@ -92,7 +92,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           portal: primaryPortal.portal.address.toString(),
           l2Token: primaryPortal.contract.address.toString(),
           rollupVersion: BigInt(rollupVersion),
-          sipaBroadcaster: primaryBroadcaster.address.toString(),
+          broadcaster: primaryBroadcaster.address.toString(),
           operationExecutor: executor,
           // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
           plainWithdrawalExecutor: primaryPortal.plainWithdrawalExecutorAddress.toString(),
@@ -108,7 +108,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
             withdrawalProtocol: 'l1-operation',
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
-            l2SipaBroadcaster: broadcaster.address.toString(),
+            l2Broadcaster: broadcaster.address.toString(),
             plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
             withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
             proverSubsidy: portal.proverSubsidyAddress.toString(),

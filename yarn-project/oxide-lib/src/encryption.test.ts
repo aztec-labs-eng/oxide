@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
-import { PortalAddresses } from './types.js';
+import { PortalTokenPair } from './types.js';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
@@ -36,7 +36,7 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
 
   it('round-trips a request sealed under a context label', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalAddresses();
+    const context = await randomPortalTokenPair();
     const plaintext = Buffer.from('labeled payload');
     const sealed = await sealRequest(enclave.publicKey, plaintext, context);
     const opened = await openRequest(enclave, sealed.wirePayload, context);
@@ -45,7 +45,7 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
 
   it('fails to open when the label is stripped', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalAddresses();
+    const context = await randomPortalTokenPair();
     const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
     await expect(openRequest(enclave, sealed.wirePayload)).rejects.toThrow();
   });
@@ -53,14 +53,14 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('fails to open when a label is injected', async () => {
     const enclave = await generateEncryptionKeypair();
     const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'));
-    await expect(openRequest(enclave, sealed.wirePayload, await randomPortalAddresses())).rejects.toThrow();
+    await expect(openRequest(enclave, sealed.wirePayload, await randomPortalTokenPair())).rejects.toThrow();
   });
 
   it('fails to open when the label differs from the sealed context', async () => {
     const enclave = await generateEncryptionKeypair();
-    const context = await randomPortalAddresses();
+    const context = await randomPortalTokenPair();
     const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
-    const swapped = PortalAddresses.from({ l1Portal: EthAddress.random(), l2Portal: context.l2Portal });
+    const swapped = PortalTokenPair.from({ l1Portal: EthAddress.random(), l2Token: context.l2Token });
     await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
   });
 
@@ -84,7 +84,7 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
   });
 
-  async function randomPortalAddresses(): Promise<PortalAddresses> {
-    return PortalAddresses.from({ l1Portal: EthAddress.random(), l2Portal: await AztecAddress.random() });
+  async function randomPortalTokenPair(): Promise<PortalTokenPair> {
+    return PortalTokenPair.from({ l1Portal: EthAddress.random(), l2Token: await AztecAddress.random() });
   }
 });

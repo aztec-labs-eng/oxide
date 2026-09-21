@@ -88,7 +88,7 @@ export async function buildFrozenDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
-    portalContext.l2Portal,
+    portalContext.l2Token,
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );

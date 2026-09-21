@@ -9,7 +9,7 @@ import {
   FrozenDepositRefundFinalizationOutputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationOutputSchema,
-  PortalAddresses,
+  PortalTokenPair,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
@@ -62,9 +62,9 @@ const RpcRequestEnvelopeSchema = z.union([
   z.object({
     method: z.literal(ENCRYPTED_OUTER_METHOD),
     payload: z.string(),
-    context: PortalAddresses.schema.optional(),
+    context: PortalTokenPair.schema.optional(),
   }),
-  z.object({ method: z.string(), params: z.unknown().optional(), context: PortalAddresses.schema.optional() }),
+  z.object({ method: z.string(), params: z.unknown().optional(), context: PortalTokenPair.schema.optional() }),
 ]);
 
 const RpcResponseEnvelopeSchema = z.union([
@@ -73,11 +73,11 @@ const RpcResponseEnvelopeSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 
-export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>, context?: PortalAddresses): string {
+export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>, context?: PortalTokenPair): string {
   return jsonStringify({ method, params, ...(context ? { context } : {}) });
 }
 
-export function encodeEncryptedRequest(payload: Buffer, context?: PortalAddresses): string {
+export function encodeEncryptedRequest(payload: Buffer, context?: PortalTokenPair): string {
   return jsonStringify({
     method: ENCRYPTED_OUTER_METHOD,
     payload: payload.toString('base64'),
@@ -90,7 +90,7 @@ export async function sealEncryptedRequest<M extends RpcMethod>(
   recipientPublicKey: P256PublicKey,
   method: M,
   params: RpcParams<M>,
-  context?: PortalAddresses,
+  context?: PortalTokenPair,
 ): Promise<{ body: string; openResponse: (responseCiphertext: Buffer) => Promise<Buffer> }> {
   const sealed = await sealRequest(
     recipientPublicKey,
@@ -101,8 +101,8 @@ export async function sealEncryptedRequest<M extends RpcMethod>(
 }
 
 export type DecodedRequest =
-  | { kind: 'plaintext'; method: RpcMethod; params: unknown; context?: PortalAddresses }
-  | { kind: 'encrypted'; payload: Buffer; context?: PortalAddresses };
+  | { kind: 'plaintext'; method: RpcMethod; params: unknown; context?: PortalTokenPair }
+  | { kind: 'encrypted'; payload: Buffer; context?: PortalTokenPair };
 
 // Async-parse path: some sub-schemas (e.g. CompleteAddress) hydrate via async transforms,
 // so the whole pipeline must use `parseAsync`. The transport layer is already async.

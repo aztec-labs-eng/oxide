@@ -6,7 +6,7 @@ import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_d
 import { sealEncryptedRequest } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
-import { PortalAddresses } from '@oxide/oxide-lib/types.js';
+import { PortalTokenPair } from '@oxide/oxide-lib/types.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -113,7 +113,7 @@ async function main() {
     const mismatches = [
       ['l1Portal', m.l1Portal?.toLowerCase(), portalContext.l1Portal.toString().toLowerCase()],
       ['l1ChainId', m.l1ChainId, portalContext.l1ChainId.toString()],
-      ['l2Portal', m.l2Portal?.toLowerCase(), portalContext.l2Portal.toString().toLowerCase()],
+      ['l2Portal', m.l2Portal?.toLowerCase(), portalContext.l2Token.toString().toLowerCase()],
       ['rollupVersion', m.rollupVersion, portalContext.rollupVersion.toString()],
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
@@ -146,7 +146,7 @@ async function main() {
       target.encryptionKey,
       request.method,
       request.params as never,
-      PortalAddresses.from(history.portalContext),
+      PortalTokenPair.from(history.portalContext),
     );
     return {
       body: frame(body),

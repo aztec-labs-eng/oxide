@@ -226,7 +226,7 @@ export async function resolveChainResources(context: DesiredContext) {
     dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
     dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
     dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
-    dependencies.depositSubsidyManager = [external.priceFeed, external.sipaFactory];
+    dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
     dependencies.withdrawalSubsidy = [external.priceFeed];
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,

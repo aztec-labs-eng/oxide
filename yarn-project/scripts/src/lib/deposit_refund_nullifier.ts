@@ -31,5 +31,5 @@ export async function computeDepositRefundNullifier(
     amount: deposit.amount,
     messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
-  return computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, deposit.masterNullifierHidingKey);
+  return computeSiloedDepositMessageNullifier(portalContext.l2Token, messageHash, deposit.masterNullifierHidingKey);
 }

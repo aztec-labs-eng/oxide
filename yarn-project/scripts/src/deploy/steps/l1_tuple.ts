@@ -2,8 +2,8 @@ import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
-  DepositSubsidyManagerAbi,
-  DepositSubsidyManagerBytecode,
+  DepositSubsidyAbi,
+  DepositSubsidyBytecode,
   FPCFunderDAIAbi,
   FPCFunderDAIBytecode,
   FPCFunderTestnetAbi,
@@ -129,7 +129,7 @@ export const TUPLE_NODES = [
   'depositSIPAImplementation',
   'registrationSIPAImplementation',
   'firstProverProofSubmitter',
-  'depositSubsidyManager',
+  'depositSubsidy',
   'withdrawalSubsidy',
   'proverSubsidy',
 ] as const;
@@ -249,8 +249,8 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       ]);
     case 'plainWithdrawalExecutor':
       return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [need('portal')]);
-    case 'depositSubsidyManager':
-      return deployData(DepositSubsidyManagerAbi as Abi, DepositSubsidyManagerBytecode, [
+    case 'depositSubsidy':
+      return deployData(DepositSubsidyAbi as Abi, DepositSubsidyBytecode, [
         i.owner,
         need('portal'),
         i.priceFeed,
@@ -348,7 +348,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
           'depositSIPAImplementation',
           'registrationSIPAImplementation',
           'portal',
-          'depositSubsidyManager',
+          'depositSubsidy',
           'withdrawalSubsidy',
           'proverSubsidy',
         ] as const
@@ -385,21 +385,21 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     }
     out.push(status);
   }
-  if (codes.depositSubsidyManager) {
+  if (codes.depositSubsidy) {
     const [minProfit, max, minFee] = (await read(
       client,
-      a.depositSubsidyManager,
-      DepositSubsidyManagerAbi as Abi,
+      a.depositSubsidy,
+      DepositSubsidyAbi as Abi,
       '$depositConfig',
     )) as [bigint, bigint, bigint];
     const c = i.depositConfig;
     out.push({
-      name: 'depositSubsidyManager.setDepositConfig',
+      name: 'depositSubsidy.setDepositConfig',
       done: minProfit === c.approximateMinProfit && max === c.max && minFee === c.minFee,
       observed: [minProfit, max, minFee].map(String),
     });
   } else {
-    out.push({ name: 'depositSubsidyManager.setDepositConfig', done: false, observed: null });
+    out.push({ name: 'depositSubsidy.setDepositConfig', done: false, observed: null });
   }
   for (const [flow, wanted] of flowPricing(i.pricing)) {
     const name = `withdrawalSubsidy.setFlowPricing(${EXECUTOR_FLOW[flow]})`;
@@ -430,23 +430,23 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   } else {
     out.push({ name: 'proverSubsidy.setSubsidy', done: false, observed: null });
   }
-  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
+  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
     const wanted = i.postDeployOwner ?? i.owner;
-    const owner = codes[manager]
-      ? ((await read(client, a[manager], DepositSubsidyManagerAbi as Abi, 'owner')) as Address)
+    const owner = codes[subsidy]
+      ? ((await read(client, a[subsidy], DepositSubsidyAbi as Abi, 'owner')) as Address)
       : i.owner;
-    const settings = out.filter(b => b.name.startsWith(`${manager}.`) && !b.name.includes('.owner'));
+    const settings = out.filter(b => b.name.startsWith(`${subsidy}.`) && !b.name.includes('.owner'));
     for (const setting of settings) {
-      if (codes[manager] && !setting.done && !same(owner, i.owner)) {
-        setting.blocked = `${manager} is owned by ${owner}; the configured signer cannot change its settings.`;
+      if (codes[subsidy] && !setting.done && !same(owner, i.owner)) {
+        setting.blocked = `${subsidy} is owned by ${owner}; the configured signer cannot change its settings.`;
       }
     }
     out.push({
-      name: `${manager}.owner = ${wanted}`,
-      done: codes[manager] && same(owner, wanted),
-      observed: codes[manager] ? owner.toLowerCase() : null,
-      ...(codes[manager] && !same(owner, wanted) && !same(owner, i.owner)
-        ? { blocked: `${manager} is owned by ${owner}; the configured signer cannot transfer ownership.` }
+      name: `${subsidy}.owner = ${wanted}`,
+      done: codes[subsidy] && same(owner, wanted),
+      observed: codes[subsidy] ? owner.toLowerCase() : null,
+      ...(codes[subsidy] && !same(owner, wanted) && !same(owner, i.owner)
+        ? { blocked: `${subsidy} is owned by ${owner}; the configured signer cannot transfer ownership.` }
         : {}),
     });
   }
@@ -495,12 +495,12 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['portal', impl]);
   }
   add(
-    'depositSubsidyManager.setDepositConfig',
-    a.depositSubsidyManager,
-    DepositSubsidyManagerAbi as Abi,
+    'depositSubsidy.setDepositConfig',
+    a.depositSubsidy,
+    DepositSubsidyAbi as Abi,
     'setDepositConfig',
     [i.depositConfig.approximateMinProfit, i.depositConfig.max, i.depositConfig.minFee],
-    ['depositSubsidyManager'],
+    ['depositSubsidy'],
   );
   for (const [flow, pricing] of flowPricing(i.pricing)) {
     add(
@@ -520,16 +520,16 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     [i.pricing.subsidyPerProverClaim],
     ['proverSubsidy'],
   );
-  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
+  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
     const wanted = i.postDeployOwner ?? i.owner;
     add(
-      `${manager}.owner = ${wanted}`,
-      a[manager],
-      DepositSubsidyManagerAbi as Abi,
+      `${subsidy}.owner = ${wanted}`,
+      a[subsidy],
+      DepositSubsidyAbi as Abi,
       'transferOwnership',
       [wanted],
-      [manager],
-      calls.filter(c => c.name.startsWith(`${manager}.`)).map(c => c.name),
+      [subsidy],
+      calls.filter(c => c.name.startsWith(`${subsidy}.`)).map(c => c.name),
     );
   }
   return calls;

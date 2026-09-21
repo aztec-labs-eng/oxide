@@ -28,7 +28,7 @@ import {
   encodePlainRelayerPayload,
   encodePlainWithdrawalPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
-import { PortalAddresses, type PortalContext, type TeeSigner } from '@oxide/oxide-lib/types.js';
+import { type PortalContext, PortalTokenPair, type TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
@@ -70,7 +70,7 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly depositSubsidyManagerAddress: EthAddress;
+  readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
   readonly plainWithdrawalExecutorAddress: EthAddress;
@@ -103,7 +103,7 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.depositSubsidyManagerAddress = l1Contracts.depositSubsidyManagerAddress;
+    this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
@@ -279,7 +279,7 @@ export class Portal {
   }
 
   async registerPeerSigner(): Promise<LocalTeeSigner> {
-    const peer = LocalTeeSigner.random(PortalAddresses.from(this.portalContext));
+    const peer = LocalTeeSigner.random(PortalTokenPair.from(this.portalContext));
     await registerTeeSigner({
       portal: this.portal,
       l2Token: this.contract,

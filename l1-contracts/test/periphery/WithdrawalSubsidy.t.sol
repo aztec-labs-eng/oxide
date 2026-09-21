@@ -105,7 +105,7 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner() external {
     uint256 reserve = underlying.balanceOf(address(fm));
-    assertGt(reserve, 0, "manager should start funded");
+    assertGt(reserve, 0, "the withdrawal subsidy should start funded");
     uint256 ownerBefore = underlying.balanceOf(OWNER);
 
     vm.prank(OWNER);

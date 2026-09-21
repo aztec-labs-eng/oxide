@@ -13,10 +13,10 @@ import {
   MockPortalBytecode,
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { PortalAddresses } from '@oxide/oxide-lib/types.js';
+import { PortalTokenPair } from '@oxide/oxide-lib/types.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -55,7 +55,7 @@ const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96'
 
 describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let token: Address;
   let portal: Address;
   let executor: Address;
@@ -80,7 +80,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     const { l1Client, rollupVersion } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
 
-    ({ contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
+    ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
 
     // L1 side: the payout token and the executor the relayer submits through.
     token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
@@ -101,7 +101,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion: BigInt(rollupVersion),
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
     });
     nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
     sdnServer = await startSdnFixtureServer();
@@ -109,7 +109,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal,
       rollupVersion: BigInt(rollupVersion),
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
       operationExecutor: executor,
     });
 
@@ -140,7 +140,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       shutdownSignal: shutdownRelayer.signal,
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
       teeSigner: LocalTeeSigner.random(
-        PortalAddresses.from({ l1Portal: EthAddress.fromString(portal), l2Portal: AztecAddress.ZERO }),
+        PortalTokenPair.from({ l1Portal: EthAddress.fromString(portal), l2Token: AztecAddress.ZERO }),
       ),
     }).catch(err => {
       relayerError = err;

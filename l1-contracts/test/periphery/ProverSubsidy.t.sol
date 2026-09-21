@@ -98,7 +98,7 @@ contract ProverSubsidyTest is OxidePortalBase {
 
   function test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner() external {
     uint256 reserve = underlying.balanceOf(address(ps));
-    assertGt(reserve, 0, "manager should start funded");
+    assertGt(reserve, 0, "the prover subsidy should start funded");
     uint256 ownerBefore = underlying.balanceOf(OWNER);
 
     vm.prank(OWNER);

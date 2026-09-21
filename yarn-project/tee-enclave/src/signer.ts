@@ -48,8 +48,8 @@ import {
   type K1NoteSignature,
   type OutboxWithdrawal,
   P256PublicKey,
-  type PortalAddresses,
   PortalContext,
+  type PortalTokenPair,
   type SecpPublicKey,
   SignTokenOperationOutput,
   type SpendValidationData,
@@ -117,7 +117,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   constructor(
     private readonly privateKey: Buffer32,
-    private readonly portalAddresses: PortalAddresses,
+    private readonly portalTokenPair: PortalTokenPair,
     private readonly budget: SignatureBudget,
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
@@ -137,20 +137,20 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   get tokenAddress(): AztecAddress {
-    return this.portalAddresses.l2Portal;
+    return this.portalTokenPair.l2Token;
   }
 
-  static random(portalAddresses: PortalAddresses): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), portalAddresses, SignatureBudget.create());
+  static random(portalTokenPair: PortalTokenPair): LocalTeeSigner {
+    return new LocalTeeSigner(Buffer32.random(), portalTokenPair, SignatureBudget.create());
   }
 
   /**
-   * Returns a new `LocalTeeSigner` with the same key material but different `PortalAddresses`.
+   * Returns a new `LocalTeeSigner` with the same key material but different `PortalTokenPair`.
    * Used when a TEE is shared across multiple portals so the same secp256k1 identity (eth address
    * + pubkey) can be registered on each portal.
    */
-  withPortalAddresses(portalAddresses: PortalAddresses): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, portalAddresses, this.budget);
+  withPortalTokenPair(portalTokenPair: PortalTokenPair): LocalTeeSigner {
+    return new LocalTeeSigner(this.privateKey, portalTokenPair, this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -332,7 +332,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
 
       const nullifier = await computeSiloedDepositMessageNullifier(
-        portal.l2Portal,
+        portal.l2Token,
         messageHash,
         deposit.masterNullifierHidingKey,
       );
@@ -372,7 +372,7 @@ export class LocalTeeSigner implements TeeSigner {
       }
       withdrawalMessageHashes.push(
         computeL2ToL1MessageHash({
-          l2Sender: portal.l2Portal,
+          l2Sender: portal.l2Token,
           l1Recipient: portal.l1Portal,
           content: getWithdrawContentHash(
             withdrawal.executor,
@@ -448,7 +448,7 @@ export class LocalTeeSigner implements TeeSigner {
       const digest = await buildNoteOperationDigest({
         anchorBlockHash: creationMetadata.anchorBlockHash,
         tokenAddress: this.tokenAddress,
-        l1Portal: this.portalAddresses.l1Portal,
+        l1Portal: this.portalTokenPair.l1Portal,
         siloedNoteHash,
         requiredNullifiers: creationRequiredNullifiers,
         siloedNoteHashes: creationTeeNotes,
@@ -500,7 +500,7 @@ export class LocalTeeSigner implements TeeSigner {
   private contextFrom(header: Constrained<BlockHeader>): PortalContext {
     const globals = derive(header, h => h.globalVariables);
     return {
-      ...this.portalAddresses,
+      ...this.portalTokenPair,
       l1ChainId: globals.chainId.toBigInt(),
       rollupVersion: globals.version.toBigInt(),
     };
@@ -606,7 +606,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digestInput = {
       anchorBlockHash,
       tokenAddress: this.tokenAddress,
-      l1Portal: this.portalAddresses.l1Portal,
+      l1Portal: this.portalTokenPair.l1Portal,
       requiredNullifiers,
       siloedNoteHashes,
       withdrawalMessageHashes,
@@ -687,7 +687,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digest = await buildWithdrawalOperationDigest({
       anchorBlockHash: creationMetadata.anchorBlockHash,
       tokenAddress: this.tokenAddress,
-      l1Portal: this.portalAddresses.l1Portal,
+      l1Portal: this.portalTokenPair.l1Portal,
       requiredNullifiers: creationRequiredNullifiers,
       siloedNoteHashes: creationTeeNotes,
       withdrawalMessageHashes: creationWithdrawalMessageHashes,
@@ -810,7 +810,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 3. Compute the siloed deposit-message nullifier and verify it is unspent at the frozen tip.
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
-      portal.l2Portal,
+      portal.l2Token,
       messageHash,
       input.l2RecipientNhkM,
     );
@@ -912,7 +912,7 @@ export class LocalTeeSigner implements TeeSigner {
     // paths cannot double-spend the same deposit.
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
-      portal.l2Portal,
+      portal.l2Token,
       messageHash,
       input.l2RecipientNhkM,
     );

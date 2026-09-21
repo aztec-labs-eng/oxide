@@ -132,13 +132,13 @@ describe('parseManifest', () => {
     );
   });
 
-  it('accepts the zero address for a subsidy manager or FPC funder', () => {
+  it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       URL,
-      document([entry({ depositSubsidyManager: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO })]),
+      document([entry({ depositSubsidy: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO })]),
     );
 
-    expect(distinctAddresses(manifest, 'depositSubsidyManager')).toEqual([]);
+    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'withdrawalSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'proverSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([]);
@@ -201,7 +201,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     sipaFactory: SIPA_FACTORY_A,
     accountFactory: ACCOUNT_FACTORY_A,
     nameRegistry: REGISTRY_A,
-    depositSubsidyManager: '0x0000000000000000000000000000000000000006',
+    depositSubsidy: '0x0000000000000000000000000000000000000006',
     withdrawalSubsidy: '0x0000000000000000000000000000000000000007',
     proverSubsidy: '0x000000000000000000000000000000000000000b',
     fpcFunder: '0x0000000000000000000000000000000000000008',

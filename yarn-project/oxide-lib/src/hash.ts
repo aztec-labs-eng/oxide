@@ -17,7 +17,7 @@ import { type OutboxWithdrawal, type PortalContext, type SecpPublicKey, splitSec
 
 export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({
-    l2Sender: portal.l2Portal,
+    l2Sender: portal.l2Token,
     l1Recipient: portal.l1Portal,
     content: getWithdrawContentHash(
       withdrawal.executor,

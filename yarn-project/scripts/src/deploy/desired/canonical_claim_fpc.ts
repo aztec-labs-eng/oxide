@@ -61,7 +61,7 @@ export async function addCanonicalClaimFpc(
       namePortal: context.contracts.namePortal.address,
       accountFactory: context.contracts.accountFactory.address,
       l2Token: label.l2.token.instance.address,
-      l2SipaBroadcaster: label.l2.broadcaster.instance.address,
+      l2Broadcaster: label.l2.broadcaster.instance.address,
       fpcBeneficiary: label.inputs.fpcBeneficiary,
       fpcBeneficiarySalt: label.config.claimFpc.salt,
     },

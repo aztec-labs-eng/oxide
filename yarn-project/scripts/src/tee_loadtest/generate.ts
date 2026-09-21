@@ -171,7 +171,7 @@ async function main() {
     portalContext: {
       l1Portal: portalContext.l1Portal.toString(),
       l1ChainId: portalContext.l1ChainId.toString(),
-      l2Portal: portalContext.l2Portal.toString(),
+      l2Portal: portalContext.l2Token.toString(),
       rollupVersion: portalContext.rollupVersion.toString(),
     },
     params: {

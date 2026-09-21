@@ -5,7 +5,7 @@ import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
@@ -129,7 +129,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function test_GivenUsdc_WhenDeposited_ThenTheSwapRoutePricesItself() external {
-    DepositSubsidyManager sm = _subsidyManager(fee);
+    DepositSubsidy sm = _depositSubsidy(fee);
 
     uint256 direct = _sweepForSubsidy(_sipa(), DAI, AMOUNT_18DEC, address(sm));
     uint256 viaUsdc = _sweepForSubsidy(_sipa(), USDC, AMOUNT_6DEC, address(sm));
@@ -141,7 +141,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function test_GivenTheStableRoutes_ThenTheDepositHopCarriesTheThreePoolSwap() external {
-    DepositSubsidyManager sm = _subsidyManager(fee);
+    DepositSubsidy sm = _depositSubsidy(fee);
 
     uint256 dai = _steadyStateDepositGas(sm, DAI, AMOUNT_18DEC);
     uint256 usdc = _steadyStateDepositGas(sm, USDC, AMOUNT_6DEC);
@@ -154,7 +154,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function test_GivenTheStableRoutes_ThenTheRegistrationHopCarriesTheThreePoolSwap() external {
-    DepositSubsidyManager sm = _subsidyManager(REGISTRATION_SWEEP_FEE);
+    DepositSubsidy sm = _depositSubsidy(REGISTRATION_SWEEP_FEE);
 
     uint256 dai = _steadyStateRegistrationGas(sm, DAI, REGISTRATION_QUOTE_18DEC, "reg.dai");
     uint256 usdc = _steadyStateRegistrationGas(sm, USDC, REGISTRATION_QUOTE_6DEC, "reg.usdc");
@@ -337,11 +337,11 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     if (_sm == address(0)) {
       SIPABase(sipa).sweep(address(_token), relayer, data, proofs);
     } else {
-      DepositSubsidyManager(_sm).sweepForSubsidy(ISIPA(sipa), address(_token), relayer, data, proofs);
+      DepositSubsidy(_sm).sweepForSubsidy(ISIPA(sipa), address(_token), relayer, data, proofs);
     }
   }
 
-  function _steadyStateRegistrationGas(DepositSubsidyManager _sm, IERC20 _token, uint256 _amount, string memory _salt)
+  function _steadyStateRegistrationGas(DepositSubsidy _sm, IERC20 _token, uint256 _amount, string memory _salt)
     internal
     returns (uint256)
   {
@@ -351,19 +351,16 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     return (DAI.balanceOf(relayer) - relayerBefore - REGISTRATION_SWEEP_FEE) / 1e12;
   }
 
-  function _steadyStateDepositGas(DepositSubsidyManager _sm, IERC20 _token, uint256 _amount)
-    internal
-    returns (uint256)
-  {
+  function _steadyStateDepositGas(DepositSubsidy _sm, IERC20 _token, uint256 _amount) internal returns (uint256) {
     _sweepForSubsidy(_sipa(), _token, _amount, address(_sm));
     return _sweepForSubsidy(_sipa(), _token, _amount, address(_sm)) / 1e12;
   }
 
-  function _subsidyManager(uint256 _fee) internal returns (DepositSubsidyManager sm) {
+  function _depositSubsidy(uint256 _fee) internal returns (DepositSubsidy sm) {
     vm.fee(4e8);
     vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator, sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(daiPortal), aggregator, sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(_fee), type(uint128).max, uint128(_fee));
     deal(address(DAI), address(sm), 100e18);
@@ -399,7 +396,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     returns (uint256)
   {
     deal(address(_token), address(_sipaContract), _amount);
-    return DepositSubsidyManager(_sm)
-      .sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
+    return
+      DepositSubsidy(_sm).sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
   }
 }

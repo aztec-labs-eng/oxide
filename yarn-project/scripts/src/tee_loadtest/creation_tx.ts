@@ -99,11 +99,11 @@ export async function buildCreationTx(args: {
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
   const { portal, creationTee, metadataAnchorHash, owner } = args;
-  const l2Portal = portal.l2Portal;
+  const l2Portal = portal.l2Token;
   const requestedWithdrawals = args.withdrawals ?? [];
   const withdrawalMessageHashes = requestedWithdrawals.map(w =>
     computeL2ToL1MessageHash({
-      l2Sender: portal.l2Portal,
+      l2Sender: portal.l2Token,
       l1Recipient: portal.l1Portal,
       content: getWithdrawContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness),
       rollupVersion: new Fr(portal.rollupVersion),

@@ -15,10 +15,10 @@ import {
   HkdfSha256,
 } from '@hpke/core';
 
-import type { PortalAddresses } from './types.js';
+import type { PortalTokenPair } from './types.js';
 
-const UNLABELED_REQUEST_AAD = new TextEncoder().encode('oxide-tee/v1/req');
-const LABELED_REQUEST_AAD_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-ctx');
+const REQUEST_AAD_WITHOUT_CONTEXT = new TextEncoder().encode('oxide-tee/v1/req');
+const REQUEST_AAD_WITH_CONTEXT_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-ctx');
 const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
 // AES-128-GCM key size.
@@ -87,14 +87,14 @@ export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeyp
 
 /**
  * Build the additional authenticated data (AAD) for a sealed request. With a context, the AAD commits to
- * its addresses, so decryption fails unless the opener sees the same plaintext label. Without one, it is a
- * fixed marker, so decryption fails if a label is injected.
+ * its addresses, so decryption fails unless the opener sees the same plaintext context. Without one, it is
+ * a fixed marker, so decryption fails if a context is injected.
  */
-function aadFor(context?: PortalAddresses): Uint8Array {
+function aadFor(context?: PortalTokenPair): Uint8Array {
   if (!context) {
-    return UNLABELED_REQUEST_AAD;
+    return REQUEST_AAD_WITHOUT_CONTEXT;
   }
-  return Buffer.concat([LABELED_REQUEST_AAD_PREFIX, context.toBuffer()]);
+  return Buffer.concat([REQUEST_AAD_WITH_CONTEXT_PREFIX, context.toBuffer()]);
 }
 
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
@@ -110,7 +110,7 @@ export interface SealedRequest {
 export async function sealRequest(
   recipientPublicKey: P256PublicKey,
   plaintext: Buffer,
-  context?: PortalAddresses,
+  context?: PortalTokenPair,
 ): Promise<SealedRequest> {
   const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
   const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
@@ -133,6 +133,7 @@ export async function sealRequest(
 /** Output of `openRequest`. Dispatcher uses `innerPlaintext` to handle, then `sealResponse` to encode. */
 export interface OpenedRequest {
   innerPlaintext: Buffer;
+  // TODO(benesjan) returning here this closure is weird. Figure out if better pattern is possible.
   sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
 }
 
@@ -143,7 +144,7 @@ export interface OpenedRequest {
 export async function openRequest(
   keypair: EnclaveEncryptionKeypair,
   wirePayload: Buffer,
-  context?: PortalAddresses,
+  context?: PortalTokenPair,
 ): Promise<OpenedRequest> {
   if (wirePayload.length < KEM_PUBKEY_BYTES) {
     throw new Error('encrypted payload too short');

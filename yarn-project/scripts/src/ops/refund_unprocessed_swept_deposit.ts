@@ -16,7 +16,7 @@ import {
   readAccountMetadataRegistry,
   readResolverOperator,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -34,7 +34,7 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * swept to `<recipient-alias>` whose L1→L2 message was posted to the inbox but never absorbed within frozen
  * history (its absorption block, if any, lies past the freeze checkpoint). The residual-JSON sibling
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
- * like `ops:refund-swept-deposit`: the SIPABroadcaster notes carry each deposit's `shared_secret_salt`, and the
+ * like `ops:refund-swept-deposit`: the Broadcaster notes carry each deposit's `shared_secret_salt`, and the
  * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
  * sibling path is recomputed from the Inbox's `MessageSent` events, and the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
@@ -112,7 +112,7 @@ async function main() {
       (await readResolverOperator(publicClient, registry, user.resolverOperator)).l2Address,
     );
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
-  const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);
   if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);

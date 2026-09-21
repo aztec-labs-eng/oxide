@@ -163,6 +163,8 @@ Hence this is an information leak only if users run their own node but not their
 
 A request may also carry its portal context as plaintext and the enclave then asserts that it matches the encrypted context, so a label cannot name a different portal than the sealed request. An in-path component that wants to serve only some tokens can require the label and refuse other requests.
 
+The context binds to the ciphertext through the AEAD's additional authenticated data (AAD): `oxide-tee/v1/req` without a context, `oxide-tee/v1/req-ctx` ‖ l1Portal (20 bytes) ‖ l2Token (32 bytes) with one. The AEAD checks the AAD bytes exactly, so decryption fails unless the opener supplies the same context the sealer used.
+
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 
 ### TEE registration
@@ -206,7 +208,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
@@ -316,8 +318,6 @@ Withdrawals are a two-step process. In the first step, the enclave creates signa
 The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer reads the manifest at startup and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
-
-Clients use `@oxide/oxide-lib/hash.js` to compute the withdrawal message hash from the withdrawal fields, L2 token, L1 portal, rollup version and L1 chain ID. The finalization request supplies that hash to the signer.
 
 ### Step 1: L2 withdrawal
 
