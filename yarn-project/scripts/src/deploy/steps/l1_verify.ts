@@ -128,23 +128,24 @@ export interface BlessedImplementations {
   portal: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
-  updateMetadataSIPAImplementation?: Address;
+  updateMetadataSIPAImplementation: Address;
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
    *  implementation has to fit inside. */
   nameRegistry: Address;
 }
 
 /**
- * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this Portal's pair, and each carrying that portal and its own intent's sweep fee.
+ * Read back what the broadcast actually left on chain: the three implementations blessed under the right intent,
+ * filed under this Portal, and each carrying that portal and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
  * clone still bridges — the Portal admits it — but `DepositSubsidy.sweepForSubsidy` refuses it, so it earns
  * no subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
- * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
- * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
- * before anyone resolves against it.
+ * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. A metadata clone
+ * fails the same way: the controller refuses a caller its factory does not bless, so the sweep reverts and the update
+ * never lands. Throws on the first mismatch rather than warning — this runs after the addresses are recorded, so the
+ * operator needs to know before anyone resolves against it.
  */
 export async function assertImplementationsBlessed(
   publicClient: PublicClient,
@@ -153,11 +154,8 @@ export async function assertImplementationsBlessed(
   const pairs: Array<[SipaIntent, Address]> = [
     [SipaIntent.Deposit, expected.depositSIPAImplementation],
     [SipaIntent.Registration, expected.registrationSIPAImplementation],
+    [SipaIntent.UpdateMetadata, expected.updateMetadataSIPAImplementation],
   ];
-
-  if (expected.updateMetadataSIPAImplementation) {
-    pairs.push([SipaIntent.UpdateMetadata, expected.updateMetadataSIPAImplementation]);
-  }
 
   const expectedFee = new Map([
     [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
@@ -207,45 +205,49 @@ export async function assertImplementationsBlessed(
     expected.registrationSIPAImplementation,
   );
 
-  if (expected.updateMetadataSIPAImplementation) {
-    const implementation = await readSIPAImplementation(
-      publicClient,
-      expected.sipaFactory,
-      expected.portal,
-      SipaIntent.UpdateMetadata,
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    expected.sipaFactory,
+    expected.portal,
+    SipaIntent.UpdateMetadata,
+  );
+  assertSameAddress(
+    'metadata update implementation',
+    expected.sipaFactory,
+    implementation,
+    expected.updateMetadataSIPAImplementation,
+  );
+  const nameRegistry = await publicClient.readContract({
+    address: expected.updateMetadataSIPAImplementation,
+    abi: UpdateMetadataSIPAAbi,
+    functionName: 'NAME_REGISTRY',
+  });
+  assertSameAddress(
+    'metadata update name registry',
+    expected.updateMetadataSIPAImplementation,
+    nameRegistry,
+    expected.nameRegistry,
+  );
+  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
+  if (controller.toLowerCase() === ZERO_ADDRESS) {
+    throw new Error(
+      `NameRegistry ${expected.nameRegistry} blesses no registration controller, so the metadata implementation ` +
+        `${expected.updateMetadataSIPAImplementation} has no controller to settle through. Bind the controller first.`,
     );
-    assertSameAddress(
-      'metadata update implementation',
-      expected.sipaFactory,
-      implementation,
-      expected.updateMetadataSIPAImplementation,
-    );
-    const nameRegistry = await publicClient.readContract({
-      address: expected.updateMetadataSIPAImplementation,
-      abi: UpdateMetadataSIPAAbi,
-      functionName: 'NAME_REGISTRY',
-    });
-    assertSameAddress(
-      'metadata update name registry',
-      expected.updateMetadataSIPAImplementation,
-      nameRegistry,
-      expected.nameRegistry,
-    );
-    const controller = await readRegistrationController(publicClient, expected.nameRegistry);
-    const factory = await publicClient.readContract({
-      address: controller,
-      abi: RegistrationControllerAbi,
-      functionName: 'SIPA_FACTORY',
-    });
-    assertSameAddress('metadata controller factory', controller, factory, expected.sipaFactory);
-    await publicClient.readContract({
-      address: controller,
-      abi: AccountMetadataControllerAbi,
-      functionName: 'metadataUpdateDigest',
-      args: ['0x', zeroAddress],
-    });
   }
-  await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
+  const factory = await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'SIPA_FACTORY',
+  });
+  assertSameAddress('metadata controller factory', controller, factory, expected.sipaFactory);
+  await publicClient.readContract({
+    address: controller,
+    abi: AccountMetadataControllerAbi,
+    functionName: 'metadataUpdateDigest',
+    args: ['0x', zeroAddress],
+  });
+  await assertRegistrationFeeCoversRelayer(publicClient, expected, controller, registrationRelayerFee);
 }
 
 /**
@@ -256,6 +258,7 @@ export async function assertImplementationsBlessed(
  *
  * `relayerFee` is the figure the loop above already read off the registration implementation, so this compares the
  * controller against what is actually on chain rather than against the constant it was expected to carry.
+ * `controller` is the one the NameRegistry blesses; the caller has already refused a registry that names none.
  *
  * A controller can still be rolled out from under this later; that is what the runtime check in the controller is
  * for. This one catches the common case, where the deploy leaves the two disagreeing from the start.
@@ -263,16 +266,9 @@ export async function assertImplementationsBlessed(
 async function assertRegistrationFeeCoversRelayer(
   publicClient: PublicClient,
   expected: BlessedImplementations,
+  controller: Address,
   relayerFee: bigint,
 ): Promise<void> {
-  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
-  if (controller.toLowerCase() === ZERO_ADDRESS) {
-    console.error(
-      `  NOTE: NameRegistry ${expected.nameRegistry} blesses no registration controller — skipping the ` +
-        'registration fee check.',
-    );
-    return;
-  }
   const registrationFee = await readRegistrationFee(publicClient, controller);
   if (registrationFee < relayerFee) {
     throw new Error(
@@ -410,7 +406,7 @@ export interface RecordedTuple {
   fpcFunder: string;
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
-  updateMetadataSIPAImplementation?: string;
+  updateMetadataSIPAImplementation: string;
   verifiers: RefundVerifiers;
 }
 
@@ -425,29 +421,17 @@ export function recordedBlessing(
     portal: tuple.portal as Address,
     depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
     registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
-    updateMetadataSIPAImplementation: tuple.updateMetadataSIPAImplementation as Address | undefined,
+    updateMetadataSIPAImplementation: tuple.updateMetadataSIPAImplementation as Address,
     nameRegistry,
   };
 }
 
 /**
- * A version recorded before the metadata implementation was bound on a SIPA factory that knows two intents. This
- * code cannot read or write a third binding on that factory, so it refuses the record; the version's own commit can
- * complete it, and a new version label can carry the metadata implementation.
- */
-export function assertRecordSupportsMetadata(version: string, recorded: RecordedTuple): void {
-  if (!recorded.updateMetadataSIPAImplementation) {
-    throw new Error(
-      `'${version}' was recorded before the metadata implementation: portal ${recorded.portal} names no ` +
-        'updateMetadataSIPAImplementation, and this code cannot bind one on a two-intent SIPA factory. Rerun the ' +
-        "version from its recorded commit (the snapshot's gitSha), or deploy a new version label.",
-    );
-  }
-}
-
-/**
  * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
- * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
+ * a partial record the code cannot complete on its own; the operator redeploys with `--force`. A complete record
+ * without a metadata implementation was bound on a SIPA factory that knows two intents. This code cannot read or
+ * write a third binding on that factory, so it refuses the record; the version's own commit can complete it, and a
+ * new version label can carry the metadata implementation.
  */
 export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
   const [
@@ -499,6 +483,13 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
         'check the chain for what landed, then re-run with --force to redeploy the tuple.',
     );
   }
+  if (!updateMetadataSIPAImplementation) {
+    throw new Error(
+      `'${state.version}' was recorded before the metadata implementation: portal ${portal} names no ` +
+        'updateMetadataSIPAImplementation, and this code cannot bind one on a two-intent SIPA factory. Rerun the ' +
+        "version from its recorded commit (the snapshot's gitSha), or deploy a new version label.",
+    );
+  }
   return {
     portal,
     withdrawalSubsidy,
@@ -510,7 +501,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder: fpcFunder!,
     depositSIPAImplementation: depositSIPAImplementation!,
     registrationSIPAImplementation: registrationSIPAImplementation!,
-    ...(updateMetadataSIPAImplementation ? { updateMetadataSIPAImplementation } : {}),
+    updateMetadataSIPAImplementation,
     verifiers: verifiers!,
   };
 }

@@ -1,3 +1,4 @@
+import type { VersionState } from '@oxide/deploy-lib/state.js';
 import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
@@ -5,8 +6,8 @@ import { describe, expect, it } from '@jest/globals';
 import {
   type RecordedTuple,
   assertImplementationsBlessed,
-  assertRecordSupportsMetadata,
   linkedLibraries,
+  readRecordedTuple,
   recordedBlessing,
   verifyTargets,
 } from './l1_verify.js';
@@ -105,6 +106,7 @@ describe('assertImplementationsBlessed', () => {
     portal: PORTAL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
+    updateMetadataSIPAImplementation: UPDATE,
     nameRegistry: NAME_REGISTRY,
   };
 
@@ -138,9 +140,7 @@ describe('assertImplementationsBlessed', () => {
   }
 
   it('verifies the update implementation and its controller factory', async () => {
-    await expect(
-      assertImplementationsBlessed(client(), { ...expected, updateMetadataSIPAImplementation: UPDATE }),
-    ).resolves.toBeUndefined();
+    await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
     await expect(
       assertImplementationsBlessed(client({ [`SIPA_FACTORY:${CONTROLLER}`]: NAME_REGISTRY }), {
         ...expected,
@@ -213,18 +213,18 @@ describe('assertImplementationsBlessed', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('skips the fee check on a registry that blesses no controller', async () => {
+  it('refuses a registry that blesses no controller', async () => {
     await expect(
       assertImplementationsBlessed(
         client({ [`registrationController:${NAME_REGISTRY}`]: `0x${'00'.repeat(20)}` }),
         expected,
       ),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow(/blesses no registration controller/);
   });
 });
 
-/** A version recorded before the metadata implementation: its factory binds deposit and registration only. */
-const LEGACY_RECORD: RecordedTuple = {
+/** A complete record: every address an `01-l1` run writes, including the metadata implementation. */
+const RECORD: RecordedTuple = {
   portal: `0x${'22'.repeat(20)}`,
   depositSubsidy: `0x${'33'.repeat(20)}`,
   plainWithdrawalExecutor: `0x${'99'.repeat(20)}`,
@@ -233,6 +233,7 @@ const LEGACY_RECORD: RecordedTuple = {
   fpcFunder: `0x${'cc'.repeat(20)}`,
   depositSIPAImplementation: `0x${'44'.repeat(20)}`,
   registrationSIPAImplementation: `0x${'55'.repeat(20)}`,
+  updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}`,
   verifiers: {
     frozenNotes: `0x${'dd'.repeat(20)}`,
     frozenDeposit: `0x${'ee'.repeat(20)}`,
@@ -240,42 +241,72 @@ const LEGACY_RECORD: RecordedTuple = {
   },
 };
 
-describe('assertRecordSupportsMetadata', () => {
-  it('refuses a version recorded before the metadata implementation and names the remedy', () => {
-    expect(() => assertRecordSupportsMetadata('v9', LEGACY_RECORD)).toThrow(
+describe('readRecordedTuple', () => {
+  /** A version state whose reads answer from `record`; an absent key reads as undefined, like an unwritten address. */
+  function state(record: Partial<RecordedTuple>): VersionState {
+    const read =
+      <K extends keyof RecordedTuple>(key: K) =>
+      () =>
+        Promise.resolve(record[key]);
+    return {
+      version: 'v9',
+      getPortal: read('portal'),
+      getDepositSubsidy: read('depositSubsidy'),
+      getWithdrawalSubsidy: read('withdrawalSubsidy'),
+      getProverSubsidy: read('proverSubsidy'),
+      getPlainWithdrawalExecutor: read('plainWithdrawalExecutor'),
+      getOperationExecutor: read('operationExecutor'),
+      getFirstProverProofSubmitter: read('firstProverProofSubmitter'),
+      getFpcFunder: read('fpcFunder'),
+      getDepositSIPAImplementation: read('depositSIPAImplementation'),
+      getRegistrationSIPAImplementation: read('registrationSIPAImplementation'),
+      getUpdateMetadataSIPAImplementation: read('updateMetadataSIPAImplementation'),
+      getVerifiers: read('verifiers'),
+    } as unknown as VersionState;
+  }
+
+  /** The complete record without the named addresses. */
+  function without(...keys: Array<keyof RecordedTuple>): Partial<RecordedTuple> {
+    const record: Partial<RecordedTuple> = { ...RECORD };
+    for (const key of keys) {
+      delete record[key];
+    }
+    return record;
+  }
+
+  it('reads nothing while no portal is recorded', async () => {
+    await expect(readRecordedTuple(state({}))).resolves.toBeUndefined();
+  });
+
+  it('refuses a partial record and names the missing addresses', async () => {
+    await expect(readRecordedTuple(state(without('fpcFunder', 'verifiers')))).rejects.toThrow(
+      /'v9' records portal 0x22[0-9a-f]+ but no fpcFunder, verifiers\. The record is partial[\s\S]*--force/,
+    );
+  });
+
+  it('refuses a version recorded before the metadata implementation and names the remedy', async () => {
+    await expect(readRecordedTuple(state(without('updateMetadataSIPAImplementation')))).rejects.toThrow(
       /'v9' was recorded before the metadata implementation[\s\S]*recorded commit[\s\S]*new version label/,
     );
   });
 
-  it('accepts a record that carries the metadata implementation', () => {
-    expect(() =>
-      assertRecordSupportsMetadata('v10', {
-        ...LEGACY_RECORD,
-        updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}`,
-      }),
-    ).not.toThrow();
+  it('returns the complete record with its metadata implementation', async () => {
+    await expect(readRecordedTuple(state(RECORD))).resolves.toEqual(RECORD);
   });
 });
 
 describe('recordedBlessing', () => {
   const factory = `0x${'66'.repeat(20)}` as const;
   const registry = `0x${'77'.repeat(20)}` as const;
-  const metadata = `0x${'88'.repeat(20)}` as const;
 
-  it('carries the recorded metadata implementation into the blessing check', () => {
-    expect(
-      recordedBlessing({ ...LEGACY_RECORD, updateMetadataSIPAImplementation: metadata }, factory, registry),
-    ).toEqual({
+  it('carries every recorded implementation into the blessing check', () => {
+    expect(recordedBlessing(RECORD, factory, registry)).toEqual({
       sipaFactory: factory,
-      portal: LEGACY_RECORD.portal,
-      depositSIPAImplementation: LEGACY_RECORD.depositSIPAImplementation,
-      registrationSIPAImplementation: LEGACY_RECORD.registrationSIPAImplementation,
-      updateMetadataSIPAImplementation: metadata,
+      portal: RECORD.portal,
+      depositSIPAImplementation: RECORD.depositSIPAImplementation,
+      registrationSIPAImplementation: RECORD.registrationSIPAImplementation,
+      updateMetadataSIPAImplementation: RECORD.updateMetadataSIPAImplementation,
       nameRegistry: registry,
     });
-  });
-
-  it('names no metadata implementation for a legacy record, so that check is skipped', () => {
-    expect(recordedBlessing(LEGACY_RECORD, factory, registry).updateMetadataSIPAImplementation).toBeUndefined();
   });
 });

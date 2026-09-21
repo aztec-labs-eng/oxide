@@ -36,9 +36,9 @@ import {
   type RecordedTuple,
   type VerifyManifest,
   assertImplementationsBlessed,
-  assertRecordSupportsMetadata,
   assertTupleBindings,
   readRecordedTuple,
+  recordedBlessing,
   verifyTargets,
 } from './l1_verify.js';
 
@@ -139,7 +139,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // that predates the metadata implementation is refused: its factory binds two intents.
   const recorded = await readRecordedTuple(state);
   if (recorded) {
-    assertRecordSupportsMetadata(version, recorded);
     await assertRecordedCode(client, version, recorded);
     await assertTupleBindings(client, recorded);
   }
@@ -350,9 +349,7 @@ function recordedNodes(r: RecordedTuple): Partial<TupleAddresses> {
     fpcFunder: r.fpcFunder as Address,
     depositSIPAImplementation: r.depositSIPAImplementation as Address,
     registrationSIPAImplementation: r.registrationSIPAImplementation as Address,
-    ...(r.updateMetadataSIPAImplementation
-      ? { updateMetadataSIPAImplementation: r.updateMetadataSIPAImplementation as Address }
-      : {}),
+    updateMetadataSIPAImplementation: r.updateMetadataSIPAImplementation as Address,
     frozenNotes: r.verifiers.frozenNotes as Address,
     frozenDeposit: r.verifiers.frozenDeposit as Address,
     unprocessedDeposit: r.verifiers.unprocessedDeposit as Address,
@@ -446,12 +443,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   }
 
   // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
-  await verifyRecordedBlessing(state, l1RpcUrl, {
-    portal,
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
-  });
+  await verifyRecordedBlessing(state, l1RpcUrl);
 
   if (chainId === '31337') {
     console.error('Local dev chain — nothing to verify.');
@@ -491,37 +483,20 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 }
 
 /**
- * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
- * the implementations were recorded per portal — there is nothing to check, and the operator should redeploy rather
- * than see a spurious failure.
+ * Re-run the blessed-set check against the recorded tuple. `readRecordedTuple` refuses a partial record and a record
+ * that predates the metadata implementation, so this check runs only against a complete record.
  */
-async function verifyRecordedBlessing(
-  state: VersionState,
-  l1RpcUrl: string,
-  recorded: {
-    portal?: string;
-    depositSIPAImplementation?: string;
-    registrationSIPAImplementation?: string;
-    updateMetadataSIPAImplementation?: string;
-  },
-): Promise<void> {
-  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.portal) {
-    console.error(
-      '  NOTE: no SIPA implementations recorded for this version — it predates the portal-scoped implementations; ' +
-        're-deploy to record and bless them.',
-    );
-    return;
+async function verifyRecordedBlessing(state: VersionState, l1RpcUrl: string): Promise<void> {
+  const tuple = await readRecordedTuple(state);
+  if (!tuple) {
+    throw new Error(`no L1 tuple recorded for '${state.version}' — run the 01-l1 step first.`);
   }
   const [sipaFactory, nameRegistry] = await Promise.all([state.sipaFactory(), state.nameRegistry()]);
-  await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
-    sipaFactory: sipaFactory as `0x${string}`,
-    portal: recorded.portal as `0x${string}`,
-    depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
-    registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
-    updateMetadataSIPAImplementation: recorded.updateMetadataSIPAImplementation as `0x${string}` | undefined,
-    nameRegistry: nameRegistry as `0x${string}`,
-  });
-  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);
+  await assertImplementationsBlessed(
+    createPublicClient({ transport: http(l1RpcUrl) }),
+    recordedBlessing(tuple, sipaFactory as Address, nameRegistry as Address),
+  );
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${tuple.portal}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
