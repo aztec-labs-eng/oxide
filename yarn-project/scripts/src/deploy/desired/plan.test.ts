@@ -213,7 +213,7 @@ describe('separate deployment operations', () => {
 });
 
 test('an absent operation is an error rather than a successful empty deployment', () => {
-  expect(() => selectResources([node('contract').resource], [], 'frontend')).toThrow('no resources');
+  expect(() => selectResources([node('contract').resource], [], 'fund')).toThrow('no resources');
 });
 
 test('an intermediate recovery state cannot bypass a changed apply guard', () => {
