@@ -421,33 +421,33 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Portal identity a request asks to be signed under. `l2Portal` doubles as the L2 token contract address.
+ * Portal identity a request asks to be signed under: the L1 portal address and the L2 token contract address.
  * The chain id and rollup version are not part of it: the enclave takes them from the block header.
  */
-export class PortalAddresses {
+export class PortalTokenPair {
   private constructor(
     public readonly l1Portal: EthAddress,
-    public readonly l2Portal: AztecAddress,
+    public readonly l2Token: AztecAddress,
   ) {}
 
-  static from({ l1Portal, l2Portal }: { l1Portal: EthAddress; l2Portal: AztecAddress }): PortalAddresses {
-    return new PortalAddresses(l1Portal, l2Portal);
+  static from({ l1Portal, l2Token }: { l1Portal: EthAddress; l2Token: AztecAddress }): PortalTokenPair {
+    return new PortalTokenPair(l1Portal, l2Token);
   }
 
-  static readonly schema: ZodFor<PortalAddresses> = z
+  static readonly schema: ZodFor<PortalTokenPair> = z
     .object({
       l1Portal: EthAddress.schema,
-      l2Portal: aztecAddressSchema('portalAddresses.l2Portal'),
+      l2Token: aztecAddressSchema('portalTokenPair.l2Token'),
     })
-    .transform(o => PortalAddresses.from(o));
+    .transform(o => PortalTokenPair.from(o));
 
-  /** Canonical byte encoding: l1Portal (20 bytes) ‖ l2Portal (32), big-endian. */
+  /** Canonical byte encoding: l1Portal (20 bytes) ‖ l2Token (32), big-endian. */
   toBuffer(): Buffer {
-    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Portal.toBuffer()]);
+    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer()]);
   }
 
-  equals(other: PortalAddresses): boolean {
-    return this.l1Portal.equals(other.l1Portal) && this.l2Portal.equals(other.l2Portal);
+  equals(other: PortalTokenPair): boolean {
+    return this.l1Portal.equals(other.l1Portal) && this.l2Token.equals(other.l2Token);
   }
 }
 
@@ -457,7 +457,7 @@ export class PortalAddresses {
  */
 export interface PortalContext {
   l1Portal: EthAddress;
-  l2Portal: AztecAddress;
+  l2Token: AztecAddress;
   l1ChainId: bigint;
   rollupVersion: bigint;
 }
@@ -465,7 +465,7 @@ export interface PortalContext {
 export const PortalContextSchema = zodFor<PortalContext>()(
   z.object({
     l1Portal: EthAddress.schema,
-    l2Portal: aztecAddressSchema('portalContext.l2Portal'),
+    l2Token: aztecAddressSchema('portalContext.l2Token'),
     l1ChainId: schemas.BigInt,
     rollupVersion: schemas.BigInt,
   }),

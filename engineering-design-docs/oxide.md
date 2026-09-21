@@ -163,6 +163,8 @@ Hence this is an information leak only if users run their own node but not their
 
 A request may also carry its portal context as plaintext and the enclave then asserts that it matches the encrypted context, so a label cannot name a different portal than the sealed request. An in-path component that wants to serve only some tokens can require the label and refuse other requests.
 
+The context binds to the ciphertext through the AEAD's additional authenticated data (AAD): `oxide-tee/v1/req` without a context, `oxide-tee/v1/req-ctx` ‖ l1Portal (20 bytes) ‖ l2Token (32 bytes) with one. The AEAD checks the AAD bytes exactly, so decryption fails unless the opener supplies the same context the sealer used.
+
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 
 ### TEE registration

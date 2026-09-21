@@ -21,7 +21,7 @@ import {
   deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { PortalAddresses, type PortalContext, type TeeSigner } from '@oxide/oxide-lib/types.js';
+import { type PortalContext, PortalTokenPair, type TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
@@ -269,15 +269,15 @@ export class PortalFactory {
     }
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real portal context isn't known until the portal + L2 contract exist. `withPortalAddresses`
+    // real portal context isn't known until the portal + L2 contract exist. `withPortalTokenPair`
     // returns a fresh wrapper around the same key material, so no key churn.
     const draftPortalContext: PortalContext = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: BigInt(l1Client.chain.id),
-      l2Portal: AztecAddress.ZERO,
+      l2Token: AztecAddress.ZERO,
       rollupVersion: BigInt(rollupVersion),
     };
-    const draftSigner = existingSigner ?? LocalTeeSigner.random(PortalAddresses.from(draftPortalContext));
+    const draftSigner = existingSigner ?? LocalTeeSigner.random(PortalTokenPair.from(draftPortalContext));
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -362,12 +362,12 @@ export class PortalFactory {
     const portalContext: PortalContext = {
       l1Portal: portal.address,
       l1ChainId: BigInt(l1Client.chain.id),
-      l2Portal: contract.address,
+      l2Token: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
     const signer =
       draftSigner instanceof LocalTeeSigner
-        ? draftSigner.withPortalAddresses(PortalAddresses.from(portalContext))
+        ? draftSigner.withPortalTokenPair(PortalTokenPair.from(portalContext))
         : draftSigner;
 
     await registerTeeSigner({

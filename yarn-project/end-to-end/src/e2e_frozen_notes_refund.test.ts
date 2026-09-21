@@ -708,7 +708,7 @@ describe('e2e_frozen_notes_refund', () => {
         // Complement to the L1 portal binding above: even with portal A's notes + portal A's
         // (correct) note-hash and low-nullifier witnesses in hand, asking *portal C's* TEE to
         // produce the finalization signature must fail. The TEE silos every note hash with
-        // `this.portalContext.l2Portal` (= C's L2 contract); Alice's notes were created on portal A
+        // `this.portalContext.l2Token` (= C's L2 contract); Alice's notes were created on portal A
         // and therefore A-siloed in the creation tx's note hashes, so C's siloed recomputation
         // doesn't match any unique note hash in those creation effects — `validateSpends` throws
         // `Unique note hash not found for siloed note hash ...` before any digest is signed. This

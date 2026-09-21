@@ -41,7 +41,7 @@ export async function computeDepositMessageHash(portal: PortalContext, preimage:
   const recipientCommitment = await computeRecipientCommitment(preimage.sharedSecretSalt, preimage.recipient);
   const message = new L1ToL2Message(
     new L1Actor(portal.l1Portal, Number(portal.l1ChainId)),
-    new L2Actor(portal.l2Portal, Number(portal.rollupVersion)),
+    new L2Actor(portal.l2Token, Number(portal.rollupVersion)),
     getDepositMessageContentHash(preimage.amount),
     recipientCommitment,
     preimage.messageLeafIndex,

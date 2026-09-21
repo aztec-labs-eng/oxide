@@ -247,7 +247,7 @@ export class OxidePortalContract {
     if (l2Portal.isZero()) {
       throw new Error(`portal ${this.address} names no L2 portal (not initialized)`);
     }
-    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Portal, rollupVersion };
+    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token: l2Portal, rollupVersion };
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {

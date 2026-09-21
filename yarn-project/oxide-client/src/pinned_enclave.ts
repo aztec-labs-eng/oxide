@@ -17,8 +17,8 @@ import {
   type FrozenDepositRefundFinalizationOutput,
   type FrozenNotesRefundFinalizationInput,
   type FrozenNotesRefundFinalizationOutput,
-  PortalAddresses,
   type PortalContext,
+  PortalTokenPair,
   type SecpPublicKey,
   type SignTokenOperationOutput,
   type TeeSigner,
@@ -116,7 +116,7 @@ export class PinnedEnclave implements TeeSigner {
       this.encryptionPublicKey,
       method,
       params,
-      PortalAddresses.from(this.portalContext),
+      PortalTokenPair.from(this.portalContext),
     );
     const address = this.ethAddress.toString();
     return {

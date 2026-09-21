@@ -44,8 +44,8 @@ import {
   type K1NoteSignature,
   type NoteData,
   type OutboxWithdrawal,
-  PortalAddresses,
   type PortalContext,
+  PortalTokenPair,
   type SecpPublicKey,
   type SpendValidationData,
   type SpentDeposit,
@@ -63,10 +63,10 @@ import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 const portalContext: PortalContext = {
   l1Portal: EthAddress.ZERO,
   l1ChainId: 7n,
-  l2Portal: AztecAddress.fromFieldUnsafe(new Fr(1)),
+  l2Token: AztecAddress.fromFieldUnsafe(new Fr(1)),
   rollupVersion: 9n,
 };
-const portalAddresses = PortalAddresses.from(portalContext);
+const portalTokenPair = PortalTokenPair.from(portalContext);
 
 const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.ZERO): NoteData => ({
   amount,
@@ -101,7 +101,7 @@ const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => (
 });
 
 describe('LocalTeeSigner token operations', () => {
-  const signer = LocalTeeSigner.random(portalAddresses);
+  const signer = LocalTeeSigner.random(portalTokenPair);
 
   it('rejects a created note one base-unit over the cap', async () => {
     await expect(
@@ -208,9 +208,9 @@ describe('LocalTeeSigner token operations', () => {
 
     const output = await signer.signTokenOperation(op);
     const anchorBlockHash = await op.anchorBlockHeader.hash();
-    const noteHash = await computeSiloedNoteHash({ ...note, l2Portal: portalContext.l2Portal });
+    const noteHash = await computeSiloedNoteHash({ ...note, l2Portal: portalContext.l2Token });
     const withdrawalMessageHash = computeL2ToL1MessageHash({
-      l2Sender: portalContext.l2Portal,
+      l2Sender: portalContext.l2Token,
       l1Recipient: portalContext.l1Portal,
       content: getWithdrawContentHash(
         outgoing.executor,
@@ -229,7 +229,7 @@ describe('LocalTeeSigner token operations', () => {
 
     const noteDigest = await buildNoteOperationDigest({
       anchorBlockHash,
-      tokenAddress: portalContext.l2Portal,
+      tokenAddress: portalContext.l2Token,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -239,7 +239,7 @@ describe('LocalTeeSigner token operations', () => {
 
     const withdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
-      tokenAddress: portalContext.l2Portal,
+      tokenAddress: portalContext.l2Token,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -248,7 +248,7 @@ describe('LocalTeeSigner token operations', () => {
     expect(verifiesK1Signature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.publicKey)).toBe(true);
 
     const otherPortalHash = computeL2ToL1MessageHash({
-      l2Sender: portalContext.l2Portal,
+      l2Sender: portalContext.l2Token,
       l1Recipient: EthAddress.fromField(new Fr(99)),
       content: getWithdrawContentHash(
         outgoing.executor,
@@ -262,7 +262,7 @@ describe('LocalTeeSigner token operations', () => {
     });
     const wrongWithdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
-      tokenAddress: portalContext.l2Portal,
+      tokenAddress: portalContext.l2Token,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: [otherPortalHash],
@@ -284,7 +284,7 @@ describe('LocalTeeSigner token operations', () => {
     );
 
     const expected = computeL2ToL1MessageHash({
-      l2Sender: portalContext.l2Portal,
+      l2Sender: portalContext.l2Token,
       l1Recipient: portalContext.l1Portal,
       content: getWithdrawContentHash(
         outgoing.executor,
@@ -320,7 +320,7 @@ describe('LocalTeeSigner token operations', () => {
 
     const output = await signer.signTokenOperation(operation({ createdNotes: notes }));
     const expectedHashes = await Promise.all(
-      notes.map(note => computeSiloedNoteHash({ ...note, l2Portal: portalContext.l2Portal })),
+      notes.map(note => computeSiloedNoteHash({ ...note, l2Portal: portalContext.l2Token })),
     );
 
     expect(output.signatures).toHaveLength(notes.length);
@@ -353,7 +353,7 @@ describe('LocalTeeSigner token operations', () => {
 // test there with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation
 // checks.
 describe('LocalTeeSigner creation-effect checks', () => {
-  const signer = LocalTeeSigner.random(portalAddresses) as unknown as {
+  const signer = LocalTeeSigner.random(portalTokenPair) as unknown as {
     validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void;
     validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void;
     validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void;
@@ -421,7 +421,7 @@ describe('LocalTeeSigner creation-effect checks', () => {
 });
 
 describe('LocalTeeSigner refund executors', () => {
-  const signer = LocalTeeSigner.random(portalAddresses);
+  const signer = LocalTeeSigner.random(portalTokenPair);
 
   // The zero-executor guard is the first statement in each refund signer, so a minimal input with only
   // `executor` set exercises it without building a full refund witness.
@@ -463,7 +463,7 @@ describe('LocalTeeSigner refund executors', () => {
 });
 
 describe('LocalTeeSigner frozen-notes refund', () => {
-  const signer = LocalTeeSigner.random(portalAddresses);
+  const signer = LocalTeeSigner.random(portalTokenPair);
   const executor = EthAddress.fromField(new Fr(0xbeef));
 
   it('rejects a note set that mixes owners', async () => {
@@ -496,7 +496,7 @@ describe('LocalTeeSigner frozen-notes refund', () => {
 });
 
 describe('LocalTeeSigner unprocessed-deposit refund', () => {
-  const signer = LocalTeeSigner.random(portalAddresses);
+  const signer = LocalTeeSigner.random(portalTokenPair);
   const executor = EthAddress.fromField(new Fr(0xbeef));
   const amount = 10n;
   const userPayloadHash = new Fr(1);
@@ -542,7 +542,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
 
     expect(output.messageHash).toEqual(messageHash);
     expect(output.siloedNullifier).toEqual(
-      await computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, account.masterNullifierHidingKey),
+      await computeSiloedDepositMessageNullifier(portalContext.l2Token, messageHash, account.masterNullifierHidingKey),
     );
   });
 
@@ -604,7 +604,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
 
     expect(output.messageHash).toEqual(messageHash);
     expect(output.siloedNullifier).toEqual(
-      await computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, account.masterNullifierHidingKey),
+      await computeSiloedDepositMessageNullifier(portalContext.l2Token, messageHash, account.masterNullifierHidingKey),
     );
   });
 
@@ -634,7 +634,7 @@ describe('LocalTeeSigner signature budget', () => {
 
   it('decrements one unit per signature produced', async () => {
     const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalAddresses, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalTokenPair, budget);
     const output = await signer.signTokenOperation(zeroSumOperation(2, 1));
     expect(output.signatures).toHaveLength(2);
     expect(output.withdrawalSignatures).toHaveLength(1);
@@ -644,18 +644,18 @@ describe('LocalTeeSigner signature budget', () => {
   it('rejects mid-operation when the budget runs out', async () => {
     const onExhausted = jest.fn();
     const budget = new SignatureBudget(2, undefined, onExhausted);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalAddresses, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalTokenPair, budget);
     await expect(signer.signTokenOperation(zeroSumOperation(3))).rejects.toThrow(/signature budget exhausted/);
     expect(onExhausted).toHaveBeenCalledTimes(1);
     expect(budget.remaining()).toBe(0);
   });
 
-  it('shares the budget with clones made via withPortalAddresses', async () => {
+  it('shares the budget with clones made via withPortalTokenPair', async () => {
     const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalAddresses, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalTokenPair, budget);
     // Vary a field the anchor-header check does not cover, so the clone still signs the fixture ops.
-    const clone = signer.withPortalAddresses(
-      PortalAddresses.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Portal: portalContext.l2Portal }),
+    const clone = signer.withPortalTokenPair(
+      PortalTokenPair.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalContext.l2Token }),
     );
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);
@@ -853,7 +853,7 @@ async function depositFixture(amounts: bigint[], context: PortalContext = portal
   }));
   const nullifiers = await Promise.all(
     deposits.map((deposit, i) =>
-      computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHashes[i]!, deposit.masterNullifierHidingKey),
+      computeSiloedDepositMessageNullifier(portalContext.l2Token, messageHashes[i]!, deposit.masterNullifierHidingKey),
     ),
   );
 

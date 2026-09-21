@@ -8,7 +8,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalAddresses } from '@oxide/oxide-lib/types.js';
+import type { PortalTokenPair } from '@oxide/oxide-lib/types.js';
 
 import * as net from 'node:net';
 
@@ -17,11 +17,11 @@ import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
-  handle(method: RpcMethod, params: unknown, context: PortalAddresses | undefined): Promise<unknown>;
+  handle(method: RpcMethod, params: unknown, context: PortalTokenPair | undefined): Promise<unknown>;
   isPlaintextAllowed(method: RpcMethod): boolean;
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalAddresses | undefined,
+    context: PortalTokenPair | undefined,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
@@ -49,7 +49,7 @@ export class EnclaveSession implements EnclaveDispatcher {
 
   openEncryptedPayload(
     payload: Buffer,
-    context: PortalAddresses | undefined,
+    context: PortalTokenPair | undefined,
   ): Promise<{
     innerPlaintext: Buffer;
     sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
@@ -57,7 +57,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     return openRequest(this.material.encryptionKeypair, payload, context);
   }
 
-  async handle(method: RpcMethod, rawParams: unknown, context: PortalAddresses | undefined): Promise<unknown> {
+  /** @dev `context` is optional only for `getAttestation`; every other method throws without one. */
+  async handle(method: RpcMethod, rawParams: unknown, context: PortalTokenPair | undefined): Promise<unknown> {
     if (method === 'getAttestation') {
       return this.material.attestation;
     }
@@ -168,7 +169,7 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
 async function dispatchInner(
   dispatcher: EnclaveDispatcher,
   innerJson: string,
-  plaintextContext: PortalAddresses | undefined,
+  plaintextContext: PortalTokenPair | undefined,
 ): Promise<string> {
   try {
     const inner = await decodeRequest(innerJson);

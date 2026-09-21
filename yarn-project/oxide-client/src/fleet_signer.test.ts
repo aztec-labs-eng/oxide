@@ -123,7 +123,7 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
     getContext: async () => ({
       l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
       l1ChainId: 31337n,
-      l2Portal: await AztecAddress.random(),
+      l2Token: await AztecAddress.random(),
       rollupVersion: 1n,
     }),
   } as unknown as OxidePortalContract;
