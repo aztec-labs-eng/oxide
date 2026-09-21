@@ -142,16 +142,16 @@ export async function buildFrozenDepositRefundProof(
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
-      chainId: portalContext.l1ChainId,
-      rollupVersion: portalContext.rollupVersion,
-      l2Token: portalContext.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,
       executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portalContext.l1Portal,
+      l1Portal: portalDomain.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

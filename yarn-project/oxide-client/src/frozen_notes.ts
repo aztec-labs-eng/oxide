@@ -114,7 +114,7 @@ export async function buildFrozenNotesRefundProof(
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
-  const portalContext = await portal.getContext();
+  const portalDomain = await portal.getPortalDomain();
 
   if (args.notes.length === 0) {
     throw new PermanentError(`Cannot refund an empty set of notes`);
@@ -150,7 +150,7 @@ export async function buildFrozenNotesRefundProof(
   }
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
-    portalContext.l2Token,
+    portalDomain.l2Token,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
@@ -159,7 +159,7 @@ export async function buildFrozenNotesRefundProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, portalContext.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, portalDomain.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -216,10 +216,10 @@ export async function buildFrozenNotesRefundProof(
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
   const { proof, publicInputs } = await generateFrozenNotesRefundProof(
     {
-      chainId: portalContext.l1ChainId,
-      rollupVersion: portalContext.rollupVersion,
-      l1Portal: portalContext.l1Portal,
-      l2Token: portalContext.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l1Portal: portalDomain.l1Portal,
+      l2Token: portalDomain.l2Token,
       frozenArchiveRoot,
       amount,
       userPayloadHash: args.userPayloadHash,
