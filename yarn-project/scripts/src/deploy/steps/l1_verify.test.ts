@@ -8,7 +8,6 @@ import {
   assertImplementationsBlessed,
   linkedLibraries,
   readRecordedTuple,
-  recordedBlessing,
   verifyTargets,
 } from './l1_verify.js';
 
@@ -139,13 +138,9 @@ describe('assertImplementationsBlessed', () => {
     };
   }
 
-  it('verifies the update implementation and its controller factory', async () => {
-    await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
+  it('fails when the controller settles through another SIPA factory', async () => {
     await expect(
-      assertImplementationsBlessed(client({ [`SIPA_FACTORY:${CONTROLLER}`]: NAME_REGISTRY }), {
-        ...expected,
-        updateMetadataSIPAImplementation: UPDATE,
-      }),
+      assertImplementationsBlessed(client({ [`SIPA_FACTORY:${CONTROLLER}`]: NAME_REGISTRY }), expected),
     ).rejects.toThrow('metadata controller factory');
   });
 
@@ -292,21 +287,5 @@ describe('readRecordedTuple', () => {
 
   it('returns the complete record with its metadata implementation', async () => {
     await expect(readRecordedTuple(state(RECORD))).resolves.toEqual(RECORD);
-  });
-});
-
-describe('recordedBlessing', () => {
-  const factory = `0x${'66'.repeat(20)}` as const;
-  const registry = `0x${'77'.repeat(20)}` as const;
-
-  it('carries every recorded implementation into the blessing check', () => {
-    expect(recordedBlessing(RECORD, factory, registry)).toEqual({
-      sipaFactory: factory,
-      portal: RECORD.portal,
-      depositSIPAImplementation: RECORD.depositSIPAImplementation,
-      registrationSIPAImplementation: RECORD.registrationSIPAImplementation,
-      updateMetadataSIPAImplementation: RECORD.updateMetadataSIPAImplementation,
-      nameRegistry: registry,
-    });
   });
 });

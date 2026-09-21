@@ -91,10 +91,20 @@ interface Run {
   result?: RehearsalResult;
 }
 
-/** Bindings of one full apply: each implementation blessing, the deposit config, a flow pricing per flow, the prover subsidy. */
-const BINDING_TXS =
-  TUPLE_NODES.filter(node => node.endsWith('SIPAImplementation')).length + 1 + EXECUTOR_FLOW.length + 1;
-/** Contracts a second version deploys beside the first: the nodes whose salt carries the version label. */
+/** One `bless` on the SIPA factory per intent implementation the tuple deploys. */
+const BLESSING_TXS = TUPLE_NODES.filter(node => node.endsWith('SIPAImplementation')).length;
+/** `depositSubsidy.setDepositConfig`, once. */
+const DEPOSIT_CONFIG_TXS = 1;
+/** `withdrawalSubsidy.setFlowPricing`, once per executor flow. */
+const FLOW_PRICING_TXS = EXECUTOR_FLOW.length;
+/** `proverSubsidy.setSubsidy`, once. */
+const PROVER_SUBSIDY_TXS = 1;
+/** Every binding of one full apply. Ownership transfers are not here: the rehearsal leaves the deployer owning. */
+const BINDING_TXS = BLESSING_TXS + DEPOSIT_CONFIG_TXS + FLOW_PRICING_TXS + PROVER_SUBSIDY_TXS;
+/**
+ * Contracts a second version deploys beside the first: the nodes whose salt carries the version label, so a new
+ * label moves their address. The env-scoped nodes keep theirs and are already on chain, so they cost no transaction.
+ */
 const VERSION_SCOPED_TXS = TUPLE_NODES.filter(
   node =>
     tupleSalt({ deploymentEnv: ENV, version: VERSION }, node) !==

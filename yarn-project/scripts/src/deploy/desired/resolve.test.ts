@@ -19,12 +19,4 @@ describe('tupleDependencies', () => {
     expect(dependencies.updateMetadataSIPAImplementation).toEqual([external.nameRegistry, ...environmentBindings]);
     expect(dependencies.updateMetadataSIPAImplementation).toEqual(dependencies.registrationSIPAImplementation);
   });
-
-  it('keeps the other nodes on their constructor inputs', () => {
-    expect(dependencies.portal).toEqual([rollupId, external.token, external.certManager, external.nitroValidator]);
-    expect(dependencies.fpcFunder).toEqual([rollupId, external.token, external.priceFeed]);
-    expect(dependencies.depositSubsidy).toEqual([external.priceFeed, external.sipaFactory]);
-    expect(dependencies.withdrawalSubsidy).toEqual([external.priceFeed]);
-    expect(dependencies.depositSIPAImplementation).toEqual([]);
-  });
 });

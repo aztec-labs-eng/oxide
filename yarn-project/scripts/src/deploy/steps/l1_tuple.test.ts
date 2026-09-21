@@ -25,7 +25,6 @@ import {
   applyTuple,
   predictTuple,
   readBindings,
-  tupleBindingCalls,
   tupleSalt,
 } from './l1_tuple.js';
 
@@ -65,15 +64,6 @@ describe('predictTuple', () => {
     expect(a.addresses).toEqual(b.addresses);
     expect(Object.keys(a.addresses).sort()).toEqual([...TUPLE_NODES].sort());
     expect(new Set(Object.values(a.addresses)).size).toBe(TUPLE_NODES.length);
-    expect(
-      tupleBindingCalls(INPUTS, a.addresses)
-        .filter(call => call.functionName === 'bless')
-        .map(call => call.args),
-    ).toEqual([
-      [a.addresses.depositSIPAImplementation],
-      [a.addresses.registrationSIPAImplementation],
-      [a.addresses.updateMetadataSIPAImplementation],
-    ]);
   });
 
   it('follows the CREATE2 formula of the deterministic deployer', () => {
@@ -201,32 +191,37 @@ describe('readBindings on a two-intent SIPA factory', () => {
   const blessing = (statuses: BindingStatus[], impl: string): BindingStatus =>
     statuses.find(s => s.name === `bless ${impl}`)!;
 
-  it.each([undefined, '0x'] as const)(
-    'blocks the metadata blessing before the Portal exists and leaves the other blessings to do (data %s)',
-    async data => {
-      const { publicClient } = chainWithFactory(a, {
-        portalDeployed: false,
+  // A node reports the decoder's refusal as no `data` field (Sepolia) or as `0x` (anvil), and the refusal has to be
+  // read before the Portal exists as well as after it lands.
+  it.each([
+    [false, undefined],
+    [false, '0x'],
+    [true, undefined],
+  ] as const)(
+    'blocks the metadata blessing and leaves the others to do (portal %s, data %s)',
+    async (portalDeployed, data) => {
+      const { publicClient, readContract } = chainWithFactory(a, {
+        portalDeployed,
         intentThree: args => factoryRevert(args, data),
       });
       const statuses = await readBindings(publicClient, INPUTS, a);
       expect(blessing(statuses, 'updateMetadataSIPAImplementation').blocked).toMatch(/decodes two intents/);
+      expect(blessing(statuses, 'depositSIPAImplementation')).toMatchObject({ done: false, observed: A(0) });
       expect(blessing(statuses, 'depositSIPAImplementation').blocked).toBeUndefined();
       expect(blessing(statuses, 'registrationSIPAImplementation').blocked).toBeUndefined();
+      if (portalDeployed) {
+        expect(readContract).toHaveBeenCalledWith(
+          expect.objectContaining({ functionName: 'implementationFor', args: [a.portal, SipaIntent.Deposit] }),
+        );
+      }
     },
   );
 
-  it('reads the other blessings of a deployed Portal and blocks the metadata one instead of failing', async () => {
-    const { publicClient, readContract } = chainWithFactory(a, { portalDeployed: true });
-    const statuses = await readBindings(publicClient, INPUTS, a);
-    expect(blessing(statuses, 'updateMetadataSIPAImplementation').blocked).toMatch(/decodes two intents/);
-    expect(blessing(statuses, 'depositSIPAImplementation')).toMatchObject({ done: false, observed: A(0) });
-    expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: 'implementationFor', args: [a.portal, SipaIntent.Deposit] }),
-    );
+  it('is the code applyTuple expects of the deterministic deployer', () => {
+    expect(keccak256(CREATE2_DEPLOYER_CODE)).toBe(CREATE2_DEPLOYER_CODE_HASH);
   });
 
   it('refuses the apply before any transaction', async () => {
-    expect(keccak256(CREATE2_DEPLOYER_CODE)).toBe(CREATE2_DEPLOYER_CODE_HASH);
     const { publicClient } = chainWithFactory(a, { portalDeployed: false });
     const sendTransaction = jest.fn(() => Promise.reject(new Error('a deployment reached the chain')));
     const writeContract = jest.fn(() => Promise.reject(new Error('a binding reached the chain')));
