@@ -5,6 +5,7 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -80,13 +81,19 @@ contract DeployOxideTest is OxidePortalBase {
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
+    assertTrue(sipaFactory.intentOf(d.updateMetadataSIPAImplementation) == SIPABase.Intent.UpdateMetadata);
     assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
     assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Registration), d.registrationSIPAImplementation);
+    assertEq(
+      sipaFactory.implementationFor(d.portal, SIPABase.Intent.UpdateMetadata), d.updateMetadataSIPAImplementation
+    );
 
     assertEq(address(SIPABase(d.depositSIPAImplementation).PORTAL()), d.portal);
     assertEq(address(SIPABase(d.registrationSIPAImplementation).PORTAL()), d.portal);
+    assertEq(address(SIPABase(d.updateMetadataSIPAImplementation).PORTAL()), d.portal);
     assertEq(SIPABase(d.depositSIPAImplementation).DEPOSIT_FEE(), DEPOSIT_FEE);
     assertEq(SIPABase(d.registrationSIPAImplementation).DEPOSIT_FEE(), REGISTRATION_SWEEP_FEE);
+    assertEq(SIPABase(d.updateMetadataSIPAImplementation).DEPOSIT_FEE(), METADATA_UPDATE_SWEEP_FEE);
   }
 
   function test_runWiresPortalSubsidyAndSubmitter() public {
