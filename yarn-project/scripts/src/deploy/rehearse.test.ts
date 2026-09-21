@@ -1,4 +1,4 @@
-import { PlainWithdrawalExecutorAbi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalExecutorAbi, SIPAFactoryAbi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { spawn } from 'node:child_process';
@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type Address, type Hex, createPublicClient, getContractAddress, http, parseTransaction } from 'viem';
+import { type Address, type Hex, createPublicClient, getContractAddress, http, pad, parseTransaction } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -79,6 +79,10 @@ const ENV = 'staging';
 const VERSION = 'v9';
 const DEPLOYER_KEY = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/portal-deployer-key`] as Hex;
 const DEPLOYER = privateKeyToAccount(DEPLOYER_KEY).address;
+/** The staging v9 SIPA factory was recorded before the metadata intent, so it decodes two intents. Live on Sepolia. */
+const TWO_INTENT_FACTORY = JSON.parse(
+  readFileSync(join(REPO_ROOT, 'deployments', 'snapshots', 'staging-v9.json'), 'utf8'),
+).sipaFactory as Address;
 
 interface Run {
   status: number | null;
@@ -361,6 +365,49 @@ describeFork('rehearse on a Sepolia fork', () => {
       }
     } finally {
       await proxy.stop();
+      anvil.child.kill();
+    }
+  });
+
+  it('refuses a two-intent SIPA factory before any transaction', async () => {
+    const dir = workDir();
+    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    try {
+      const store = join(dir, 'store.json');
+      const envRun = await runRehearse([
+        '--rpc-url',
+        anvil.url,
+        '--fixture',
+        FIXTURE,
+        '--store',
+        store,
+        '--to',
+        '01-contracts',
+      ]);
+      expectExit(envRun, 0);
+      // The environment's own factory decodes three intents. Point the version at the live v9 factory instead and hand
+      // its owner slot to the rehearsal deployer, so the blessing preflight reaches the factory's enum decoder.
+      const doc = JSON.parse(readFileSync(store, 'utf8'));
+      doc.parameters[`/oxide/${ENV}/shared/sipa-factory`] = { value: TWO_INTENT_FACTORY, type: 'String' };
+      writeFileSync(store, JSON.stringify(doc));
+      const client = createPublicClient({ transport: http(anvil.url) });
+      await client.request({
+        method: 'anvil_setStorageAt' as never,
+        params: [TWO_INTENT_FACTORY, '0x0', pad(DEPLOYER, { size: 32 })] as never,
+      });
+      expect(
+        await client.readContract({ address: TWO_INTENT_FACTORY, abi: SIPAFactoryAbi, functionName: 'owner' }),
+      ).toBe(DEPLOYER);
+      const nonceBefore = await nonce(anvil.url);
+      const refused = await runRehearse(['--rpc-url', anvil.url, '--store', store, '--only', '01-l1']);
+      expectExit(refused, 1);
+      expect(refused.stderr).toMatch(/decodes two intents/);
+      expect(refused.stderr).toMatch(/Nothing was deployed/);
+      expect(await nonce(anvil.url)).toBe(nonceBefore);
+      const portal = /^\s*portal\s+(0x[0-9a-fA-F]{40})\s+to deploy/m.exec(refused.stderr)?.[1];
+      expect(portal).toBeDefined();
+      expect(await hasCode(anvil.url, portal!)).toBe(false);
+    } finally {
       anvil.child.kill();
     }
   });

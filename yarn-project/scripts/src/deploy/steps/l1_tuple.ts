@@ -46,6 +46,8 @@ import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 import {
   type Abi,
   type Address,
+  BaseError,
+  ContractFunctionRevertedError,
   type Hex,
   type PublicClient,
   type WalletClient,
@@ -339,6 +341,44 @@ const read = (client: PublicClient, address: Address, abi: Abi, functionName: st
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/**
+ * True for a revert that carries no data and no reason beyond "execution reverted": the shape of the ABI decoder's
+ * refusal of an out-of-range enum argument. A provider failure does not have this shape, and a revert with data or
+ * with its own message does not either.
+ */
+function isEmptyRevert(error: unknown): boolean {
+  const revert = error instanceof BaseError ? error.walk(e => e instanceof ContractFunctionRevertedError) : undefined;
+  if (!(revert instanceof ContractFunctionRevertedError) || revert.data !== undefined) {
+    return false;
+  }
+  const empty = revert.raw === undefined || revert.raw === '0x';
+  return empty && (revert.reason === 'execution reverted' || (revert.raw === '0x' && revert.reason === undefined));
+}
+
+/**
+ * The metadata implementation the SIPA factory names for a Portal, or `undefined` when the factory cannot decode the
+ * metadata intent. `implementationFor` is a mapping getter without a condition of its own, so the only empty revert
+ * this view call can raise is the ABI decoder's refusal of an intent the factory's enum does not have: a factory
+ * compiled before the metadata intent. Every other error propagates: an RPC failure is not an old factory.
+ */
+async function readMetadataBinding(
+  client: PublicClient,
+  factory: Address,
+  portal: Address,
+): Promise<Address | undefined> {
+  try {
+    return (await read(client, factory, SIPAFactoryAbi as Abi, 'implementationFor', [
+      portal,
+      SipaIntent.UpdateMetadata,
+    ])) as Address;
+  } catch (error) {
+    if (isEmptyRevert(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 /** One binding the tuple needs: its read decides whether the write runs; `blocked` names a state no write repairs. */
 export interface BindingStatus {
   name: string;
@@ -369,23 +409,34 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   const factoryOwner = factoryExists
     ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'owner')) as Address)
     : undefined;
+  // Read before the Portal exists: the factory's enum decoder, not the Portal, decides whether a third binding can be.
+  const metadataBinding: Address | undefined = factoryExists
+    ? await readMetadataBinding(client, i.sipaFactory, a.portal)
+    : ZERO;
   for (const [impl, intent] of [
     ['depositSIPAImplementation', SipaIntent.Deposit],
     ['registrationSIPAImplementation', SipaIntent.Registration],
     ['updateMetadataSIPAImplementation', SipaIntent.UpdateMetadata],
   ] as const) {
     const blessed =
-      codes.portal && factoryExists
-        ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [
-            a.portal,
-            intent,
-          ])) as Address)
-        : ZERO;
+      intent === SipaIntent.UpdateMetadata
+        ? (metadataBinding ?? ZERO)
+        : codes.portal && factoryExists
+          ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [
+              a.portal,
+              intent,
+            ])) as Address)
+          : ZERO;
     const status: BindingStatus = {
       name: `bless ${impl}`,
       done: same(blessed, a[impl]),
       observed: blessed.toLowerCase(),
     };
+    if (intent === SipaIntent.UpdateMetadata && metadataBinding === undefined) {
+      status.blocked =
+        `SIPAFactory ${i.sipaFactory} decodes two intents and cannot bind a metadata implementation; ` +
+        'a compatible environment contract generation is required.';
+    }
     if (!status.done && !same(blessed, ZERO)) {
       status.blocked = `SIPAFactory already names ${blessed} for the Portal's ${impl}.`;
     }
