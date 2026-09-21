@@ -21,7 +21,7 @@ import { stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
 import { chainGuard } from '../guards.js';
-import { assertImplementationsBlessed, assertTupleBindings, readRecordedTuple } from './l1_verify.js';
+import { assertImplementationsBlessed, assertTupleBindings, readRecordedTuple, recordedBlessing } from './l1_verify.js';
 
 /**
  * Brings the resolver watcher and the gateway up against this version, then re-points the deployment env's on-chain
@@ -95,13 +95,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   await assertTupleBindings(publicClient, tuple);
-  await assertImplementationsBlessed(publicClient, {
-    sipaFactory: sipaFactory as Address,
-    portal: tuple.portal as Address,
-    depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
-    registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
-    nameRegistry: nameRegistry as Address,
-  });
+  await assertImplementationsBlessed(
+    publicClient,
+    recordedBlessing(tuple, sipaFactory as Address, nameRegistry as Address),
+  );
   if (!manifestBucket) {
     throw new Error(`${deploymentEnv} has no manifest bucket handle; a cutover needs the published manifest.`);
   }

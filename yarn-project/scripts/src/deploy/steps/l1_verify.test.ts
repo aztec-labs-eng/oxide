@@ -7,6 +7,7 @@ import {
   assertImplementationsBlessed,
   assertRecordSupportsMetadata,
   linkedLibraries,
+  recordedBlessing,
   verifyTargets,
 } from './l1_verify.js';
 
@@ -222,32 +223,59 @@ describe('assertImplementationsBlessed', () => {
   });
 });
 
-describe('assertRecordSupportsMetadata', () => {
-  const recorded: RecordedTuple = {
-    portal: `0x${'22'.repeat(20)}`,
-    depositSubsidy: `0x${'33'.repeat(20)}`,
-    plainWithdrawalExecutor: `0x${'99'.repeat(20)}`,
-    operationExecutor: `0x${'aa'.repeat(20)}`,
-    firstProverProofSubmitter: `0x${'bb'.repeat(20)}`,
-    fpcFunder: `0x${'cc'.repeat(20)}`,
-    depositSIPAImplementation: `0x${'44'.repeat(20)}`,
-    registrationSIPAImplementation: `0x${'55'.repeat(20)}`,
-    verifiers: {
-      frozenNotes: `0x${'dd'.repeat(20)}`,
-      frozenDeposit: `0x${'ee'.repeat(20)}`,
-      unprocessedDeposit: `0x${'ff'.repeat(20)}`,
-    },
-  };
+/** A version recorded before the metadata implementation: its factory binds deposit and registration only. */
+const LEGACY_RECORD: RecordedTuple = {
+  portal: `0x${'22'.repeat(20)}`,
+  depositSubsidy: `0x${'33'.repeat(20)}`,
+  plainWithdrawalExecutor: `0x${'99'.repeat(20)}`,
+  operationExecutor: `0x${'aa'.repeat(20)}`,
+  firstProverProofSubmitter: `0x${'bb'.repeat(20)}`,
+  fpcFunder: `0x${'cc'.repeat(20)}`,
+  depositSIPAImplementation: `0x${'44'.repeat(20)}`,
+  registrationSIPAImplementation: `0x${'55'.repeat(20)}`,
+  verifiers: {
+    frozenNotes: `0x${'dd'.repeat(20)}`,
+    frozenDeposit: `0x${'ee'.repeat(20)}`,
+    unprocessedDeposit: `0x${'ff'.repeat(20)}`,
+  },
+};
 
+describe('assertRecordSupportsMetadata', () => {
   it('refuses a version recorded before the metadata implementation and names the remedy', () => {
-    expect(() => assertRecordSupportsMetadata('v9', recorded)).toThrow(
+    expect(() => assertRecordSupportsMetadata('v9', LEGACY_RECORD)).toThrow(
       /'v9' was recorded before the metadata implementation[\s\S]*recorded commit[\s\S]*new version label/,
     );
   });
 
   it('accepts a record that carries the metadata implementation', () => {
     expect(() =>
-      assertRecordSupportsMetadata('v10', { ...recorded, updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}` }),
+      assertRecordSupportsMetadata('v10', {
+        ...LEGACY_RECORD,
+        updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}`,
+      }),
     ).not.toThrow();
+  });
+});
+
+describe('recordedBlessing', () => {
+  const factory = `0x${'66'.repeat(20)}` as const;
+  const registry = `0x${'77'.repeat(20)}` as const;
+  const metadata = `0x${'88'.repeat(20)}` as const;
+
+  it('carries the recorded metadata implementation into the blessing check', () => {
+    expect(
+      recordedBlessing({ ...LEGACY_RECORD, updateMetadataSIPAImplementation: metadata }, factory, registry),
+    ).toEqual({
+      sipaFactory: factory,
+      portal: LEGACY_RECORD.portal,
+      depositSIPAImplementation: LEGACY_RECORD.depositSIPAImplementation,
+      registrationSIPAImplementation: LEGACY_RECORD.registrationSIPAImplementation,
+      updateMetadataSIPAImplementation: metadata,
+      nameRegistry: registry,
+    });
+  });
+
+  it('names no metadata implementation for a legacy record, so that check is skipped', () => {
+    expect(recordedBlessing(LEGACY_RECORD, factory, registry).updateMetadataSIPAImplementation).toBeUndefined();
   });
 });

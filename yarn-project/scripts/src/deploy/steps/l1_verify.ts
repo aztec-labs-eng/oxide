@@ -414,6 +414,22 @@ export interface RecordedTuple {
   verifiers: RefundVerifiers;
 }
 
+/** The blessing a recorded version expects on the SIPA factory of its deployment env. */
+export function recordedBlessing(
+  tuple: RecordedTuple,
+  sipaFactory: Address,
+  nameRegistry: Address,
+): BlessedImplementations {
+  return {
+    sipaFactory,
+    portal: tuple.portal as Address,
+    depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
+    registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
+    updateMetadataSIPAImplementation: tuple.updateMetadataSIPAImplementation as Address | undefined,
+    nameRegistry,
+  };
+}
+
 /**
  * A version recorded before the metadata implementation was bound on a SIPA factory that knows two intents. This
  * code cannot read or write a third binding on that factory, so it refuses the record; the version's own commit can
