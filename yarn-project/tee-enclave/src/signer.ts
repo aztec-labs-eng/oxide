@@ -118,7 +118,7 @@ export class LocalTeeSigner implements TeeSigner {
     private readonly privateKey: Buffer32,
     private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
-    // The request's chain id and rollup version claims. We will reject a request whose claims 
+    // The request's chain id and rollup version claims. We will reject a request whose claims
     // disagree with the block header.
     private readonly disclosed?: { l1ChainId: bigint; rollupVersion: bigint },
   ) {
