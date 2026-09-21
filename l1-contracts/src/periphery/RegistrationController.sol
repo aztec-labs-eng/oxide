@@ -30,6 +30,8 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   uint256 public constant R1_INSTALL_VERIFICATION_GAS = 50_000;
   uint256 public constant R1_INSTALL_CALL_GAS_BASE = 85_000;
   uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 30_000;
+  uint256 public constant METADATA_RECORD_BYTES = 32 * 5;
+  uint256 public constant METADATA_UPDATE_INTENT_MAX_BYTES = 32 * 10 + METADATA_RECORD_BYTES;
 
   INameRegistry public immutable NAME_REGISTRY;
   address public immutable override SIPA_FACTORY;
@@ -92,6 +94,10 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
   function updateUser(bytes calldata intentData, bytes calldata signature) external override {
     require(
+      intentData.length <= METADATA_UPDATE_INTENT_MAX_BYTES,
+      Errors.MetadataUpdate__IntentTooLarge(intentData.length, METADATA_UPDATE_INTENT_MAX_BYTES)
+    );
+    require(
       SIPAFactory(SIPA_FACTORY).sipaIntentOf(msg.sender) == SIPABase.Intent.UpdateMetadata,
       Errors.RegistrationController__CallerNotSIPA(msg.sender)
     );
@@ -122,6 +128,10 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   }
 
   function _writeMetadata(MetadataUpdateIntent memory intent) internal virtual {
+    require(
+      intent.metadata.length == METADATA_RECORD_BYTES,
+      Errors.MetadataUpdate__MetadataSizeMismatch(intent.metadata.length, METADATA_RECORD_BYTES)
+    );
     AccountMetadataRegistry.UserRecord memory record = abi.decode(intent.metadata, (AccountMetadataRegistry.UserRecord));
     require(record.rollupVersion == intent.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     AccountMetadataRegistry(intent.metadataRegistry).setUserRecord(intent.owner, record);

@@ -7,6 +7,8 @@ library Errors {
   error MetadataUpdate__WrongNamePortal();
   error MetadataUpdate__StaleRecord();
   error MetadataUpdate__InvalidConsent();
+  error MetadataUpdate__IntentTooLarge(uint256 length, uint256 maxLength);
+  error MetadataUpdate__MetadataSizeMismatch(uint256 length, uint256 expectedLength);
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__UnauthorizedCaller();
