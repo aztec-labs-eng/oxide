@@ -98,19 +98,7 @@ Refunds from an old deployment or external funds can pay for the operation. The 
 
 Later deposits do not require another metadata update.
 
-### Deployment and legacy settlement
-
-The destination factory and controller must support the same intent types. Earlier factories cannot decode the new intent identifier.
-
-The destination factory must admit `UpdateMetadataSIPA` alongside DepositSIPA and RegistrationSIPA. The metadata implementation must use the destination pool and active metadata controller. The subsidy manager must use the same destination factory.
-
-A controller change retires the registration and metadata SIPAs of the previous factory. A SIPA reads the active controller when it settles, and a controller admits only clones of its own factory. A funded SIPA of the previous factory can no longer settle after the change. Its funds stay recoverable through the SIPA recovery flow. Before a controller change, the operator stops issuing addresses of the previous factory and settles the funded ones. The deploy step refuses to move the controller pointer of a preserved NameRegistry until the operator names the controller to retire.
-
-Claimed names do not depend on the controller. The NameRegistry keeps every name across a controller change and refuses a duplicate claim under any controller. An account that holds a name completes a migration through a metadata update, which needs no registration.
-
-A controller change does not authorize moving records into a replacement registry. User consent remains bound to the original metadata registry. Before a schema replacement, account for outstanding registrations and retain the old deployment's discovery and recovery data. Do not reinterpret a funded old intent under a new schema. Earlier resolver and pool dependencies must also remain available for old funds.
-
-Settlement through a refund requires two broadcast L1 operations: the source refund and the destination SIPA sweep. The relayer stores each broadcast operation, including both when they come from one L2 transaction. The refund sends funds to the destination SIPA. The sweep operation must have a balance condition for the funding token at that SIPA, so it waits for funds before execution. Broadcasting only the refund does not schedule the sweep. The funds must cover the destination operation's fees and deposit requirements.
+When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement metadata registry needs a new update authorized by the account; consent for the old registry does not transfer.
 
 ## Other contracts
 
