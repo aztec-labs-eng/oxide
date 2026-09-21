@@ -47,9 +47,11 @@ export class SipaBroadcaster {
     node: AztecNode;
     broadcaster: BroadcasterContract;
   }>;
-  // TODO: Generalize this for multiple portals and consider just enshrining deposit subsidy.
-  private portal?: EthAddress;
-  private l2Token?: OxideTokenContract;
+  // TODO: Fix this weird mismatch of deposit subsidy being set only for one portal but this class now supporting
+  // multiple portals. Maybe we can just make subsidy immutable in contracts and have resolver not know what a subsidy
+  // is?
+  private subsidyPortal?: EthAddress;
+  private readonly l2Tokens = new Map<string, OxideTokenContract>();
 
   constructor(
     private readonly config: SipaBroadcasterConfig,
@@ -149,10 +151,12 @@ export class SipaBroadcaster {
     return receipt.txHash;
   }
 
-  /** Read and register the L2 token on first use, then reuse it. */
+  /** Read and register each portal's L2 token on first use, then reuse it. */
   async #l2TokenFor(portal: EthAddress): Promise<OxideTokenContract> {
-    if (this.l2Token) {
-      return this.l2Token;
+    const key = portal.toString().toLowerCase();
+    const cached = this.l2Tokens.get(key);
+    if (cached) {
+      return cached;
     }
     const l2Portal = await this.deps.publicClient.readContract({
       address: portal.toString() as Address,
@@ -166,8 +170,9 @@ export class SipaBroadcaster {
       throw new Error(`L2 token of portal ${portal} not found at ${address}`);
     }
     await wallet.registerContract(instance, OxideTokenContract.artifact);
-    this.l2Token = OxideTokenContract.at(address, wallet);
-    return this.l2Token;
+    const token = OxideTokenContract.at(address, wallet);
+    this.l2Tokens.set(key, token);
+    return token;
   }
 
   /** Reject a subsidy for another portal: its sweep would revert on L1. */
@@ -176,15 +181,15 @@ export class SipaBroadcaster {
     if (!depositSubsidy) {
       return;
     }
-    this.portal ??= EthAddress.fromString(
+    this.subsidyPortal ??= EthAddress.fromString(
       await this.deps.publicClient.readContract({
         address: depositSubsidy.toString() as Address,
         abi: DepositSubsidyAbi,
         functionName: 'PORTAL',
       }),
     );
-    if (!this.portal.equals(portal)) {
-      throw new Error(`deposit subsidy ${depositSubsidy} serves portal ${this.portal}, not ${portal}`);
+    if (!this.subsidyPortal.equals(portal)) {
+      throw new Error(`deposit subsidy ${depositSubsidy} serves portal ${this.subsidyPortal}, not ${portal}`);
     }
   }
 }
