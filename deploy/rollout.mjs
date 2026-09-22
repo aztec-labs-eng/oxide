@@ -67,10 +67,9 @@ export function readyTargets(nodes, phase) {
     .map((node) => node.resource.id);
 }
 
+/** Every entry that is not complete, checks included. The run is done only when this is empty. */
 export function remaining(nodes) {
-  return nodes
-    .filter((node) => node.resource.operation !== "read" && !node.baseline.complete)
-    .map((node) => node.resource.id);
+  return nodes.filter((node) => !node.baseline.complete).map((node) => node.resource.id);
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -342,7 +341,14 @@ export async function main(argv = process.argv.slice(2)) {
       progressed = true;
       break;
     }
-    if (!progressed) throw new Error(`No phase can advance. Inspect ${observed.out}; do not bypass dependency checks.`);
+    if (!progressed) {
+      const failing = observed.value.nodes.filter((node) => !node.baseline.complete);
+      throw new Error(
+        `No phase can advance. Incomplete: ${failing
+          .map((node) => `${node.resource.id}${node.baseline.blocked ? ` (${node.baseline.blocked})` : ""}`)
+          .join(", ")}. Inspect ${observed.out}; do not bypass dependency checks.`,
+      );
+    }
   }
   throw new Error("Deployment did not converge within 30 phases. Inspect the saved plans.");
 }

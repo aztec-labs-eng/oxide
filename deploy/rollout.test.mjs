@@ -27,11 +27,16 @@ test("cross-phase dependencies stop a phase until its checks pass", () => {
   nodes[4].baseline.blocked = "unhealthy";
   assert.deepEqual(readyTargets(nodes, "cutover"), []);
   assert.deepEqual(remaining(nodes), ["health", "pointer", "mint"]);
+  nodes[0].baseline.complete = false;
+  assert.deepEqual(remaining(nodes), ["identity", "health", "pointer", "mint"]);
 });
 
-test("a run is complete when no writable resource is incomplete", () => {
+test("a run is complete only when every check and write is complete", () => {
+  assert.deepEqual(remaining([node("check", "converge", [], false, "read"), node("contracts", "converge", [], true)]), [
+    "check",
+  ]);
   assert.deepEqual(
-    remaining([node("check", "converge", [], false, "read"), node("contracts", "converge", [], true)]),
+    remaining([node("check", "converge", [], true, "read"), node("contracts", "converge", [], true)]),
     [],
   );
 });
