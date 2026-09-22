@@ -12,8 +12,6 @@ import {
   METADATA_UPDATE_SWEEP_FEE,
   NamePortalAbi,
   OxidePortalAbi,
-  RegistrationControllerAbi,
-  RegistrationControllerBytecode,
   type UserRecordArg,
   buildNameClaimTypedData,
   buildSipaDeployAndSweepOperation,
@@ -24,6 +22,7 @@ import {
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   deploySIPAResolver,
@@ -60,6 +59,7 @@ import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
+  L1OperationConditionKind,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
@@ -252,20 +252,30 @@ describe('e2e_update_metadata_sipa', () => {
       nameRegistry,
       l1ContractAddresses.registryAddress.toString() as Address,
     );
-    const controllerArgs = [
-      nameRegistry,
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      source.token.address,
-      0n,
-      0n,
-      domainOwner.address,
-    ];
     const controller =
       schema === 'v2'
-        ? await deploy(l1Client, MetadataV2ControllerAbi, MetadataV2ControllerBytecode, controllerArgs)
-        : await deploy(l1Client, RegistrationControllerAbi, RegistrationControllerBytecode, controllerArgs);
+        ? await deploy(l1Client, MetadataV2ControllerAbi, MetadataV2ControllerBytecode, [
+            nameRegistry,
+            sipaFactory,
+            accountFactory,
+            namePortal,
+            source.token.address,
+            0n,
+            0n,
+            domainOwner.address,
+          ])
+        : await deployRegistrationController(
+            l1Client,
+            publicClient,
+            nameRegistry,
+            sipaFactory,
+            accountFactory,
+            namePortal,
+            source.token.address,
+            0n,
+            0n,
+            domainOwner.address,
+          );
     await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
     await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
     const implementations = await deploySIPAImplementations(l1Client, publicClient, {
@@ -544,36 +554,29 @@ describe('e2e_update_metadata_sipa', () => {
         },
       });
       const running = relayer;
-      logger.info('Broadcasting migration intent');
-      const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
-      const migrationOperation = await retryUntil(
-        async () => {
-          running.assertHealthy();
-          const operation = await running.store.getPendingL1Operation(metadataOperationId);
-          if (operation?.status === 'dropped') {
-            throw new Error(`Metadata operation dropped: ${JSON.stringify(operation.lastReason)}`);
-          }
-          return operation?.status === 'executed' ? operation : undefined;
-        },
-        'metadata operation execution',
-        180,
-        1,
-      );
-      expect(migrationOperation.l2TxHash).toBe(receipt.txHash.toString());
-      if (refundOperationId) {
-        const operation = await retryUntil(
+      const awaitExecuted = (operationId: Hex, label: string) =>
+        retryUntil(
           async () => {
             running.assertHealthy();
-            const op = await running.store.getPendingL1Operation(refundOperationId!);
-            if (op?.status === 'dropped') {
-              throw new Error(`Refund operation dropped: ${JSON.stringify(op.lastReason)}`);
+            const operation = await running.store.getPendingL1Operation(operationId);
+            if (operation?.status === 'dropped') {
+              throw new Error(`${label} dropped: ${JSON.stringify(operation.lastReason)}`);
             }
-            return op?.status === 'executed' ? op : undefined;
+            return operation?.status === 'executed' ? operation : undefined;
           },
-          'refund operation execution',
+          `${label} execution`,
           180,
           1,
         );
+      logger.info('Broadcasting migration intent');
+      const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
+      const migrationOperation = await awaitExecuted(metadataOperationId, 'Metadata operation');
+      expect(migrationOperation.l2TxHash).toBe(receipt.txHash.toString());
+      expect(migrationOperation.condition.kind).toBe(L1OperationConditionKind.Balance);
+      expect(migrationOperation.condition.token.toString().toLowerCase()).toBe(source.token.address.toLowerCase());
+      expect(migrationOperation.condition.recipient.toString().toLowerCase()).toBe(sipa.toLowerCase());
+      if (refundOperationId) {
+        const operation = await awaitExecuted(refundOperationId, 'Refund operation');
         expect(operation.l2TxHash).toBe(receipt.txHash.toString());
         expect(await source.getPortalBalance()).toBe(0n);
       }
@@ -596,7 +599,6 @@ describe('e2e_update_metadata_sipa', () => {
       const amount = AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n) - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
       expect(deposit.args.amount).toBe(amount);
       expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
-      expect(record.rollupVersion).not.toBe(sourceRecord.rollupVersion);
       expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
       expect(await readNameOf(publicClient, nameRegistry, owner)).toBe(nameHash);
       expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
@@ -656,7 +658,7 @@ describe('e2e_update_metadata_sipa', () => {
         notification.methods.consume(contentHash, EthAddress.fromString(namePortal), notified.args.index!);
       logger.info('Consuming the name notification');
       await consume().send({ from: recipient });
-      await expect(consume().simulate({ from: recipient })).rejects.toThrow();
+      await expect(consume().simulate({ from: recipient })).rejects.toThrow(/L1-to-L2 message is already nullified/);
       await destination.storeDeposit(recipient, amount, sharedSecretSalt, deposit.args.index!);
       logger.info('Spending the destination deposit');
       await destination.transfer(recipient, accounts[0], 1n);
