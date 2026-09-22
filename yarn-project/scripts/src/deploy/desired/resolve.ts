@@ -9,6 +9,7 @@ import { deriveClaimFpcAddress } from '../fpc_beneficiary.js';
 import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from '../steps/l1_tuple.js';
 import { predictL2Tuple } from '../steps/l2_tuple.js';
 import type { DesiredContext } from './context.js';
+import { addEnsBinding } from './ens.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
 import { digest } from './plan.js';
@@ -174,6 +175,9 @@ export async function resolveChainResources(context: DesiredContext) {
     });
   }
   const environmentBindings = await addEnvironmentContracts(resources, context, external);
+  // After the registry bindings: ENS names the module clients reach, so it moves once the module is deployed and the
+  // registry already points at it. Nothing depends on it — a name is the entry point, not an input to anything here.
+  addEnsBinding(resources, context, environmentBindings);
   const labels = new Map<string, ResolvedLabel>();
   const networkIds = new Map<string, string>();
   const ids = new Map<string, ReturnType<typeof addL1Resources>>();
