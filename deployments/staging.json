@@ -61,6 +61,10 @@
       "service": "secrets-manager",
       "name": "oxide/staging/resolver-circuit-key"
     },
+    "resolverBn254Key": {
+      "service": "secrets-manager",
+      "name": "oxide/staging/resolver-bn254-key"
+    },
     "redisUrl": {
       "service": "secrets-manager",
       "name": "oxide/staging/resolver-redis-url"

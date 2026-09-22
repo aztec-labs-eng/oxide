@@ -250,7 +250,9 @@ describe('managed environment generation on Anvil', () => {
       Promise.resolve(
         new ResolvedSecret(
           { service: ref.service, name: ref.name, version: 'local' },
-          '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
+          ref.name === fresh.context.spec.services.resolverBn254Key.name
+            ? `0x${'00'.repeat(31)}07`
+            : '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
         ),
       );
     const funder = fresh.context.contracts.accountFactory.address as Address;
