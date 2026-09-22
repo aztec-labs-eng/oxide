@@ -50,12 +50,10 @@ const EnvironmentContractsSchema = z.strictObject({
   registrationController: ExternalContractSchema,
   namePortal: ExternalContractSchema,
   accountFactory: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
   entryPoint: ExternalContractSchema,
   sipaFactory: ExternalContractSchema,
   sipaResolver: ExternalContractSchema,
   paymaster: ExternalContractSchema.optional(),
-  zkTranscriptLib: ExternalContractSchema.optional(),
 });
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
@@ -79,7 +77,6 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
   registrationMin: Uint,
   registrationFee: Uint,
 });
@@ -195,10 +192,9 @@ export const SharedServicesSchema = z.strictObject({
   gatewayMemoryMb: z.number().int().min(128).max(10240),
   gatewayTimeoutSeconds: z.number().int().min(1).max(30),
   gatewayConcurrency: z.number().int().min(1),
-  gatewayProverThreads: z.number().int().min(1).max(6),
   accountImage: ImageSchema,
-  resolverCircuitKey: SecretRefSchema,
   resolverBn254Key: SecretRefSchema,
+  resolverNonceMasterKey: SecretRefSchema,
   redisUrl: SecretRefSchema,
   databaseUrl: SecretRefSchema,
   domainOwner: SignerSchema,

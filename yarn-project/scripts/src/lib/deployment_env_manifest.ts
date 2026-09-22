@@ -33,7 +33,6 @@ export interface SharedConfig {
   accountMetadataRegistry: string;
   paymaster: string;
   accountFactory: string;
-  resolverProofVerifier: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
    *  implementations each version's deploy adds its pair to. */
@@ -42,7 +41,6 @@ export interface SharedConfig {
   environmentGeneration?: string;
   sipaResolver: string;
   namePortal: string;
-  zkTranscriptLib: string;
   token: string;
   certManager: string;
   nitroValidator: string;
@@ -56,7 +54,7 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
   const contracts = await state.getContracts();
   if (!contracts) {
     throw new Error(
-      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
+      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
     );
   }
   const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
@@ -77,12 +75,10 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
     accountMetadataRegistry: contracts.accountMetadataRegistry,
     paymaster: contracts.paymaster,
     accountFactory: contracts.accountFactory,
-    resolverProofVerifier: contracts.resolverProofVerifier,
     entryPoint: contracts.entryPoint,
     sipaFactory: contracts.sipaFactory,
     sipaResolver: contracts.sipaResolver,
     namePortal: contracts.namePortal ?? ZERO_ADDRESS,
-    zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
     token,
     certManager,
     nitroValidator,
@@ -155,14 +151,15 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 
 /** The fields the env provisions after the first publish: a stored zero address or empty string may take a real
  *  value once, and is frozen from then on. */
-const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
+const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'ensDomain', 'ensNode']);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
  *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
  *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
  *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`.
  *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`, and `depositSubsidyManager`
- *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. */
+ *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. `resolverProofVerifier` and
+ *  `zkTranscriptLib` named the v1 resolution proof stack. */
 const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'depositFeeStore',
   'pool',
@@ -170,6 +167,8 @@ const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'withdrawalSubsidyManager',
   'l2SipaBroadcaster',
   'depositSubsidyManager',
+  'resolverProofVerifier',
+  'zkTranscriptLib',
 ]);
 
 function normalize(value: unknown): unknown {

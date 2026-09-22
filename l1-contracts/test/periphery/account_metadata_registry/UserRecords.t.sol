@@ -21,8 +21,6 @@ contract SetRecordTest is RegistriesTestBase {
     AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(user);
     assertEq(stored.l2Address, expected.l2Address);
     assertEq(stored.rollupVersion, expected.rollupVersion);
-    assertEq(stored.publicKey.x, expected.publicKey.x);
-    assertEq(stored.publicKey.y, expected.publicKey.y);
     assertEq(stored.bn254Key.xIm, expected.bn254Key.xIm);
     assertEq(stored.bn254Key.xRe, expected.bn254Key.xRe);
     assertEq(stored.bn254Key.yIm, expected.bn254Key.yIm);
@@ -76,26 +74,9 @@ contract SetRecordTest is RegistriesTestBase {
   function test_overwritesExistingRecord() public {
     _setUserRecord(userAddr, _recordFixture());
     AccountMetadataRegistry.UserRecord memory next = _recordFixture2();
-    next.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
     vm.prank(userAddr);
     metadataRegistry.setUserRecord(userAddr, next);
     _assertStored(userAddr, next);
-  }
-
-  function test_revertsOnOffCurvePublicKey() public {
-    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
-    record.publicKey = AccountMetadataRegistry.K1Point(5, G_Y);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
-    vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, record);
-  }
-
-  function test_revertsOnZeroPublicKey() public {
-    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
-    record.publicKey = AccountMetadataRegistry.K1Point(0, 0);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
-    vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, record);
   }
 
   function test_revertsOnNonCanonicalL2Address() public {
@@ -193,58 +174,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
     vm.prank(userAddr);
     metadataRegistry.updateL2Address(userAddr, bytes32(BN254_FR - 1), ROLLUP_VERSION);
     assertEq(metadataRegistry.getUserRecord(userAddr).l2Address, bytes32(BN254_FR - 1));
-  }
-
-  function test_updatePublicKey_byUser() public {
-    AccountMetadataRegistry.K1Point memory newKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
-    AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
-    expected.publicKey = newKey;
-
-    vm.expectEmit(address(metadataRegistry));
-    emit AccountMetadataRegistry.UserRecordUpdated(userAddr, expected);
-    vm.prank(userAddr);
-    metadataRegistry.updatePublicKey(userAddr, newKey);
-
-    assertEq(metadataRegistry.getUserRecord(userAddr).publicKey.x, G_X);
-    assertEq(metadataRegistry.getUserRecord(userAddr).publicKey.y, G_Y);
-  }
-
-  function test_updatePublicKey_revertsForStranger() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
-    vm.prank(userAddr2);
-    metadataRegistry.updatePublicKey(userAddr, AccountMetadataRegistry.K1Point(G_X, G_Y));
-  }
-
-  function test_updatePublicKey_revertsWithoutRecord() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
-    vm.prank(userAddr2);
-    metadataRegistry.updatePublicKey(userAddr2, AccountMetadataRegistry.K1Point(G_X, G_Y));
-  }
-
-  function _expectInvalidKey(uint256 x, uint256 y) internal {
-    vm.prank(userAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
-    metadataRegistry.updatePublicKey(userAddr, AccountMetadataRegistry.K1Point(x, y));
-  }
-
-  function test_updatePublicKey_revertsOnZeroX() public {
-    _expectInvalidKey(0, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnXAtGroupOrder() public {
-    _expectInvalidKey(SECP256K1_N, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnOffCurveX() public {
-    _expectInvalidKey(5, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnYAtFieldOrder() public {
-    _expectInvalidKey(G_X, SECP256K1_P);
-  }
-
-  function test_updatePublicKey_revertsOnMismatchedY() public {
-    _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
 
   function test_updateBn254Key_byUser() public {

@@ -14,7 +14,7 @@ import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   depositPayoutTokenFor,
-  encodeDepositIntentV2Data,
+  encodeDepositIntentData,
   isContractDeployed,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -120,7 +120,7 @@ export class SipaBroadcaster {
     if (tokens.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
-    const intentData = encodeDepositIntentV2Data(record.recipientCommitment, record.day, record.nonce);
+    const intentData = encodeDepositIntentData(record.recipientCommitment, record.day, record.nonce);
     const [implementation, deployed, chainId, depositSubsidy] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),

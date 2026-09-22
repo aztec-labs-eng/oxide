@@ -1,405 +1,276 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
-import {Resolver} from "@periphery/Resolver.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {Resolver} from "@periphery/Resolver.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {HashToG1} from "@periphery/lib/bn254/HashToG1.sol";
+import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
+import {NonCanonicalInput, R} from "@periphery/lib/bn254/Fp.sol";
+import {InvalidDleqProof} from "@periphery/lib/dleq/Dleq.sol";
+import {HashToScalar} from "@periphery/lib/rfc9380/HashToScalar.sol";
+import {Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
+import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
+import {ResolverTestBase} from "./ResolverTestBase.sol";
 
-contract ResolutionTest is RegistriesTestBase {
-  uint256 internal constant SECONDS_PER_DAY = 86_400;
-  uint256 internal constant DAY_BOUNDARY_GRACE = 30 minutes;
-
-  bytes internal constant PROOF = hex"50524f4f46";
-
-  bytes32 internal constant FIXTURE_SHARED_SECRET_SALT =
-    bytes32(0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb);
-  bytes32 internal constant FIXTURE_RECIPIENT_COMMITMENT =
-    bytes32(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171);
-  bytes32 internal fixtureRecoveryCommitment;
-
-  bytes internal name = hex"05616c696365056f7869646503657468";
-  bytes internal data;
-
-  function setUp() public override {
-    super.setUp();
-    _registerDefaultResolverOperator();
-    _registerDefaultUser();
-    data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
-    fixtureRecoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr);
+contract ResolverTest is ResolverTestBase {
+  function test_resolveWithProof_acceptsEveryFixtureCase() public {
+    for (uint256 i = 0; i < _caseCount(); i++) {
+      Case memory c_ = _case(i);
+      _registerCase(c_, i);
+      bytes memory result = resolver.resolveWithProof(c_.response, abi.encode(c_.node));
+      assertEq(result, abi.encode(c_.expectedSipa), string.concat("case ", vm.toString(i)));
+    }
   }
 
-  function _writeK1(bytes32[] memory inputs, uint256 offset, AccountMetadataRegistry.K1Point memory point)
-    internal
-    pure
-  {
-    inputs[offset] = bytes32(point.x & type(uint128).max);
-    inputs[offset + 1] = bytes32(point.x >> 128);
-    inputs[offset + 2] = bytes32(point.y & type(uint128).max);
-    inputs[offset + 3] = bytes32(point.y >> 128);
+  function test_transcriptsMatchTheReference() public {
+    for (uint256 i = 0; i < _caseCount(); i++) {
+      Case memory c_ = _case(i);
+      string memory at = string.concat("case ", vm.toString(i));
+
+      bytes memory prefix = resolver.transcriptPrefix(c_.node, c_.a1, c_.b2);
+      assertEq(resolver.indexMessage(prefix, c_.day, c_.nonce), c_.msg, string.concat(at, " msg"));
+
+      Resolver.Response memory r = resolver.decodeResponse(c_.response);
+      assertEq(resolver.proofContext(prefix, c_.p, c_.v, r), c_.ctx, string.concat(at, " ctx"));
+    }
   }
 
-  function _serialize(Resolver.ResolutionPublicInputs memory resolution) internal pure returns (bytes32[] memory) {
-    bytes32[] memory inputs = new bytes32[](12);
-    inputs[0] = resolution.recipientCommitment;
-    inputs[1] = resolution.sharedSecretSalt;
-    _writeK1(inputs, 2, resolution.userPublicKey);
-    inputs[6] = resolution.userL2Address;
-    _writeK1(inputs, 7, resolution.resolverPublicKey);
-    inputs[11] = bytes32(uint256(resolution.day));
-    return inputs;
+  function test_derivationMatchesTheReference() public view {
+    for (uint256 i = 0; i < _caseCount(); i++) {
+      Case memory c_ = _case(i);
+      string memory at = string.concat("case ", vm.toString(i));
+
+      uint256[2] memory p = HashToG1.hashToG1(c_.msg, OxideConstants.DST_INDEX);
+      assertEq(p[0], c_.p[0], string.concat(at, " p.x"));
+      assertEq(p[1], c_.p[1], string.concat(at, " p.y"));
+
+      bytes memory gtBytes = Pairing.pairingSerialized(c_.v, resolver.pairingKey(c_.b2));
+      assertEq(gtBytes, c_.gtBytes, string.concat(at, " gtBytes"));
+
+      uint256 sharedSecretSalt = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
+      assertEq(sharedSecretSalt, c_.sharedSecretSalt, string.concat(at, " sharedSecretSalt"));
+
+      uint256 commitment =
+        Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, sharedSecretSalt, uint256(c_.l2Address));
+      assertEq(bytes32(commitment), c_.recipientCommitment, string.concat(at, " recipientCommitment"));
+
+      bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(sharedSecretSalt), c_.account);
+      assertEq(recoveryCommitment, c_.recoveryCommitment, string.concat(at, " recoveryCommitment"));
+
+      bytes memory intentData = abi.encode(c_.recipientCommitment, c_.day, c_.nonce);
+      assertEq(intentData, c_.intentData, string.concat(at, " intentData"));
+      assertEq(keccak256(intentData), c_.intentHash, string.concat(at, " intentHash"));
+
+      address sipa = SIPAFactory(FACTORY_ADDR)
+        .predictSIPA(DEPOSIT_SIPA_IMPL, c_.intentHash, recoveryCommitment, ROLLUP_VERSION, true);
+      assertEq(sipa, c_.expectedSipa, string.concat(at, " sipa"));
+    }
   }
 
-  function _validResolution() internal view returns (Resolver.ResolutionPublicInputs memory resolution) {
-    resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
-    resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
-    resolution.userPublicKey = AccountMetadataRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
-    resolution.userL2Address = USER_L2_ADDRESS;
-    resolution.resolverPublicKey =
-      AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
-    // forge-lint: disable-next-line(unsafe-typecast)
-    resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
+  function _registeredCaseZero() private returns (Case memory c_) {
+    c_ = _case(0);
+    _registerCase(c_, 0);
   }
 
-  function _sipaWith(uint256 rollupVersion) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryCommitment,
-      rollupVersion,
-      true
-    );
-  }
-
-  function _response(Resolver.ResolutionPublicInputs memory resolution, address expectedSIPA)
-    internal
+  function _response(Case memory c_, uint256 vx, uint256 vy, uint256 c, uint256 z, uint256 day, uint256 nonce)
+    private
     pure
     returns (bytes memory)
   {
-    return abi.encode(PROOF, _serialize(resolution), expectedSIPA);
-  }
-
-  function _response(Resolver.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
-    return _response(resolution, _sipaWith(ROLLUP_VERSION));
-  }
-
-  function test_resolve_revertsWithOffchainLookupPayload() public {
-    string[] memory urls = new string[](1);
-    urls[0] = RESOLVER_OPERATOR_URL;
-    bytes memory callData = abi.encodeWithSelector(Resolver.resolve.selector, name, data);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Resolver.OffchainLookup.selector,
-        address(resolver),
-        urls,
-        callData,
-        Resolver.resolveWithProof.selector,
-        abi.encode(NAME_HASH)
-      )
-    );
-    resolver.resolve(name, data);
-  }
-
-  function test_resolve_revertsOnUnknownName() public {
-    vm.expectRevert(Errors.Resolver__UserNotFound.selector);
-    resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)")));
-  }
-
-  function test_resolve_revertsOnNameWithoutRecord() public {
-    _claimName(NAME_HASH_2, userAddr2);
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
-    resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
-  }
-
-  function test_resolve_revertsOnUnregisteredResolverOperator() public {
-    address ghost = makeAddr("ghostResolverOperator");
-    AccountMetadataRegistry.UserRecord memory record2 = _recordFixture2();
-    record2.resolverOperator = ghost;
-    _registerUser(userAddr2, NAME_HASH_2, record2);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__ResolverOperatorNotFound.selector, ghost));
-    resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
-  }
-
-  function test_resolve_revertsOnRollupVersionMismatch() public {
-    mockPortal.setRollupVersion(ROLLUP_VERSION + 1);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.Resolver__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
-    );
-    resolver.resolve(name, data);
-  }
-
-  function testFuzz_resolve_revertsOnShortData(uint256 length) public {
-    length = bound(length, 0, 35);
-    vm.expectRevert(Errors.Resolver__MalformedResolveData.selector);
-    resolver.resolve(name, new bytes(length));
-  }
-
-  function testFuzz_resolve_revertsOnLongData(uint256 length) public {
-    length = bound(length, 37, 1000);
-    vm.expectRevert(Errors.Resolver__MalformedResolveData.selector);
-    resolver.resolve(name, new bytes(length));
-  }
-
-  function testFuzz_resolve_revertsOnUnsupportedSelector(bytes4 selector) public {
-    vm.assume(selector != ADDR_SELECTOR);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__UnsupportedResolverFunction.selector, selector));
-    resolver.resolve(name, abi.encodeWithSelector(selector, NAME_HASH));
-  }
-
-  function test_resolveWithProof_returnsDeterministicSIPA() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-
-    vm.expectCall(address(verifier), abi.encodeCall(IVerifier.verify, (PROOF, _serialize(resolution))));
-    bytes memory result = resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
-    address sipa = abi.decode(result, (address));
-
-    assertEq(sipa, _sipaWith(ROLLUP_VERSION));
-
-    assertEq(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-        fixtureRecoveryCommitment,
-        ROLLUP_VERSION,
-        true
-      ),
-      sipa
-    );
+    return abi.encode(vx, vy, c, z, day, nonce, c_.expectedSipa);
   }
 
   function test_resolveWithProof_revertsOnUnknownName() public {
-    bytes memory response = _response(_validResolution());
+    Case memory c_ = _registeredCaseZero();
     vm.expectRevert(Errors.Resolver__UserNotFound.selector);
-    resolver.resolveWithProof(response, abi.encode(keccak256("namehash(unknown.oxide.eth)")));
+    resolver.resolveWithProof(c_.response, abi.encode(keccak256("unknown-node")));
+  }
+
+  function test_resolveWithProof_revertsOnTruncatedResponse() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory truncated = new bytes(223);
+    for (uint256 i = 0; i < 223; i++) {
+      truncated[i] = c_.response[i];
+    }
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__MalformedResponse.selector, 223));
+    resolver.resolveWithProof(truncated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnAppendedByte() public {
+    Case memory c_ = _registeredCaseZero();
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__MalformedResponse.selector, 225));
+    resolver.resolveWithProof(bytes.concat(c_.response, hex"00"), abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnNonZeroPadding() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory dirty = c_.response;
+    dirty[4 * 32] = 0x01;
+    vm.expectRevert();
+    resolver.resolveWithProof(dirty, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnNonceAtMax() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], c_.c, c_.z, c_.day, OxideConstants.MAX_NONCE);
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__NonceOutOfRange.selector, OxideConstants.MAX_NONCE));
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnStaleDay() public {
+    Case memory c_ = _registeredCaseZero();
+    vm.warp((uint256(c_.day) + 2) * SECONDS_PER_DAY);
+    // forge-lint: disable-next-line(unsafe-typecast)
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__StaleProof.selector, c_.day, uint32(c_.day + 2)));
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnTamperedDayInsideWindow() public {
+    Case memory c_ = _registeredCaseZero();
+    vm.warp((uint256(c_.day) + 1) * SECONDS_PER_DAY + 10 minutes);
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
+
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], c_.c, c_.z, uint256(c_.day) + 1, c_.nonce);
+    vm.expectRevert(InvalidDleqProof.selector);
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnTamperedNonce() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], c_.c, c_.z, c_.day, uint256(c_.nonce) + 1);
+    vm.expectRevert(InvalidDleqProof.selector);
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnTamperedV() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0] ^ 1, c_.v[1], c_.c, c_.z, c_.day, c_.nonce);
+    vm.expectRevert(Pairing.InvalidG1Point.selector);
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnTamperedChallenge() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], addmod(c_.c, 1, R), c_.z, c_.day, c_.nonce);
+    vm.expectRevert(InvalidDleqProof.selector);
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnNonCanonicalChallenge() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], R, c_.z, c_.day, c_.nonce);
+    vm.expectRevert(abi.encodeWithSelector(NonCanonicalInput.selector, R));
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnNonCanonicalResponseScalar() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated = _response(c_, c_.v[0], c_.v[1], c_.c, R, c_.day, c_.nonce);
+    vm.expectRevert(abi.encodeWithSelector(NonCanonicalInput.selector, R));
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
+  }
+
+  function test_resolveWithProof_revertsOnTamperedExpectedSipa() public {
+    Case memory c_ = _registeredCaseZero();
+    bytes memory mutated =
+      abi.encode(c_.v[0], c_.v[1], c_.c, c_.z, uint256(c_.day), uint256(c_.nonce), makeAddr("wrongSipa"));
+    vm.expectRevert(InvalidDleqProof.selector);
+    resolver.resolveWithProof(mutated, abi.encode(c_.node));
   }
 
   function test_resolveWithProof_revertsOnRollupVersionMismatch() public {
-    bytes memory response = _response(_validResolution());
-    mockPortal.setRollupVersion(ROLLUP_VERSION + 1);
-
+    Case memory c_ = _registeredCaseZero();
+    MockPortal(POOL_ADDR).setRollupVersion(ROLLUP_VERSION + 1);
     vm.expectRevert(
       abi.encodeWithSelector(Errors.Resolver__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
     );
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
   }
 
-  function test_resolveWithProof_revertsOnInvalidProof() public {
-    bytes memory response = _response(_validResolution());
-    verifier.setResult(false);
-
-    vm.expectRevert(Errors.Resolver__InvalidProof.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+  function test_resolveWithProof_revertsOnReplayAgainstAnotherRecord() public {
+    Case memory c0 = _case(0);
+    _registerCase(c0, 0);
+    Case memory c1 = _case(1);
+    _registerCase(c1, 1);
+    vm.warp(uint256(c0.day) * SECONDS_PER_DAY + 12 hours);
+    vm.expectRevert(InvalidDleqProof.selector);
+    resolver.resolveWithProof(c0.response, abi.encode(c1.node));
   }
 
-  function testFuzz_resolveWithProof_revertsOnWrongDay(uint32 day) public {
-    // forge-lint: disable-next-line(unsafe-typecast)
-    uint32 currentDay = uint32(block.timestamp / SECONDS_PER_DAY);
-    vm.assume(day != currentDay);
+  function test_resolveWithProof_revertsWhenNoImplementationServesThePortal() public {
+    Case memory c_ = _case(0);
+    (, address operatorAddr) = _registerCase(c_, 0);
 
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.day = day;
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__StaleProof.selector, day, currentDay));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsAfterGraceWindow() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-    vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE + 1);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__StaleProof.selector, resolution.day, resolution.day + 1));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_acceptsYesterdayWithinGrace() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE - 1);
-    resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_acceptsTomorrowWithinGrace() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.day += 1;
-    vm.warp(uint256(resolution.day) * SECONDS_PER_DAY - DAY_BOUNDARY_GRACE);
-    resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsOnUserKeyXMismatch() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userPublicKey.x ^= 1;
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsOnUserKeyYMismatch() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userPublicKey.y ^= 1;
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsOnL2AddressMismatch() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userL2Address = keccak256("someone-elses-l2");
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsOnResolverOperatorKeyMismatch() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.resolverPublicKey.y ^= 1;
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(Errors.Resolver__ResolverOperatorRecordMismatch.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsOnTamperedKeyLimb() public {
-    bytes32[] memory inputs = _serialize(_validResolution());
-    inputs[3] = bytes32(uint256(inputs[3]) ^ 1);
-
-    vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
-    resolver.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH));
-  }
-
-  function test_recoveryCommitmentBindsTheNameOwner() public {
-    AccountMetadataRegistry.UserRecord memory record2 = _recordFixture2();
-    _registerUser(userAddr2, NAME_HASH_2, record2);
-
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userL2Address = record2.l2Address;
-
-    bytes32 ownerBound = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr2);
-    assertNotEq(ownerBound, fixtureRecoveryCommitment);
-    address expected = sipaFactory.predictSIPA(
-      address(depositSIPAImplementation),
-      keccak256(abi.encode(resolution.recipientCommitment)),
-      ownerBound,
-      ROLLUP_VERSION,
-      true
-    );
-    bytes memory result =
-      resolver.resolveWithProof(abi.encode(PROOF, _serialize(resolution), expected), abi.encode(NAME_HASH_2));
-    assertEq(abi.decode(result, (address)), expected);
-  }
-
-  function test_resolveWithProof_derivesAgainstTheOperatorsPoolImplementation() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory staleResponse = _response(resolution);
-    address before = abi.decode(resolver.resolveWithProof(staleResponse, abi.encode(NAME_HASH)), (address));
-    address funded = _sipaDeployed(ROLLUP_VERSION);
-    assertEq(funded, before, "the first resolution's address is the one a payer funds");
-
-    MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
-    vm.prank(registryOwner);
-    sipaFactory.bless(address(nextDeposit));
-
-    AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.oxidePortal = address(nextPortal);
-    vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(updated);
-
-    address next = sipaFactory.predictSIPA(
-      address(nextDeposit),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryCommitment,
-      ROLLUP_VERSION,
-      true
-    );
-    assertNotEq(next, before);
-    bytes memory freshResponse = _response(resolution, next);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, before, next));
-    resolver.resolveWithProof(staleResponse, abi.encode(NAME_HASH));
-    assertEq(abi.decode(resolver.resolveWithProof(freshResponse, abi.encode(NAME_HASH)), (address)), next);
-
-    assertTrue(sipaFactory.isBlessed(funded), "the funded SIPA's implementation stays blessed");
-  }
-
-  function test_resolveWithProof_revertsWhenRollupVersionChangedAfterPrediction() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-
-    MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
-    RegistrationSIPA nextRegistration = new RegistrationSIPA(
-      IOxidePortal(address(nextPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
-    );
-    vm.startPrank(registryOwner);
-    sipaFactory.bless(address(nextDeposit));
-    sipaFactory.bless(address(nextRegistration));
-    vm.stopPrank();
-    AccountMetadataRegistry.ResolverOperator memory rolled = _resolverOperatorFixture();
-    rolled.oxidePortal = address(nextPortal);
-    vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(rolled);
-    vm.prank(userAddr);
-    metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 1);
-
-    address predicted = _sipaWith(ROLLUP_VERSION);
-    address live = SIPAFactory(sipaFactory)
-      .predictSIPA(
-        address(nextDeposit),
-        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-        fixtureRecoveryCommitment,
-        ROLLUP_VERSION + 1,
-        true
-      );
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-
-    assertTrue(sipaFactory.isBlessed(_sipaDeployed(ROLLUP_VERSION)), "an older implementation must stay blessed");
-  }
-
-  function test_resolveWithProof_revertsWhenNoImplementationServesThePool() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-
-    address unpointed = address(new MockPortal(mockUnderlying, ROLLUP_VERSION));
-    AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
+    address unpointed = address(new MockPortal(IERC20(makeAddr("underlying")), ROLLUP_VERSION));
+    AccountMetadataRegistry.ResolverOperator memory updated = metadataRegistry.getResolverOperator(operatorAddr);
     updated.oxidePortal = unpointed;
-    vm.prank(resolverOperatorAddr);
+    vm.prank(operatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__NoImplementationForPortal.selector, unpointed));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
   }
 
-  function _sipaDeployed(uint256 rollupVersion) internal returns (address) {
-    return sipaFactory.deploySIPA(
-      address(depositSIPAImplementation),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryCommitment,
-      rollupVersion,
-      true
+  function test_resolveWithProof_revertsWhenThePortalPointsAtAnotherImplementation() public {
+    Case memory c_ = _case(0);
+    (, address operatorAddr) = _registerCase(c_, 0);
+
+    MockPortal nextPortal = new MockPortal(IERC20(makeAddr("underlying")), ROLLUP_VERSION);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), SWEEP_FEE);
+    vm.prank(makeAddr("factoryOwner"));
+    SIPAFactory(FACTORY_ADDR).bless(address(nextDeposit));
+
+    AccountMetadataRegistry.ResolverOperator memory updated = metadataRegistry.getResolverOperator(operatorAddr);
+    updated.oxidePortal = address(nextPortal);
+    vm.prank(operatorAddr);
+    metadataRegistry.setResolverOperator(updated);
+
+    address live = SIPAFactory(FACTORY_ADDR)
+      .predictSIPA(address(nextDeposit), c_.intentHash, c_.recoveryCommitment, ROLLUP_VERSION, true);
+    assertNotEq(live, c_.expectedSipa, "the rolled portal must derive a different SIPA");
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, c_.expectedSipa, live));
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
+  }
+
+  function test_gasResolveWithProof() public {
+    Case memory c_ = _registeredCaseZero();
+    uint256 before = gasleft();
+    resolver.resolveWithProof(c_.response, abi.encode(c_.node));
+    emit log_named_uint("resolveWithProof gas", before - gasleft());
+  }
+}
+
+contract ResolverBlessedIntentTest is ResolverTestBase {
+  SIPAFactory private factory;
+
+  function setUp() public override {
+    super.setUp();
+    factory = SIPAFactory(FACTORY_ADDR);
+  }
+
+  function test_portalPointsAtTheDepositImplementation() public view {
+    assertEq(factory.implementationFor(POOL_ADDR, SIPABase.Intent.Deposit), DEPOSIT_SIPA_IMPL);
+  }
+
+  function test_cloneCarriesTheDepositIntent() public {
+    address clone =
+      factory.deploySIPA(DEPOSIT_SIPA_IMPL, keccak256("intent"), _recoveryCommitment("recovery"), ROLLUP_VERSION, true);
+    assertEq(uint8(factory.sipaIntentOf(clone)), uint8(SIPABase.Intent.Deposit));
+  }
+
+  function test_foreignImplementationCloneCarriesNoIntent() public {
+    address clone = factory.deploySIPA(
+      makeAddr("foreignImplementation"), keccak256("intent"), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
     );
-  }
-
-  function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    address live = _sipaWith(ROLLUP_VERSION);
-    address tampered = makeAddr("tampered");
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, tampered, live));
-    resolver.resolveWithProof(_response(resolution, tampered), abi.encode(NAME_HASH));
+    assertEq(uint8(factory.sipaIntentOf(clone)), uint8(SIPABase.Intent.None));
   }
 }

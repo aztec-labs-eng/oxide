@@ -18,7 +18,7 @@
       "description": "Every supported deployment, one entry per portal. No two entries share a portal (compared lowercase) or a label.",
       "type": "array",
       "items": {
-        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
+        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -47,8 +47,6 @@
           "sipaFactory",
           "sipaResolver",
           "token",
-          "resolverProofVerifier",
-          "zkTranscriptLib",
           "certManager",
           "nitroValidator",
           "accountFactory",
@@ -272,12 +270,12 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "resolverProofVerifier": {
-            "description": "L1 resolver-proof Honk verifier the SIPAResolver was bound to.",
+            "description": "Retired. L1 resolver-proof Honk verifier an entry published before the DLEQ resolution module carries. Nothing writes it and nothing reads it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "zkTranscriptLib": {
-            "description": "L1 ZKTranscriptLib library the resolver-proof verifier links (recorded for source verification).",
+            "description": "Retired. L1 ZKTranscriptLib library the resolver-proof verifier linked. Nothing writes it and nothing reads it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

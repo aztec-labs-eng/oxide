@@ -34,20 +34,22 @@ import { runAsScript } from '../lib/entrypoint.js';
 
 const REGION = 'us-east-1';
 
-/** secp256k1 EOA keys: domain-owner (NameClaim signer), paymaster signer, resolver-record owner,
- * resolver circuit key, bundler, tee-fleet registrar (gas-only, pays each fleet-instance
- * registration). `generatePrivateKey` yields a valid secp256k1 scalar. */
+/** secp256k1 EOA keys: domain-owner (NameClaim signer), paymaster signer, resolver-record owner, bundler,
+ * tee-fleet registrar (gas-only, pays each fleet-instance registration). `generatePrivateKey` yields a valid
+ * secp256k1 scalar. */
 const ECDSA_KEY_SLOTS = [
   'domain-owner-key',
   'paymaster-signer-key',
   'resolver-record-owner-key',
-  'resolver-circuit-key',
   'bundler-key',
   'tee-registrar-key',
 ] as const;
 
 /** BN254 scalar keys (not EOAs): the operator's key `a` behind the registry pair (A1, A2). */
 const BN254_KEY_SLOTS = ['resolver-bn254-key'] as const;
+
+/** Uniform 32-byte keys (not scalars): `K_nonce_master`, the HKDF input of the per-day FF1 nonce keys. */
+const UNIFORM_KEY_SLOTS = ['resolver-nonce-master-key'] as const;
 
 /** A uniform BN254 scalar in `[1, r - 1]` by rejection sampling; a 32-byte hex string. */
 function generateBn254Scalar(): string {
@@ -73,6 +75,11 @@ export async function run(): Promise<void> {
   for (const slot of BN254_KEY_SLOTS) {
     const wrote = await seedIfEmpty(secrets, `oxide/${deploymentEnv}/${slot}`, generateBn254Scalar());
     console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (BN254 scalar)`);
+  }
+
+  for (const slot of UNIFORM_KEY_SLOTS) {
+    const wrote = await seedIfEmpty(secrets, `oxide/${deploymentEnv}/${slot}`, toHex(randomBytes(32)));
+    console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (32 uniform bytes)`);
   }
 
   console.log(

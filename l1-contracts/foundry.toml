@@ -79,6 +79,5 @@ tab_width = 2
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false
-# Skip auto-generated sources (pinned/ holds a bb-emitted verifier too — see
-# noir-projects/resolver_circuit/repin.sh).
-ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol"]
+# Skip auto-generated sources.
+ignore = ["**/generated/**/*.sol"]

@@ -62,7 +62,8 @@ PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/pimlico-spons
 PAYMASTER_SIGNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/paymaster-signer-key"
 BUNDLER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner-key"
-RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
+RESOLVER_BN254_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-bn254-key"
+RESOLVER_NONCE_MASTER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-nonce-master-key"
 TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
 MANIFEST_BUCKET="oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}"
 MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.v4.json"
@@ -171,7 +172,8 @@ prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 # ---------- 6. resolver-service keys ----------
 
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
-prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
+prompt_hex32_secret "$RESOLVER_BN254_SECRET" "Resolver SIPA v2 scalar 'a' (BN254, canonical non-zero)"
+prompt_hex32_secret "$RESOLVER_NONCE_MASTER_SECRET" "Resolver nonce master key (32 uniform bytes)"
 
 # ---------- 7. TEE fleet registrar key ----------
 

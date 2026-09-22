@@ -7,9 +7,9 @@ emitted for relayers.
 Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
 - **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry through the NameRegistry,
-  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`, generates
-  the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
-  `resolveWithProof` consumes to yield the SIPA.
+  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt` from the pairing and from it the
+  `recipientCommitment` and the `recoveryCommitment`, and returns the 224-byte DLEQ response that the resolution
+  module's `resolveWithProof` consumes to yield the SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
   them to L2 via a `SipaBroadcaster`: the recipient's `SIPANote` plus, for relayers, the sweep as an ordinary L1
   operation `(target, payoutToken, calldata)`.
@@ -57,7 +57,8 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | env var                                                 | required          | meaning                                                                                                                                                                                         |
 | ------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OXIDE_RESOLVER_MODE`                                   | no                | `all` (default) / `gateway` / `watcher`                                                                                                                                                         |
-| `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes               | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain                                                                                                  |
+| `OXIDE_RESOLVER_BN254_KEY`                              | yes               | BN254 scalar `a` (32-byte hex, canonical non-zero); the record's registered `(A1, A2)` pair must be its public halves                                                                            |
+| `OXIDE_RESOLVER_NONCE_MASTER_KEY`                       | yes               | `K_nonce_master` (32 uniform bytes as hex); the HKDF input of the per-day FF1 nonce keys. Independent of the BN254 key                                                                           |
 | `OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS`                  | yes               | NameRegistry contract address — record reads go through it                                                                                                                                      |
 | `OXIDE_RESOLVER_ADDRESS`                                | yes               | Resolver module this service answers for, and the only EIP-3668 sender the gateway accepts                                                                                                      |
 | `OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS`                   | yes               | SIPAFactory contract address (SIPA create2 prediction)                                                                                                                                          |
@@ -73,8 +74,6 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_DB_URL`                                 | gateway + watcher | shared SQL store (`postgres://…`); absent in `all` mode → LMDB under the data dir                                                                                                               |
 | `OXIDE_RESOLVER_DB_CA_PATH`                             | no                | CA bundle the SQL store's TLS certificate is verified against; the image defaults it to a baked AWS bundle. Unset → no TLS (local Postgres)                                                     |
 | `OXIDE_RESOLVER_REDIS_URL`                              | except watcher    | shared rate-limiter store (`rediss://…`)                                                                                                                                                        |
-| `OXIDE_RESOLVER_PROVER_THREADS`                         | no                | proving threads (default `min(16, cores)`)                                                                                                                                                      |
-| `OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH`               | no                | `noir-execute` binary from a noir release that solves the circuit witness natively, faster than the wasm solver noir_js bundles and to the same witness; the image bakes one and points here. Unset → wasm |
 | `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no                | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)                                                                                                               |
 | `OXIDE_RESOLVER_SDN_URL`                                | no                | OFAC SDN list (`SDN.XML`) the watcher screens SIPA funders and recovery addresses against (default: the OFAC Sanctions List Service export)                                                     |
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                                   |
@@ -82,7 +81,7 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
 | `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `apigw` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `apigw` in gateway mode and `none` elsewhere. |
 
-`OXIDE_RESOLVER_{PRIVATE_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
+`OXIDE_RESOLVER_{BN254_KEY,NONCE_MASTER_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
 AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
 env config would be readable via `GetFunctionConfiguration`.
 

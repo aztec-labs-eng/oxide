@@ -24,7 +24,6 @@ COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/packag
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json

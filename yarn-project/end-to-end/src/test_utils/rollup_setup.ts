@@ -36,14 +36,7 @@ import {
   buildPasskeyTestSpendMetadata,
   generatePasskeyTestAccounts,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import {
-  MockVerifierAbi,
-  MockVerifierBytecode,
-  OxidePortalContract,
-  deployContract,
-  deployFirstProverProofSubmitter,
-  deployNameRegistryStack,
-} from '@oxide/l1-contracts';
+import { OxidePortalContract, deployFirstProverProofSubmitter, deployNameRegistryStack } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
@@ -213,13 +206,11 @@ export class RollupSetup {
   ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
-    const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
     const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
-      verifier,
       l1Client.account.address,
     );
     return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };

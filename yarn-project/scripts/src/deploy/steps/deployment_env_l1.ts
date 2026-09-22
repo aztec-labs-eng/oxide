@@ -12,7 +12,6 @@ import {
   deployOxideAccountFactory,
   deployOxidePaymaster,
   deployRegistrationController,
-  deployResolverVerifierAndZkTranscriptLib,
   deploySIPAFactory,
   deploySIPAResolver,
   readAccountMetadataRegistry,
@@ -23,9 +22,6 @@ import {
   updateResolver,
 } from '@oxide/l1-contracts';
 
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   type Address,
   type Hex,
@@ -39,17 +35,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
+import { forgeVerify } from '../../lib/forge_verify.js';
 import type { StepOpts } from '../cli_args.js';
-import { FORGE } from '../foundry.js';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
-const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 
 /**
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
- * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, SIPAFactory + NameRegistry + AccountMetadataRegistry + SIPAResolver, with the NameRegistry
- * pointing at the last two, NamePortal + RegistrationController) on every deployment env, plus the ERC-4337 stack
+ * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (SIPAFactory + NameRegistry +
+ * AccountMetadataRegistry + the Resolver module and its three linked libraries, with the NameRegistry pointing at
+ * the last two, NamePortal + RegistrationController) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise.
  *
@@ -130,11 +123,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
   // ── NameRegistry stack (every deployment env) ───────────────────────────────────────────────────
-  const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
-    wallet,
-    publicClient,
-  );
-
   // The contracts a wallet's ClaimFPC binds in its one-shot `configure` — the NameRegistry it signs NameClaims
   // against, the NamePortal it relays through and the account factory it deploys owners with — plus the metadata
   // registry that holds every user's resolution record. Keeping them keeps every claimed name payable and lets the
@@ -151,7 +139,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   const sipaFactory = await deploySIPAFactory(wallet, publicClient, deployer.address);
   const accountMetadataRegistry =
     survivors?.accountMetadataRegistry ?? (await deployAccountMetadataRegistry(wallet, publicClient, nameRegistry));
-  const sipaResolver = await deploySIPAResolver(wallet, publicClient, nameRegistry, sipaFactory, resolverProofVerifier);
+  // The resolution module and the three libraries it links. Version-independent: the intent implementations it
+  // predicts are version-scoped and belong to `01-l1`, and the module reads a portal's implementation off the factory.
+  const { sipaResolver, libraries: resolverLibraries } = await deploySIPAResolver(
+    wallet,
+    publicClient,
+    nameRegistry,
+    sipaFactory,
+  );
 
   // The NamePortal relays a claimed name to the L2 address a registration names. It resolves the target rollup
   // version through the Aztec Registry the shared L1 deploy recorded, and the controller binds it immutably, so a
@@ -235,19 +230,21 @@ export async function run(opts?: StepOpts): Promise<void> {
     namePortal,
     paymaster,
     accountFactory,
-    resolverProofVerifier,
     entryPoint,
     sipaFactory,
     sipaResolver,
-    zkTranscriptLib,
+    pairingLib: resolverLibraries.pairing,
+    hashToG1Lib: resolverLibraries.hashToG1,
+    poseidon2Lib: resolverLibraries.poseidon2,
   });
 
   console.error(
     `\nEnv contracts deployed: nameRegistry=${nameRegistry} accountMetadataRegistry=${accountMetadataRegistry} ` +
       `registrationController=${registrationController} namePortal=${namePortal} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
-      `resolverProofVerifier=${resolverProofVerifier} ` +
-      `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
+      `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} ` +
+      `pairing=${resolverLibraries.pairing} hashToG1=${resolverLibraries.hashToG1} ` +
+      `poseidon2=${resolverLibraries.poseidon2}`,
   );
 
   if (verify) {
@@ -459,9 +456,9 @@ export function resolveRegistrationSchedule(
 
 /**
  * Source verification of the deployment env contracts on the explorer with explicit constructor args. The one
- * library-linked contract (resolver verifier → ZKTranscriptLib) gets the library address — persisted at deploy
- * time — passed via `--libraries`. `--guess-constructor-args` is avoided: its strict local bytecode match rejects
- * the link-patched code.
+ * library-linked contract (the Resolver module) gets its three library addresses — persisted at deploy time —
+ * passed via `--libraries`. `--guess-constructor-args` is avoided: its strict local bytecode match rejects the
+ * link-patched code.
  */
 async function verifyDeploymentEnvContracts(
   state: DeploymentEnvState,
@@ -524,7 +521,9 @@ async function verifyDeploymentEnvContracts(
   const feeToken = (await state.token()) as Address;
   const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, argv);
 
-  const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
+  const PAIRING = 'src/periphery/lib/bn254/Pairing.sol:Pairing';
+  const HASH_TO_G1 = 'src/periphery/lib/bn254/HashToG1.sol:HashToG1';
+  const POSEIDON2 = 'src/periphery/lib/poseidon2/Poseidon2.sol:Poseidon2';
 
   console.error('== Verify deployment-env contracts on the explorer (best-effort; re-run with --verify to retry) ==');
 
@@ -591,47 +590,22 @@ async function verifyDeploymentEnvContracts(
     'src/periphery/AccountMetadataRegistry.sol:AccountMetadataRegistry',
     { ctorArgs: oneAddr(contracts.nameRegistry as Address) },
   );
-  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/Resolver.sol:Resolver', {
-    ctorArgs: threeAddr(
-      contracts.nameRegistry as Address,
-      contracts.sipaFactory as Address,
-      contracts.resolverProofVerifier as Address,
-    ),
-  });
-
-  // Library-linked contract: verify the library, then the contract with the persisted --libraries.
-  if (contracts.zkTranscriptLib) {
-    forgeVerify(forgeEnv, chainId, contracts.zkTranscriptLib, ZK_TRANSCRIPT_LIB);
-    forgeVerify(forgeEnv, chainId, contracts.resolverProofVerifier, 'src/generated/ResolverVerifier.sol:HonkVerifier', {
-      library: `${ZK_TRANSCRIPT_LIB}:${contracts.zkTranscriptLib}`,
+  // Library-linked contract: verify each library, then the module with the persisted --libraries.
+  const { pairingLib, hashToG1Lib, poseidon2Lib } = contracts;
+  if (pairingLib && hashToG1Lib && poseidon2Lib) {
+    forgeVerify(forgeEnv, chainId, pairingLib, PAIRING);
+    forgeVerify(forgeEnv, chainId, hashToG1Lib, HASH_TO_G1);
+    forgeVerify(forgeEnv, chainId, poseidon2Lib, POSEIDON2);
+    forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/Resolver.sol:Resolver', {
+      // Resolver ctor: (nameRegistry, sipaFactory).
+      ctorArgs: twoAddr(contracts.nameRegistry as Address, contracts.sipaFactory as Address),
+      libraries: [`${PAIRING}:${pairingLib}`, `${HASH_TO_G1}:${hashToG1Lib}`, `${POSEIDON2}:${poseidon2Lib}`],
     });
   } else {
     console.error(
-      '  NOTE: ZKTranscriptLib address not recorded for this deployment env — re-deploy 01-contracts (or backfill ' +
-        'shared/zk-transcript-lib) to verify the resolver verifier.',
+      '  NOTE: resolver library addresses not recorded for this deployment env — re-deploy 01-contracts (or ' +
+        'backfill shared/{pairing,hash-to-g1,poseidon2}-lib) to verify the resolution module.',
     );
-  }
-}
-
-/** Run `forge verify-contract` for one target, best-effort (a failure warns rather than aborts). */
-function forgeVerify(
-  forgeEnv: NodeJS.ProcessEnv,
-  chainId: string,
-  address: string,
-  source: string,
-  opts: { ctorArgs?: Hex; library?: string } = {},
-): void {
-  const args = ['verify-contract', address, source, '--chain', chainId, '--rpc-url', 'l1', '--watch'];
-  if (opts.library) {
-    args.push('--libraries', opts.library);
-  }
-  if (opts.ctorArgs) {
-    args.push('--constructor-args', opts.ctorArgs);
-  }
-  try {
-    execFileSync(FORGE, args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
-  } catch {
-    console.error(`  WARNING: verification of ${source} @ ${address} did not complete.`);
   }
 }
 

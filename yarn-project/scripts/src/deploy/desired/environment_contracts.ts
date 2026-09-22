@@ -1,19 +1,27 @@
 import {
   AccountMetadataRegistryAbi,
   AccountMetadataRegistryBytecode,
+  HashToG1Abi,
+  HashToG1Bytecode,
   NamePortalAbi,
   NamePortalBytecode,
   NameRegistryAbi,
   NameRegistryBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
+  PairingAbi,
+  PairingBytecode,
+  Poseidon2Abi,
+  Poseidon2Bytecode,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
   SIPAResolverAbi,
   SIPAResolverBytecode,
+  SIPAResolverLinkReferences,
 } from '@oxide/l1-contracts/artifacts.js';
+import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 
 import {
   type Abi,
@@ -98,13 +106,22 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     ['nameRegistry', 'aztecRegistry'],
     { NAME_REGISTRY: nameRegistry, AZTEC_REGISTRY: spec.l1.aztecRegistry.address },
   );
+  // The resolution module links three libraries with public entry points; each is its own deterministic node. An
+  // adopted module already holds its links, so its generation predicts no library.
+  const libraries = config.existing?.sipaResolver
+    ? undefined
+    : {
+        Pairing: add('pairingLib', PairingAbi, PairingBytecode, [], []),
+        HashToG1: add('hashToG1Lib', HashToG1Abi, HashToG1Bytecode, [], []),
+        Poseidon2: add('poseidon2Lib', Poseidon2Abi, Poseidon2Bytecode, [], []),
+      };
   const sipaResolver = add(
     'sipaResolver',
     SIPAResolverAbi,
-    SIPAResolverBytecode,
-    [nameRegistry, sipaFactory, config.resolverProofVerifier.address],
-    ['nameRegistry', 'sipaFactory', 'resolverProofVerifier'],
-    { NAME_REGISTRY: nameRegistry, SIPA_FACTORY: sipaFactory, VERIFIER: config.resolverProofVerifier.address },
+    libraries ? linkBytecode(SIPAResolverBytecode, SIPAResolverLinkReferences, libraries) : SIPAResolverBytecode,
+    [nameRegistry, sipaFactory],
+    ['nameRegistry', 'sipaFactory', ...(libraries ? ['pairingLib', 'hashToG1Lib', 'poseidon2Lib'] : [])],
+    { NAME_REGISTRY: nameRegistry, SIPA_FACTORY: sipaFactory },
   );
   const registrationController = add(
     'registrationController',
@@ -140,7 +157,6 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     accountFactory: { address: accountFactory },
     sipaFactory: { address: sipaFactory },
     entryPoint: config.entryPoint,
-    resolverProofVerifier: config.resolverProofVerifier,
   };
   return { nodes, contracts };
 }

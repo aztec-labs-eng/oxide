@@ -28,7 +28,7 @@ variable "kms_key_arn" {
 }
 
 variable "runtime_secret_arns" {
-  description = "Secrets the gateway reads at cold start (resolver private key, store URL, cache URL)."
+  description = "Secrets the gateway reads at cold start (resolver BN254 key, nonce master key, store URL, cache URL)."
   type        = list(string)
 }
 

@@ -47,9 +47,7 @@ jobs:
               'l1-contracts/src/core/lib/Decoder.sol',
               'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
               'l1-contracts/src/core/lib/NitroValidator.sol',
-              // Contracts deployed by the deployment env 01-contracts step, incl. the pinned resolver
-              // verifier (the artifact deployment envs actually ship; see gen_abis.mjs).
-              'l1-contracts/src/pinned/',
+              // Contracts deployed by the deployment env 01-contracts step.
               'l1-contracts/src/periphery/OxideAccount.sol',
               'l1-contracts/src/periphery/OxideAccountFactory.sol',
               'l1-contracts/src/periphery/OxidePaymaster.sol',
@@ -57,9 +55,8 @@ jobs:
               'l1-contracts/src/periphery/AccountMetadataRegistry.sol',
               'l1-contracts/src/periphery/SIPA.sol',
               'l1-contracts/src/periphery/SIPAFactory.sol',
+              'l1-contracts/src/periphery/Resolver.sol',
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
-              // Pinned resolver circuit artifacts
-              'noir-projects/resolver_circuit/pinned/',
               // Deployment env deploy orchestrator + deployment env state/manifest/profile.
               'yarn-project/scripts/src/deploy/deployment_env_cli.ts',
               'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',

@@ -9,7 +9,7 @@
 #
 # Usage:
 #   ./bootstrap.sh                # build every noir package (default)
-#   ./bootstrap.sh <package>      # build a single package by directory name (e.g. resolver_circuit)
+#   ./bootstrap.sh <package>      # build a single package by directory name (e.g. frozen_notes_refund)
 #   ./bootstrap.sh format         # `aztec-nargo fmt` across every package
 #   ./bootstrap.sh format --check # `aztec-nargo fmt --check` (CI mode, non-zero on diffs)
 #   ./bootstrap.sh test           # `aztec-nargo test` across every package (launches a TXE oracle resolver)

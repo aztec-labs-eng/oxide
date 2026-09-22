@@ -34,7 +34,7 @@ re-applied, always by hand by an SSO Admin.
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
   `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
-  `oxide/<deployment-env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
+  `oxide/<deployment-env>/{resolver-record-owner-key,resolver-bn254-key,resolver-nonce-master-key,prover-node-url}`.
   The relayer's L1 signing key is version-scoped SSM, not a deployment env secret (see below).
 - **TEE host substrate** — the host role + instance profile (`tee-host-role`); the
   fleet module owns the host security group and bakes the host AMI.
@@ -66,7 +66,7 @@ writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
+  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,entry-point,ens-domain,ens-registry,ens-node}`,
   launches the service host, and associates its EIP.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
@@ -224,7 +224,7 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 ```
 
 The deployment-env-level deploy needs service signing keys
-(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`).
+(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-bn254,relayer}-key`).
 Generate them straight into Secrets Manager with admin creds (the deploy role can't write
 secrets); it prints each derived address to fund:
 
@@ -267,8 +267,8 @@ from SSM.
 With the shared L1 handles in place and the deployment env signing keys seeded + funded
 (deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the deployment env
-contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory + resolver-proof
-verifier), the ENS resolver wiring, the resolver record, and the off-chain
+contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory, the resolution
+module), the ENS resolver wiring, the resolver record, and the off-chain
 services:
 
 ```bash

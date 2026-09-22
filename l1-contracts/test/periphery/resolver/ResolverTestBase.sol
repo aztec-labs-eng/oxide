@@ -7,11 +7,11 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {ResolverV2} from "@periphery/ResolverV2.sol";
+import {Resolver} from "@periphery/Resolver.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 
-contract ResolverV2Harness is ResolverV2 {
-  constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory) ResolverV2(_nameRegistry, _sipaFactory) {}
+contract ResolverHarness is Resolver {
+  constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory) Resolver(_nameRegistry, _sipaFactory) {}
 
   function transcriptPrefix(
     bytes32 node,
@@ -42,7 +42,7 @@ contract ResolverV2Harness is ResolverV2 {
   }
 }
 
-abstract contract ResolverV2TestBase is Test {
+abstract contract ResolverTestBase is Test {
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
@@ -50,13 +50,10 @@ abstract contract ResolverV2TestBase is Test {
 
   address internal constant REGISTRY_ADDR = 0x1000000000000000000000000000000000000001;
   address internal constant FACTORY_ADDR = 0x1000000000000000000000000000000000000002;
-  address internal constant DEPOSIT_SIPA_V2_IMPL = 0x1000000000000000000000000000000000000003;
+  address internal constant DEPOSIT_SIPA_IMPL = 0x1000000000000000000000000000000000000003;
   address internal constant POOL_ADDR = 0x1000000000000000000000000000000000000004;
   uint256 internal constant SWEEP_FEE = 25e16;
   uint256 internal constant ROLLUP_VERSION = 7;
-
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
   uint256 internal constant SECONDS_PER_DAY = 86_400;
 
@@ -86,7 +83,7 @@ abstract contract ResolverV2TestBase is Test {
   }
 
   string internal json;
-  ResolverV2Harness internal resolver;
+  ResolverHarness internal resolver;
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
 
@@ -98,7 +95,7 @@ abstract contract ResolverV2TestBase is Test {
   uint256 internal nextDomainNonce = 1000;
 
   function setUp() public virtual {
-    json = vm.readFile("test/fixtures/resolver_v2_vectors.json");
+    json = vm.readFile("test/fixtures/resolver_vectors.json");
     require(vm.parseJsonUint(json, ".deployment.chainId") == block.chainid, "fixture chainId mismatch");
 
     registryOwner = makeAddr("registryOwner");
@@ -108,13 +105,11 @@ abstract contract ResolverV2TestBase is Test {
     address factoryOwner = makeAddr("factoryOwner");
     deployCodeTo("src/periphery/SIPAFactory.sol:SIPAFactory", abi.encode(factoryOwner), FACTORY_ADDR);
     deployCodeTo("test/mocks/MockPortal.sol:MockPortal", abi.encode(makeAddr("underlying"), ROLLUP_VERSION), POOL_ADDR);
-    deployCodeTo(
-      "src/periphery/DepositSIPAV2.sol:DepositSIPAV2", abi.encode(POOL_ADDR, SWEEP_FEE), DEPOSIT_SIPA_V2_IMPL
-    );
+    deployCodeTo("src/periphery/DepositSIPA.sol:DepositSIPA", abi.encode(POOL_ADDR, SWEEP_FEE), DEPOSIT_SIPA_IMPL);
     vm.prank(factoryOwner);
-    SIPAFactory(FACTORY_ADDR).bless(DEPOSIT_SIPA_V2_IMPL);
+    SIPAFactory(FACTORY_ADDR).bless(DEPOSIT_SIPA_IMPL);
 
-    resolver = new ResolverV2Harness(INameRegistry(REGISTRY_ADDR), SIPAFactory(FACTORY_ADDR));
+    resolver = new ResolverHarness(INameRegistry(REGISTRY_ADDR), SIPAFactory(FACTORY_ADDR));
     deployCodeTo("src/periphery/NameRegistry.sol:NameRegistry", abi.encode(registryOwner, domainOwner), REGISTRY_ADDR);
     nameRegistry = NameRegistry(REGISTRY_ADDR);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
@@ -178,7 +173,6 @@ abstract contract ResolverV2TestBase is Test {
     vm.prank(operatorAddr);
     metadataRegistry.setResolverOperator(
       AccountMetadataRegistry.ResolverOperator({
-        publicKey: AccountMetadataRegistry.K1Point(G_X, G_Y),
         bn254KeyG1: c_.a1,
         bn254KeyG2: c_.a2,
         l2Address: keccak256("operator-l2-address"),
@@ -191,11 +185,7 @@ abstract contract ResolverV2TestBase is Test {
       userAddr,
       c_.node,
       AccountMetadataRegistry.UserRecord({
-        l2Address: c_.l2Address,
-        rollupVersion: ROLLUP_VERSION,
-        publicKey: AccountMetadataRegistry.K1Point(G_X, G_Y),
-        bn254Key: c_.b2,
-        resolverOperator: operatorAddr
+        l2Address: c_.l2Address, rollupVersion: ROLLUP_VERSION, bn254Key: c_.b2, resolverOperator: operatorAddr
       })
     );
 

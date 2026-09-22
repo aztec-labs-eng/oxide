@@ -85,7 +85,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     publicClient,
     sipaFactory,
     resolverOperator.oxidePortal,
-    SipaIntent.DepositV2,
+    SipaIntent.Deposit,
   );
   let recorded = 0;
   for (const note of notes) {

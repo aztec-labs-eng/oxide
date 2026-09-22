@@ -52,7 +52,6 @@ function generation(name: string) {
       mode: 'managed',
       generation: name,
       entryPoint: { address: CANONICAL_ENTRY_POINT_V08 },
-      resolverProofVerifier: { address: '0x0000000000000000000000000000000000000003' },
       registrationMin: '100',
       registrationFee: '10',
     },
@@ -66,7 +65,7 @@ function generation(name: string) {
 async function graph(name: string, spec = generation(name)) {
   const resources = new Resources();
   const external: Record<string, string> = {};
-  for (const key of ['token', 'aztecRegistry', 'entryPoint', 'resolverProofVerifier']) {
+  for (const key of ['token', 'aztecRegistry', 'entryPoint']) {
     external[key] = resources.add({
       declaration: { id: `external/${key}`, kind: 'external', operation: 'read', dependencies: [], inputs: key },
       observe: () => ({ state: zeroCode, complete: true, delta: key }),

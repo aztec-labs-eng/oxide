@@ -30,6 +30,7 @@
     "ops:withdraw-finalize": "yarn build && node ./dest/ops/withdraw_finalize.js",
     "ops:freeze": "yarn build && node ./dest/ops/freeze.js",
     "ops:resolve-name": "yarn build && node ./dest/ops/resolve_name.js",
+    "ops:probe-resolver-gas": "yarn build && node ./dest/ops/probe_resolver_gas.js",
     "ops:wait-sweep": "yarn build && node ./dest/ops/wait_sweep.js",
     "ops:refund-swept-deposit": "yarn build && node ./dest/ops/refund_swept_deposit.js",
     "ops:refund-unprocessed-swept-deposit": "yarn build && node ./dest/ops/refund_unprocessed_swept_deposit.js",

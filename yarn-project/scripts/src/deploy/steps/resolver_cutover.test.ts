@@ -3,7 +3,6 @@ import { describe, expect, it } from '@jest/globals';
 import { resolverRecordUpdate } from './resolver_cutover.js';
 
 const RECORD = {
-  publicKey: { x: 1n, y: 2n },
   bn254KeyG1: { x: 3n, y: 4n },
   bn254KeyG2: { xIm: 5n, xRe: 6n, yIm: 7n, yRe: 8n },
   l2Address: '0x00000000000000000000000000000000000000000000000000000000000000AA' as `0x${string}`,
@@ -30,6 +29,6 @@ describe('resolverRecordUpdate', () => {
     const update = resolverRecordUpdate(RECORD, target);
     expect(update.changed.map(c => c.field)).toEqual(['oxidePortal', 'url']);
     expect(update.next).toEqual({ ...RECORD, ...target });
-    expect(update.next.publicKey).toBe(RECORD.publicKey);
+    expect(update.next.bn254KeyG1).toBe(RECORD.bn254KeyG1);
   });
 });

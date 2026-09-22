@@ -28,7 +28,8 @@ module "generation_gateway" {
   kms_key_arn         = module.app_kms.arn
   runtime_secret_arns = [
     module.l1_rpc_url.arn,
-    module.resolver_circuit_key.arn,
+    module.resolver_bn254_key.arn,
+    module.resolver_nonce_master_key.arn,
     aws_secretsmanager_secret.resolver_db_url.arn,
     aws_secretsmanager_secret.resolver_redis_url.arn,
   ]

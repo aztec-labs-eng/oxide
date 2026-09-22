@@ -25,18 +25,15 @@
 #                                start at 10) gets a warning and no cap; the log prints the quota-request command
 #                                and the put-function-concurrency command to run when the increase lands.
 #   PROVISIONED_CONCURRENCY      pool size for each served version
-#   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
+#   SECRET_ID_BN254_KEY SECRET_ID_NONCE_MASTER_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
 #   OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
-#   MEMORY_SIZE_MB               default 10240 (6 vCPU; the proving budget). New AWS accounts cap Lambda
-#                                memory at 3008 MB until a Service Quotas increase; configuration updates
-#                                fail above that cap until the increase lands. An account still waiting on
-#                                the increase can deploy with MEMORY_SIZE_MB=3008 PROVER_THREADS=2
+#   MEMORY_SIZE_MB               default 1769 (= 1 vCPU). A resolve is one pairing and one DLEQ proof, so the
+#                                function needs no proving budget.
 #   TIMEOUT_S                    default 30 (the HTTP API ceiling)
-#   PROVER_THREADS               default 6 (one per vCPU at the configured memory, rounded up)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
@@ -48,15 +45,14 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
-MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-10240}"
+MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-1769}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
-PROVER_THREADS="${PROVER_THREADS:-6}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
   API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY PROVISIONED_CONCURRENCY \
-  SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
+  SECRET_ID_BN254_KEY SECRET_ID_NONCE_MASTER_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
@@ -109,10 +105,10 @@ lambda_env="$(jq -n \
   --arg sipa_factory "$OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS" \
   --arg rpc "$OXIDE_RESOLVER_L1_RPC_URL" \
   --arg tokens "$OXIDE_RESOLVER_DEPOSIT_TOKENS" \
-  --arg key_secret "$SECRET_ID_PRIVATE_KEY" \
+  --arg bn254_secret "$SECRET_ID_BN254_KEY" \
+  --arg nonce_master_secret "$SECRET_ID_NONCE_MASTER_KEY" \
   --arg db_secret "$SECRET_ID_DB_URL" \
   --arg redis_secret "$SECRET_ID_REDIS_URL" \
-  --arg threads "$PROVER_THREADS" \
   --arg otel_endpoint "${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}" \
   --arg otel_attrs "${OTEL_RESOURCE_ATTRIBUTES:-}" \
   '{Variables: ({
@@ -125,10 +121,10 @@ lambda_env="$(jq -n \
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: $sipa_factory,
       OXIDE_RESOLVER_L1_RPC_URL: $rpc,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: $tokens,
-      OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID: $key_secret,
+      OXIDE_RESOLVER_BN254_KEY_SECRET_ID: $bn254_secret,
+      OXIDE_RESOLVER_NONCE_MASTER_KEY_SECRET_ID: $nonce_master_secret,
       OXIDE_RESOLVER_DB_URL_SECRET_ID: $db_secret,
-      OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret,
-      OXIDE_RESOLVER_PROVER_THREADS: $threads
+      OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret
    }
    + (if $otel_endpoint != "" then {OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: $otel_endpoint} else {} end)
    + (if $otel_attrs != "" then {OTEL_RESOURCE_ATTRIBUTES: $otel_attrs} else {} end))}')"

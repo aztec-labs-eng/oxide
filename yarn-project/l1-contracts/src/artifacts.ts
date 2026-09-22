@@ -53,14 +53,12 @@ export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
-export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
+export { SIPAResolverAbi, SIPAResolverBytecode, SIPAResolverLinkReferences } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
-export { ResolverV2Abi, ResolverV2Bytecode, ResolverV2LinkReferences } from './abis/ResolverV2.js';
-export { DepositSIPAV2Abi, DepositSIPAV2Bytecode } from './abis/DepositSIPAV2.js';
 export { PairingAbi, PairingBytecode } from './abis/Pairing.js';
 export { HashToG1Abi, HashToG1Bytecode } from './abis/HashToG1.js';
 export { Poseidon2Abi, Poseidon2Bytecode } from './abis/Poseidon2.js';
@@ -73,10 +71,3 @@ export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
 export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';
 export { OxidePaymasterAbi, OxidePaymasterBytecode } from './abis/OxidePaymaster.js';
-export {
-  ResolverVerifierAbi,
-  ResolverVerifierBytecode,
-  ResolverVerifierLinkReferences,
-} from './abis/ResolverVerifier.js';
-export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';
-export { ResolverRelationsLibAbi, ResolverRelationsLibBytecode } from './abis/ResolverRelationsLib.js';

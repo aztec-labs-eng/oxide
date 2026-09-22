@@ -1,5 +1,4 @@
 // Shared on-chain setup for the name-resolution e2e tests
-import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
@@ -10,16 +9,11 @@ import {
   claimName,
   deployMockPortal,
   deployNameRegistryStack,
-  deployResolverV2Stack,
-  deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   setResolverOperator,
   setUserRecord,
   updateRegistrationController,
-  updateResolver,
 } from '@oxide/l1-contracts';
-import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { bn254 } from '@noble/curves/bn254';
 import {
@@ -49,17 +43,6 @@ export const NAME = '0x05616c696365056f7869646503657468' as Hex;
 export const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
 export const USER_L2_ADDRESS =
   AztecAddress.fromBigIntUnsafe(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
-export const USER_PUBLIC_KEY = new Secp256k1Point(
-  0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
-  0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
-);
-export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
-  0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
-  32,
-);
-export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
-  secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
-);
 export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 /** The user's BN254 G2 key B2 = [b]g2 and the operator's pair (A1, A2) = ([a]g1, [a]g2), from fixed test scalars. */
@@ -88,7 +71,6 @@ export const RESOLVER_OPERATOR_BN254_G2: G2PointArg = toG2Arg(
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
 export type ResolverStack = {
-  verifierAddress: Address;
   portalAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
@@ -103,9 +85,8 @@ export type ResolverStack = {
  *  deployed for it; the implementations only read the address at construction. */
 export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 
-/** Deploys the resolver verifier, a mock portal, the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the portal's intent
- * implementations, blessed on the factory. */
+/** Deploys a mock portal, the name-resolution stack (SIPAFactory + NameRegistry + AccountMetadataRegistry + the
+ * wired resolution module), and the portal's intent implementations, blessed on the factory. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -113,14 +94,12 @@ export async function deployResolverStack(params: {
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, domainOwner } = params;
-  const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const portalAddress = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
     deployerWallet,
     publicClient,
-    verifierAddress,
     domainOwner.address,
   );
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
@@ -129,7 +108,6 @@ export async function deployResolverStack(params: {
     nameRegistry,
   });
   return {
-    verifierAddress,
     portalAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
@@ -137,26 +115,6 @@ export async function deployResolverStack(params: {
     sipaResolverAddress: sipaResolver,
     depositSIPAImplementation,
   };
-}
-
-/** Deploys the SIPA v2 resolution stack and makes it the name registry's resolver module. */
-export async function deployAndInstallResolverV2(params: {
-  deployerWallet: WalletClient;
-  publicClient: PublicClient;
-  nameRegistryAddress: Address;
-  sipaFactoryAddress: Address;
-  /** The portal the v2 deposit implementation settles into; the module reads it off the factory per resolution. */
-  portalAddress: Address;
-}): Promise<Address> {
-  const { resolverV2 } = await deployResolverV2Stack(
-    params.deployerWallet,
-    params.publicClient,
-    params.nameRegistryAddress,
-    params.sipaFactoryAddress,
-    params.portalAddress,
-  );
-  await updateResolver(params.deployerWallet, params.publicClient, params.nameRegistryAddress, resolverV2);
-  return resolverV2;
 }
 
 /**
@@ -180,7 +138,6 @@ export async function registerResolverOperatorAndUser(params: {
   const { accountMetadataRegistryAddress } = params;
 
   await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
-    publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     bn254KeyG1: RESOLVER_OPERATOR_BN254_G1,
     bn254KeyG2: RESOLVER_OPERATOR_BN254_G2,
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
@@ -191,7 +148,6 @@ export async function registerResolverOperatorAndUser(params: {
   const record: UserRecordArg = {
     l2Address: params.userL2Address ?? (USER_L2_ADDRESS.toString() as Hex),
     rollupVersion: ROLLUP_VERSION,
-    publicKey: USER_PUBLIC_KEY.toCoordinates(),
     bn254Key: USER_BN254_KEY,
     resolverOperator: deployer.address,
   };

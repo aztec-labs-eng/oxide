@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the Solidity verifiers under src/generated/
-# (the three refund verifiers + the resolver verifier). ResolverVerifier.sol is untracked build output; what the
-# Resolver module deploys is the committed src/pinned/PinnedResolverVerifier.sol, rewritten only by
-# noir-projects/resolver_circuit/repin.sh.
+# Builds the L1 contracts and (re)generates the Solidity refund verifiers under src/generated/.
 #
 # Usage:
 #   ./bootstrap.sh                  # deps + generate + build (default)
@@ -105,10 +102,6 @@ generate() {
     "${UNPROCESSED_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/unprocessed_deposit_refund/target/keys/vk}" \
     src/generated/UnprocessedDepositRefundVerifier.sol \
     UnprocessedDepositRefundVerifier --disable_zk
-  generate_verifier \
-    "${RESOLVER_VK:-$ROOT/noir-projects/resolver_circuit/target/keys/vk}" \
-    src/generated/ResolverVerifier.sol \
-    ResolverVerifier
 }
 
 # Runs `aztec-forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,

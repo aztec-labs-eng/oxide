@@ -147,6 +147,8 @@ describe('upsertDeployment', () => {
       'depositGateway',
       'l2SipaBroadcaster',
       'depositSubsidyManager',
+      'resolverProofVerifier',
+      'zkTranscriptLib',
     ] as const) {
       const stored = { ...v1, [retired]: addr(0x106) } as Deployment;
       const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
@@ -172,19 +174,17 @@ describe('upsertDeployment', () => {
     const unwired = deployment('v1', 0x1000, {
       ensDomain: '',
       ensNode: '',
-      zkTranscriptLib: addr(0),
       namePortal: addr(0),
     });
     const wired = deployment('v1', 0x1000, {
       ensDomain: 'oxide.eth',
       ensNode: field(0x10e),
-      zkTranscriptLib: addr(0x10a),
       namePortal: addr(0x10f),
     });
     const after = upsertDeployment(manifest(unwired), wired, LATER);
     expect(after.deployments[0]).toMatchObject({
       ensDomain: 'oxide.eth',
-      zkTranscriptLib: addr(0x10a),
+      ensNode: field(0x10e),
       namePortal: addr(0x10f),
     });
     expect(() => upsertDeployment(after, deployment('v1', 0x1000, { namePortal: addr(0x110) }), LATER)).toThrow(

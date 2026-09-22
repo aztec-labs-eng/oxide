@@ -71,9 +71,7 @@ const TARGETS = {
   // staging entry points on the validator. AWS root constants are byte-for-byte preserved.
   CertManager: { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
   NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
-  // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
-  // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockPortal comes from
-  // the registry test fixtures.
+  // Periphery: name registry + stealth-deposit resolver. MockPortal comes from the test fixtures.
   NameRegistry: { root: FOUNDRY_OUT, rel: 'NameRegistry.sol/NameRegistry.json' },
   AccountMetadataRegistry: { root: FOUNDRY_OUT, rel: 'AccountMetadataRegistry.sol/AccountMetadataRegistry.json' },
   // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
@@ -90,8 +88,6 @@ const TARGETS = {
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
-  ResolverV2: { root: FOUNDRY_OUT, rel: 'ResolverV2.sol/ResolverV2.json' },
-  DepositSIPAV2: { root: FOUNDRY_OUT, rel: 'DepositSIPAV2.sol/DepositSIPAV2.json' },
   Pairing: { root: FOUNDRY_OUT, rel: 'Pairing.sol/Pairing.json' },
   HashToG1: { root: FOUNDRY_OUT, rel: 'HashToG1.sol/HashToG1.json' },
   Poseidon2: { root: FOUNDRY_OUT, rel: 'Poseidon2.sol/Poseidon2.json' },
@@ -116,12 +112,6 @@ const TARGETS = {
   EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
   // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
   OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
-  // The deploy flow uses the pinned resolver verifier (the one the deployed SIPAResolver accepts proofs from — see
-  // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
-  ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
-  ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
-  ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
-  MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
   // Stands in for the retired deposit Pool: the legacy SIPA fixture in sipa_recovery.test.ts pins its rollup
   // version through the old `rollupVersion()` getter.
   MockLegacyDepositPool: { root: FOUNDRY_OUT, rel: 'MockLegacyDepositPool.sol/MockLegacyDepositPool.json' },

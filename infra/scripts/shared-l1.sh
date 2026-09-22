@@ -69,9 +69,9 @@ export AWS_PAGER=""
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 # Build everything the deploy needs, in dependency order: shared-l1 deps provide bb (@aztec/bb.js),
-# noir-projects writes the resolver_circuit vk, then shared-l1's generate turns that vk into
-# ResolverVerifier.sol before the aztec-forge build. Mirrors the root bootstrap's build order; a bare
-# l1-contracts build alone fails at generate when the noir vk has not been produced yet.
+# noir-projects writes the refund vks, then shared-l1's generate turns those vks into the refund
+# verifiers before the aztec-forge build. Mirrors the root bootstrap's build order; a bare l1-contracts
+# build alone fails at generate when the noir vks have not been produced yet.
 build_all() {
   "$L1_DIR/bootstrap.sh" deps
   "$REPO_ROOT/noir-projects/bootstrap.sh"

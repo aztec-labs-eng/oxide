@@ -8,13 +8,6 @@ import type { Address, PublicClient } from 'viem';
 import { waitForL1 } from './l1.js';
 import { RESOLVER_OPERATOR_BN254_G1, RESOLVER_OPERATOR_BN254_G2 } from './name_resolution.js';
 
-// The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
-// entry just needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
-
 export interface DepositPeriphery {
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
@@ -58,7 +51,6 @@ export async function deployDepositPeriphery(
       functionName: 'setResolverOperator',
       args: [
         {
-          publicKey: SECP256K1_G,
           // Callers of this module never resolve a name; the registry only needs a valid BN254 pair.
           bn254KeyG1: RESOLVER_OPERATOR_BN254_G1,
           bn254KeyG2: RESOLVER_OPERATOR_BN254_G2,

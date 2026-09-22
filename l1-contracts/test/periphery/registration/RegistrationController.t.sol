@@ -45,9 +45,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     vm.expectRevert(
       abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, address(this), defaultOwner)
     );
-    metadataRegistry.setUserRecord(
-      defaultOwner, _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
-    );
+    metadataRegistry.setUserRecord(defaultOwner, _record(L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION));
   }
 
   function test_wrongFeeTokenReverts() external {
@@ -121,7 +119,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -145,7 +142,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,

@@ -13,7 +13,6 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 abstract contract RegistriesTestBase is Test {
@@ -24,26 +23,14 @@ abstract contract RegistriesTestBase is Test {
 
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
 
-  uint256 internal constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
-  uint256 internal constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
-
   uint256 internal constant ROLLUP_VERSION = 7;
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant USER_L2_ADDRESS =
     bytes32(0x0ead00000000000000000000000000000000000000000000000000000000bee0);
-  uint256 internal constant USER_PUBLIC_KEY_X = 0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9b;
-  uint256 internal constant USER_PUBLIC_KEY_Y = 0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4;
 
   bytes32 internal constant NAME_HASH_2 = keccak256("namehash(bob.oxide.eth)");
 
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
-
-  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_X =
-    0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020d;
-  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_Y =
-    0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
   bytes32 internal constant RESOLVER_OPERATOR_L2_ADDRESS = keccak256("resolverOperator-l2-address");
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
@@ -79,7 +66,6 @@ abstract contract RegistriesTestBase is Test {
   AccountMetadataRegistry internal metadataRegistry;
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
-  MockVerifier internal verifier;
   MockPortal internal mockPortal;
   IERC20 internal mockUnderlying;
 
@@ -107,13 +93,12 @@ abstract contract RegistriesTestBase is Test {
     userAddr = makeAddr("alice");
     userAddr2 = makeAddr("bob");
 
-    verifier = new MockVerifier();
     mockUnderlying = IERC20(makeAddr("mockUnderlying"));
     mockPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    resolver = new Resolver(nameRegistry, sipaFactory, verifier);
+    resolver = new Resolver(INameRegistry(address(nameRegistry)), sipaFactory);
     depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
     registrationSIPAImplementation = new RegistrationSIPA(
       IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
@@ -183,7 +168,6 @@ abstract contract RegistriesTestBase is Test {
   function _recordFixture() internal view returns (AccountMetadataRegistry.UserRecord memory record) {
     record.l2Address = USER_L2_ADDRESS;
     record.rollupVersion = ROLLUP_VERSION;
-    record.publicKey = AccountMetadataRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     record.bn254Key = _userBn254Key();
     record.resolverOperator = resolverOperatorAddr;
   }
@@ -218,8 +202,6 @@ abstract contract RegistriesTestBase is Test {
     view
     returns (AccountMetadataRegistry.ResolverOperator memory resolverOperator)
   {
-    resolverOperator.publicKey =
-      AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     resolverOperator.bn254KeyG1 = AccountMetadataRegistry.G1Point(OPERATOR_BN254_G1_X, OPERATOR_BN254_G1_Y);
     resolverOperator.bn254KeyG2 = AccountMetadataRegistry.G2Point(
       OPERATOR_BN254_G2_X_IM, OPERATOR_BN254_G2_X_RE, OPERATOR_BN254_G2_Y_IM, OPERATOR_BN254_G2_Y_RE

@@ -19,9 +19,6 @@ import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337U
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 abstract contract RegistrationTestBase is OxidePortalBase {
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
-
   uint256 internal constant BN254_G2_X_IM = 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2;
   uint256 internal constant BN254_G2_X_RE = 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed;
   uint256 internal constant BN254_G2_Y_IM = 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b;
@@ -129,27 +126,21 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return AccountMetadataRegistry.G2Point(BN254_G2_X_IM, BN254_G2_X_RE, BN254_G2_Y_IM, BN254_G2_Y_RE);
   }
 
-  function _record(
-    AccountMetadataRegistry.K1Point memory publicKey,
-    bytes32 l2Address,
-    address resolverOperator,
-    uint256 rollupVersion
-  ) internal pure returns (AccountMetadataRegistry.UserRecord memory) {
+  function _record(bytes32 l2Address, address resolverOperator, uint256 rollupVersion)
+    internal
+    pure
+    returns (AccountMetadataRegistry.UserRecord memory)
+  {
     return AccountMetadataRegistry.UserRecord({
       l2Address: l2Address,
       rollupVersion: rollupVersion,
-      publicKey: publicKey,
       bn254Key: _bn254KeyFixture(),
       resolverOperator: resolverOperator
     });
   }
 
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(
-      owner,
-      nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
-    );
+    return abi.encode(owner, nameHash, _record(L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION));
   }
 
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
@@ -178,7 +169,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _registrationDataFull(
     bytes32 nameHash,
     address owner,
-    AccountMetadataRegistry.K1Point memory publicKey,
     bytes32 l2Address,
     address resolverOperator,
     uint256 rollupVersion,
@@ -186,9 +176,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     address beneficiary,
     bytes32 namePortalRecipient
   ) internal pure returns (bytes memory) {
-    bytes memory recordData = abi.encode(
-      owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
-    );
+    bytes memory recordData = abi.encode(owner, nameHash, _record(l2Address, resolverOperator, rollupVersion));
     return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 

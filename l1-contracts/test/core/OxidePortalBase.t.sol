@@ -40,6 +40,8 @@ import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
+  uint32 internal constant DEPOSIT_DAY = 20_000;
+  uint32 internal constant DEPOSIT_NONCE = 424_242;
   OxidePortal internal portal;
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
@@ -163,12 +165,11 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
     nameRegistry = new NameRegistry(OWNER, OWNER);
     sipaFactory = new SIPAFactory(OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
-    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
+    resolver = new Resolver(INameRegistry(address(nameRegistry)), sipaFactory);
     registrationController = new RegistrationController(
       INameRegistry(address(nameRegistry)),
       sipaFactory,

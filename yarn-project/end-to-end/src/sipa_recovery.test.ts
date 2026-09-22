@@ -79,6 +79,9 @@ const ROLLUP_VERSION = 7n;
 /** The underlying the mock portal reports. Recovery never sweeps, so no token has to sit behind it. */
 const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 const FUNDED_AMOUNT = 1_000n;
+/** The resolution index the deposit intent commits to. Any pair works here; these mirror the Solidity suites. */
+const DEPOSIT_DAY = 20_000;
+const DEPOSIT_NONCE = 424_242;
 const ETH_AMOUNT = parseEther('0.5');
 
 const ERC20_RECOVERY_TARGET: Address = '0x2222222222222222222222222222222222222222';
@@ -399,7 +402,7 @@ describe('sipa recovery', () => {
   }
 
   async function deploySipa(label: string): Promise<Address> {
-    const intentHash = keccak256(encodeDepositIntentData(keccak256(toBytes(label))));
+    const intentHash = keccak256(encodeDepositIntentData(keccak256(toBytes(label)), DEPOSIT_DAY, DEPOSIT_NONCE));
     const recoveryCommitment = deriveRecoveryCommitment(
       sharedSecretSalt,
       EthAddress.fromString(account),

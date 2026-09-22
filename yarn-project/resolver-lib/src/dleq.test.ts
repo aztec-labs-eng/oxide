@@ -18,7 +18,7 @@ import { DST_INDEX_STRING, hashToG1, serializeIndexMessage } from './hash_to_g1.
 import { hashToScalar } from './hash_to_scalar.js';
 import { rfc6979Nonce } from './rfc6979.js';
 
-/** The secp256k1 group order, the second modulus the SIPA v2 derivations hash to. */
+/** The secp256k1 group order: a second modulus for the hash-to-scalar conformance cases. */
 const N_SECP = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
 // The conformance vector. `P = [17]g1` is supplied directly, so it is not a hash-to-curve

@@ -71,6 +71,8 @@ contract FeeRoutingSIPA is SIPABase {
 contract DepositSIPATest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
+  uint32 internal constant DEPOSIT_DAY = 20_000;
+  uint32 internal constant DEPOSIT_NONCE = 424_242;
   uint256 internal constant DEPOSIT_AMOUNT = 1000e18;
   bytes32 internal constant SHARED_SECRET_SALT = keccak256("shared-secret-salt");
   uint256 internal constant AUTH_KEY_INDEX = 0;
@@ -163,7 +165,7 @@ contract DepositSIPATest is Test {
   }
 
   function _intentData(bytes32 recipientCommitment) internal pure returns (bytes memory) {
-    return abi.encode(recipientCommitment);
+    return abi.encode(recipientCommitment, DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _deploy(bytes32 recoveryCommitment) internal returns (DepositSIPA) {
@@ -508,6 +510,8 @@ contract DepositSIPATest is Test {
 contract DepositSIPAStableSettleTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
+  uint32 internal constant DEPOSIT_DAY = 20_000;
+  uint32 internal constant DEPOSIT_NONCE = 424_242;
   uint256 internal constant AMOUNT_6DEC = 1000e6;
   uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
   uint256 internal constant PAR_RATE = STABLE_TO_DAI_DECIMAL_SCALE * 1e18;
@@ -621,7 +625,7 @@ contract DepositSIPAStableSettleTest is Test {
   }
 
   function _intent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT_HASH);
+    return abi.encode(RECIPIENT_HASH, DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _sipaOf(DepositSIPA _implementation) internal returns (DepositSIPA) {

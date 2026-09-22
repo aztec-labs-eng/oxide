@@ -18,7 +18,7 @@ contract DepositSIPASweepGasTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
 
   function _depositIntent() internal pure returns (bytes memory) {
-    return abi.encode(keccak256("recipient"));
+    return abi.encode(keccak256("recipient"), DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function setUp() public override {

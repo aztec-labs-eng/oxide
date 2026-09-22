@@ -95,7 +95,6 @@ jobs:
               { name: 'e2e: e2e_proof_validation/frozen_notes_refund' },
               { name: 'e2e: e2e_proof_validation/frozen_deposit_refund' },
               { name: 'e2e: e2e_proof_validation/unprocessed_deposit_refund' },
-              { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
               { name: 'e2e: sipa_recovery' },
               { name: 'gitleaks scan' },

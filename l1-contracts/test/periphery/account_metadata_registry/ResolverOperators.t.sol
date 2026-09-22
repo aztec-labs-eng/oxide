@@ -12,8 +12,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
     assertEq(stored.oxidePortal, address(mockPortal));
-    assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
-    assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.bn254KeyG1.x, OPERATOR_BN254_G1_X);
     assertEq(stored.bn254KeyG1.y, OPERATOR_BN254_G1_Y);
     assertEq(stored.bn254KeyG2.xIm, OPERATOR_BN254_G2_X_IM);
@@ -55,7 +53,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = address(new MockPortal(mockUnderlying, ROLLUP_VERSION + 1));
-    updated.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
     updated.bn254KeyG1 = AccountMetadataRegistry.G1Point(1, 2);
     updated.bn254KeyG2 = _g2Generator();
 
@@ -68,8 +65,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
     assertEq(stored.oxidePortal, updated.oxidePortal);
-    assertEq(stored.publicKey.x, updated.publicKey.x);
-    assertEq(stored.publicKey.y, updated.publicKey.y);
     assertEq(stored.bn254KeyG1.x, updated.bn254KeyG1.x);
     assertEq(stored.bn254KeyG1.y, updated.bn254KeyG1.y);
     assertEq(stored.bn254KeyG2.xIm, updated.bn254KeyG2.xIm);
@@ -81,14 +76,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     entry.url = "";
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__EmptyResolverOperatorURL.selector);
-    metadataRegistry.setResolverOperator(entry);
-  }
-
-  function test_revertsOnOffCurvePublicKey() public {
-    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    entry.publicKey = AccountMetadataRegistry.K1Point(5, G_Y);
-    vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
     metadataRegistry.setResolverOperator(entry);
   }
 

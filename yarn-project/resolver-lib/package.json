@@ -17,8 +17,7 @@
     "@aztec/stdlib": "5.2.0",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
-    "@oxide/oxide-lib": "workspace:^",
-    "secp256k1": "^5.0.1"
+    "@oxide/oxide-lib": "workspace:^"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

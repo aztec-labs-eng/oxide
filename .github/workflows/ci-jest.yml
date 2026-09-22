@@ -58,14 +58,6 @@ jobs:
         with:
           submodules: recursive
 
-      # resolver-proof's witness suite compares the native solver against the wasm one. Exported to GITHUB_ENV rather
-      # than the job `env` because the runner temp dir is only known once a step runs.
-      - name: Install noir-execute
-        run: |
-          set -euo pipefail
-          bash yarn-project/resolver-proof/scripts/install-noir-execute.sh "${RUNNER_TEMP}/noir-execute"
-          echo "OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH=${RUNNER_TEMP}/noir-execute" >> "$GITHUB_ENV"
-
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 

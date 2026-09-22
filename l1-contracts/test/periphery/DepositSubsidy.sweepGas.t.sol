@@ -164,7 +164,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_field(_salt));
+    return abi.encode(_field(_salt), DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
@@ -181,9 +181,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     returns (bytes memory)
   {
     bytes memory recordData = abi.encode(
-      _owner,
-      _nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), _field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
+      _owner, _nameHash, _record(_field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
     );
     return
       abi.encode(recordData, REGISTRATION_FEE, FEE_BENEFICIARY, _field(RECIPIENT_COMMITMENT), _field(_portalRecipient));

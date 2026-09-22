@@ -158,7 +158,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT_HASH);
+    return abi.encode(RECIPIENT_HASH, DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _sipa() internal returns (DepositSIPA) {

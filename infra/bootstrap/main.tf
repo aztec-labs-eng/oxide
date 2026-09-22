@@ -518,7 +518,8 @@ module "etherscan_api_key" {
 # Pimlico credentials (switch paymaster + bundler to Pimlico), and the self-mode
 # paymaster-signer-key / bundler-key fallback.
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
-# resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered).
+# resolver-bn254-key (the scalar `a` behind the record's registered (A1, A2) pair),
+# resolver-nonce-master-key (K_nonce_master, used for nonce allocation).
 # The resolver's L2 publishing account is not seeded here — the resolver cutover generates it
 # into version-scoped SSM, like the operator account.
 # relayer: optional prover-node-url (ProverNode RPC endpoint used to request early withdrawal
@@ -590,10 +591,19 @@ module "resolver_record_owner_key" {
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
-module "resolver_circuit_key" {
+module "resolver_bn254_key" {
   source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/resolver-circuit-key"
-  description = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  name        = "${local.secrets_prefix}/resolver-bn254-key"
+  description = "resolver-service SIPA v2 BN254 scalar `a`. 32-byte hex, canonical non-zero scalar. The registry record's (A1, A2) pair must be its public halves. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "resolver_nonce_master_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/resolver-nonce-master-key"
+  description = "resolver-service K_nonce_master. 32 uniform bytes as hex; the HKDF input of the per-day FF1 nonce keys. A rotation orphans every counter row keyed under the old day keys. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
@@ -933,7 +943,8 @@ module "resolver_gateway" {
   # registered on-chain.
   runtime_secret_arns = [
     module.l1_rpc_url.arn,
-    module.resolver_circuit_key.arn,
+    module.resolver_bn254_key.arn,
+    module.resolver_nonce_master_key.arn,
     aws_secretsmanager_secret.resolver_db_url.arn,
     aws_secretsmanager_secret.resolver_redis_url.arn,
   ]
@@ -1399,7 +1410,7 @@ module "shared_config" {
 data "aws_iam_policy_document" "service_runtime" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn, module.domain_owner_key.arn, module.pimlico_api_key.arn, module.paymaster_signer_key.arn, module.bundler_key.arn, module.resolver_circuit_key.arn, aws_secretsmanager_secret.resolver_db_url.arn, aws_secretsmanager_secret.resolver_redis_url.arn]
+    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn, module.domain_owner_key.arn, module.pimlico_api_key.arn, module.paymaster_signer_key.arn, module.bundler_key.arn, module.resolver_bn254_key.arn, module.resolver_nonce_master_key.arn, aws_secretsmanager_secret.resolver_db_url.arn, aws_secretsmanager_secret.resolver_redis_url.arn]
   }
   statement {
     actions   = ["ssm:GetParameter"]

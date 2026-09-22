@@ -31,6 +31,7 @@ import {
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type PendingL1Operation,
@@ -39,7 +40,6 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -86,6 +86,9 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
+/** The resolution index the deposit intent commits to. Any pair works here; these mirror the Solidity suites. */
+const DEPOSIT_DAY = 20_000;
+const DEPOSIT_NONCE = 424_242;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the deposit subsidy's farming gate quotes for — so the
 // profit and fee legs cancel and the subsidy is exactly the priced gas leg. The max cap and budget are generous
 // so neither binds.
@@ -102,12 +105,6 @@ const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
-// The registry only accepts on-curve public keys. This test never resolves a name, so the operator entry just
-// needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 // The registry validates the operator's BN254 key pair (same scalar in both groups, via the pairing precompile).
 // This test never resolves a name, so the record just needs a valid pair: scalar 1, i.e. the generators g1 and g2
 // (G2 in EIP-197 imaginary-first order).
@@ -278,7 +275,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   const prepareSipa = async () => {
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
-    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
+    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()), DEPOSIT_DAY, DEPOSIT_NONCE);
     const intentHash = keccak256(intentData);
     // Resweepable, as every CCIP resolution is.
     const sipa = await predictSIPA(
@@ -484,7 +481,6 @@ async function deployDepositL1(
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
-    verifier,
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
@@ -542,7 +538,6 @@ async function deployDepositL1(
       functionName: 'setResolverOperator',
       args: [
         {
-          publicKey: SECP256K1_G,
           bn254KeyG1: BN254_G1,
           bn254KeyG2: BN254_G2,
           l2Address: `0x${'11'.repeat(32)}`,
