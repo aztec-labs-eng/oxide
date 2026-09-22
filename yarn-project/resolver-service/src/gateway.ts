@@ -235,11 +235,11 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   });
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const recipientCommitment = bytesToHex(
-    (await computeRecipientCommitment(new Fr(derivation.commitmentScalar), userL2Address)).toBuffer(),
+    (await computeRecipientCommitment(new Fr(derivation.sharedSecretSalt), userL2Address)).toBuffer(),
   );
-  // The commitment scalar salts the recovery commitment too; the name owner is the account whose passkey recovers.
+  // The shared secret salt salts the recovery commitment too; the name owner is the account whose passkey recovers.
   const recoveryCommitment = deriveRecoveryCommitment(
-    new Fr(derivation.commitmentScalar),
+    new Fr(derivation.sharedSecretSalt),
     EthAddress.fromString(userAddress),
   );
 
@@ -278,7 +278,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   await store
     .putResolution({
       recipientCommitment,
-      commitmentScalar: toHex(derivation.commitmentScalar, { size: 32 }),
+      sharedSecretSalt: toHex(derivation.sharedSecretSalt, { size: 32 }),
       recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,

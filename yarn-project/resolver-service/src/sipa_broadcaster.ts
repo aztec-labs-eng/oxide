@@ -160,7 +160,7 @@ export class SipaBroadcaster {
     const broadcaster = BroadcasterContract.at(this.config.broadcasterAddress, this.wallet!);
     const note = {
       recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
-      sharedSecretSalt: Fr.fromString(record.commitmentScalar),
+      sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),
       // CCIP resolutions always produce resweepable SIPAs.
       resweepable: true,
       intentHash: keccak256(intentData),

@@ -21,7 +21,7 @@ export type PgResolverStoreOptions = {
 type ResolutionRow = {
   sipa: string;
   recipient_commitment: string;
-  commitment_scalar: string;
+  shared_secret_salt: string;
   recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
@@ -35,7 +35,7 @@ type ResolutionRow = {
 function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
   return {
     recipientCommitment: row.recipient_commitment as Hex,
-    commitmentScalar: row.commitment_scalar as Hex,
+    sharedSecretSalt: row.shared_secret_salt as Hex,
     recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
@@ -126,7 +126,7 @@ export class PgResolverStore implements ResolverStore {
       CREATE TABLE IF NOT EXISTS ${this.#table('resolutions')} (
         sipa TEXT PRIMARY KEY,
         recipient_commitment TEXT NOT NULL,
-        commitment_scalar TEXT NOT NULL,
+        shared_secret_salt TEXT NOT NULL,
         recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
@@ -209,12 +209,12 @@ export class PgResolverStore implements ResolverStore {
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
     await this.pool.query({
       text: `
-        INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, commitment_scalar, recovery_commitment, recipient_l2_address,
+        INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
           rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
-          commitment_scalar = EXCLUDED.commitment_scalar,
+          shared_secret_salt = EXCLUDED.shared_secret_salt,
           recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
@@ -227,7 +227,7 @@ export class PgResolverStore implements ResolverStore {
       values: [
         record.sipa.toString(),
         record.recipientCommitment,
-        record.commitmentScalar,
+        record.sharedSecretSalt,
         record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),

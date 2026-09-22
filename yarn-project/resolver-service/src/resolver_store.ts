@@ -20,7 +20,7 @@ export enum SIPAState {
 export type ResolutionRecord = {
   recipientCommitment: Hex;
   /** The BN254 scalar behind `recipientCommitment` (section 6.6); the broadcast reveals it to the recipient. */
-  commitmentScalar: Hex;
+  sharedSecretSalt: Hex;
   recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;

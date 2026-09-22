@@ -157,15 +157,15 @@ describe('computeResolveResponse', () => {
 
       // Recompute every field of the 224-byte response from the reference derivation.
       const derivation = deriveResolutionV2({ chainId: CHAIN_ID, registry, node, a: A, b2, day: DAY, nonce });
-      const commitmentScalar = derivation.commitmentScalar;
+      const sharedSecretSalt = derivation.sharedSecretSalt;
       const recipientCommitment = bytesToHex(
         (
-          await computeRecipientCommitment(new Fr(commitmentScalar), AztecAddress.fromStringUnsafe(USER_L2_ADDRESS))
+          await computeRecipientCommitment(new Fr(sharedSecretSalt), AztecAddress.fromStringUnsafe(USER_L2_ADDRESS))
         ).toBuffer(),
       );
       // The name owner is the account whose passkey recovers; the same scalar salts both commitments.
       const recoveryCommitment = deriveRecoveryCommitment(
-        new Fr(commitmentScalar),
+        new Fr(sharedSecretSalt),
         EthAddress.fromString(USER_ADDRESS),
       ).toString() as Hex;
       const sipa = predictSIPALocally(SIPA_FACTORY, {
@@ -205,7 +205,7 @@ describe('computeResolveResponse', () => {
       const record = await storeA.getResolution(EthAddress.fromString(sipa));
       expect(record).toBeDefined();
       expect(record!.recipientCommitment).toBe(recipientCommitment);
-      expect(record!.commitmentScalar).toBe(toHex(commitmentScalar, { size: 32 }));
+      expect(record!.sharedSecretSalt).toBe(toHex(sharedSecretSalt, { size: 32 }));
       expect(record!.recoveryCommitment).toBe(recoveryCommitment);
       expect(record!.day).toBe(DAY);
       expect(record!.nonce).toBe(nonce);
