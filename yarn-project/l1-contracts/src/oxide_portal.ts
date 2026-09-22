@@ -146,7 +146,6 @@ export class OxidePortalContract {
   private readonly portal: GetContractReturnType<typeof OxidePortalAbi, ViemClient>;
   private certManager?: GetContractReturnType<typeof CertManagerAbi, ViemClient>;
   private nitroValidator?: GetContractReturnType<typeof NitroValidatorAbi, ViemClient>;
-  private l2Portal?: AztecAddress;
 
   constructor(
     public readonly client: ViemClient,
@@ -239,15 +238,7 @@ export class OxidePortalContract {
     return this.portal.read.$frozen();
   }
   async getL2Portal(): Promise<AztecAddress> {
-    // `$l2Portal` is written once by `initialize`, so we only cache a non-zero read
-    if (!this.l2Portal) {
-      const l2Portal = AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
-      if (l2Portal.isZero()) {
-        return l2Portal;
-      }
-      this.l2Portal = l2Portal;
-    }
-    return this.l2Portal;
+    return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
   async getPortalDomain(): Promise<PortalDomain> {
