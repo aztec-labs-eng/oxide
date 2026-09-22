@@ -72,6 +72,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import {
   type Address,
   type Hex,
+  type PublicClient,
   bytesToHex,
   concatHex,
   createPublicClient,
@@ -112,6 +113,8 @@ const CASES = [
   { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6 },
 ] as const;
 
+type MigrationScenario = (typeof CASES)[number];
+
 function encodeV2(record: UserRecordArg, tag: Hex): Hex {
   return encodeAbiParameters(
     parseAbiParameters(
@@ -124,15 +127,19 @@ function encodeV2(record: UserRecordArg, tag: Hex): Hex {
 describe('e2e_update_metadata_sipa', () => {
   let sourceSetup: RollupSetup;
   let setup: RollupSetup;
+  let publicClient: PublicClient;
+  let accountFactory: Address;
+  let broadcaster: BroadcasterContract;
+  let notification: NameNotificationTestContract;
   const previousFeeBump = process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
     // Deployment helpers read this setting separately from the node configuration.
     process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
-    sourceSetup = await RollupSetup.create({ numberOfAccounts: 7, setupOptions: { aztecProofSubmissionEpochs: 16 } });
+    sourceSetup = await RollupSetup.create({ numberOfAccounts: 8, setupOptions: { aztecProofSubmissionEpochs: 16 } });
     setup = await RollupSetup.create({
-      numberOfAccounts: 7,
+      numberOfAccounts: 8,
       setupOptions: {
         l1RpcUrls: [getL1RpcUrl(sourceSetup)],
         sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
@@ -147,6 +154,15 @@ describe('e2e_update_metadata_sipa', () => {
       sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString(),
     );
     await deployMulticall3(setup.context.deployL1ContractsValues.l1Client, getLogger());
+    const { accounts, wallet, deployL1ContractsValues } = setup.context;
+    publicClient = createPublicClient({
+      chain: deployL1ContractsValues.l1Client.chain,
+      transport: http(getL1RpcUrl(setup)),
+      ccipRead: false,
+    });
+    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
   }, TIMEOUT);
 
   afterAll(async () => {
@@ -165,21 +181,16 @@ describe('e2e_update_metadata_sipa', () => {
     }
   });
 
-  it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
+  async function prepareMigration(scenario: MigrationScenario) {
     const { schema, funding, sourceDeposit, accountIndex } = scenario;
     const logger = getLogger();
     logger.info(`Starting ${schema} metadata migration with ${funding} funding (source deposit: ${sourceDeposit})`);
-    const { accounts, wallet, deployL1ContractsValues } = setup.context;
+    const { accounts, deployL1ContractsValues } = setup.context;
     const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
     const rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
     const sourceRollupVersion = BigInt(sourceSetup.context.deployL1ContractsValues.rollupVersion);
     const sourceRecipient = sourceSetup.context.accounts[accountIndex];
-    const publicClient = createPublicClient({
-      chain: l1Client.chain,
-      transport: http(getL1RpcUrl(setup)),
-      ccipRead: false,
-    });
     const nameRegistry = sourceSetup.nameRegistry.toString() as Address;
     const sipaFactory = sourceSetup.sipaFactory.toString() as Address;
     const recipient = accounts[accountIndex];
@@ -197,9 +208,6 @@ describe('e2e_update_metadata_sipa', () => {
       token: source.token,
       fpcFundingCut: FPC_CUT,
     });
-    const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
-    const { contract: notification } = await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] });
-    const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     const { account: owner } = await deployAccount(l1Client, publicClient, accountFactory, bootstrap.address, {
       waitForReceipt: true,
     });
@@ -343,6 +351,89 @@ describe('e2e_update_metadata_sipa', () => {
       condition: L1OperationCondition.balance(EthAddress.fromString(source.token.address), EthAddress.fromString(sipa)),
     });
     const metadataOperationId = computeL1OperationId(metadataOperation);
+    return {
+      schema,
+      funding,
+      sourceDeposit,
+      accountIndex,
+      logger,
+      chainId,
+      rollupVersion,
+      sourceRecipient,
+      nameRegistry,
+      sipaFactory,
+      recipient,
+      domainOwner,
+      relayerKey,
+      relayerAddress,
+      sourceDepositAmount,
+      externalFundingAmount,
+      source,
+      destination,
+      owner,
+      sourceRegistry,
+      nameHash,
+      sourceRecord,
+      destinationRegistry,
+      namePortal,
+      controller,
+      implementations,
+      record,
+      tag,
+      metadata,
+      sharedSecretSalt,
+      recipientCommitment,
+      sipa,
+      intentHash,
+      manager,
+      executor,
+      metadataOperation,
+      metadataOperationId,
+    };
+  }
+
+  it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
+    const {
+      schema,
+      funding,
+      sourceDeposit,
+      accountIndex,
+      logger,
+      chainId,
+      rollupVersion,
+      sourceRecipient,
+      nameRegistry,
+      sipaFactory,
+      recipient,
+      domainOwner,
+      relayerKey,
+      relayerAddress,
+      sourceDepositAmount,
+      externalFundingAmount,
+      source,
+      destination,
+      owner,
+      sourceRegistry,
+      nameHash,
+      sourceRecord,
+      destinationRegistry,
+      namePortal,
+      controller,
+      implementations,
+      record,
+      tag,
+      metadata,
+      sharedSecretSalt,
+      recipientCommitment,
+      sipa,
+      intentHash,
+      manager,
+      executor,
+      metadataOperation,
+      metadataOperationId,
+    } = await prepareMigration(scenario);
+    const { accounts, wallet } = setup.context;
+    const { l1Client } = setup.context.deployL1ContractsValues;
     const calls = [
       notifySipaRecipient(destination.contract, recipient, {
         sharedSecretSalt,
