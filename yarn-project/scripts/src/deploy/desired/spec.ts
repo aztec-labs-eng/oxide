@@ -198,6 +198,7 @@ export const SharedServicesSchema = z.strictObject({
   gatewayProverThreads: z.number().int().min(1).max(6),
   accountImage: ImageSchema,
   resolverCircuitKey: SecretRefSchema,
+  resolverBn254Key: SecretRefSchema,
   redisUrl: SecretRefSchema,
   databaseUrl: SecretRefSchema,
   domainOwner: SignerSchema,

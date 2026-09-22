@@ -23,6 +23,10 @@ contract SetRecordTest is RegistriesTestBase {
     assertEq(stored.rollupVersion, expected.rollupVersion);
     assertEq(stored.publicKey.x, expected.publicKey.x);
     assertEq(stored.publicKey.y, expected.publicKey.y);
+    assertEq(stored.bn254Key.xIm, expected.bn254Key.xIm);
+    assertEq(stored.bn254Key.xRe, expected.bn254Key.xRe);
+    assertEq(stored.bn254Key.yIm, expected.bn254Key.yIm);
+    assertEq(stored.bn254Key.yRe, expected.bn254Key.yRe);
     assertEq(stored.resolverOperator, expected.resolverOperator);
   }
 
@@ -94,6 +98,32 @@ contract SetRecordTest is RegistriesTestBase {
     metadataRegistry.setUserRecord(userAddr, record);
   }
 
+  function test_revertsOnNonCanonicalL2Address() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.l2Address = bytes32(BN254_FR);
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidL2Address.selector);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, record);
+  }
+
+  function test_revertsOnInfinityBn254Key() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.bn254Key = AccountMetadataRegistry.G2Point(0, 0, 0, 0);
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, record);
+  }
+
+  function test_revertsOnWrongSubgroupBn254Key() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.bn254Key = AccountMetadataRegistry.G2Point(
+      WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE
+    );
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, record);
+  }
+
   function test_controllerFollowsNameRegistryPointer() public {
     address next = makeAddr("nextController");
     vm.prank(registryOwner);
@@ -120,7 +150,7 @@ contract RecordUpdatesTest is RegistriesTestBase {
   }
 
   function test_updateL2Address_byUser() public {
-    bytes32 newL2 = keccak256("alice-l2-v2");
+    bytes32 newL2 = bytes32(uint256(0xA11CE0002));
     AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
     expected.l2Address = newL2;
     expected.rollupVersion = ROLLUP_VERSION + 1;
@@ -137,7 +167,7 @@ contract RecordUpdatesTest is RegistriesTestBase {
 
   function test_updateL2Address_byController() public {
     vm.prank(registrationControllerAddr);
-    metadataRegistry.updateL2Address(userAddr, keccak256("x"), 1);
+    metadataRegistry.updateL2Address(userAddr, bytes32(uint256(0xA11CE0003)), 1);
     assertEq(metadataRegistry.getUserRecord(userAddr).rollupVersion, 1);
   }
 
@@ -151,6 +181,18 @@ contract RecordUpdatesTest is RegistriesTestBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
     vm.prank(userAddr2);
     metadataRegistry.updateL2Address(userAddr2, keccak256("x"), 1);
+  }
+
+  function test_updateL2Address_revertsOnNonCanonicalValue() public {
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidL2Address.selector);
+    metadataRegistry.updateL2Address(userAddr, bytes32(BN254_FR), ROLLUP_VERSION);
+  }
+
+  function test_updateL2Address_acceptsMaxCanonicalValue() public {
+    vm.prank(userAddr);
+    metadataRegistry.updateL2Address(userAddr, bytes32(BN254_FR - 1), ROLLUP_VERSION);
+    assertEq(metadataRegistry.getUserRecord(userAddr).l2Address, bytes32(BN254_FR - 1));
   }
 
   function test_updatePublicKey_byUser() public {
@@ -203,6 +245,73 @@ contract RecordUpdatesTest is RegistriesTestBase {
 
   function test_updatePublicKey_revertsOnMismatchedY() public {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
+  }
+
+  function test_updateBn254Key_byUser() public {
+    AccountMetadataRegistry.G2Point memory newKey = _g2Generator();
+    AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
+    expected.bn254Key = newKey;
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.UserRecordUpdated(userAddr, expected);
+    vm.prank(userAddr);
+    metadataRegistry.updateBn254Key(userAddr, newKey);
+
+    AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(userAddr);
+    assertEq(stored.bn254Key.xIm, newKey.xIm);
+    assertEq(stored.bn254Key.xRe, newKey.xRe);
+    assertEq(stored.bn254Key.yIm, newKey.yIm);
+    assertEq(stored.bn254Key.yRe, newKey.yRe);
+  }
+
+  function test_updateBn254Key_byController() public {
+    vm.prank(registrationControllerAddr);
+    metadataRegistry.updateBn254Key(userAddr, _g2Generator());
+    assertEq(metadataRegistry.getUserRecord(userAddr).bn254Key.xIm, BN254_G2_X_IM);
+  }
+
+  function test_updateBn254Key_revertsForStranger() public {
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
+    vm.prank(userAddr2);
+    metadataRegistry.updateBn254Key(userAddr, _g2Generator());
+  }
+
+  function test_updateBn254Key_revertsWithoutRecord() public {
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
+    vm.prank(userAddr2);
+    metadataRegistry.updateBn254Key(userAddr2, _g2Generator());
+  }
+
+  function _expectInvalidBn254Key(AccountMetadataRegistry.G2Point memory key) internal {
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+    metadataRegistry.updateBn254Key(userAddr, key);
+  }
+
+  function test_updateBn254Key_revertsOnInfinity() public {
+    _expectInvalidBn254Key(AccountMetadataRegistry.G2Point(0, 0, 0, 0));
+  }
+
+  function test_updateBn254Key_revertsOnNonCanonicalCoordinate() public {
+    AccountMetadataRegistry.G2Point memory key = _g2Generator();
+    key.yIm += BN254_P;
+    _expectInvalidBn254Key(key);
+  }
+
+  function test_updateBn254Key_revertsOnSwappedCoefficients() public {
+    _expectInvalidBn254Key(AccountMetadataRegistry.G2Point(BN254_G2_X_RE, BN254_G2_X_IM, BN254_G2_Y_RE, BN254_G2_Y_IM));
+  }
+
+  function test_updateBn254Key_revertsOnOffTwistPoint() public {
+    _expectInvalidBn254Key(AccountMetadataRegistry.G2Point(1, 2, 3, 4));
+  }
+
+  function test_updateBn254Key_revertsOnWrongSubgroupPoint() public {
+    _expectInvalidBn254Key(
+      AccountMetadataRegistry.G2Point(
+        WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE
+      )
+    );
   }
 
   function test_updateUserResolverOperator_byUser() public {

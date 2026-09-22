@@ -103,6 +103,14 @@ const SECP256K1_G = {
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+// The registry checks the record's B2 against the pairing precompile, so it needs a real G2 point: the generator
+// (scalar 1), in EIP-197 imaginary-first order.
+const BN254_G2 = {
+  xIm: 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2n,
+  xRe: 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6edn,
+  yIm: 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975bn,
+  yRe: 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daan,
+};
 
 /// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
@@ -274,6 +282,7 @@ describe('e2e_registration_relayer_submission', () => {
       l2Address: rollupSetup.context.accounts[1].toString() as Hex,
       rollupVersion,
       publicKey: SECP256K1_G,
+      bn254Key: BN254_G2,
       resolverOperator: resolverOperator.toString() as Address,
     };
 

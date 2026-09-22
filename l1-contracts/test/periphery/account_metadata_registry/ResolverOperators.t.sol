@@ -14,6 +14,12 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     assertEq(stored.oxidePortal, address(mockPortal));
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    assertEq(stored.bn254KeyG1.x, OPERATOR_BN254_G1_X);
+    assertEq(stored.bn254KeyG1.y, OPERATOR_BN254_G1_Y);
+    assertEq(stored.bn254KeyG2.xIm, OPERATOR_BN254_G2_X_IM);
+    assertEq(stored.bn254KeyG2.xRe, OPERATOR_BN254_G2_X_RE);
+    assertEq(stored.bn254KeyG2.yIm, OPERATOR_BN254_G2_Y_IM);
+    assertEq(stored.bn254KeyG2.yRe, OPERATOR_BN254_G2_Y_RE);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
 
     address other = makeAddr("other");
@@ -50,6 +56,8 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = address(new MockPortal(mockUnderlying, ROLLUP_VERSION + 1));
     updated.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
+    updated.bn254KeyG1 = AccountMetadataRegistry.G1Point(1, 2);
+    updated.bn254KeyG2 = _g2Generator();
 
     vm.expectEmit(address(metadataRegistry));
     emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, updated);
@@ -62,6 +70,10 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     assertEq(stored.oxidePortal, updated.oxidePortal);
     assertEq(stored.publicKey.x, updated.publicKey.x);
     assertEq(stored.publicKey.y, updated.publicKey.y);
+    assertEq(stored.bn254KeyG1.x, updated.bn254KeyG1.x);
+    assertEq(stored.bn254KeyG1.y, updated.bn254KeyG1.y);
+    assertEq(stored.bn254KeyG2.xIm, updated.bn254KeyG2.xIm);
+    assertEq(stored.bn254KeyG2.yRe, updated.bn254KeyG2.yRe);
   }
 
   function test_revertsOnEmptyURL() public {
@@ -78,6 +90,65 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
     metadataRegistry.setResolverOperator(entry);
+  }
+
+  function _expectInvalidBn254(AccountMetadataRegistry.ResolverOperator memory entry, bytes4 err) internal {
+    vm.prank(resolverOperatorAddr);
+    vm.expectRevert(err);
+    metadataRegistry.setResolverOperator(entry);
+  }
+
+  function test_revertsOnInfinityG1Key() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG1 = AccountMetadataRegistry.G1Point(0, 0);
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnInfinityG2Key() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG2 = AccountMetadataRegistry.G2Point(0, 0, 0, 0);
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnBothKeysAtInfinity() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG1 = AccountMetadataRegistry.G1Point(0, 0);
+    entry.bn254KeyG2 = AccountMetadataRegistry.G2Point(0, 0, 0, 0);
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnOffCurveG1Key() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG1 = AccountMetadataRegistry.G1Point(1, 3);
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnNonCanonicalG2Coordinate() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG2.xRe += BN254_P;
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnSwappedG2Coefficients() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG2 = AccountMetadataRegistry.G2Point(
+      OPERATOR_BN254_G2_X_RE, OPERATOR_BN254_G2_X_IM, OPERATOR_BN254_G2_Y_RE, OPERATOR_BN254_G2_Y_IM
+    );
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnWrongSubgroupG2Key() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG2 = AccountMetadataRegistry.G2Point(
+      WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE
+    );
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_revertsOnKeyScalarMismatch() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.bn254KeyG2 = _g2Generator();
+    _expectInvalidBn254(entry, Errors.AccountMetadataRegistry__Bn254KeyMismatch.selector);
   }
 
   function test_revertsOnEmptyOxidePortal() public {

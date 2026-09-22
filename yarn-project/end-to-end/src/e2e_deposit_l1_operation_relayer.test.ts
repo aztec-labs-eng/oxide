@@ -108,6 +108,16 @@ const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
+// The registry validates the operator's BN254 key pair (same scalar in both groups, via the pairing precompile).
+// This test never resolves a name, so the record just needs a valid pair: scalar 1, i.e. the generators g1 and g2
+// (G2 in EIP-197 imaginary-first order).
+const BN254_G1 = { x: 1n, y: 2n };
+const BN254_G2 = {
+  xIm: 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2n,
+  xRe: 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6edn,
+  yIm: 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975bn,
+  yRe: 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daan,
+};
 
 interface DeployedDepositL1 {
   token: Address;
@@ -533,6 +543,8 @@ async function deployDepositL1(
       args: [
         {
           publicKey: SECP256K1_G,
+          bn254KeyG1: BN254_G1,
+          bn254KeyG2: BN254_G2,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           // The entry's `oxidePortal` names the Portal SIPAs sweep into.

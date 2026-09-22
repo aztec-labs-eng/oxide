@@ -3,6 +3,8 @@ import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
+  type G1PointArg,
+  type G2PointArg,
   type UserRecordArg,
   buildNameClaimTypedData,
   claimName,
@@ -17,6 +19,7 @@ import {
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
+import { bn254 } from '@noble/curves/bn254';
 import {
   type Address,
   type Hex,
@@ -56,6 +59,24 @@ export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
 export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
+
+/** The user's BN254 G2 key B2 = [b]g2 and the operator's pair (A1, A2) = ([a]g1, [a]g2), from fixed test scalars. */
+const USER_BN254_SCALAR = 7n;
+const RESOLVER_BN254_SCALAR = 42n;
+
+function toG2Arg(point: typeof bn254.G2.ProjectivePoint.BASE): G2PointArg {
+  const affine = point.toAffine();
+  return { xIm: affine.x.c1, xRe: affine.x.c0, yIm: affine.y.c1, yRe: affine.y.c0 };
+}
+
+export const USER_BN254_KEY: G2PointArg = toG2Arg(bn254.G2.ProjectivePoint.BASE.multiply(USER_BN254_SCALAR));
+export const RESOLVER_OPERATOR_BN254_G1: G1PointArg = (() => {
+  const affine = bn254.G1.ProjectivePoint.BASE.multiply(RESOLVER_BN254_SCALAR).toAffine();
+  return { x: affine.x, y: affine.y };
+})();
+export const RESOLVER_OPERATOR_BN254_G2: G2PointArg = toG2Arg(
+  bn254.G2.ProjectivePoint.BASE.multiply(RESOLVER_BN254_SCALAR),
+);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -131,6 +152,8 @@ export async function registerResolverOperatorAndUser(params: {
 
   await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+    bn254KeyG1: RESOLVER_OPERATOR_BN254_G1,
+    bn254KeyG2: RESOLVER_OPERATOR_BN254_G2,
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     oxidePortal: params.portalAddress,
@@ -140,6 +163,7 @@ export async function registerResolverOperatorAndUser(params: {
     l2Address: USER_L2_ADDRESS.toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
+    bn254Key: USER_BN254_KEY,
     resolverOperator: deployer.address,
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;

@@ -21,6 +21,11 @@ paths = [
   # generic-api-key rule otherwise flags every 32-byte hex constant.
   '''^l1-contracts/src/core/lib/''',
   '''^l1-contracts/test/fixtures/''',
+  # Forge test bases. They hold the shared curve fixtures every suite registers: BN254 G1/G2 points derived
+  # from tiny public scalars ([7]g2 for the user's B2, [42]g1 and [42]g2 for the operator's pair), each
+  # cross-checked against @noble/curves. The constants are named `*_BN254_KEY_*` after the record field they
+  # fill, so generic-api-key reads "key" followed by 64-char hex and flags every coordinate.
+  '''^l1-contracts/test/.*TestBase\.sol$''',
   # Published cryptographic test vectors (NIST FF1 / ACVP, RFC 9380, gnark-crypto). The vectors
   # carry `key` and `dayKey` fields beside high-entropy hex, so generic-api-key flags every one.
   '''^yarn-project/resolver-lib/src/fixtures/''',
