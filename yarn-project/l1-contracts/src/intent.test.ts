@@ -11,12 +11,11 @@ import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
-  decodeDepositIntentV2Data,
+  decodeDepositIntentData,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
   decodeRegistrationRecord,
   encodeDepositIntentData,
-  encodeDepositIntentV2Data,
   encodeLegacyRegistrationProofs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
@@ -28,6 +27,9 @@ import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 const [TIER_2K, TIER_4K] = L1_OPERATION_BROADCAST_TIERS;
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
+/** The resolution index the deposit intent commits to. Any pair works here; these mirror the Solidity suites. */
+const DEPOSIT_DAY = 20_000;
+const DEPOSIT_NONCE = 424_242;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
@@ -92,18 +94,13 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
 }
 
 describe('intent codec', () => {
-  test('deposit intentData is the abi-encoded 32-byte commitment', () => {
-    // abi.encode(bytes32) is the word itself, so DepositSIPA's `abi.decode(intentData, (bytes32))` recovers it.
-    expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
-  });
-
-  test('v2 deposit intentData round-trips and is three clean ABI words', () => {
-    const intentData = encodeDepositIntentV2Data(RECIPIENT_COMMITMENT, 20_000, 424_242);
+  test('deposit intentData round-trips and is three clean ABI words', () => {
+    const intentData = encodeDepositIntentData(RECIPIENT_COMMITMENT, DEPOSIT_DAY, DEPOSIT_NONCE);
     expect(intentData.length).toBe(2 + 3 * 64);
-    expect(decodeDepositIntentV2Data(intentData)).toEqual({
+    expect(decodeDepositIntentData(intentData)).toEqual({
       recipientCommitment: RECIPIENT_COMMITMENT,
-      day: 20_000,
-      nonce: 424_242,
+      day: DEPOSIT_DAY,
+      nonce: DEPOSIT_NONCE,
     });
   });
 
@@ -147,7 +144,7 @@ describe('intent codec', () => {
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
     expect(encodeL1OperationCalldata(registration).tier).toBe(TIER_4K);
-    const deposit = sweepBundle(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x');
+    const deposit = sweepBundle(encodeDepositIntentData(RECIPIENT_COMMITMENT, DEPOSIT_DAY, DEPOSIT_NONCE), '0x');
     expect(encodeL1OperationCalldata(deposit).tier).toBe(TIER_2K);
     expect(TIER_4K.fields).toBeGreaterThan(TIER_2K.fields);
   });

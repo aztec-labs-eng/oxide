@@ -40,9 +40,6 @@
     "entryPoint": {
       "address": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
     },
-    "resolverProofVerifier": {
-      "address": "0xd205c97a92d06bd716236b075645fd22e01c390d"
-    },
     "registrationMin": "9500000000000000000",
     "registrationFee": "5000000000000000000"
   },

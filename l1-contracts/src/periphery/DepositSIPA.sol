@@ -20,7 +20,7 @@ contract DepositSIPA is SIPABase {
     returns (Routing memory)
   {
     address settledToken = ThreePoolLib.swapToDai(token);
-    bytes32 recipientCommitment = abi.decode(intentData, (bytes32));
+    (bytes32 recipientCommitment,,) = abi.decode(intentData, (bytes32, uint32, uint32));
     return Routing({token: settledToken, feeRecipient: address(0), fee: 0, remainderRecipient: recipientCommitment});
   }
 }

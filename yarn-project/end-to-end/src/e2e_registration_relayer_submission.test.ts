@@ -53,8 +53,8 @@ import {
   encodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@oxide/oxide-relayer';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import {

@@ -21,7 +21,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
    - SIPA stealth deposit addresses + deposit `Pool` (permissionless sweeps, tipped deposits)
    - `AccountRegistry`, `broadcaster` L2 contract
-   - Resolver circuit (`resolver_circuit`) proved by the resolver service, verified on L1 by the pinned verifier
+   - Name resolution (`Resolver`): the resolver service answers with a BN254 pairing result and a DLEQ proof that L1 verifies
    - ERC-4337 stack: `OxideAccount` + factory (account used for name registration)
    - Tipped withdrawals and prover rewards: `OperationExecutor`, subsidy contracts, prover-claim submitters
    - Clientside library (oxide-client)

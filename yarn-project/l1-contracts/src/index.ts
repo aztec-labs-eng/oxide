@@ -83,9 +83,6 @@ export {
   RegistrationControllerBytecode,
   NamePortalAbi,
   NamePortalBytecode,
-  ResolverVerifierAbi,
-  ResolverVerifierBytecode,
-  ResolverVerifierLinkReferences,
   DepositSIPAAbi,
   DepositSIPABytecode,
   RegistrationSIPAAbi,
@@ -104,8 +101,6 @@ export {
   FPCFunderTestnetBytecode,
   MockSwapRouterAbi,
   MockSwapRouterBytecode,
-  ZKTranscriptLibAbi,
-  ZKTranscriptLibBytecode,
 } from './artifacts.js';
 export {
   deployContract,
@@ -119,7 +114,6 @@ export {
   deployNameRegistryStack,
   deployRegistrationController,
   deployDepositSIPA,
-  deployDepositSIPAV2,
   deployRegistrationSIPA,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -128,13 +122,10 @@ export {
   deployNamePortal,
   deploySIPAFactory,
   deploySIPAResolver,
-  deployResolverV2Stack,
-  deployResolverVerifierAndZkTranscriptLib,
-  deployZKTranscriptLib,
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences, ResolverV2Deployment, SIPAImplementations } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, SIPAResolverDeployment, SIPAImplementations } from './deploy/index.js';
 export {
   addBeneficiary,
   readIsBeneficiary,
@@ -177,7 +168,15 @@ export type {
   UserRecordArg,
   ResolverOperatorArg,
 } from './account_metadata_registry.js';
-export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
+export {
+  type OffchainLookup,
+  callResolve,
+  decodeOffchainLookup,
+  encodeCcipCallback,
+  encodeResolve,
+  resolveName,
+  resolveWithProof,
+} from './sipa_resolver.js';
 export {
   SipaIntent,
   encodeDeploySIPA,
@@ -255,11 +254,10 @@ export type {
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
-  encodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,
-  encodeDepositIntentV2Data,
-  decodeDepositIntentV2Data,
+  encodeDepositIntentData,
+  decodeDepositIntentData,
   encodeRegistrationIntentData,
   decodeRegistrationIntentData,
   encodeRegistrationProofs,

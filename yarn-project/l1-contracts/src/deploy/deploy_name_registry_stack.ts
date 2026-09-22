@@ -8,7 +8,7 @@ import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 
 /**
  * A fresh name-resolution stack: a new `NameRegistry` and a new `SIPAFactory`, the `AccountMetadataRegistry` and the
- * `SIPAResolver` module bound to `verifier`, with the new registry pointed at the last two.
+ * resolution module with its three linked libraries, with the new registry pointed at the last two.
  *
  * Each pointer write goes to the registry this function deploys, and it goes unconditionally. A caller that must keep
  * a registry which an earlier generation still reads cannot come through here, because it decides each pointer
@@ -17,7 +17,6 @@ import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export async function deployNameRegistryStack(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  verifier: Address,
   domainOwner: Address,
 ): Promise<{ nameRegistry: Address; accountMetadataRegistry: Address; sipaFactory: Address; sipaResolver: Address }> {
   const deployer = walletClient.account?.address;
@@ -28,7 +27,7 @@ export async function deployNameRegistryStack(
   const nameRegistry = await deployNameRegistry(walletClient, publicClient, deployer, domainOwner);
   const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer);
   const accountMetadataRegistry = await deployAccountMetadataRegistry(walletClient, publicClient, nameRegistry);
-  const sipaResolver = await deploySIPAResolver(walletClient, publicClient, nameRegistry, sipaFactory, verifier);
+  const { sipaResolver } = await deploySIPAResolver(walletClient, publicClient, nameRegistry, sipaFactory);
 
   await updateAccountMetadataRegistry(walletClient, publicClient, nameRegistry, accountMetadataRegistry);
   await updateResolver(walletClient, publicClient, nameRegistry, sipaResolver);

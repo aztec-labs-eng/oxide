@@ -41,9 +41,8 @@ import { planDomainOwnerHandover } from './domain_owner_handover.js';
  * deploy re-points the entry to its real portal and L2 publishing account at cutover (another `setResolverOperator`
  * call); the publishing account is version-scoped, so it is not known here.
  *
- * `url` is the CCIP gateway template (deployment-env-stable), `publicKey` is the resolver circuit key's public
- * point, and the BN254 pair (A1, A2) derives from the `resolver-bn254-key` scalar. Idempotent: a no-op once an
- * entry exists for the owner.
+ * `url` is the CCIP gateway template (deployment-env-stable) and the BN254 pair (A1, A2) derives from the
+ * `resolver-bn254-key` scalar. Idempotent: a no-op once an entry exists for the owner.
  *
  * When an external domain owner is configured (`--domain-owner 0x…` or the shared `domain-owner-multisig` SSM param),
  * the step sets `NameRegistry.domainOwner` to it, signed by the registry owner (the deployer). The registry verifies
@@ -59,11 +58,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!nameRegistry) {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env contracts step first.');
   }
-  const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, bn254Key, serviceBase] = await Promise.all([
+  const [chainId, l1RpcUrl, recordOwnerKey, bn254Key, serviceBase] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
     state.resolverRecordOwnerKey(),
-    state.resolverCircuitKey(),
     state.resolverBn254Key(),
     state.resolverServiceUrl(),
   ]);
@@ -93,8 +91,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (existing.url && existing.url.length > 0) {
     console.log(`Resolver record for ${owner.address} already exists (url=${existing.url}).`);
   } else {
-    // Public point of the resolver circuit key — what resolveWithProof binds the proof's resolver key to.
-    const publicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(hexToBytes(circuitKey as Hex), false));
+    // Resolution reads the (A1, A2) pair, never this point; the registry still requires an on-curve key here.
+    const publicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(hexToBytes(recordOwnerKey as Hex), false));
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });

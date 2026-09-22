@@ -31,6 +31,7 @@ import {
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type PendingL1Operation,
@@ -39,7 +40,6 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -86,6 +86,9 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
+/** The resolution index the deposit intent commits to. Any pair works here; these mirror the Solidity suites. */
+const DEPOSIT_DAY = 20_000;
+const DEPOSIT_NONCE = 424_242;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the deposit subsidy's farming gate quotes for — so the
 // profit and fee legs cancel and the subsidy is exactly the priced gas leg. The max cap and budget are generous
 // so neither binds.
@@ -278,7 +281,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   const prepareSipa = async () => {
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
-    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
+    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()), DEPOSIT_DAY, DEPOSIT_NONCE);
     const intentHash = keccak256(intentData);
     // Resweepable, as every CCIP resolution is.
     const sipa = await predictSIPA(
@@ -484,7 +487,6 @@ async function deployDepositL1(
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
-    verifier,
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);

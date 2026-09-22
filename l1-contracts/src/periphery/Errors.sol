@@ -33,16 +33,12 @@ library Errors {
   error Resolver__NoImplementationForPortal(address portal);
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
-  error Resolver__InvalidProof();
   error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
-  error Resolver__UserRecordMismatch();
-  error Resolver__ResolverOperatorRecordMismatch();
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
-  error ResolverV2__MalformedResponse(uint256 length);
-  error ResolverV2__NonceOutOfRange(uint32 nonce);
-  error ResolverV2__IndexPointAtInfinity();
-  error ResolverV2__NoDepositV2Implementation(address pool);
+  error Resolver__MalformedResponse(uint256 length);
+  error Resolver__NonceOutOfRange(uint32 nonce);
+  error Resolver__IndexPointAtInfinity();
 
   error NameRegistry__EmptyNameHash();
   error NameRegistry__ZeroOwner();

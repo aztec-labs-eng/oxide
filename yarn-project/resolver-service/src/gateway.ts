@@ -7,7 +7,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import {
   type ResolverOperatorArg,
   SipaIntent,
-  encodeDepositIntentV2Data,
+  encodeDepositIntentData,
   predictSIPALocally,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
@@ -15,6 +15,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import type { G2Affine } from '@oxide/resolver-lib/bn254.js';
 import type { ProofContext } from '@oxide/resolver-lib/dleq.js';
+import { deriveResolution, encodeResponse, proveResolution } from '@oxide/resolver-lib/resolution.js';
 import {
   allocateNonce,
   dayKeyId,
@@ -22,7 +23,6 @@ import {
   deriveDayKey,
   nonceTweak,
 } from '@oxide/resolver-lib/resolution_index.js';
-import { deriveResolutionV2, encodeResponseV2, proveResolutionV2 } from '@oxide/resolver-lib/resolution_v2.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
@@ -86,7 +86,7 @@ async function depositImplementation(deps: GatewayDeps, portal: Address): Promis
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
     portal,
-    SipaIntent.DepositV2,
+    SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
     throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
@@ -224,7 +224,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     y: { c0: user.bn254Key.yRe, c1: user.bn254Key.yIm },
   };
   const derivationStart = performance.now();
-  const derivation = deriveResolutionV2({
+  const derivation = deriveResolution({
     chainId: chain,
     registry,
     node,
@@ -244,7 +244,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
 
   // The SIPA commits to the keccak of the intent data; `day` and `nonce`.
-  const intentHash = keccak256(encodeDepositIntentV2Data(recipientCommitment, day, nonce));
+  const intentHash = keccak256(encodeDepositIntentData(recipientCommitment, day, nonce));
   // The pool's implementation, not a module-wide one: #705 made the implementation what fixes a clone's pool.
   const implementation = await depositImplementation(deps, resolverOperator.oxidePortal);
   const sipa = predictSIPALocally(config.sipaFactoryAddress.toString() as Address, {
@@ -269,7 +269,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   };
   let proof;
   try {
-    proof = proveResolutionV2(config.resolverBn254Secret, ctx, derivation);
+    proof = proveResolution(config.resolverBn254Secret, ctx, derivation);
   } catch (err) {
     throw new ResolveStageError('proof', err);
   }
@@ -292,7 +292,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return bytesToHex(encodeResponseV2(derivation.v, proof, day, nonce, hexToBytes(sipa)));
+  return bytesToHex(encodeResponse(derivation.v, proof, day, nonce, hexToBytes(sipa)));
 }
 
 /**

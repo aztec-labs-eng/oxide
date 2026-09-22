@@ -3,18 +3,14 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { encodeDepositIntentV2Data, predictSIPALocally } from '@oxide/l1-contracts';
+import { encodeDepositIntentData, predictSIPALocally } from '@oxide/l1-contracts';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import { g1Mul, g2Mul } from '@oxide/resolver-lib/bn254.js';
 import { serializeProofContext, verifyDleq } from '@oxide/resolver-lib/dleq.js';
+import { RESPONSE_BYTES, deriveResolution, deriveSharedSecretAsRecipient } from '@oxide/resolver-lib/resolution.js';
 import { resolutionNonce } from '@oxide/resolver-lib/resolution_index.js';
-import {
-  RESPONSE_BYTES,
-  deriveResolutionV2,
-  deriveSharedSecretAsRecipient,
-} from '@oxide/resolver-lib/resolution_v2.js';
 
 import { describe, expect, it } from '@jest/globals';
 import {
@@ -39,9 +35,9 @@ const REGISTRY = '0x1000000000000000000000000000000000000001' as Address;
 // Only the permanent NameRegistry is bound into the transcripts; the metadata registry is just a read hop.
 const METADATA_REGISTRY = '0x1000000000000000000000000000000000000006' as Address;
 const SIPA_FACTORY = '0x1000000000000000000000000000000000000002' as Address;
-const DEPOSIT_SIPA_V2_IMPLEMENTATION = '0x1000000000000000000000000000000000000003' as Address;
+const DEPOSIT_SIPA_IMPLEMENTATION = '0x1000000000000000000000000000000000000003' as Address;
 const OXIDE_PORTAL = '0x1000000000000000000000000000000000000004' as Address;
-const RESOLVER_V2_MODULE = '0x1000000000000000000000000000000000000006' as Address;
+const RESOLVER_MODULE = '0x1000000000000000000000000000000000000006' as Address;
 const USER_ADDRESS = '0x1000000000000000000000000000000000000007' as Address;
 const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
 const ROLLUP_VERSION = 7n;
@@ -96,10 +92,10 @@ function stubPublicClient(): PublicClient {
             OXIDE_PORTAL,
           ]);
         case 'resolver':
-          return Promise.resolve(RESOLVER_V2_MODULE);
+          return Promise.resolve(RESOLVER_MODULE);
         // The gateway asks the factory for the pool's blessed v2 implementation, not the module.
         case 'implementationFor':
-          return Promise.resolve(DEPOSIT_SIPA_V2_IMPLEMENTATION);
+          return Promise.resolve(DEPOSIT_SIPA_IMPLEMENTATION);
         default:
           return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
       }
@@ -156,7 +152,7 @@ describe('computeResolveResponse', () => {
       expect(nonce).toBeLessThan(MAX_NONCE);
 
       // Recompute every field of the 224-byte response from the reference derivation.
-      const derivation = deriveResolutionV2({ chainId: CHAIN_ID, registry, node, a: A, b2, day: DAY, nonce });
+      const derivation = deriveResolution({ chainId: CHAIN_ID, registry, node, a: A, b2, day: DAY, nonce });
       const sharedSecretSalt = derivation.sharedSecretSalt;
       const recipientCommitment = bytesToHex(
         (
@@ -169,8 +165,8 @@ describe('computeResolveResponse', () => {
         EthAddress.fromString(USER_ADDRESS),
       ).toString() as Hex;
       const sipa = predictSIPALocally(SIPA_FACTORY, {
-        implementation: DEPOSIT_SIPA_V2_IMPLEMENTATION,
-        intentHash: keccak256(encodeDepositIntentV2Data(recipientCommitment, DAY, nonce)),
+        implementation: DEPOSIT_SIPA_IMPLEMENTATION,
+        intentHash: keccak256(encodeDepositIntentData(recipientCommitment, DAY, nonce)),
         recoveryCommitment,
         rollupVersion: ROLLUP_VERSION,
         resweepable: true,

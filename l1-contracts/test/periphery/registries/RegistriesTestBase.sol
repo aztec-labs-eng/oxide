@@ -13,7 +13,6 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 abstract contract RegistriesTestBase is Test {
@@ -79,7 +78,6 @@ abstract contract RegistriesTestBase is Test {
   AccountMetadataRegistry internal metadataRegistry;
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
-  MockVerifier internal verifier;
   MockPortal internal mockPortal;
   IERC20 internal mockUnderlying;
 
@@ -107,13 +105,12 @@ abstract contract RegistriesTestBase is Test {
     userAddr = makeAddr("alice");
     userAddr2 = makeAddr("bob");
 
-    verifier = new MockVerifier();
     mockUnderlying = IERC20(makeAddr("mockUnderlying"));
     mockPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    resolver = new Resolver(nameRegistry, sipaFactory, verifier);
+    resolver = new Resolver(INameRegistry(address(nameRegistry)), sipaFactory);
     depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
     registrationSIPAImplementation = new RegistrationSIPA(
       IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE

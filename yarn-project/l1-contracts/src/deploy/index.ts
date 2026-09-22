@@ -20,7 +20,6 @@ export { deployNameRegistry } from './deploy_name_registry.js';
 export { deployNameRegistryStack } from './deploy_name_registry_stack.js';
 export { deployRegistrationController } from './deploy_registration_controller.js';
 export { deployNamePortal } from './deploy_name_portal.js';
-export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export {
   DEPOSIT_SWEEP_FEE,
@@ -28,14 +27,11 @@ export {
   type SIPAImplementations,
   blessSIPAImplementation,
   deployDepositSIPA,
-  deployDepositSIPAV2,
   deployRegistrationSIPA,
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';
-export { deploySIPAResolver } from './deploy_sipa_resolver.js';
-export { type ResolverV2Deployment, deployResolverV2Stack } from './deploy_resolver_v2.js';
+export { type SIPAResolverDeployment, deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
-export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 export { linkBytecode } from './link_bytecode.js';
 export type { LinkLibraries, LinkReferences } from './link_bytecode.js';

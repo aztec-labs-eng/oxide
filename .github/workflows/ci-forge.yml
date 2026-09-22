@@ -48,10 +48,10 @@ jobs:
       - name: Restore Node modules
         uses: ./.github/actions/restore-node-modules
 
-      - name: yarn install (yarn-project, for repin.sh --check)
+      - name: yarn install (yarn-project, for gen_constants.mjs)
         working-directory: yarn-project
-        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec/bb.js through
-        # yarn-project/resolver-proof, the runtime prover's pinned version.
+        # `l1-contracts/bootstrap.sh generate` runs yarn-project/oxide-lib/scripts/gen_constants.mjs, which
+        # imports @aztec/foundation from the yarn-project workspace.
         run: yarn install --immutable
 
       - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
@@ -61,7 +61,7 @@ jobs:
       - name: Build noir circuits (produce vks)
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
         # `src/generated/*Verifier.sol`.
-        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund
 
       - name: l1-contracts bootstrap (generate verifier + aztec-forge build)
         run: ./l1-contracts/bootstrap.sh
@@ -76,11 +76,6 @@ jobs:
             exit 1
           fi
           echo "Generated verifiers + constants are in sync with their sources."
-
-      - name: Check resolver pin
-        # Assert the pin is internally consistent: vk and verifier must
-        # reproduce from the pinned bytecode with resolver-proof's @aztec/bb.js.
-        run: ./noir-projects/resolver_circuit/repin.sh --check
 
       - name: forge test
         working-directory: l1-contracts

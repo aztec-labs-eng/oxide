@@ -71,7 +71,6 @@ import {
   RESOLVER_NONCE_MASTER_KEY,
   ROLLUP_VERSION,
   USER_PRIVATE_KEY,
-  deployAndInstallResolverV2,
   deployResolverStack,
   registerResolverOperatorAndUser,
 } from './test_utils/name_resolution.js';
@@ -100,7 +99,7 @@ describe('resolver service e2e', () => {
   let accountMetadataRegistryAddress: Address;
   let sipaFactoryAddress: Address;
   let portalAddress: Address;
-  let resolverV2Address: Address;
+  let resolverAddress: Address;
   let depositToken: Address;
   let operationExecutor: Address;
   let service: ResolverService;
@@ -159,21 +158,13 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      }));
-
-    resolverV2Address = await deployAndInstallResolverV2({
-      deployerWallet,
-      publicClient,
-      nameRegistryAddress,
-      sipaFactoryAddress,
+    ({
       portalAddress,
-    });
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress: resolverAddress,
+    } = await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -207,7 +198,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_NONCE_MASTER_KEY = RESOLVER_NONCE_MASTER_KEY;
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
-    process.env.OXIDE_RESOLVER_ADDRESS = resolverV2Address;
+    process.env.OXIDE_RESOLVER_ADDRESS = resolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
@@ -253,7 +244,7 @@ describe('resolver service e2e', () => {
   const resolveSipa = async (): Promise<Address> => {
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
     const result = await publicClient.readContract({
-      address: resolverV2Address,
+      address: resolverAddress,
       abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
       functionName: 'resolve',
       args: [NAME, resolveData],
@@ -405,7 +396,7 @@ describe('resolver service e2e', () => {
           publicClient,
           sipaFactoryAddress,
           portalAddress,
-          SipaIntent.DepositV2,
+          SipaIntent.Deposit,
         ),
         intentHash: note.intentHash,
         recoveryCommitment,

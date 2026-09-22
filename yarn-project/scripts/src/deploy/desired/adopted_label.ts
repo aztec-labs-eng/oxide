@@ -84,11 +84,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
       accountFactory: { implementation: implementation.address },
       accountMetadataRegistry: { NAME_REGISTRY: entry.nameRegistry },
       namePortal: { NAME_REGISTRY: entry.nameRegistry, AZTEC_REGISTRY: context.spec.l1.aztecRegistry.address },
-      sipaResolver: {
-        NAME_REGISTRY: entry.nameRegistry,
-        SIPA_FACTORY: entry.sipaFactory,
-        VERIFIER: entry.resolverProofVerifier,
-      },
+      sipaResolver: { NAME_REGISTRY: entry.nameRegistry, SIPA_FACTORY: entry.sipaFactory },
       portal: {
         UNDERLYING: entry.token,
         ROLLUP: config.rollup,

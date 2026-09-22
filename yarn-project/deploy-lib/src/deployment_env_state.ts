@@ -42,16 +42,16 @@ export interface DeploymentEnvContracts {
   namePortal?: string;
   paymaster: string;
   accountFactory: string;
-  resolverProofVerifier: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
   /** Latest CCIP resolution module (`NameRegistry.resolver`). */
   sipaResolver: string;
-  /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
-   *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed
-   *  (or backfilled). */
-  zkTranscriptLib?: string;
+  /** The module's linked libraries, recorded so source verification can pass `--libraries`. Optional:
+   *  deployment envs deployed before the module won't have them until re-deployed (or backfilled). */
+  pairingLib?: string;
+  hashToG1Lib?: string;
+  poseidon2Lib?: string;
 }
 
 export class DeploymentEnvState {
@@ -286,9 +286,10 @@ export class DeploymentEnvState {
   }
 
   /** Names (not values) of the secrets the gateway resolves at cold start. */
-  resolverGatewaySecretIds(): { privateKey: string; dbUrl: string; redisUrl: string } {
+  resolverGatewaySecretIds(): { bn254Key: string; nonceMasterKey: string; dbUrl: string; redisUrl: string } {
     return {
-      privateKey: this.secretId('resolver-circuit-key'),
+      bn254Key: this.secretId('resolver-bn254-key'),
+      nonceMasterKey: this.secretId('resolver-nonce-master-key'),
       dbUrl: this.secretId('resolver-db-url'),
       redisUrl: this.secretId('resolver-redis-url'),
     };
@@ -363,25 +364,27 @@ export class DeploymentEnvState {
       accountMetadataRegistry,
       paymaster,
       accountFactory,
-      resolverProofVerifier,
       entryPoint,
       sipaFactory,
       sipaResolver,
-      zkTranscriptLib,
       registrationController,
       namePortal,
+      pairingLib,
+      hashToG1Lib,
+      poseidon2Lib,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('name-registry')),
       this.getOptional(this.sharedParam('account-metadata-registry')),
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
-      this.getOptional(this.sharedParam('resolver-proof-verifier')),
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('sipa-resolver')),
-      this.getOptional(this.sharedParam('zk-transcript-lib')),
       this.getOptional(this.sharedParam('registration-terms')),
       this.getOptional(this.sharedParam('name-portal')),
+      this.getOptional(this.sharedParam('pairing-lib')),
+      this.getOptional(this.sharedParam('hash-to-g1-lib')),
+      this.getOptional(this.sharedParam('poseidon2-lib')),
     ]);
     // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
     // contract topology and must re-run this step.
@@ -390,7 +393,6 @@ export class DeploymentEnvState {
       !accountMetadataRegistry ||
       !paymaster ||
       !accountFactory ||
-      !resolverProofVerifier ||
       !entryPoint ||
       !sipaFactory ||
       !sipaResolver
@@ -402,13 +404,14 @@ export class DeploymentEnvState {
       accountMetadataRegistry,
       paymaster,
       accountFactory,
-      resolverProofVerifier,
       entryPoint,
       sipaFactory,
       sipaResolver,
-      zkTranscriptLib,
       registrationController,
       namePortal,
+      pairingLib,
+      hashToG1Lib,
+      poseidon2Lib,
     };
   }
 
@@ -417,12 +420,13 @@ export class DeploymentEnvState {
     await this.put(this.sharedParam('account-metadata-registry'), c.accountMetadataRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
-    await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
     await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
     await this.put(this.sharedParam('sipa-resolver'), c.sipaResolver);
-    if (c.zkTranscriptLib) {
-      await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
+    if (c.pairingLib && c.hashToG1Lib && c.poseidon2Lib) {
+      await this.put(this.sharedParam('pairing-lib'), c.pairingLib);
+      await this.put(this.sharedParam('hash-to-g1-lib'), c.hashToG1Lib);
+      await this.put(this.sharedParam('poseidon2-lib'), c.poseidon2Lib);
     }
     if (c.registrationController) {
       await this.put(this.sharedParam('registration-terms'), c.registrationController);
@@ -449,12 +453,14 @@ export class DeploymentEnvState {
   resolverRecordOwnerKey(): Promise<string> {
     return this.requireHexKey('resolver-record-owner-key');
   }
-  resolverCircuitKey(): Promise<string> {
-    return this.requireHexKey('resolver-circuit-key');
-  }
   /** BN254 scalar behind the operator's registry key pair (A1, A2). Registered at signup. */
   resolverBn254Key(): Promise<string> {
     return this.requireHexKey('resolver-bn254-key');
+  }
+  /** `K_nonce_master` (32 uniform bytes) — the HKDF input of the resolver's per-day FF1 nonce keys
+   * (`OXIDE_RESOLVER_NONCE_MASTER_KEY`). Independent of the BN254 key. */
+  resolverNonceMasterKey(): Promise<string> {
+    return this.requireHexKey('resolver-nonce-master-key');
   }
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');

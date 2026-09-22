@@ -367,7 +367,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT);
+    return abi.encode(RECIPIENT, DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _sipa() internal returns (DepositSIPA) {

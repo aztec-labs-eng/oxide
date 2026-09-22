@@ -50,12 +50,10 @@ const EnvironmentContractsSchema = z.strictObject({
   registrationController: ExternalContractSchema,
   namePortal: ExternalContractSchema,
   accountFactory: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
   entryPoint: ExternalContractSchema,
   sipaFactory: ExternalContractSchema,
   sipaResolver: ExternalContractSchema,
   paymaster: ExternalContractSchema.optional(),
-  zkTranscriptLib: ExternalContractSchema.optional(),
 });
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
@@ -79,7 +77,6 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
   registrationMin: Uint,
   registrationFee: Uint,
 });

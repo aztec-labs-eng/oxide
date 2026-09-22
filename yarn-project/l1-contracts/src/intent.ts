@@ -10,22 +10,17 @@ import type { DomainAuthArg } from './name_registry.js';
  * understand a specific record.
  */
 
-/** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */
-export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
-  return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
-}
-
 /** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment, uint32 day, uint32 nonce)`. The
  *  index rides in the revealed data so a relayer or the recipient can re-derive the SIPA. Proofs are empty. */
-export function encodeDepositIntentV2Data(recipientCommitment: Hex, day: number, nonce: number): Hex {
+export function encodeDepositIntentData(recipientCommitment: Hex, day: number, nonce: number): Hex {
   return encodeAbiParameters(
     [{ type: 'bytes32' }, { type: 'uint32' }, { type: 'uint32' }],
     [recipientCommitment, day, nonce],
   );
 }
 
-/** Inverse of {@link encodeDepositIntentV2Data}. */
-export function decodeDepositIntentV2Data(intentData: Hex): { recipientCommitment: Hex; day: number; nonce: number } {
+/** Inverse of {@link encodeDepositIntentData}. */
+export function decodeDepositIntentData(intentData: Hex): { recipientCommitment: Hex; day: number; nonce: number } {
   const [recipientCommitment, day, nonce] = decodeAbiParameters(
     [{ type: 'bytes32' }, { type: 'uint32' }, { type: 'uint32' }],
     intentData,

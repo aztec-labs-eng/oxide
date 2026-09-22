@@ -125,9 +125,7 @@ export async function resolveChainResources(context: DesiredContext) {
     nitroValidator: spec.l1.nitroValidator,
     priceFeed: spec.l1.priceFeed,
     aztecRegistry: spec.l1.aztecRegistry,
-    ...('mode' in spec.contracts
-      ? { entryPoint: spec.contracts.entryPoint, resolverProofVerifier: spec.contracts.resolverProofVerifier }
-      : spec.contracts),
+    ...('mode' in spec.contracts ? { entryPoint: spec.contracts.entryPoint } : spec.contracts),
   })) {
     external[name] = resources.add({
       declaration: {

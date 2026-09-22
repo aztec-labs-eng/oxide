@@ -2213,22 +2213,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec/bb.js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/bb.js@npm:5.0.0"
-  dependencies:
-    comlink: "npm:^4.4.1"
-    commander: "npm:^12.1.0"
-    idb-keyval: "npm:^6.2.1"
-    msgpackr: "npm:^1.11.2"
-    pako: "npm:^2.1.0"
-    tslib: "npm:^2.4.0"
-  bin:
-    bb: dest/node/bin/index.js
-  checksum: 10c0/faeea7f5b41a54ffeb74155d48fe5235061224af6b6968f668877ea2f8e9176aa0c76056384fc043a524675084a346d3b500d287552d69a703a3172f010a57ea
-  languageName: node
-  linkType: hard
-
 "@aztec/bb.js@npm:5.2.0":
   version: 5.2.0
   resolution: "@aztec/bb.js@npm:5.2.0"
@@ -2631,13 +2615,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec/noir-acvm_js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-acvm_js@npm:5.0.0"
-  checksum: 10c0/c39d67bbf6c1b3e65d59b048d80bfe2aaa0160d78fc5002f5c458fc0b8ad0bfaf1070ec73ef4f67be972efa65b4287fdf0ef517edbfb96c6ef40ce0e1db5d9e2
-  languageName: node
-  linkType: hard
-
 "@aztec/noir-acvm_js@npm:5.2.0":
   version: 5.2.0
   resolution: "@aztec/noir-acvm_js@npm:5.2.0"
@@ -2668,18 +2645,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec/noir-noir_js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-noir_js@npm:5.0.0"
-  dependencies:
-    "@aztec/noir-acvm_js": "npm:5.0.0"
-    "@aztec/noir-noirc_abi": "npm:5.0.0"
-    "@aztec/noir-types": "npm:5.0.0"
-    pako: "npm:^2.1.0"
-  checksum: 10c0/4b34963a439e68ad6d45508ba05e61be2cd7cb63f3cd2cd876882716dca4980032778d849a1dfac29f9e15dfcd5994a3c86c1e2bfba0cb77a31e4581006ff98b
-  languageName: node
-  linkType: hard
-
 "@aztec/noir-noir_js@npm:5.2.0":
   version: 5.2.0
   resolution: "@aztec/noir-noir_js@npm:5.2.0"
@@ -2689,15 +2654,6 @@ __metadata:
     "@aztec/noir-types": "npm:5.2.0"
     pako: "npm:^2.1.0"
   checksum: 10c0/0e06b518e32061f760d455495c95aa4b0da3828077dfb6141789b010ed3e16b43fdb8ff7c2bc6b40b6089b1061be318c90c0562ff96f5a3b6bdcb8bb9c040972
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-noirc_abi@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-noirc_abi@npm:5.0.0"
-  dependencies:
-    "@aztec/noir-types": "npm:5.0.0"
-  checksum: 10c0/16124c454d43178778ab553a25350a2e26fa9cc3c031c0e18887472b6ff000a0607069ec40c2791a94e5362b9a7efd847ab0d7f4c9d2ce00af62a7a264616c64
   languageName: node
   linkType: hard
 
@@ -2735,13 +2691,6 @@ __metadata:
     "@aztec/aztec.js": "npm:5.2.0"
     tslib: "npm:^2.4.0"
   checksum: 10c0/4b2fe6b9fc781f2cd1b7a4acbd46d40e3b27141595febe5c59faa1f3662c99f973fab8843621bbe3f232417784ce06c4f7e6bdb3e9690c4267bdcb1520117df2
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-types@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-types@npm:5.0.0"
-  checksum: 10c0/fb2b1ef89905f9a86a1584b6dba29285b2cc34cb53bb7b2fb014771569f32619771a50df62e376ef7ee07e3e77ee72aff91bc3d9d0f3a539f750bfdf1c7c7000
   languageName: node
   linkType: hard
 
@@ -6049,7 +5998,6 @@ __metadata:
     "@oxide/oxide-relayer": "workspace:^"
     "@oxide/refund-proof": "workspace:^"
     "@oxide/resolver-lib": "workspace:^"
-    "@oxide/resolver-proof": "workspace:^"
     "@oxide/resolver-service": "workspace:^"
     "@oxide/scripts": "workspace:^"
     "@oxide/snapshot-service": "workspace:^"
@@ -6230,25 +6178,6 @@ __metadata:
     "@types/secp256k1": "npm:^4.0.6"
     jest: "npm:^30.0.0"
     secp256k1: "npm:^5.0.1"
-    typescript: "npm:^5.3.3"
-  languageName: unknown
-  linkType: soft
-
-"@oxide/resolver-proof@workspace:^, @oxide/resolver-proof@workspace:resolver-proof":
-  version: 0.0.0-use.local
-  resolution: "@oxide/resolver-proof@workspace:resolver-proof"
-  dependencies:
-    "@aztec/bb.js": "npm:5.0.0"
-    "@aztec/foundation": "npm:5.2.0"
-    "@aztec/noir-noir_js": "npm:5.0.0"
-    "@aztec/stdlib": "npm:5.2.0"
-    "@jest/globals": "npm:^30.0.0"
-    "@oxide/resolver-lib": "workspace:^"
-    "@swc/core": "npm:^1.10.12"
-    "@swc/jest": "npm:^0.2.36"
-    "@types/jest": "npm:^30.0.0"
-    "@types/node": "npm:^22.15.17"
-    jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft

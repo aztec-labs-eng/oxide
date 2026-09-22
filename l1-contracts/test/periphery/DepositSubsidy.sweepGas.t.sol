@@ -164,7 +164,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_field(_salt));
+    return abi.encode(_field(_salt), DEPOSIT_DAY, DEPOSIT_NONCE);
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {

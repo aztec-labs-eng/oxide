@@ -199,7 +199,6 @@ jobs:
           - e2e_proof_validation/frozen_notes_refund
           - e2e_proof_validation/frozen_deposit_refund
           - e2e_proof_validation/unprocessed_deposit_refund
-          - name_resolution
           - resolver_service
           - sipa_recovery
     steps:

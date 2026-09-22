@@ -20,6 +20,20 @@ contract RegisterTest is RegistrationTestBase {
     return block.timestamp + 1 days;
   }
 
+  function _depositIntent() internal pure returns (bytes memory) {
+    return abi.encode(RECIPIENT_COMMITMENT, DEPOSIT_DAY, DEPOSIT_NONCE);
+  }
+
+  function _fundedDepositSIPA(bytes memory intentData) internal returns (SIPABase) {
+    SIPABase deposit = SIPABase(
+      sipaFactory.deploySIPA(
+        address(depositSIPAImplementation), keccak256(intentData), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      )
+    );
+    underlying.mint(address(deposit), DEPOSIT);
+    return deposit;
+  }
+
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {
     registrationData = _registrationData(NAME_HASH, defaultOwner);
     sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -216,19 +230,23 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_depositIntentDoesNotRegister() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase deposit = SIPABase(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(registrationData),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true
-      )
-    );
-    underlying.mint(address(deposit), DEPOSIT);
+    bytes memory depositIntent = _depositIntent();
+    SIPABase deposit = _fundedDepositSIPA(depositIntent);
 
+    deposit.sweep(address(underlying), relayer, depositIntent, "");
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0), "a deposit sweep writes no name");
+    assertFalse(metadataRegistry.hasUserRecord(defaultOwner), "a deposit sweep writes no record");
+    assertEq(underlying.balanceOf(address(deposit)), 0, "the deposit still settles into the portal");
+  }
+
+  function test_depositSIPARejectsRegistrationData() external {
+    SIPABase deposit = _fundedDepositSIPA(_depositIntent());
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+
+    vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
     deposit.sweep(address(underlying), relayer, registrationData, "");
+
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
     assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }

@@ -4,15 +4,6 @@
 #
 # Base Debian trixie, for native bb backend.
 
-# ---------- Stage 0: noir-execute ----------
-# The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
-# Without it the gateway falls back to the wasm solver noir_js bundles.
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
-RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
-
 # ---------- Stage 1: builder ----------
 FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
 WORKDIR /repo
@@ -45,7 +36,6 @@ COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/pa
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
@@ -62,10 +52,11 @@ COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
 COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
 COPY yarn-project/resolver-lib /repo/yarn-project/resolver-lib
-COPY yarn-project/resolver-proof /repo/yarn-project/resolver-proof
 COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
+# refund-proof's artifact modules import circuit JSONs from noir-projects/*/target at compile time (builder only;
+# the service never imports them at runtime, so the runtime stage carries no noir-projects).
 COPY noir-projects /repo/noir-projects
 
 # Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
@@ -80,7 +71,6 @@ RUN cd yarn-project && \
     (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
     yarn workspace @oxide/resolver-lib build && \
-    yarn workspace @oxide/resolver-proof build && \
     yarn workspace @oxide/watcher-lib build && \
     yarn workspace @oxide/resolver-service build && \
     yarn workspaces focus @oxide/resolver-service --production
@@ -94,10 +84,10 @@ ENV LANG=C.UTF-8 \
     TZ=UTC \
     NODE_ENV=production
 
-# Bake the Barretenberg CRS. The native bb backend manages its own CRS from CRS_PATH, and given only a compressed G1
-# it decompresses and WRITES a cache — impossible on a read-only filesystem — so the UNCOMPRESSED ranged G1 is baked
-# instead. 2^19 + 1 points at 64 B/pt covers the 2^18-gate resolver circuit; sizes are asserted so a truncated or
-# redirected fetch fails the build rather than the first proof.
+# Bake the Barretenberg CRS for the WATCHER's client-side L2 tx proving (the broadcaster's EmbeddedWallet); the
+# gateway proves nothing and never reads it. Baked so the watcher starts with no network fetch: given only a
+# compressed G1, bb decompresses and WRITES a cache, so the UNCOMPRESSED ranged G1 is baked. Sizes are asserted so
+# a truncated or redirected fetch fails the build rather than the first broadcast.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && mkdir -p /repo/.bb-crs /repo/.rds-ca \
     && curl -sf -o /repo/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" \
@@ -131,16 +121,5 @@ ENV AWS_LWA_PORT=8081 \
 
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
-
-# resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
-COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
-
-# Pin bb.js to the native binary from resolver-proof's nested 5.0.0 dependency.
-# Fail the image build if the focused install changes this path.
-ENV BB_BINARY_PATH=/repo/yarn-project/resolver-proof/node_modules/@aztec/bb.js/build/amd64-linux/bb
-RUN test -x "$BB_BINARY_PATH"
-
-COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
-ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
 
 CMD ["node", "resolver-service/dest/main.js"]

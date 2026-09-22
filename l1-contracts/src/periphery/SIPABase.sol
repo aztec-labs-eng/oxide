@@ -15,8 +15,7 @@ abstract contract SIPABase {
   enum Intent {
     None,
     Deposit,
-    Registration,
-    DepositV2
+    Registration
   }
 
   function INTENT() external pure virtual returns (Intent);
