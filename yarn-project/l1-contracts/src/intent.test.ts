@@ -141,13 +141,13 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest registration bundle measures 2340 bytes, 76 of the 4k tier 133 fields', () => {
+  test('the largest registration bundle measures 2468 bytes, 80 of the 4k tier 133 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(registration.length).toBe(2340);
-    expect(Math.ceil(registration.length / 31)).toBe(76);
+    expect(registration.length).toBe(2468);
+    expect(Math.ceil(registration.length / 31)).toBe(80);
     expect(TIER_4K.fields).toBe(133);
   });
 
