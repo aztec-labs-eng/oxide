@@ -118,9 +118,8 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds the portal addresses from its own binding and the chain
-  //    claims from the frozen tip header, and L1 rebuilds the digest from its own storage, so it
-  //    rejects a signature made for another portal.
+  // 5. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
+  //    another portal does not verify.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,

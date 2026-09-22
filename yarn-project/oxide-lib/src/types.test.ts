@@ -320,10 +320,9 @@ describe('attacker-controlled authorization material', () => {
   });
 });
 
-// Cross-implementation parity for the TeeSignedData digest, which the Noir note validator rebuilds independently.
-// Pins the expected value into the Noir `#[test]` in `oxide_token_contract/src/validation.nr`. If the digest
-// changes for a valid reason, update the inline snapshot here, then rerun the test with
-// `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected value on the Noir side.
+// Pins the TeeSignedData digest that the Noir note validator rebuilds independently. If the digest changes
+// for a valid reason, update the inline snapshot, then rerun with `OXIDE_GENERATE_TEST_DATA=1` to push the
+// new value into the Noir `#[test]` in `oxide_token_contract/src/validation.nr`.
 describe('TeeSignedData TS ↔ Noir parity', () => {
   it('pins the note digest for the Noir #[test]', async () => {
     // Arbitrary-but-fixed fixtures. Must match the values in the Noir #[test].

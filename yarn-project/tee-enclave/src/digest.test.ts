@@ -5,10 +5,8 @@ import { BlockHash } from '@aztec/stdlib/block';
 
 import { buildNoteOperationDigest } from './digest.js';
 
-// Companion to `TeeSignedData TS ↔ Noir parity` in oxide-lib's types.test.ts: same fixtures, same pinned
-// digest. That pin covers `TeeSignedData.toFields()` ordering only, so this one pins the builder's
-// positional mapping into TeeSignedData, which a mis-ordering would otherwise shift silently on both the
-// sign and verify sides at once.
+// Companion to `TeeSignedData TS ↔ Noir parity` in oxide-lib's types.test.ts: same fixtures, same
+// pinned digest. That pin covers the field ordering, this one covers the builder's mapping into it.
 describe('buildNoteOperationDigest parity', () => {
   it('maps its input into the pinned TeeSignedData digest', async () => {
     const digest = await buildNoteOperationDigest({

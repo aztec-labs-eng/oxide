@@ -142,7 +142,7 @@ The enclave image does not know which portal it serves. There is one image, and 
 
 A **portal link** is the pair of an L1 portal address and its L2 token address. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
 
-This is safe because each signature commits to the portal it was made for, and each verifier rebuilds the digest from values it trusts instead of taking it from the request: L1 rebuilds finalisation digests from its own storage, and the token contract rebuilds note attestation digests with the portal address it stores. A signature made for another portal never verifies.
+Each signature commits to the portal it was made for. Each verifier rebuilds the digest from values it trusts, not from the request: L1 uses its own storage, and the token contract uses the portal address it stores. A signature made for another portal does not verify.
 
 Each enclave instance generates two keypairs once, at boot:
 

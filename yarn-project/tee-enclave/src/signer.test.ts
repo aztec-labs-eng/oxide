@@ -680,8 +680,7 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
-    // The varied l1Portal is safe here: the op has no spends, so no creation attestation is re-verified
-    // against the clone's addresses.
+    // The varied l1Portal is safe: the op has no spends, so no creation attestation is re-verified.
     const clone = signer.withPortalLink(
       PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token }),
     );
