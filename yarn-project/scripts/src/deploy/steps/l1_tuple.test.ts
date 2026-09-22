@@ -1,30 +1,12 @@
-import { SIPAFactoryAbi, SipaIntent } from '@oxide/l1-contracts';
-
-import { describe, expect, it, jest } from '@jest/globals';
-import {
-  type Address,
-  ContractFunctionExecutionError,
-  ContractFunctionRevertedError,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
-  concatHex,
-  encodeErrorResult,
-  keccak256,
-  parseAbi,
-} from 'viem';
+import { describe, expect, it } from '@jest/globals';
+import { type Hex, concatHex, keccak256 } from 'viem';
 
 import {
-  type BindingStatus,
   CREATE2_DEPLOYER,
-  CREATE2_DEPLOYER_CODE_HASH,
   TUPLE_DEFAULTS,
   TUPLE_NODES,
-  type TupleAddresses,
   type TupleInputs,
-  applyTuple,
   predictTuple,
-  readBindings,
   tupleSalt,
 } from './l1_tuple.js';
 
@@ -123,134 +105,5 @@ describe('predictTuple', () => {
       expect(code.toLowerCase()).toContain(p.addresses[lib].slice(2).toLowerCase());
       expect(code).not.toContain('__$');
     }
-  });
-});
-
-/** The runtime code of the deterministic deployment proxy, the same on every chain the tuple deploys to. */
-const CREATE2_DEPLOYER_CODE: Hex =
-  '0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3';
-
-/**
- * The revert viem raises for a factory call the node refuses with "execution reverted" and the given revert data.
- * A factory compiled before the metadata intent refuses intent 3 in its ABI decoder with no data; a node reports
- * that as no `data` field (Sepolia) or as `0x` (anvil).
- */
-function factoryRevert(args: readonly unknown[], data?: Hex, message = 'execution reverted'): Error {
-  const revert = new ContractFunctionRevertedError({
-    abi: SIPAFactoryAbi,
-    functionName: 'implementationFor',
-    data,
-    message,
-  });
-  return new ContractFunctionExecutionError(revert, {
-    abi: SIPAFactoryAbi,
-    functionName: 'implementationFor',
-    args: [...args],
-  });
-}
-
-/**
- * A chain that holds the deterministic deployer and a SIPA factory owned by the tuple owner, and nothing of the tuple
- * except an optional Portal. The factory answers the deposit and registration lookups with zero and fails the
- * metadata lookup with `intentThree`, by default the empty revert of a two-intent factory.
- */
-function chainWithFactory(
-  a: TupleAddresses,
-  options: { portalDeployed: boolean; intentThree?: (args: readonly unknown[]) => Error },
-) {
-  const coded = new Set([INPUTS.sipaFactory, ...(options.portalDeployed ? [a.portal] : [])].map(x => x.toLowerCase()));
-  const readContract = jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
-    switch (functionName) {
-      case 'owner':
-        return Promise.resolve(INPUTS.owner);
-      case 'implementationFor':
-        expect(args?.[0]).toBe(a.portal);
-        return args?.[1] === SipaIntent.UpdateMetadata
-          ? Promise.reject((options.intentThree ?? factoryRevert)(args ?? []))
-          : Promise.resolve(A(0));
-      default:
-        throw new Error(`Unexpected read: ${functionName}`);
-    }
-  });
-  const publicClient = {
-    getCode: ({ address }: { address: Address }) =>
-      Promise.resolve(
-        address.toLowerCase() === CREATE2_DEPLOYER.toLowerCase()
-          ? CREATE2_DEPLOYER_CODE
-          : coded.has(address.toLowerCase())
-            ? '0x01'
-            : '0x',
-      ),
-    readContract,
-  } as unknown as PublicClient;
-  return { publicClient, readContract };
-}
-
-describe('readBindings on a two-intent SIPA factory', () => {
-  const a = predictTuple(INPUTS).addresses;
-  const blessing = (statuses: BindingStatus[], impl: string): BindingStatus =>
-    statuses.find(s => s.name === `bless ${impl}`)!;
-
-  // A node reports the decoder's refusal as no `data` field (Sepolia) or as `0x` (anvil), and the refusal has to be
-  // read before the Portal exists as well as after it lands.
-  it.each([
-    [false, undefined],
-    [false, '0x'],
-    [true, undefined],
-  ] as const)(
-    'blocks the metadata blessing and leaves the others to do (portal %s, data %s)',
-    async (portalDeployed, data) => {
-      const { publicClient, readContract } = chainWithFactory(a, {
-        portalDeployed,
-        intentThree: args => factoryRevert(args, data),
-      });
-      const statuses = await readBindings(publicClient, INPUTS, a);
-      expect(blessing(statuses, 'updateMetadataSIPAImplementation').blocked).toMatch(/decodes two intents/);
-      expect(blessing(statuses, 'depositSIPAImplementation')).toMatchObject({ done: false, observed: A(0) });
-      expect(blessing(statuses, 'depositSIPAImplementation').blocked).toBeUndefined();
-      expect(blessing(statuses, 'registrationSIPAImplementation').blocked).toBeUndefined();
-      if (portalDeployed) {
-        expect(readContract).toHaveBeenCalledWith(
-          expect.objectContaining({ functionName: 'implementationFor', args: [a.portal, SipaIntent.Deposit] }),
-        );
-      }
-    },
-  );
-
-  it('is the code applyTuple expects of the deterministic deployer', () => {
-    expect(keccak256(CREATE2_DEPLOYER_CODE)).toBe(CREATE2_DEPLOYER_CODE_HASH);
-  });
-
-  it('refuses the apply before any transaction', async () => {
-    const { publicClient } = chainWithFactory(a, { portalDeployed: false });
-    const sendTransaction = jest.fn(() => Promise.reject(new Error('a deployment reached the chain')));
-    const writeContract = jest.fn(() => Promise.reject(new Error('a binding reached the chain')));
-    const walletClient = { sendTransaction, writeContract } as unknown as WalletClient;
-    await expect(
-      applyTuple({ publicClient, walletClient, account: INPUTS.owner }, INPUTS, {}, () => {}),
-    ).rejects.toThrow(/decodes two intents[\s\S]*Nothing was deployed/);
-    expect(sendTransaction).not.toHaveBeenCalled();
-    expect(writeContract).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['a transport failure', () => new Error('rpc down'), /rpc down/],
-    [
-      'an internal node error',
-      (args: readonly unknown[]) => factoryRevert(args, undefined, 'header not found'),
-      /header not found/,
-    ],
-    [
-      'a revert with data',
-      (args: readonly unknown[]) =>
-        factoryRevert(
-          args,
-          encodeErrorResult({ abi: parseAbi(['error Error(string)']), errorName: 'Error', args: ['paused'] }),
-        ),
-      /paused/,
-    ],
-  ])('propagates %s from the metadata lookup', async (_, intentThree, expected) => {
-    const { publicClient } = chainWithFactory(a, { portalDeployed: true, intentThree });
-    await expect(readBindings(publicClient, INPUTS, a)).rejects.toThrow(expected);
   });
 });

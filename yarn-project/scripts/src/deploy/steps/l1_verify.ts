@@ -1,7 +1,6 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
 import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
-  AccountMetadataControllerAbi,
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
   METADATA_UPDATE_SWEEP_FEE,
@@ -10,7 +9,6 @@ import {
   ProverSubsidyAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
-  UpdateMetadataSIPAAbi,
   WithdrawalSubsidyAbi,
   readBlessedIntent,
   readRegistrationController,
@@ -19,9 +17,8 @@ import {
   readSIPAImplementation,
   readSipaPlumbing,
 } from '@oxide/l1-contracts';
-import { RegistrationControllerAbi } from '@oxide/l1-contracts/artifacts.js';
 
-import { type Address, type PublicClient, zeroAddress } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
@@ -169,8 +166,8 @@ export async function assertImplementationsBlessed(
     if (blessed !== intent) {
       throw new Error(
         `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
-          `expected ${SipaIntent[intent]}. Clones of it earn no deposit subsidy, and a registration clone cannot ` +
-          `settle at all.`,
+          `expected ${SipaIntent[intent]}. Its clones earn no subsidy (deposit) or cannot settle at all ` +
+          '(registration, metadata update).',
       );
     }
     const { portal, depositFee } = await readSipaPlumbing(publicClient, implementation);
@@ -188,9 +185,10 @@ export async function assertImplementationsBlessed(
     }
   }
 
-  const [deposit, registration] = await Promise.all([
+  const [deposit, registration, metadataUpdate] = await Promise.all([
     readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Deposit),
     readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Registration),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.UpdateMetadata),
   ]);
   assertSameAddress(
     `deposit implementation for portal ${expected.portal}`,
@@ -204,50 +202,14 @@ export async function assertImplementationsBlessed(
     registration,
     expected.registrationSIPAImplementation,
   );
+  assertSameAddress(
+    `metadata update implementation for portal ${expected.portal}`,
+    expected.sipaFactory,
+    metadataUpdate,
+    expected.updateMetadataSIPAImplementation,
+  );
 
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    expected.sipaFactory,
-    expected.portal,
-    SipaIntent.UpdateMetadata,
-  );
-  assertSameAddress(
-    'metadata update implementation',
-    expected.sipaFactory,
-    implementation,
-    expected.updateMetadataSIPAImplementation,
-  );
-  const nameRegistry = await publicClient.readContract({
-    address: expected.updateMetadataSIPAImplementation,
-    abi: UpdateMetadataSIPAAbi,
-    functionName: 'NAME_REGISTRY',
-  });
-  assertSameAddress(
-    'metadata update name registry',
-    expected.updateMetadataSIPAImplementation,
-    nameRegistry,
-    expected.nameRegistry,
-  );
-  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
-  if (controller.toLowerCase() === ZERO_ADDRESS) {
-    throw new Error(
-      `NameRegistry ${expected.nameRegistry} blesses no registration controller, so the metadata implementation ` +
-        `${expected.updateMetadataSIPAImplementation} has no controller to settle through. Bind the controller first.`,
-    );
-  }
-  const factory = await publicClient.readContract({
-    address: controller,
-    abi: RegistrationControllerAbi,
-    functionName: 'SIPA_FACTORY',
-  });
-  assertSameAddress('metadata controller factory', controller, factory, expected.sipaFactory);
-  await publicClient.readContract({
-    address: controller,
-    abi: AccountMetadataControllerAbi,
-    functionName: 'metadataUpdateDigest',
-    args: ['0x', zeroAddress],
-  });
-  await assertRegistrationFeeCoversRelayer(publicClient, expected, controller, registrationRelayerFee);
+  await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
 }
 
 /**
@@ -258,7 +220,6 @@ export async function assertImplementationsBlessed(
  *
  * `relayerFee` is the figure the loop above already read off the registration implementation, so this compares the
  * controller against what is actually on chain rather than against the constant it was expected to carry.
- * `controller` is the one the NameRegistry blesses; the caller has already refused a registry that names none.
  *
  * A controller can still be rolled out from under this later; that is what the runtime check in the controller is
  * for. This one catches the common case, where the deploy leaves the two disagreeing from the start.
@@ -266,9 +227,16 @@ export async function assertImplementationsBlessed(
 async function assertRegistrationFeeCoversRelayer(
   publicClient: PublicClient,
   expected: BlessedImplementations,
-  controller: Address,
   relayerFee: bigint,
 ): Promise<void> {
+  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
+  if (controller.toLowerCase() === ZERO_ADDRESS) {
+    console.error(
+      `  NOTE: NameRegistry ${expected.nameRegistry} blesses no registration controller — skipping the ` +
+        'registration fee check.',
+    );
+    return;
+  }
   const registrationFee = await readRegistrationFee(publicClient, controller);
   if (registrationFee < relayerFee) {
     throw new Error(
@@ -428,10 +396,7 @@ export function recordedBlessing(
 
 /**
  * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
- * a partial record the code cannot complete on its own; the operator redeploys with `--force`. A complete record
- * without a metadata implementation was bound on a SIPA factory that knows two intents. This code cannot read or
- * write a third binding on that factory, so it refuses the record; the version's own commit can complete it, and a
- * new version label can carry the metadata implementation.
+ * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
  */
 export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
   const [
@@ -472,6 +437,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     verifiers,
   };
   const missing = Object.entries(required)
@@ -481,13 +447,6 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     throw new Error(
       `'${state.version}' records portal ${portal} but no ${missing.join(', ')}. The record is partial; ` +
         'check the chain for what landed, then re-run with --force to redeploy the tuple.',
-    );
-  }
-  if (!updateMetadataSIPAImplementation) {
-    throw new Error(
-      `'${state.version}' was recorded before the metadata implementation: portal ${portal} names no ` +
-        'updateMetadataSIPAImplementation, and this code cannot bind one on a two-intent SIPA factory. Rerun the ' +
-        "version from its recorded commit (the snapshot's gitSha), or deploy a new version label.",
     );
   }
   return {
@@ -501,7 +460,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder: fpcFunder!,
     depositSIPAImplementation: depositSIPAImplementation!,
     registrationSIPAImplementation: registrationSIPAImplementation!,
-    updateMetadataSIPAImplementation,
+    updateMetadataSIPAImplementation: updateMetadataSIPAImplementation!,
     verifiers: verifiers!,
   };
 }

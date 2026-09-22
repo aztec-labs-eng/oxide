@@ -135,8 +135,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // A record is completed, never replaced: its addresses are inputs, and only what it lacks is deployed. Every
   // recorded address must hold code and be bound, or the run stops here. A version deployed before deterministic
-  // addresses keeps its contracts; a changed input means a new version label, not a redeploy under this one. A record
-  // that predates the metadata implementation is refused: its factory binds two intents.
+  // addresses keeps its contracts; a changed input means a new version label, not a redeploy under this one.
   const recorded = await readRecordedTuple(state);
   if (recorded) {
     await assertRecordedCode(client, version, recorded);
@@ -483,8 +482,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 }
 
 /**
- * Re-run the blessed-set check against the recorded tuple. `readRecordedTuple` refuses a partial record and a record
- * that predates the metadata implementation, so this check runs only against a complete record.
+ * Re-run the blessed-set check against the recorded tuple. `readRecordedTuple` refuses a partial record, so this
+ * check runs only against a complete record.
  */
 async function verifyRecordedBlessing(state: VersionState, l1RpcUrl: string): Promise<void> {
   const tuple = await readRecordedTuple(state);

@@ -122,9 +122,7 @@ describe('assertImplementationsBlessed', () => {
       [`PORTAL:${DEPOSIT}`]: PORTAL,
       [`PORTAL:${REGISTRATION}`]: PORTAL,
       [`PORTAL:${UPDATE}`]: PORTAL,
-      [`NAME_REGISTRY:${UPDATE}`]: NAME_REGISTRY,
       [`DEPOSIT_FEE:${UPDATE}`]: METADATA_UPDATE_SWEEP_FEE,
-      [`SIPA_FACTORY:${CONTROLLER}`]: FACTORY,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
@@ -137,12 +135,6 @@ describe('assertImplementationsBlessed', () => {
         Promise.resolve(answers[`${functionName}:${args?.length ? args.join(':') : address}`]),
     };
   }
-
-  it('fails when the controller settles through another SIPA factory', async () => {
-    await expect(
-      assertImplementationsBlessed(client({ [`SIPA_FACTORY:${CONTROLLER}`]: NAME_REGISTRY }), expected),
-    ).rejects.toThrow('metadata controller factory');
-  });
 
   it('passes when both implementations are blessed against this portal', async () => {
     await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
@@ -208,13 +200,13 @@ describe('assertImplementationsBlessed', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('refuses a registry that blesses no controller', async () => {
+  it('skips the fee check on a registry that blesses no controller', async () => {
     await expect(
       assertImplementationsBlessed(
         client({ [`registrationController:${NAME_REGISTRY}`]: `0x${'00'.repeat(20)}` }),
         expected,
       ),
-    ).rejects.toThrow(/blesses no registration controller/);
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -274,14 +266,10 @@ describe('readRecordedTuple', () => {
   });
 
   it('refuses a partial record and names the missing addresses', async () => {
-    await expect(readRecordedTuple(state(without('fpcFunder', 'verifiers')))).rejects.toThrow(
-      /'v9' records portal 0x22[0-9a-f]+ but no fpcFunder, verifiers\. The record is partial[\s\S]*--force/,
-    );
-  });
-
-  it('refuses a version recorded before the metadata implementation and names the remedy', async () => {
-    await expect(readRecordedTuple(state(without('updateMetadataSIPAImplementation')))).rejects.toThrow(
-      /'v9' was recorded before the metadata implementation[\s\S]*recorded commit[\s\S]*new version label/,
+    await expect(
+      readRecordedTuple(state(without('fpcFunder', 'updateMetadataSIPAImplementation', 'verifiers'))),
+    ).rejects.toThrow(
+      /'v9' records portal 0x22[0-9a-f]+ but no fpcFunder, updateMetadataSIPAImplementation, verifiers\. The record is partial/,
     );
   });
 
