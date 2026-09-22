@@ -5,17 +5,18 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
-import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
-
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
+import { PredicateScreener, type PredicateScreenerConfig } from './predicate_screener.js';
 import { L1OperationSubmitter } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 

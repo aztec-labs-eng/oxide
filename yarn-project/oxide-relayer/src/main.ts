@@ -9,7 +9,6 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
-import { ChainlinkPriceOracle, type RelayerL1TxUtils, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { zeroAddress } from 'viem';
 
 import type { RunConfig } from './cli/config.js';
@@ -20,9 +19,10 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { assertNotFlashbots } from './l1_submission_rpc.js';
 import { getL1PublicClient } from './l1_utils.js';
-import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
-import { startProverClaimCollector } from './prover/start_prover_claim_collector.js';
+import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
+import { startEpochProofs } from './prover/index.js';
 import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
+import { type RelayerL1TxUtils, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
@@ -49,7 +49,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     portal: config.portal,
   });
   const currentPublicConfig = manifest.current.publicConfig;
-  assertProverSubsidyPublished(config, manifest.current);
   const historical = config.modes.includes('l1-operations') ? manifest.historical : [];
   const currentStatePath = statePathForPortal(
     config.state.sqlitePath,
@@ -126,7 +125,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
         `aztecNodeApiKey=${config.aztecNodeApiKey ? '(configured)' : '(none)'}`,
-        `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
         `enclaveUrl=${currentPublicConfig.enclaveUrl || '(none)'}`,
         `state=${currentStatePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
@@ -233,29 +231,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       }
     }
 
-    const earlyProofs =
-      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofStarter(config, currentPublicConfig, l1TxUtils, priceOracle)
-        : undefined;
-    if (earlyProofs) {
-      currentServices.push(earlyProofs);
-    }
-
-    const proverClaims =
-      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher
-        ? await startProverClaimCollector(config, currentPublicConfig, l1TxUtils, l1SubmissionBatcher, priceOracle)
-        : undefined;
-    if (proverClaims) {
-      currentServices.push(proverClaims);
-    }
-    if (config.modes.includes('epoch-proofs') && config.disableSubmission) {
-      console.log(
-        'epoch-proofs mode is enabled but submission is disabled; early proof starter and claim collector will not start.',
-      );
-    }
-    if (config.proverNodeUrl && !config.modes.includes('epoch-proofs')) {
-      console.log(
-        'prover node URL is configured but the epoch-proofs mode is not enabled; early epoch proofs will not run.',
+    if (config.modes.includes('epoch-proofs')) {
+      currentServices.push(
+        await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
       );
     }
 
@@ -317,19 +295,6 @@ export async function assertSimulateV1Supported(
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(
       `l1-operations mode needs a read RPC that supports eth_simulateV1; ${rpcHost(readL1RpcUrl)} answered: ${message}`,
-    );
-  }
-}
-
-// This is a bit messed up as it enforces this now only when epoch proof mode is enabled as in the withdrawals mode
-// the withdrawal subsidy is now encoded directly in the user supplied calldata. This will get purged soon.
-export function assertProverSubsidyPublished(config: RunConfig, current: ResolvedManifestDeployment): void {
-  if (config.disableSubmission || !config.modes.includes('epoch-proofs')) {
-    return;
-  }
-  if (current.publicConfig.proverSubsidy.isZero()) {
-    throw new Error(
-      `deployment ${current.publicConfig.portal} (${current.label}) publishes the zero address for proverSubsidy.`,
     );
   }
 }

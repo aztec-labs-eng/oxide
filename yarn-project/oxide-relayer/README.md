@@ -41,6 +41,8 @@ The relayer watches the prover tips that accumulate in the current epoch and, wh
 
 The relayer then automatically claims the prover tips.
 
+This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
+
 ### 2. L1 operations (`--modes l1-operations`)
 
 A user needs an L1 call made from a rollup version that no longer has sequencers. This channel exists for withdrawals and refunds out of a frozen portal, but it carries an arbitrary L1 call: the user publishes `(target, payoutToken, l1Calldata)` on the canonical version as an L1 operation broadcast, and a relayer there can execute it without knowing anything about the old version. The relayer does not decode the call. It screens `target`, `payoutToken`, and every address the simulation's logs expose against the OFAC SDN list (and Predicate when configured); a match blocks the operation for good.
