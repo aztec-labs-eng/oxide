@@ -80,6 +80,18 @@ The name portal sends an L1 -> L2 message that reports the name a user holds. `n
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
 
+## Metadata updates
+
+An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+
+After the metadata registry is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new registry.
+
+The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
+
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
+
+The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
