@@ -32,7 +32,7 @@ import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -80,7 +80,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -202,24 +202,10 @@ describe.each([
       tempDirPrefix: 'oxide-l1-operation-refunds-',
       relayerPrivateKey,
       teeSigner: portal.signer,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion: BigInt(rollupVersion),
-        nameRegistry: rollupSetup.nameRegistry.toString(),
-        accountMetadataRegistry: EthAddress.ZERO.toString(),
-        sipaFactory: rollupSetup.sipaFactory.toString(),
+      deployment: relayerDeploymentFor(portal, rollupSetup, {
         broadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
-        depositSubsidy: EthAddress.ZERO.toString(),
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: portal.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: executor.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,

@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { Hex } from 'viem';
 
 import { type AztecNodeRpcServer, startAztecNodeRpcServer, stopAztecNodeRpcServer } from './aztec_node_rpc.js';
+import type { Portal } from './portal.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 export interface RelayerHarnessDeployment {
@@ -169,6 +170,34 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
 };
+
+/**
+ * Build the deployment entry for a portal under test. The portal and the rollup setup give every address that
+ * the suite does not deploy itself, so a caller names only its own contracts, such as the broadcaster or the
+ * operation executor. An address that stays unnamed keeps the zero-address filler, which stops the relayer from
+ * reaching a component that the suite does not exercise.
+ */
+export function relayerDeploymentFor(
+  portal: Portal,
+  rollupSetup: RollupSetup,
+  overrides: Partial<RelayerHarnessDeployment> = {},
+): RelayerHarnessDeployment {
+  const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
+  return {
+    ...RELAYER_MANIFEST_FILLER,
+    chainId: BigInt(l1Client.chain.id),
+    portal: portal.portal.address.toString(),
+    l2Token: portal.contract.address.toString(),
+    rollupVersion: BigInt(rollupVersion),
+    nameRegistry: rollupSetup.nameRegistry.toString(),
+    sipaFactory: rollupSetup.sipaFactory.toString(),
+    withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+    proverSubsidy: portal.proverSubsidyAddress.toString(),
+    plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+    fpcFunder: portal.fpcFunderAddress.toString(),
+    ...overrides,
+  };
+}
 
 /** Write a one-entry v4 manifest for a local relayer run. Unset fields take the filler values. */
 export async function writeRelayerDeploymentEnvManifest(
