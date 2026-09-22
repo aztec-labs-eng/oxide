@@ -128,6 +128,19 @@ describe('addEnsStateHandles', () => {
     expect(recorded).toEqual({ 'ens-domain': 'zk.money', 'ens-node': namehash('zk.money') });
   });
 
+  // namehash does not fold case, so a domain handle that differs only in case names another node. A reader that hashes
+  // the recorded domain would then query a name the deploy never bound.
+  it('republishes a domain handle that differs from the spec only in case', async () => {
+    const recorded = { 'ens-domain': 'ZK.money', 'ens-node': namehash('zk.money') };
+    const resources = new Resources();
+    addEnsStateHandles(resources, contextFor(recorded, undefined, 'zk.money'), ENS_BINDING, []);
+    const node = resources.byId.get('environment/state/handles/ens-domain')!;
+
+    expect((await node.observe()).complete).toBe(false);
+    await node.apply!();
+    expect(recorded['ens-domain']).toBe('zk.money');
+  });
+
   it('follows the ENS binding, so it does not name a domain before its record names the module', () => {
     const resources = new Resources();
     const ids = addEnsStateHandles(resources, contextFor({}, undefined, 'zk.money'), ENS_BINDING, [
