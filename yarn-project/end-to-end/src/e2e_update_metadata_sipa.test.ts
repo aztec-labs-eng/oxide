@@ -17,8 +17,8 @@ import {
   SIPAFactoryAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
-  buildSipaSweepOperation,
   buildSipaDeployAndSweepOperation,
+  buildSipaSweepOperation,
   claimName,
   deployAccount,
   deployAccountMetadataRegistry,
@@ -58,8 +58,8 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -432,42 +432,42 @@ describe('e2e_update_metadata_sipa', () => {
       relayerKey,
       accountIndex,
     } = fixture;
-  return RelayerHarness.start({
-    rollupSetup: setup,
-    tempDirPrefix: 'oxide-metadata-migration-',
-    relayerPrivateKey: relayerKey,
-    teeSigner: destination.signer,
-    deployment: {
-      chainId,
-      label: 'local',
-      portal: destination.portal.address.toString(),
-      l2Token: destination.contract.address.toString(),
-      rollupVersion,
-      nameRegistry,
-      accountMetadataRegistry: destinationRegistry,
-      sipaFactory,
-      broadcaster: broadcaster.address.toString(),
-      enclaveUrl: '',
-      depositSubsidy: manager.toString(),
-      withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
-      proverSubsidy: destination.proverSubsidyAddress.toString(),
-      plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
-      operationExecutor: executor.toString(),
-      fpcFunder: destination.fpcFunderAddress.toString(),
-    },
-    config: {
-      readL1RpcUrl: getL1RpcUrl(setup),
-      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-      modes: ['l1-operations'],
-      signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-      workerId: `migration-${accountIndex}`,
-      leaseTtlMs: 30_000,
-      l1OperationsPollIntervalMs: 1000,
-      disableSubmission: false,
-      allowUnprofitable: true,
-      l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
-    },
-  });
+    return RelayerHarness.start({
+      rollupSetup: setup,
+      tempDirPrefix: 'oxide-metadata-migration-',
+      relayerPrivateKey: relayerKey,
+      teeSigner: destination.signer,
+      deployment: {
+        chainId,
+        label: 'local',
+        portal: destination.portal.address.toString(),
+        l2Token: destination.contract.address.toString(),
+        rollupVersion,
+        nameRegistry,
+        accountMetadataRegistry: destinationRegistry,
+        sipaFactory,
+        broadcaster: broadcaster.address.toString(),
+        enclaveUrl: '',
+        depositSubsidy: manager.toString(),
+        withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
+        proverSubsidy: destination.proverSubsidyAddress.toString(),
+        plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
+        operationExecutor: executor.toString(),
+        fpcFunder: destination.fpcFunderAddress.toString(),
+      },
+      config: {
+        readL1RpcUrl: getL1RpcUrl(setup),
+        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+        modes: ['l1-operations'],
+        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
+        workerId: `migration-${accountIndex}`,
+        leaseTtlMs: 30_000,
+        l1OperationsPollIntervalMs: 1000,
+        disableSubmission: false,
+        allowUnprofitable: true,
+        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+      },
+    });
   }
 
   it(
