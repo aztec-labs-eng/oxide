@@ -4,6 +4,7 @@ import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
 import { addEnsBinding } from './ens.js';
+import { addEnvironmentStateHandles } from './environment_state.js';
 import { addFleetActions } from './fleet_resources.js';
 import { addTestFunding } from './funding.js';
 import { addL2Resources } from './l2_resources.js';
@@ -45,6 +46,13 @@ export async function resolveGraph(
     // ENS names the module clients reach, so it moves only once the gateway is configured for that module. It is
     // declared here rather than with the contracts because the gateway resource is what it must follow.
     addEnsBinding(resources, context, [environment.id, ...environmentBindings]);
+    // The activation bindings run in the cutover phase and are left out of `environmentBindings`, so they are named
+    // here: a handle that moved before the binding that puts its contract in service would advertise a contract the
+    // registry does not yet name.
+    const activations = [...resources.byId.keys()].filter(
+      id => id.startsWith('environment/bindings/') && resources.byId.get(id)!.declaration.phase === 'cutover',
+    );
+    addEnvironmentStateHandles(resources, context, [environment.id, ...environmentBindings, ...activations]);
     const accountService = await addAccountService(resources, context, artifacts, environment);
     const clouds = new Map<string, Awaited<ReturnType<typeof addVersionCloud>>>();
     const fleets = new Map<string, Awaited<ReturnType<typeof addFleetActions>>>();

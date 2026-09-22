@@ -23,60 +23,67 @@ const HANDLES = [
 /**
  * Publishes the environment's contract addresses to the shared SSM handles that readers outside this deploy use.
  *
- * The handles are the only record of the environment a step-based command can see, and this deploy is what moves
- * the contracts, so without this they keep naming whichever generation last ran through the step path. A reader
- * that acts on a stale handle points production at a superseded contract, and the value it read looks valid.
+ * The handles are the only record of the environment a step-based command can see, and this deploy is what moves the
+ * contracts, so without this they keep naming whichever generation last ran through the step path. A reader that acts
+ * on a stale handle points production at a superseded contract, and the value it read looks valid.
+ *
+ * One resource per handle, published at cutover. A handle names the contract that is in service, so it must not move
+ * before the contract it names is serving; and a single resource writing every handle could not resume, because a run
+ * that failed between two writes would observe state its own saved plan no longer matches.
  */
 export function addEnvironmentStateHandles(
   resources: Resources,
   context: DesiredContext,
   dependencies: string[],
-): string {
+): string[] {
   const prefix = `/oxide/${context.spec.environment}/shared`;
-  const expected = HANDLES.flatMap(([key, field]) => {
+
+  return HANDLES.flatMap(([key, field]) => {
     const address = context.contracts[field]?.address;
-    return address ? [{ name: `${prefix}/${key}`, value: address.toLowerCase() }] : [];
-  });
-
-  const read = async (name: string): Promise<string | undefined> => {
-    try {
-      const result = await context.aws.ssm.send(new GetParameterCommand({ Name: name }));
-      return result.Parameter?.Value?.toLowerCase();
-    } catch (error) {
-      if (error instanceof Error && error.name === 'ParameterNotFound') {
-        return undefined;
-      }
-      throw error;
+    if (!address) {
+      return [];
     }
-  };
+    const name = `${prefix}/${key}`;
+    const value = address.toLowerCase();
 
-  const stale = async (): Promise<{ name: string; value: string; found: string | undefined }[]> => {
-    const found = await Promise.all(expected.map(handle => read(handle.name)));
-    return expected.map((handle, i) => ({ ...handle, found: found[i] })).filter(h => h.found !== h.value);
-  };
-
-  return resources.add({
-    declaration: {
-      id: 'environment/state/handles',
-      kind: 'state-handle',
-      operation: 'converge',
-      dependencies: [...dependencies].sort(),
-      inputs: { handles: expected },
-    },
-    observe: async (): Promise<Observation> => {
-      const drifted = await stale();
-      return {
-        state: { drifted: drifted.map(h => ({ handle: h.name, recorded: h.found ?? null })) },
-        complete: drifted.length === 0,
-        delta: { handles: drifted.map(h => ({ handle: h.name, to: h.value })) },
-      };
-    },
-    apply: async () => {
-      for (const handle of await stale()) {
-        await context.aws.ssm.send(
-          new PutParameterCommand({ Name: handle.name, Value: handle.value, Type: 'String', Overwrite: true }),
-        );
+    const read = async (): Promise<string | undefined> => {
+      try {
+        const result = await context.aws.ssm.send(new GetParameterCommand({ Name: name }));
+        return result.Parameter?.Value?.toLowerCase();
+      } catch (error) {
+        if (error instanceof Error && error.name === 'ParameterNotFound') {
+          return undefined;
+        }
+        throw error;
       }
-    },
+    };
+
+    return [
+      resources.add({
+        declaration: {
+          id: `environment/state/handles/${key}`,
+          kind: 'state-handle',
+          operation: 'converge',
+          phase: 'cutover',
+          // Its own contract node as well as the shared dependencies: in an external-contracts spec the contract is
+          // a check rather than a deploy, and a handle must not advertise an address whose check has not passed.
+          dependencies: [...new Set([...dependencies, `environment/contracts/${field}`])].sort(),
+          inputs: { handle: name, value },
+        },
+        observe: async (): Promise<Observation> => {
+          const recorded = await read();
+          return {
+            state: { recorded: recorded ?? null },
+            complete: recorded === value,
+            delta: { handle: name, to: value },
+          };
+        },
+        apply: async () => {
+          await context.aws.ssm.send(
+            new PutParameterCommand({ Name: name, Value: value, Type: 'String', Overwrite: true }),
+          );
+        },
+      }),
+    ];
   });
 }

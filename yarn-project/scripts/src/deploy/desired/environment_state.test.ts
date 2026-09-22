@@ -11,76 +11,100 @@ class ParameterNotFound extends Error {
   override name = 'ParameterNotFound';
 }
 
-/** A context whose SSM holds `recorded`, keyed by the handle's last path segment. */
-function contextFor(recorded: Record<string, string>, puts: { Name: string; Value: string }[] = []) {
+/** A context whose SSM starts at `recorded` and records writes back into it, keyed by the handle's last segment. */
+function contextFor(recorded: Record<string, string>, failOn?: string) {
   return {
     spec: { environment: 'prod' },
-    contracts: {
-      nameRegistry: { address: REGISTRY },
-      sipaResolver: { address: RESOLVER },
-    },
+    contracts: { nameRegistry: { address: REGISTRY }, sipaResolver: { address: RESOLVER } },
     aws: {
       ssm: {
         send: (command: { input: { Name: string; Value?: string } }) => {
           const key = command.input.Name.split('/').pop()!;
           if (command.input.Value !== undefined) {
-            puts.push({ Name: command.input.Name, Value: command.input.Value });
+            if (key === failOn) {
+              return Promise.reject(new Error(`SSM unavailable for ${key}`));
+            }
+            recorded[key] = command.input.Value;
             return Promise.resolve({});
           }
-          if (!(key in recorded)) {
-            return Promise.reject(new ParameterNotFound(key));
-          }
-          return Promise.resolve({ Parameter: { Value: recorded[key] } });
+          return key in recorded
+            ? Promise.resolve({ Parameter: { Value: recorded[key] } })
+            : Promise.reject(new ParameterNotFound(key));
         },
       },
     },
   } as never;
 }
 
+const nodesOf = (resources: Resources, ids: string[]) => ids.map(id => resources.byId.get(id)!);
+
 describe('addEnvironmentStateHandles', () => {
   it('is complete when every handle already names the deployed contract', async () => {
     const resources = new Resources();
-    const context = contextFor({ 'name-registry': REGISTRY, 'sipa-resolver': RESOLVER });
-    const id = addEnvironmentStateHandles(resources, context, []);
-    expect((await resources.byId.get(id)!.observe()).complete).toBe(true);
+    const ids = addEnvironmentStateHandles(
+      resources,
+      contextFor({ 'name-registry': REGISTRY, 'sipa-resolver': RESOLVER }),
+      [],
+    );
+    for (const node of nodesOf(resources, ids)) {
+      expect((await node.observe()).complete).toBe(true);
+    }
   });
 
   // The outage this resource exists for: the deploy moved the module and the handle kept naming the old one.
-  it('republishes a handle left naming a superseded contract', async () => {
+  it('republishes a handle left naming a superseded contract, and reads back complete', async () => {
+    const recorded = { 'name-registry': REGISTRY, 'sipa-resolver': SUPERSEDED };
     const resources = new Resources();
-    const puts: { Name: string; Value: string }[] = [];
-    const context = contextFor({ 'name-registry': REGISTRY, 'sipa-resolver': SUPERSEDED }, puts);
-    const node = resources.byId.get(addEnvironmentStateHandles(resources, context, []))!;
-
-    const observation = await node.observe();
-    expect(observation.complete).toBe(false);
-    expect(observation.delta).toMatchObject({
-      handles: [{ handle: '/oxide/prod/shared/sipa-resolver', to: RESOLVER.toLowerCase() }],
-    });
-
-    await node.apply!();
-    expect(puts).toEqual([{ Name: '/oxide/prod/shared/sipa-resolver', Value: RESOLVER.toLowerCase() }]);
-  });
-
-  it('publishes a handle that was never written', async () => {
-    const resources = new Resources();
-    const puts: { Name: string; Value: string }[] = [];
-    const context = contextFor({ 'name-registry': REGISTRY }, puts);
-    const node = resources.byId.get(addEnvironmentStateHandles(resources, context, []))!;
+    const ids = addEnvironmentStateHandles(resources, contextFor(recorded), []);
+    const node = resources.byId.get('environment/state/handles/sipa-resolver')!;
 
     expect((await node.observe()).complete).toBe(false);
     await node.apply!();
-    expect(puts).toEqual([{ Name: '/oxide/prod/shared/sipa-resolver', Value: RESOLVER.toLowerCase() }]);
+    expect(recorded['sipa-resolver']).toBe(RESOLVER.toLowerCase());
+    expect((await node.observe()).complete).toBe(true);
+    // The handles it did not touch are untouched.
+    expect(recorded['name-registry']).toBe(REGISTRY);
+    expect(ids).toContain('environment/state/handles/name-registry');
+  });
+
+  it('publishes a handle that was never written', async () => {
+    const recorded: Record<string, string> = { 'name-registry': REGISTRY };
+    const resources = new Resources();
+    addEnvironmentStateHandles(resources, contextFor(recorded), []);
+    const node = resources.byId.get('environment/state/handles/sipa-resolver')!;
+
+    expect((await node.observe()).state).toEqual({ recorded: null });
+    await node.apply!();
+    expect(recorded['sipa-resolver']).toBe(RESOLVER.toLowerCase());
+  });
+
+  // One resource per handle, so a run that fails partway leaves the handles it did write complete and the rest
+  // retryable. A single resource writing all of them would observe state its own saved plan no longer matches.
+  it('keeps a failed handle retryable without disturbing the ones already written', async () => {
+    const recorded = { 'name-registry': SUPERSEDED, 'sipa-resolver': SUPERSEDED };
+    const resources = new Resources();
+    addEnvironmentStateHandles(resources, contextFor(recorded, 'sipa-resolver'), []);
+    const registry = resources.byId.get('environment/state/handles/name-registry')!;
+    const resolver = resources.byId.get('environment/state/handles/sipa-resolver')!;
+
+    await registry.apply!();
+    await expect(resolver.apply!()).rejects.toThrow(/SSM unavailable/);
+
+    expect((await registry.observe()).complete).toBe(true);
+    expect((await resolver.observe()).complete).toBe(false);
+  });
+
+  it('follows the contract it names and does not move before cutover', () => {
+    const resources = new Resources();
+    addEnvironmentStateHandles(resources, contextFor({}), ['environment/infrastructure']);
+    const declaration = resources.byId.get('environment/state/handles/sipa-resolver')!.declaration;
+    expect(declaration.phase).toBe('cutover');
+    expect(declaration.dependencies).toEqual(['environment/contracts/sipaResolver', 'environment/infrastructure']);
   });
 
   it('declares nothing for a contract the deploy does not know', () => {
     const resources = new Resources();
-    const context = contextFor({ 'name-registry': REGISTRY, 'sipa-resolver': RESOLVER });
-    const id = addEnvironmentStateHandles(resources, context, []);
-    const inputs = resources.byId.get(id)!.declaration.inputs as { handles: { name: string }[] };
-    expect(inputs.handles.map(h => h.name)).toEqual([
-      '/oxide/prod/shared/name-registry',
-      '/oxide/prod/shared/sipa-resolver',
-    ]);
+    const ids = addEnvironmentStateHandles(resources, contextFor({}), []);
+    expect(ids).toEqual(['environment/state/handles/name-registry', 'environment/state/handles/sipa-resolver']);
   });
 });
