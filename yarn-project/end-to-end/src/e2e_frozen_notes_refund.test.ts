@@ -179,7 +179,7 @@ describe('e2e_frozen_notes_refund', () => {
     // silently still hitting `UnregisteredTEE` for the wrong reason.
     portalB = await factory.deployPortal({
       mintAmount: ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B,
-      signer: portalA.signer,
+      identity: portalA.identity,
     });
     // Portal C reuses portal A's underlying ERC20 *and* TEE signer — same L1 token + same TEE,
     // distinct L2 contract / portal. No mint or deposit here; we only need C to exist and be
@@ -187,7 +187,7 @@ describe('e2e_frozen_notes_refund', () => {
     // Shares portalA's token to test cross-portal proof binding.
     portalC = await factory.deployPortal({
       token: portalA.token,
-      signer: portalA.signer,
+      identity: portalA.identity,
     });
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;

@@ -3,6 +3,7 @@ import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } fr
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { Signature } from '@aztec/foundation/eth-signature';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
@@ -74,7 +75,6 @@ import {
 } from './digest.js';
 import { Secp256k1Signer, secpPublicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 import { SignatureBudget } from './signature_budget.js';
-import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
@@ -111,21 +111,50 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
   return verifyEcdsa(rs, digest.toBuffer(), pub);
 }
 
-export class LocalTeeSigner implements TeeSigner {
+/** Enclave signing material: one secp256k1 key and one signature budget, shared by every request. */
+export class TeeIdentity {
   public readonly publicKey: SecpPublicKey;
-  private readonly ecdsaSigner: SignerWithBudget;
+  private readonly signer: Secp256k1Signer;
+
   constructor(
-    private readonly privateKey: Buffer32,
-    private readonly portalLink: PortalLink,
+    privateKey: Buffer32,
     private readonly budget: SignatureBudget,
-    private readonly disclosed?: Pick<PortalDomain, 'l1ChainId' | 'rollupVersion'>,
   ) {
-    this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
+    this.signer = new Secp256k1Signer(privateKey);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
   }
 
   get ethAddress(): EthAddress {
-    return this.ecdsaSigner.address;
+    return this.signer.address;
+  }
+
+  static random(): TeeIdentity {
+    return new TeeIdentity(Buffer32.random(), SignatureBudget.create());
+  }
+
+  signerFor(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
+    return new LocalTeeSigner(this, PortalLink.from(link));
+  }
+
+  /** Consumes one budget unit per signature. */
+  sign(message: Buffer32): Signature {
+    this.budget.consume();
+    return this.signer.sign(message);
+  }
+}
+
+export class LocalTeeSigner implements TeeSigner {
+  constructor(
+    private readonly identity: TeeIdentity,
+    private readonly portalLink: PortalLink,
+  ) {}
+
+  get publicKey(): SecpPublicKey {
+    return this.identity.publicKey;
+  }
+
+  get ethAddress(): EthAddress {
+    return this.identity.ethAddress;
   }
 
   /** Placeholder P-256 encryption pubkey published in `user_data`. The local signer doesn't
@@ -138,15 +167,6 @@ export class LocalTeeSigner implements TeeSigner {
 
   get tokenAddress(): AztecAddress {
     return this.portalLink.l2Token;
-  }
-
-  static random(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
-  }
-
-  /** Returns a new `LocalTeeSigner` with the same key material bound to a different portal link. */
-  withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -489,27 +509,8 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  /** Complete the link with the header's chain id and rollup version, rejecting a disclosed domain that disagrees. */
-  private domainFrom(header: Constrained<BlockHeader>): PortalDomain {
-    const globals = derive(header, h => h.globalVariables);
-    const domain = {
-      ...this.portalLink,
-      l1ChainId: globals.chainId.toBigInt(),
-      rollupVersion: globals.version.toBigInt(),
-    };
-    if (
-      this.disclosed &&
-      (this.disclosed.l1ChainId !== domain.l1ChainId || this.disclosed.rollupVersion !== domain.rollupVersion)
-    ) {
-      throw new Error(
-        `disclosed domain names chain id ${this.disclosed.l1ChainId} and rollup version ` +
-          `${this.disclosed.rollupVersion}, but the block header names ${domain.l1ChainId} and ${domain.rollupVersion}`,
-      );
-    }
-    return domain;
-  }
-
   private async buildOperationCommitments(operation: TokenOperation): Promise<{
+    anchorBlockHeader: Constrained<BlockHeader>;
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
     withdrawalMessageHashes: Fr[];
@@ -524,7 +525,7 @@ export class LocalTeeSigner implements TeeSigner {
       "anchor block header is the operation's root of trust",
     );
     const anchorBlockHash = await anchorBlockHeader.hash();
-    const portalDomain = this.domainFrom(anchorBlockHeader);
+    const portalDomain = resolvePortalDomain(this.portalLink, anchorBlockHeader);
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
       operation.spentNotes,
@@ -573,6 +574,7 @@ export class LocalTeeSigner implements TeeSigner {
     }
 
     return {
+      anchorBlockHeader,
       anchorBlockHash,
       siloedNoteHashes,
       withdrawalMessageHashes,
@@ -582,12 +584,12 @@ export class LocalTeeSigner implements TeeSigner {
 
   // Sign a digest. The signature will be verified on L2.
   private signForL2(digest: Fr): K1NoteSignature {
-    const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
+    const ethSig = this.identity.sign(Buffer32.fromBuffer(digest.toBuffer()));
     return k1SignatureToK1NoteSignature(ethSig);
   }
 
-  public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    const { anchorBlockHash, siloedNoteHashes, withdrawalMessageHashes, requiredNullifiers } =
+  public async signTokenOperation(operation: TokenOperation): Promise<Anchored<SignTokenOperationOutput>> {
+    const { anchorBlockHeader, anchorBlockHash, siloedNoteHashes, withdrawalMessageHashes, requiredNullifiers } =
       await this.buildOperationCommitments(operation);
 
     // This operation produces one TEE signature per created note and one per withdrawal. Every
@@ -629,6 +631,7 @@ export class LocalTeeSigner implements TeeSigner {
       requiredNullifiers,
       teeNotes: siloedNoteHashes,
       withdrawalMessageHashes,
+      anchorBlockHeader,
     };
   }
 
@@ -646,7 +649,9 @@ export class LocalTeeSigner implements TeeSigner {
    *
    * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyK1NoteSignature`.
    */
-  public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+  public async signWithdrawalFinalization(
+    input: WithdrawalFinalizationInput,
+  ): Promise<Anchored<WithdrawalFinalizationOutput>> {
     const { messageHash } = input;
 
     const archiveRoot = publicInput(input.archiveRoot, 'archive root is verified on L1 upon withdrawal finalization');
@@ -705,14 +710,14 @@ export class LocalTeeSigner implements TeeSigner {
       messageHash,
     });
 
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.identity.sign(finalDigest);
 
-    return { withdrawalId, finalDigest, signature };
+    return { withdrawalId, finalDigest, signature, anchorBlockHeader: txBlockHeader };
   }
 
   public async signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
-  ): Promise<FrozenNotesRefundFinalizationOutput> {
+  ): Promise<Anchored<FrozenNotesRefundFinalizationOutput>> {
     if (input.executor.isZero()) {
       throw new Error('Refund executor is the zero address');
     }
@@ -765,22 +770,22 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
-      portalDomain: this.domainFrom(frozenTip),
+      portalDomain: resolvePortalDomain(this.portalLink, frozenTip),
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       executor: input.executor,
       userPayloadHash: input.userPayloadHash,
       nullifiers,
     });
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.identity.sign(finalDigest);
 
-    return { nullifiers, publicInputs, finalDigest, signature };
+    return { nullifiers, publicInputs, finalDigest, signature, anchorBlockHeader: frozenTip };
   }
 
   /** Validates a frozen deposit and signs a refund. */
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput> {
+  ): Promise<Anchored<FrozenDepositRefundFinalizationOutput>> {
     if (input.executor.isZero()) {
       throw new Error('Refund executor is the zero address');
     }
@@ -788,7 +793,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portalDomain = this.domainFrom(frozenTip);
+    const portalDomain = resolvePortalDomain(this.portalLink, frozenTip);
 
     // 2. Recompute the deposit message hash and verify the message is in the tip.
     const messageHash = await computeDepositMessageHash(portalDomain, {
@@ -835,9 +840,9 @@ export class LocalTeeSigner implements TeeSigner {
       userPayloadHash: input.userPayloadHash,
       siloedNullifier,
     });
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.identity.sign(finalDigest);
 
-    return { siloedNullifier, publicInputs, finalDigest, signature };
+    return { siloedNullifier, publicInputs, finalDigest, signature, anchorBlockHeader: frozenTip };
   }
 
   /**
@@ -849,7 +854,7 @@ export class LocalTeeSigner implements TeeSigner {
    */
   public async signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
-  ): Promise<UnprocessedDepositRefundFinalizationOutput> {
+  ): Promise<Anchored<UnprocessedDepositRefundFinalizationOutput>> {
     if (input.executor.isZero()) {
       throw new Error('Refund executor is the zero address');
     }
@@ -859,7 +864,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portalDomain = this.domainFrom(frozenTip);
+    const portalDomain = resolvePortalDomain(this.portalLink, frozenTip);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
@@ -925,8 +930,20 @@ export class LocalTeeSigner implements TeeSigner {
       siloedNullifier,
     });
 
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.identity.sign(finalDigest);
 
-    return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
+    return { messageHash, siloedNullifier, publicInputs, finalDigest, signature, anchorBlockHeader: frozenTip };
   }
+}
+
+/** A signing output plus the block header the flow anchored on. */
+export type Anchored<T> = T & { anchorBlockHeader: Constrained<BlockHeader> };
+
+function resolvePortalDomain(link: PortalLink, header: Constrained<BlockHeader>): PortalDomain {
+  const globals = derive(header, h => h.globalVariables);
+  return {
+    ...link,
+    l1ChainId: globals.chainId.toBigInt(),
+    rollupVersion: globals.version.toBigInt(),
+  };
 }

@@ -1,3 +1,5 @@
+import type { BlockHeader } from '@aztec/stdlib/tx';
+
 import {
   type RpcMethod,
   decodeRequest,
@@ -6,6 +8,7 @@ import {
   encodeOkResponse,
   parseParams,
 } from '@oxide/oxide-lib/codec.js';
+import { type Constrained, derive } from '@oxide/oxide-lib/constrained.js';
 import { openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
@@ -13,7 +16,7 @@ import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
 import * as net from 'node:net';
 
 import type { SignatureBudget } from './signature_budget.js';
-import { LocalTeeSigner } from './signer.js';
+import { TeeIdentity } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
@@ -43,10 +46,14 @@ const PLAINTEXT_METHODS: ReadonlySet<RpcMethod> = new Set(['getAttestation']);
  * Per-worker dispatcher over the shared enclave key material.
  */
 export class EnclaveSession implements EnclaveDispatcher {
+  private readonly identity: TeeIdentity;
+
   constructor(
     private readonly material: EnclaveKeyMaterial,
-    private readonly budget: SignatureBudget,
-  ) {}
+    budget: SignatureBudget,
+  ) {
+    this.identity = new TeeIdentity(material.signingKey, budget);
+  }
 
   isPlaintextAllowed(method: RpcMethod): boolean {
     return PLAINTEXT_METHODS.has(method);
@@ -62,7 +69,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     return openRequest(this.material.encryptionKeypair, payload, disclosedDomain);
   }
 
-  /** @dev `link` is optional only for `getAttestation`. Every other method throws without one. */
+  /** @dev `link` is optional only for `getAttestation`. Every other method throws without one.
+   *  A disclosed domain, when present, must match the sealed link and the signing flow's anchor header. */
   async handle(
     method: RpcMethod,
     rawParams: unknown,
@@ -79,8 +87,10 @@ export class EnclaveSession implements EnclaveDispatcher {
       throw new Error('disclosed domain does not name the sealed portal link');
     }
     const params = await parseParams(method, rawParams);
-    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget, disclosedDomain);
-    return await signer[method](params as never);
+    const signer = this.identity.signerFor(link);
+    const { anchorBlockHeader, ...result } = await signer[method](params as never);
+    assertDisclosedDomainMatchesAnchor(disclosedDomain, anchorBlockHeader);
+    return result;
   }
 }
 
@@ -189,8 +199,6 @@ async function dispatchInner(
     if (inner.kind !== 'plaintext') {
       throw new Error('encrypted-in-encrypted requests are not allowed');
     }
-    // A disclosed domain whose addresses disagree with the sealed link is rejected by the signer's
-    // constructor. Its chain id and rollup version are asserted against the block header in `domainFrom`.
     const result = await dispatcher.handle(inner.method, inner.params, inner.link, disclosedDomain);
     return encodeOkResponse(result);
   } catch (err) {
@@ -225,4 +233,22 @@ export function logEnclaveError(stage: string, err: unknown): void {
     detail = '<error detail too large to render>';
   }
   console.error(`[oxide-tee enclave] ${stage} error:`, detail);
+}
+
+/** Rejects a disclosed domain whose chain id or rollup version disagrees with the header the flow anchored on. */
+function assertDisclosedDomainMatchesAnchor(
+  disclosed: PortalDomain | undefined,
+  anchorBlockHeader: Constrained<BlockHeader>,
+): void {
+  if (!disclosed) {
+    return;
+  }
+  const { chainId, version } = derive(anchorBlockHeader, h => h.globalVariables);
+  if (disclosed.l1ChainId !== chainId.toBigInt() || disclosed.rollupVersion !== version.toBigInt()) {
+    throw new Error(
+      `disclosed domain names chain id ${disclosed.l1ChainId} and rollup version ` +
+        `${disclosed.rollupVersion}, but the block header names ` +
+        `${chainId.toBigInt()} and ${version.toBigInt()}`,
+    );
+  }
 }

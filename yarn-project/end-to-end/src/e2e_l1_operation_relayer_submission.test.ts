@@ -16,7 +16,6 @@ import {
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { PortalLink } from '@oxide/oxide-lib/types.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -24,7 +23,7 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { TeeIdentity } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -139,9 +138,10 @@ describe('e2e_l1_operation_relayer_submission', () => {
     relayerPromise = runRelayer(relayerConfig, {
       shutdownSignal: shutdownRelayer.signal,
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
-      teeSigner: LocalTeeSigner.random(
-        PortalLink.from({ l1Portal: EthAddress.fromString(portal), l2Token: AztecAddress.ZERO }),
-      ),
+      teeSigner: TeeIdentity.random().signerFor({
+        l1Portal: EthAddress.fromString(portal),
+        l2Token: AztecAddress.ZERO,
+      }),
     }).catch(err => {
       relayerError = err;
     });

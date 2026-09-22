@@ -4,8 +4,7 @@ import { EthAddress } from '@aztec/stdlib/block';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { type RpcMethod, decodeRequest, encodeRequest, parseParams } from '@oxide/oxide-lib/codec.js';
-import { PortalLink } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { type LocalTeeSigner, TeeIdentity } from '@oxide/tee-enclave/signer.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -18,7 +17,7 @@ import { type FabricatedRequest, assembleRequest } from './operation.js';
 import { portalDomainFromEnv } from './portal_domain.js';
 
 const { portalDomain } = portalDomainFromEnv();
-const signer = LocalTeeSigner.random(PortalLink.from(portalDomain));
+const signer = TeeIdentity.random().signerFor(portalDomain);
 
 /** Dispatch table mirroring the enclave's, so a request is signed by exactly the RPC it names. */
 const SIGN: Record<string, (s: LocalTeeSigner, params: never) => Promise<unknown>> = {

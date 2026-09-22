@@ -1,10 +1,17 @@
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { BlockHeader, GlobalVariables } from '@aztec/stdlib/tx';
 
-import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
+import { type RpcMethod, encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
-import { type PortalDomain, PortalLink, type WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import {
+  type PortalDomain,
+  PortalLink,
+  type TokenOperation,
+  type WithdrawalFinalizationInput,
+} from '@oxide/oxide-lib/types.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
@@ -85,6 +92,20 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
 
   const STUB_INPUT = {} as WithdrawalFinalizationInput;
 
+  // A signable no-op operation whose anchor header names DOMAIN's chain id and rollup version.
+  const EMPTY_OPERATION: TokenOperation = {
+    anchorBlockHeader: BlockHeader.empty({
+      globalVariables: GlobalVariables.empty({
+        chainId: new Fr(DOMAIN.l1ChainId),
+        version: new Fr(DOMAIN.rollupVersion),
+      }),
+    }),
+    spentNotes: [],
+    createdNotes: [],
+    deposits: [],
+    withdrawals: [],
+  };
+
   it('refuses to sign without a portal link in the sealed request', async () => {
     const { session, material } = await newSession();
     const { inner } = await dispatch(session, material, {}, {});
@@ -136,6 +157,31 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
     expect(inner).toEqual({ ok: false, error: expect.stringContaining('archiveRoot') });
   });
 
+  it("rejects a disclosed domain whose chain id disagrees with the flow's anchor header", async () => {
+    const { session, material } = await newSession();
+    const badChain: PortalDomain = { ...DOMAIN, l1ChainId: DOMAIN.l1ChainId + 1n };
+    const { inner } = await dispatch(
+      session,
+      material,
+      { link: LINK, method: 'signTokenOperation', params: EMPTY_OPERATION },
+      { domain: badChain },
+      badChain,
+    );
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('disclosed domain names chain id') });
+  });
+
+  it("signs when the disclosed domain agrees with the flow's anchor header", async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(
+      session,
+      material,
+      { link: LINK, method: 'signTokenOperation', params: EMPTY_OPERATION },
+      { domain: DOMAIN },
+      DOMAIN,
+    );
+    expect(inner).toEqual({ ok: true, result: expect.objectContaining({ signatures: [] }) });
+  });
+
   async function newSession() {
     const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
     return { session: new EnclaveSession(material, new SignatureBudget(10)), material };
@@ -145,11 +191,15 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
   async function dispatch(
     session: EnclaveSession,
     material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
-    inner: { link?: PortalLink },
+    inner: { link?: PortalLink; method?: RpcMethod; params?: unknown },
     seal: { domain?: PortalDomain },
     disclosed?: PortalDomain,
   ) {
-    const innerJson = encodeRequest('signWithdrawalFinalization', STUB_INPUT, inner.link);
+    const innerJson = encodeRequest(
+      inner.method ?? 'signWithdrawalFinalization',
+      (inner.params ?? STUB_INPUT) as never,
+      inner.link,
+    );
     const sealed = await sealRequest(material.encryptionKeypair.publicKey, Buffer.from(innerJson, 'utf8'), seal.domain);
     const body = encodeEncryptedRequest(sealed.wirePayload, disclosed);
     const outer = JSON.parse(await processFrame(session, Buffer.from(body, 'utf8')));
