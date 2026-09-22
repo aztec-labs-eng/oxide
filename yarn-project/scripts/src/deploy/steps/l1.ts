@@ -3,7 +3,6 @@ import { RegistryAbi } from '@aztec/l1-artifacts';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -19,7 +18,6 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 import { FORGE } from '../foundry.js';
 import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
-import { allowlistFunder } from '../fpc_funder_allowlist.js';
 import { chainGuard } from '../guards.js';
 import { validateAztecDeployment } from '../resolve_aztec_deployment.js';
 import { pricingFromEnv, readPricingConfigEnv } from './config.js';
@@ -81,7 +79,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? argv.includes('--plan');
   const autoYes = argv.includes('--yes');
   const aztec = opts?.deps?.aztec ?? liveAztecDiscovery;
-  const envState = opts?.deps?.envState ?? DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
   if (!version) {
     throw new Error(
@@ -319,8 +316,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${a.portal}.`);
 
-  await allowlistRecordedFunder(envState, { l1RpcUrl, chainId, nameRegistry, fpcFunder: a.fpcFunder });
-
   if (applied.deployed.length === 0) {
     console.error('Nothing deployed; re-run explorer verification with --verify.');
   } else if (etherscanKey && chainId !== '31337') {
@@ -390,29 +385,6 @@ async function freshFpcBeneficiary(
   const eligibility = await readClaimFpcEligibility(client, nameRegistry as Address);
   assertFpcBeneficiaryFresh(address, fpcBurns, { deploymentEnv, eligibility });
   return { address, salt: claimFpc.salt, eligibility };
-}
-
-async function allowlistRecordedFunder(
-  envState: DeploymentEnvState,
-  a: { l1RpcUrl: string; chainId: string; nameRegistry: string; fpcFunder: string },
-): Promise<void> {
-  const chain = withL1PriorityFee(createEthereumChain([a.l1RpcUrl], Number(a.chainId)).chainInfo);
-  const outcome = await allowlistFunder({
-    publicClient: createPublicClient({ transport: http(a.l1RpcUrl) }),
-    nameRegistry: a.nameRegistry as Address,
-    fpcFunder: a.fpcFunder as Address,
-    hotDomainOwner: async () => {
-      const account = privateKeyToAccount((await envState.domainOwnerKey()) as Hex);
-      return {
-        address: account.address,
-        walletClient: createWalletClient({ account, chain, transport: http(a.l1RpcUrl) }),
-      };
-    },
-    log: line => console.error(line),
-  });
-  if (outcome === 'failed') {
-    throw new Error(`the FPC funder ${a.fpcFunder} could not be allowlisted; see the message above.`);
-  }
 }
 
 function ensureBuilt(): void {

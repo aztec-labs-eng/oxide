@@ -162,8 +162,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
-  // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and 01-l1 adds each
-  // version's FPC funder via `addBeneficiary` once it exists (05-manifest refuses a funder that is not listed).
+  // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and only the domain
+  // owner adds to it.
   const feeToken = (await state.token()) as Address;
   const registrationController = await deployRegistrationController(
     wallet,

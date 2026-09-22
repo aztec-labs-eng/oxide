@@ -44,7 +44,7 @@ const JsonSchema: z.ZodType<Json> = z.lazy(() =>
 );
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const NodeIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:-]*$/);
-export const PhaseSchema = z.enum(['converge', 'approve-pcr0', 'publish', 'cutover', 'fund', 'frontend']);
+export const PhaseSchema = z.enum(['converge', 'approve-pcr0', 'publish', 'cutover', 'fund']);
 export type Phase = z.infer<typeof PhaseSchema>;
 const DeclarationSchema = z.strictObject({
   id: NodeIdSchema,
@@ -59,7 +59,6 @@ const DeclarationSchema = z.strictObject({
     'terraform',
     'service',
     'manifest',
-    'frontend',
   ]),
   dependencies: z.array(NodeIdSchema),
   phase: PhaseSchema.optional(),

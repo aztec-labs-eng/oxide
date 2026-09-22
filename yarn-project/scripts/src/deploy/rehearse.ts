@@ -25,7 +25,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { parseDeployArgs, rejectUnknownFlags, requireVersionLabel } from './cli_args.js';
 import { runDeploymentEnvStep, runVersionStep } from './dispatch.js';
 import { ANVIL } from './foundry.js';
-import { assertFunderAllowlisted } from './fpc_funder_allowlist.js';
 import { chainGuard, requireTools } from './guards.js';
 import { PRICING_ENV, pricingFromEnv, readPricingConfigEnv } from './steps/config.js';
 import type { AztecDiscovery, StepDeps } from './steps/deps.js';
@@ -564,11 +563,6 @@ async function assertL1Postconditions(
     depositSIPAImplementation: depositSIPAImplementation as Address,
     registrationSIPAImplementation: registrationSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
-  });
-  await assertFunderAllowlisted(client, {
-    nameRegistry: nameRegistry as Address,
-    fpcFunder: fpcFunder as Address,
-    version: v.version,
   });
   return recorded;
 }
