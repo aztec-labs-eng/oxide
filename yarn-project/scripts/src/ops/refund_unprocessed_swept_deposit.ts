@@ -34,8 +34,9 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * swept to `<recipient-alias>` whose L1→L2 message was posted to the inbox but never absorbed within frozen
  * history (its absorption block, if any, lies past the freeze checkpoint). The residual-JSON sibling
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
- * like `ops:refund-swept-deposit`: the Broadcaster notes carry each deposit's `shared_secret_salt`, and the
- * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
+ * like `ops:refund-swept-deposit`: the Broadcaster notes carry each deposit's shared secret salt, and the
+ * portal's `Deposit` event
+ * (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
  * sibling path is recomputed from the Inbox's `MessageSent` events, and the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
  * `amount` to `<l1-recipient>`.
@@ -95,22 +96,21 @@ async function main() {
   const masterNullifierHidingKey = recipientKeys.l2RecipientMasterNullifierHidingKey;
 
   // Same discovery path as ops:refund-swept-deposit: the metadata record names the resolver whose L2
-  // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
-  const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
+  // account published the SIPA notes; each note's shared secret salt identifies one deposit.
+  const chainId = BigInt(env.requireEnv('L1_CHAIN_ID'));
+  const chain = createEthereumChain([env.ethereumHost()], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
+  const nameRegistry = env.nameRegistryAddress();
+  const registry = await readAccountMetadataRegistry(publicClient, nameRegistry);
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   if (!(await hasUserRecord(publicClient, registry, l1Account))) {
     throw new Error(`${alias} has no AccountMetadataRegistry record — it can hold no SIPA deposits.`);
   }
   const user = await getUserRecord(publicClient, registry, l1Account);
+  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
 
-  const sender =
-    env.resolverL2Address() ??
-    AztecAddress.fromStringUnsafe(
-      (await readResolverOperator(publicClient, registry, user.resolverOperator)).l2Address,
-    );
+  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolverOperator.l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
   const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);

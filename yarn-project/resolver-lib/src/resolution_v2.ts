@@ -86,6 +86,43 @@ export function deriveSharedSecretAsRecipient(b: bigint, a2: G2Affine, p: G1Affi
   return serGt(pairing(p, w));
 }
 
+export type RecipientResolutionInput = {
+  chainId: bigint;
+  registry: Uint8Array; // The registry address
+  node: Uint8Array; // ENS namehash
+  b: bigint; // User's secret scalar
+  a1: G1Affine; // Resolver's A1 pubkey
+  a2: G2Affine; // Resolver's A2 pubkey
+  day: number;
+  nonce: number;
+};
+
+/** What the recipient re-derives from one `(day, nonce)`. */
+export type RecipientResolutionDerivation = {
+  msg: Buffer; // 284 bytes serialized index message
+  gtBytes: Buffer; // 384 bytes `ser_gt(e(P, [b]A2))`
+  sharedSecretSalt: bigint;
+};
+
+/** The note-driven wallet path. */
+export function deriveResolutionAsRecipient(input: RecipientResolutionInput): RecipientResolutionDerivation {
+  requireScalar(input.b, R, 'recipient scalar b');
+  const b2 = bn254.G2.Point.BASE.multiply(input.b).toAffine();
+  const message: IndexMessage = {
+    chainId: input.chainId,
+    registry: input.registry,
+    node: input.node,
+    a1: input.a1,
+    b2,
+    day: input.day,
+    nonce: input.nonce,
+  };
+  const msg = serializeIndexMessage(message);
+  const p = hashToG1(msg);
+  const gtBytes = deriveSharedSecretAsRecipient(input.b, input.a2, p);
+  return { msg, gtBytes, sharedSecretSalt: deriveSharedSecretSalt(gtBytes) };
+}
+
 /** The DLEQ proof over the caller-built 432-byte context (`serializeProofContext`), self-verified. */
 export function proveResolutionV2(a: bigint, ctx: ProofContext, derivation: ResolutionV2Derivation): DleqProof {
   const ctxBytes = serializeProofContext(ctx);

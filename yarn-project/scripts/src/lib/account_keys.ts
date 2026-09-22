@@ -1,6 +1,7 @@
 import type { Fr } from '@aztec/aztec.js/fields';
 
-import type { R1PublicKeyArg } from '@oxide/l1-contracts';
+import type { G2PointArg, R1PublicKeyArg } from '@oxide/l1-contracts';
+import { R as BN254_R, g2Mul } from '@oxide/resolver-lib/bn254.js';
 
 import { p256 } from '@noble/curves/nist';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -28,4 +29,10 @@ export function deriveBootstrapKey(masterSecret: Fr): PrivateKeyAccount {
 export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKeyArg } {
   const scalar = deriveScalar(masterSecret, 'oxide:webauthn-r1', p256.CURVE.n);
   return { scalar, key: privateR1KeyToPublicKey(scalar) };
+}
+
+export function deriveUserBn254Key(masterSecret: Fr): { scalar: bigint; key: G2PointArg } {
+  const scalar = deriveScalar(masterSecret, 'oxide:bn254-registry', BN254_R);
+  const b2 = g2Mul(scalar);
+  return { scalar, key: { xIm: b2.x.c1, xRe: b2.x.c0, yIm: b2.y.c1, yRe: b2.y.c0 } };
 }

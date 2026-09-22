@@ -63,7 +63,7 @@ export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
 export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 /** The user's BN254 G2 key B2 = [b]g2 and the operator's pair (A1, A2) = ([a]g1, [a]g2), from fixed test scalars. */
-const USER_BN254_SCALAR = 7n;
+export const USER_BN254_SCALAR = 7n;
 const RESOLVER_BN254_SCALAR = 42n;
 
 /** The operator BN254 scalar `a`. */
@@ -173,6 +173,8 @@ export async function registerResolverOperatorAndUser(params: {
   accountMetadataRegistryAddress: Address;
   portalAddress: Address;
   resolverUrl: string;
+  /** The registered L2 address; a real sandbox account lets the test read the user's SIPA notes. */
+  userL2Address?: Hex;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
   const { accountMetadataRegistryAddress } = params;
@@ -187,7 +189,7 @@ export async function registerResolverOperatorAndUser(params: {
   });
 
   const record: UserRecordArg = {
-    l2Address: USER_L2_ADDRESS.toString() as Hex,
+    l2Address: params.userL2Address ?? (USER_L2_ADDRESS.toString() as Hex),
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
     bn254Key: USER_BN254_KEY,

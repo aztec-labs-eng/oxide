@@ -20,6 +20,7 @@ import { type G2Affine, R, g2Mul } from './bn254.js';
 import { type ProofContext, serializeProofContext } from './dleq.js';
 import {
   RESPONSE_BYTES,
+  deriveResolutionAsRecipient,
   deriveResolutionV2,
   deriveSharedSecretAsRecipient,
   encodeResponseV2,
@@ -118,6 +119,20 @@ async function buildCase(input: CaseInput) {
   // The scheme's load-bearing identity: the recipient reaches the same 384 bytes from `b` and the
   // registered A2, with no resolver response.
   expect(bufHex(deriveSharedSecretAsRecipient(input.b, a2, d.p))).toBe(bufHex(d.gtBytes));
+
+  const recipientSide = deriveResolutionAsRecipient({
+    chainId: DEPLOYMENT.chainId,
+    registry,
+    node,
+    b: input.b,
+    a1: d.a1,
+    a2,
+    day: input.day,
+    nonce: input.nonce,
+  });
+  expect(bufHex(recipientSide.msg)).toBe(bufHex(d.msg));
+  expect(bufHex(recipientSide.gtBytes)).toBe(bufHex(d.gtBytes));
+  expect(recipientSide.sharedSecretSalt).toBe(d.sharedSecretSalt);
 
   // The same scalar salts both commitments: the recipient commitment hides the L2 address, the recovery
   // commitment hides the account that can recover the SIPA with its passkey.
