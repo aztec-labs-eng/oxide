@@ -118,9 +118,7 @@ export class LocalTeeSigner implements TeeSigner {
     private readonly privateKey: Buffer32,
     private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
-    // The request's chain id and rollup version claims. We will reject a request whose claims
-    // disagree with the block header.
-    private readonly disclosed?: { l1ChainId: bigint; rollupVersion: bigint },
+    private readonly disclosed?: Pick<PortalDomain, 'l1ChainId' | 'rollupVersion'>,
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
@@ -146,10 +144,7 @@ export class LocalTeeSigner implements TeeSigner {
     return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
   }
 
-  /**
-   * Returns a new `LocalTeeSigner` with the same key material but a different portal. Used when a TEE is shared across
-   * multiple portals so the same secp256k1 identity (eth address + pubkey) can be registered on each portal.
-   */
+  /** Returns a new `LocalTeeSigner` with the same key material bound to a different portal link. */
   withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
     return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
   }
@@ -301,7 +296,7 @@ export class LocalTeeSigner implements TeeSigner {
   private async validateDeposits(
     deposits: SpentDeposit[],
     anchorBlockHeader: Constrained<BlockHeader>,
-    portal: PortalDomain,
+    portalDomain: PortalDomain,
   ): Promise<{ depositMessageNullifiers: Fr[]; amountDeposited: bigint }> {
     if (deposits.length === 0) {
       return { depositMessageNullifiers: [], amountDeposited: 0n };
@@ -319,7 +314,7 @@ export class LocalTeeSigner implements TeeSigner {
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
       };
-      const messageHash = await computeDepositMessageHash(portal, preimage);
+      const messageHash = await computeDepositMessageHash(portalDomain, preimage);
 
       const witness = new MembershipWitness(L1_TO_L2_MSG_TREE_HEIGHT, deposit.messageLeafIndex, deposit.siblingPath);
       await verifyL1ToL2MessageMembership(messageHash, witness, l1ToL2Root);
@@ -333,7 +328,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
 
       const nullifier = await computeSiloedDepositMessageNullifier(
-        portal.l2Token,
+        portalDomain.l2Token,
         messageHash,
         deposit.masterNullifierHidingKey,
       );
@@ -347,7 +342,7 @@ export class LocalTeeSigner implements TeeSigner {
   /** Compute each withdrawal's L2->L1 message hash and enforce the per-withdrawal cap. */
   private validateWithdrawals(
     withdrawals: OutboxWithdrawal[],
-    portal: PortalDomain,
+    portalDomain: PortalDomain,
   ): {
     withdrawalMessageHashes: Fr[];
     amountWithdrawn: bigint;
@@ -373,8 +368,8 @@ export class LocalTeeSigner implements TeeSigner {
       }
       withdrawalMessageHashes.push(
         computeL2ToL1MessageHash({
-          l2Sender: portal.l2Token,
-          l1Recipient: portal.l1Portal,
+          l2Sender: portalDomain.l2Token,
+          l1Recipient: portalDomain.l1Portal,
           content: getWithdrawContentHash(
             withdrawal.executor,
             withdrawal.userPayloadHash,
@@ -382,8 +377,8 @@ export class LocalTeeSigner implements TeeSigner {
             withdrawal.proverTip,
             withdrawal.randomness,
           ),
-          rollupVersion: new Fr(portal.rollupVersion),
-          chainId: new Fr(portal.l1ChainId),
+          rollupVersion: new Fr(portalDomain.rollupVersion),
+          chainId: new Fr(portalDomain.l1ChainId),
         }),
       );
       amountWithdrawn += withdrawal.amount;
@@ -532,7 +527,7 @@ export class LocalTeeSigner implements TeeSigner {
       "anchor block header is the operation's root of trust",
     );
     const anchorBlockHash = await anchorBlockHeader.hash();
-    const portal = this.domainFrom(anchorBlockHeader);
+    const portalDomain = this.domainFrom(anchorBlockHeader);
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
       operation.spentNotes,
@@ -541,9 +536,9 @@ export class LocalTeeSigner implements TeeSigner {
     const { depositMessageNullifiers, amountDeposited } = await this.validateDeposits(
       operation.deposits,
       anchorBlockHeader,
-      portal,
+      portalDomain,
     );
-    const { withdrawalMessageHashes, amountWithdrawn } = this.validateWithdrawals(operation.withdrawals, portal);
+    const { withdrawalMessageHashes, amountWithdrawn } = this.validateWithdrawals(operation.withdrawals, portalDomain);
 
     // Deposit-message nullifiers fold into `requiredNullifiers`, which every TEE signature commits to.
     const requiredNullifiers = [...spendNullifiers, ...depositMessageNullifiers];
@@ -780,7 +775,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
-      portal: this.domainFrom(frozenTip),
+      portalDomain: this.domainFrom(frozenTip),
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       executor: input.executor,
@@ -803,10 +798,10 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portal = this.domainFrom(frozenTip);
+    const portalDomain = this.domainFrom(frozenTip);
 
     // 2. Recompute the deposit message hash and verify the message is in the tip.
-    const messageHash = await computeDepositMessageHash(portal, {
+    const messageHash = await computeDepositMessageHash(portalDomain, {
       sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,
       amount: input.amount,
@@ -821,7 +816,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 3. Compute the siloed deposit-message nullifier and verify it is unspent at the frozen tip.
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
-      portal.l2Token,
+      portalDomain.l2Token,
       messageHash,
       input.l2RecipientNhkM,
     );
@@ -843,7 +838,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
-      portal,
+      portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
       executor: input.executor,
@@ -874,7 +869,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portal = this.domainFrom(frozenTip);
+    const portalDomain = this.domainFrom(frozenTip);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
@@ -892,7 +887,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.1 Recompute the deposit's L1->L2 message hash from the addresses and the tip's chain claims. The
     // hash commits to the full context, so a false context yields a digest the real portal never accepts.
-    const messageHash = await computeDepositMessageHash(portal, {
+    const messageHash = await computeDepositMessageHash(portalDomain, {
       sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,
       amount: input.amount,
@@ -923,14 +918,14 @@ export class LocalTeeSigner implements TeeSigner {
     // paths cannot double-spend the same deposit.
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
-      portal.l2Token,
+      portalDomain.l2Token,
       messageHash,
       input.l2RecipientNhkM,
     );
 
     // 3.2 Build public inputs in the layout `OxidePortal.refundUnprocessedDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({
-      portal,
+      portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
       executor: input.executor,

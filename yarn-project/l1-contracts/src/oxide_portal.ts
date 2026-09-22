@@ -250,7 +250,6 @@ export class OxidePortalContract {
     return this.l2Portal;
   }
 
-  /** The portal identity requests are signed under. Throws until `initialize` sets the L2 portal. */
   async getPortalDomain(): Promise<PortalDomain> {
     const [l2Portal, rollupVersion] = await Promise.all([this.getL2Portal(), this.getRollupVersion()]);
     if (l2Portal.isZero()) {
