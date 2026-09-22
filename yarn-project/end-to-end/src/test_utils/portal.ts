@@ -90,7 +90,6 @@ export class Portal {
     l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: OxideTokenContract,
-    /** Portal identity bound at signer construction time. */
     public readonly portalDomain: PortalDomain,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
     public readonly signer: TeeSigner,

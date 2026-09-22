@@ -145,10 +145,6 @@ export interface OpenedRequest {
   sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
 }
 
-/**
- * Enclave side: open the wire payload, return inner plaintext + a sealer for the response. `domain` is the plaintext
- * portal domain that came with the payload, if any: a mismatch with what the sender sealed under fails the open.
- */
 export async function openRequest(
   keypair: EnclaveEncryptionKeypair,
   wirePayload: Buffer,

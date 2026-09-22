@@ -37,11 +37,14 @@ export function getDepositMessageContentHash(amount: bigint): Fr {
  * called `OxidePortal.deposit(recipientCommitment, amount)`. Used by the deposit-spend and deposit-refund flows to
  * pin a proof / signature to the exact deposit they refer to.
  */
-export async function computeDepositMessageHash(portal: PortalDomain, preimage: DepositMessagePreimage): Promise<Fr> {
+export async function computeDepositMessageHash(
+  portalDomain: PortalDomain,
+  preimage: DepositMessagePreimage,
+): Promise<Fr> {
   const recipientCommitment = await computeRecipientCommitment(preimage.sharedSecretSalt, preimage.recipient);
   const message = new L1ToL2Message(
-    new L1Actor(portal.l1Portal, Number(portal.l1ChainId)),
-    new L2Actor(portal.l2Token, Number(portal.rollupVersion)),
+    new L1Actor(portalDomain.l1Portal, Number(portalDomain.l1ChainId)),
+    new L2Actor(portalDomain.l2Token, Number(portalDomain.rollupVersion)),
     getDepositMessageContentHash(preimage.amount),
     recipientCommitment,
     preimage.messageLeafIndex,

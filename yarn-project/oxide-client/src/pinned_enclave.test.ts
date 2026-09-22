@@ -22,7 +22,7 @@ import { PinnedEnclave } from './pinned_enclave.js';
 
 const STUB_INPUT = {} as WithdrawalFinalizationInput;
 const TIMEOUTS = { attestationMs: 5_000, operationMs: 5_000 };
-const STUB_CONTEXT: PortalDomain = {
+const STUB_DOMAIN: PortalDomain = {
   l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
   l1ChainId: 31337n,
   l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
@@ -53,7 +53,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
       encPubKeyY: keypair.publicKey.y,
     },
   };
-  return new PinnedEnclave('http://enclave.test/', attestation, TIMEOUTS, STUB_CONTEXT);
+  return new PinnedEnclave('http://enclave.test/', attestation, TIMEOUTS, STUB_DOMAIN);
 }
 
 /** Proxy that opens the client's sealed request and returns an HPKE-sealed inner JSON response. */
@@ -149,7 +149,7 @@ describe('PinnedEnclave header fail-fast', () => {
   it('refuses to seal an operation whose anchor header names another chain id', async () => {
     const signer = makeSigner(await generateEncryptionKeypair());
 
-    const err = await signer.signTokenOperation(opWithHeader(1n, STUB_CONTEXT.rollupVersion)).then(
+    const err = await signer.signTokenOperation(opWithHeader(1n, STUB_DOMAIN.rollupVersion)).then(
       () => undefined,
       e => e,
     );
@@ -160,7 +160,7 @@ describe('PinnedEnclave header fail-fast', () => {
   it('refuses to seal an operation whose anchor header names another rollup version', async () => {
     const signer = makeSigner(await generateEncryptionKeypair());
 
-    const err = await signer.signTokenOperation(opWithHeader(STUB_CONTEXT.l1ChainId, 2n)).then(
+    const err = await signer.signTokenOperation(opWithHeader(STUB_DOMAIN.l1ChainId, 2n)).then(
       () => undefined,
       e => e,
     );
@@ -172,7 +172,7 @@ describe('PinnedEnclave header fail-fast', () => {
     globalThis.fetch = () => Promise.resolve(framedResponse(encodeErrorResponse(new Error('refused'))));
     const signer = makeSigner(await generateEncryptionKeypair());
 
-    const err = await signer.signTokenOperation(opWithHeader(STUB_CONTEXT.l1ChainId, STUB_CONTEXT.rollupVersion)).then(
+    const err = await signer.signTokenOperation(opWithHeader(STUB_DOMAIN.l1ChainId, STUB_DOMAIN.rollupVersion)).then(
       () => undefined,
       e => e,
     );

@@ -15,10 +15,10 @@ import { getWithdrawContentHash } from './content_hash.js';
 import { APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT } from './oxide_constants.gen.js';
 import { type OutboxWithdrawal, type PortalDomain, type SecpPublicKey, splitSecpCoord } from './types.js';
 
-export function computeWithdrawMessageHash(portal: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
+export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({
-    l2Sender: portal.l2Token,
-    l1Recipient: portal.l1Portal,
+    l2Sender: portalDomain.l2Token,
+    l1Recipient: portalDomain.l1Portal,
     content: getWithdrawContentHash(
       withdrawal.executor,
       withdrawal.userPayloadHash,
@@ -26,8 +26,8 @@ export function computeWithdrawMessageHash(portal: PortalDomain, withdrawal: Out
       withdrawal.proverTip,
       withdrawal.randomness,
     ),
-    rollupVersion: new Fr(portal.rollupVersion),
-    chainId: new Fr(portal.l1ChainId),
+    rollupVersion: new Fr(portalDomain.rollupVersion),
+    chainId: new Fr(portalDomain.l1ChainId),
   });
 }
 

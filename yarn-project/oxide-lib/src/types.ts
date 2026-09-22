@@ -420,10 +420,7 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   }),
 );
 
-/**
- * The two ends of one portal deployment, the L1 portal and its L2 token, that a request asks to be signed
- * under. Travels sealed inside the request. Chain id and rollup version come from the block header instead.
- */
+/** Info that is not in the block header and that the enclave needs to be able to work with multiple tokens/portals. */
 export class PortalLink {
   private constructor(
     public readonly l1Portal: EthAddress,
@@ -441,7 +438,6 @@ export class PortalLink {
     })
     .transform(o => PortalLink.from(o));
 
-  /** Canonical byte encoding: l1Portal (20 bytes) ‖ l2Token (32), big-endian. */
   toBuffer(): Buffer {
     return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer()]);
   }
@@ -452,8 +448,8 @@ export class PortalLink {
 }
 
 /**
- * A link plus the chain id and rollup version: everything the enclave's digests commit to, with the two extra
- * fields always taken from the block header. Optionally disclosed in plaintext for in-path filtering.
+ * Just like PortalLink but with extra info sourced from the block header. Optionally disclosed in plaintext to allow
+ * enclave operators to filter based on its info.
  */
 export interface PortalDomain {
   l1Portal: EthAddress;

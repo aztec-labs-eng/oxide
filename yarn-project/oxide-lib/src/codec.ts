@@ -87,10 +87,6 @@ export function encodeEncryptedRequest(payload: Buffer, domain?: PortalDomain): 
   });
 }
 
-/**
- * Encode, seal, and envelope one RPC request. The domain's link travels sealed. With `discloseDomain`, the
- * domain also travels in plaintext, AAD-bound, so in-path filters can read it (the default reveals nothing).
- */
 export async function sealEncryptedRequest<M extends RpcMethod>(
   recipientPublicKey: P256PublicKey,
   method: M,
