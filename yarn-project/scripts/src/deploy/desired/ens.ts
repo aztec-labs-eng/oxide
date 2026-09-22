@@ -1,4 +1,4 @@
-import { type Address, type Hex, parseAbi, zeroAddress } from 'viem';
+import { type Address, type Hex, parseAbi } from 'viem';
 import { namehash } from 'viem/ens';
 
 import type { DesiredContext } from './context.js';
@@ -24,9 +24,9 @@ const ENS_V2_ABI = parseAbi([
  * module fails every resolve with `unexpected sender` — invisible to `/health`, which answers 200 unconditionally,
  * and to the failed-resolve alarm, which excludes the `invalid_request` outcome that a rejected sender lands in.
  *
- * Declared as a binding rather than asserted at cutover because an assertion only reports the drift to whoever is
- * watching that deploy. Subnames reach the module by ENSIP-10 wildcard, so the record on the parent is the whole
- * binding.
+ * The record moves at cutover, after the gateway is configured for the module it names. Moving it earlier would point
+ * live traffic at a module nothing serves yet, which is the same outage in the other direction. Subnames reach the
+ * module by ENSIP-10 wildcard, so the record on the parent is the whole binding.
  */
 export function addEnsBinding(
   resources: Resources,
@@ -37,26 +37,46 @@ export function addEnsBinding(
   if (!ensDomain) {
     return undefined;
   }
-  // Refused rather than skipped, and neither field is defaulted. An environment that names a domain is reached
-  // through it, so leaving the record unmanaged guarantees it lags the module on the next redeploy — the failure
-  // this binding exists to prevent, and one no deploy-time signal reports because the gateway stays healthy
-  // throughout. A guessed registry is worse than a missing one: the canonical ENS address holds no code on a local
-  // or forked chain, and a v1 call against a v2 per-name registry reads the wrong storage.
+  const target = context.contracts.sipaResolver.address as Address;
+  const client = context.client;
+  const declaration = {
+    id: 'environment/ens/resolver',
+    kind: 'l1-binding' as const,
+    operation: 'converge' as const,
+    phase: 'cutover' as const,
+    dependencies: [...dependencies].sort(),
+    inputs: { domain: ensDomain, registry: ensRegistry ?? null, version: ensVersion ?? null, resolver: target },
+  };
+
+  // Reported as blocked rather than thrown. An environment that names a domain is reached through it, so an
+  // unmanaged record lags the module on the next redeploy — but refusing to build the graph would also stop every
+  // unrelated target in the environment, and neither field can be guessed: the canonical ENS address holds no code
+  // on a forked chain, and a v1 read against a v2 per-name registry reports the wrong record as correct.
+  const missing = [!ensRegistry && 'manifest.ensRegistry', !ensVersion && 'manifest.ensVersion'].filter(Boolean);
   if (!ensRegistry || !ensVersion) {
-    const missing = [!ensRegistry && 'manifest.ensRegistry', !ensVersion && 'manifest.ensVersion'].filter(Boolean);
-    throw new Error(
+    const blocked =
       `'${ensDomain}' has no ${missing.join(' and ')}, so the deploy cannot converge ENS onto the resolution ` +
-        `module and the record drifts on the next redeploy. Name the registry holding the domain and its version ` +
-        `('v1', or 'v2' for a per-name registry); the values are in ` +
-        `/oxide/${context.spec.environment}/shared/{ens-registry,ens-version}.`,
-    );
+      `module and the record drifts on the next redeploy. Name the registry holding the domain and its version ` +
+      `('v1', or 'v2' for a per-name registry); the values are in ` +
+      `/oxide/${context.spec.environment}/shared/{ens-registry,ens-version}.`;
+    return resources.add({
+      declaration,
+      observe: () => Promise.resolve({ state: null, complete: false, blocked, delta: { resolver: target } }),
+    });
   }
+
   const version = ensVersion;
   const registry = ensRegistry as Address;
-  const target = context.contracts.sipaResolver.address as Address;
   const node = namehash(ensDomain);
   const label = ensDomain.split('.')[0];
-  const client = context.client;
+
+  const tokenId = (): Promise<bigint> =>
+    client.readContract({
+      address: registry,
+      abi: ENS_V2_ABI,
+      functionName: 'findTokenId',
+      args: [label],
+    }) as Promise<bigint>;
 
   const readResolver = (): Promise<Address> =>
     version === 'v1'
@@ -82,29 +102,24 @@ export function addEnsBinding(
         args: [node],
       })) as Address;
     }
-    const id = (await client.readContract({
-      address: registry,
-      abi: ENS_V2_ABI,
-      functionName: 'findTokenId',
-      args: [label],
-    })) as bigint;
     return (await client.readContract({
       address: registry,
       abi: ENS_V2_ABI,
       functionName: 'ownerOf',
-      args: [id],
+      args: [await tokenId()],
     })) as Address;
   };
 
   const observe = async (): Promise<Observation> => {
     const code = await client.getCode({ address: registry });
     if (!code || code === '0x') {
+      // Blocked, not incomplete: nothing in this deploy creates the registry, and `setResolver` against an address
+      // with no code succeeds without changing anything, so an apply would report progress and converge nothing.
       return {
         state: null,
         complete: false,
-        recoveryAfter: [],
-        recoveryStates: [{ resolver: zeroAddress }],
-        delta: { domain: ensDomain, registry, resolver: target },
+        blocked: `The ENS registry ${registry} recorded for '${ensDomain}' has no code on this chain.`,
+        delta: { resolver: target },
       };
     }
     const [resolver, owner] = await Promise.all([readResolver(), readOwner()]);
@@ -127,42 +142,22 @@ export function addEnsBinding(
   };
 
   return resources.add({
-    declaration: {
-      id: 'environment/ens/resolver',
-      kind: 'l1-binding',
-      operation: 'converge',
-      dependencies: [...dependencies].sort(),
-      inputs: { domain: ensDomain, registry, version, resolver: target },
-    },
+    declaration,
     observe,
     apply: async () => {
       const signer = await context.signer(context.spec.l1.deployer);
-      const hash =
+      const write =
         version === 'v1'
-          ? await signer.wallet.writeContract({
-              address: registry,
-              abi: ENS_V1_ABI,
-              functionName: 'setResolver',
-              args: [node, target],
-              chain: signer.wallet.chain,
-              account: signer.account,
-            })
-          : await signer.wallet.writeContract({
-              address: registry,
-              abi: ENS_V2_ABI,
-              functionName: 'setResolver',
-              args: [
-                (await client.readContract({
-                  address: registry,
-                  abi: ENS_V2_ABI,
-                  functionName: 'findTokenId',
-                  args: [label],
-                })) as bigint,
-                target,
-              ],
-              chain: signer.wallet.chain,
-              account: signer.account,
-            });
+          ? { abi: ENS_V1_ABI, args: [node, target] as const }
+          : { abi: ENS_V2_ABI, args: [await tokenId(), target] as const };
+      const hash = await signer.wallet.writeContract({
+        address: registry,
+        abi: write.abi,
+        functionName: 'setResolver',
+        args: write.args,
+        chain: signer.wallet.chain,
+        account: signer.account,
+      } as never);
       const receipt = await client.waitForTransactionReceipt({ hash: hash as Hex });
       if (receipt.status !== 'success') {
         throw new Error(`setResolver for ${ensDomain} reverted.`);

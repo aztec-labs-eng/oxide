@@ -3,6 +3,7 @@ import { addArtifactResources } from './artifacts.js';
 import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
+import { addEnsBinding } from './ens.js';
 import { addFleetActions } from './fleet_resources.js';
 import { addTestFunding } from './funding.js';
 import { addL2Resources } from './l2_resources.js';
@@ -41,6 +42,9 @@ export async function resolveGraph(
   try {
     artifacts = await addArtifactResources(resources, context, labels);
     const environment = await addEnvironmentCloud(resources, context, { ...options, artifacts });
+    // ENS names the module clients reach, so it moves only once the gateway is configured for that module. It is
+    // declared here rather than with the contracts because the gateway resource is what it must follow.
+    addEnsBinding(resources, context, [environment.id, ...environmentBindings]);
     const accountService = await addAccountService(resources, context, artifacts, environment);
     const clouds = new Map<string, Awaited<ReturnType<typeof addVersionCloud>>>();
     const fleets = new Map<string, Awaited<ReturnType<typeof addFleetActions>>>();
