@@ -1,39 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
+import {UpdateMetadataSIPAFixture} from "@test/periphery/UpdateMetadataSIPAFixture.sol";
 import {MetadataV2Registry, MetadataV2Controller} from "@test/periphery/MetadataV2.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract MetadataV2Test is RegistrationTestBase {
-  MetadataV2Registry internal destination;
-  UpdateMetadataSIPA internal implementation;
+contract MetadataV2Test is UpdateMetadataSIPAFixture {
+  MetadataV2Registry internal v2Destination;
   bytes32 internal constant TAG = keccak256("migration");
 
   function setUp() public override {
     super.setUp();
-    accountFactory.deploy(bootstrap);
-    vm.prank(address(registrationController));
-    nameRegistry.claimName(
-      NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
-    );
-    destination = new MetadataV2Registry(nameRegistry);
+    v2Destination = new MetadataV2Registry(nameRegistry);
+    destination = AccountMetadataRegistry(address(v2Destination));
     registrationController = new MetadataV2Controller(
       nameRegistry, sipaFactory, accountFactory, namePortal, IERC20(address(underlying)), 0, 0, FEE_BENEFICIARY
-    );
-    implementation = new UpdateMetadataSIPA(
-      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
     );
     vm.startPrank(OWNER);
     nameRegistry.updateAccountMetadataRegistry(address(destination));
     nameRegistry.updateRegistrationController(address(registrationController));
-    sipaFactory.bless(address(implementation));
     vm.stopPrank();
   }
 
@@ -45,55 +36,32 @@ contract MetadataV2Test is RegistrationTestBase {
     internal
     returns (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs)
   {
-    data = abi.encode(
-      MetadataUpdateIntent({
-        owner: defaultOwner,
-        metadataRegistry: address(destination),
-        metadata: metadata,
-        expectedStateHash: registrationController.metadataStateHash(defaultOwner),
-        rollupVersion: ROLLUP_VERSION,
-        namePortal: address(0),
-        namePortalRecipient: bytes32(0),
-        recipientCommitment: RECIPIENT_COMMITMENT
-      })
-    );
-    sipa = UpdateMetadataSIPA(
-      sipaFactory.deploySIPA(address(implementation), keccak256(data), regRecovery, ROLLUP_VERSION, false)
-    );
-    bytes32 domain = keccak256(
-      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256("OxideAccount"), keccak256("1"), block.chainid, defaultOwner)
-    );
-    bytes32 challenge = keccak256(
-      abi.encodePacked(
-        "\x19\x01",
-        domain,
-        keccak256(
-          abi.encode(
-            keccak256("PersonalSign(bytes prefixed)"), registrationController.metadataUpdateDigest(data, address(sipa))
-          )
-        )
-      )
-    );
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, challenge);
-    proofs = abi.encode(abi.encodePacked(r, s, v));
-    underlying.mint(address(sipa), 10 ether);
+    MetadataUpdateIntent memory intent = _intent();
+    intent.metadata = metadata;
+    return _fund(intent, 10 ether);
   }
 
   function test_versionedWriteAndCompleteStateHash() public {
     assertEq(registrationController.metadataStateHash(defaultOwner), bytes32(0));
     bytes memory metadata = abi.encode(uint256(2), _destinationRecord(), TAG);
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(metadata);
+    vm.expectCall(
+      address(namePortal), abi.encodeCall(INamePortal.notify, (defaultOwner, NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
+    );
+    vm.expectCall(
+      address(portal), abi.encodeCall(OxidePortal.deposit, (RECIPIENT_COMMITMENT, 10 ether - METADATA_UPDATE_SWEEP_FEE))
+    );
     sipa.sweep(address(underlying), relayer, data, proofs);
-    assertEq(destination.migrationTags(defaultOwner), TAG);
+    assertEq(v2Destination.migrationTags(defaultOwner), TAG);
     assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(metadata));
-    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), abi.encode(_destinationRecord()));
+    assertEq(abi.encode(v2Destination.getUserRecord(defaultOwner)), abi.encode(_destinationRecord()));
   }
 
   function test_rejectsCurrentSchema() public {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(_destinationRecord()));
     vm.expectRevert();
     sipa.sweep(address(underlying), relayer, data, proofs);
-    assertFalse(destination.hasUserRecord(defaultOwner));
+    assertFalse(v2Destination.hasUserRecord(defaultOwner));
     assertFalse(sipa.swept());
   }
 
@@ -110,18 +78,18 @@ contract MetadataV2Test is RegistrationTestBase {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(uint256(2), record, TAG));
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
-    assertFalse(destination.hasUserRecord(defaultOwner));
+    assertFalse(v2Destination.hasUserRecord(defaultOwner));
     assertFalse(sipa.swept());
   }
 
   function test_tagChangeInvalidatesPreparedConsent() public {
     vm.prank(defaultOwner);
-    destination.setVersionedRecord(defaultOwner, 2, _destinationRecord(), TAG);
+    v2Destination.setVersionedRecord(defaultOwner, 2, _destinationRecord(), TAG);
     bytes32 beforeHash = registrationController.metadataStateHash(defaultOwner);
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) =
       _prepare(abi.encode(uint256(2), _destinationRecord(), TAG));
     vm.prank(defaultOwner);
-    destination.setVersionedRecord(defaultOwner, 2, _destinationRecord(), bytes32(uint256(123)));
+    v2Destination.setVersionedRecord(defaultOwner, 2, _destinationRecord(), bytes32(uint256(123)));
     assertNotEq(registrationController.metadataStateHash(defaultOwner), beforeHash);
     vm.expectRevert(Errors.MetadataUpdate__StaleRecord.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
