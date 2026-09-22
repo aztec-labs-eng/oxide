@@ -1,6 +1,6 @@
 // The SIPA resolution derivation.
 // The TS reference the Solidity module `ResolverV2.sol`.
-import { DST_BN254, DST_SECP, K1_N_HI, K1_N_LO, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { DST_BN254, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { bn254 } from '@noble/curves/bn254.js';
 
@@ -9,14 +9,8 @@ import { type DleqProof, type ProofContext, proveDleq, serializeProofContext, ve
 import { address20, u32, u256 } from './encodings.js';
 import { type IndexMessage, hashToG1, serializeIndexMessage } from './hash_to_g1.js';
 import { hashToScalar } from './hash_to_scalar.js';
-import { secp256k1 } from './libsecp256k1.js';
-import { Secp256k1Point } from './secp256k1_point.js';
-
-/** The secp256k1 group order `n`, the modulus of the recovery tweak. */
-export const N_SECP = (K1_N_HI << 128n) | K1_N_LO;
 
 const DST_BN254_STRING = DST_BN254.toString('ascii');
-const DST_SECP_STRING = DST_SECP.toString('ascii');
 
 /** The exact CCIP response length: seven static ABI words. */
 export const RESPONSE_BYTES = 224;
@@ -45,10 +39,9 @@ export type ResolutionV2Derivation = {
   v: G1Affine;
   /** `ser_gt(e(V, B2))`: exactly 384 bytes. */
   gtBytes: Buffer;
-  /** `hash_to_scalar(gtBytes, r, DST_BN254)`; zero is valid. */
+  /** `hash_to_scalar(gtBytes, r, DST_BN254)`; zero is valid. It salts the recipient commitment and the
+   *  recovery commitment. */
   commitmentScalar: bigint;
-  /** `hash_to_scalar(gtBytes, n, DST_SECP)`; zero is valid. */
-  recoveryTweak: bigint;
 };
 
 function requireScalar(value: bigint, order: bigint, what: string) {
@@ -62,12 +55,9 @@ export function serGt(s: Fp12): Buffer {
   return serializeFp12(s);
 }
 
-/** Both derived scalars from one 384-byte `ser_gt(S)`. */
-export function deriveScalars(gtBytes: Uint8Array): { commitmentScalar: bigint; recoveryTweak: bigint } {
-  return {
-    commitmentScalar: hashToScalar(gtBytes, R, DST_BN254_STRING),
-    recoveryTweak: hashToScalar(gtBytes, N_SECP, DST_SECP_STRING),
-  };
+/** The commitment scalar from one 384-byte `ser_gt(S)`. */
+export function deriveCommitmentScalar(gtBytes: Uint8Array): bigint {
+  return hashToScalar(gtBytes, R, DST_BN254_STRING);
 }
 
 export function deriveResolutionV2(input: ResolutionV2Input): ResolutionV2Derivation {
@@ -86,7 +76,7 @@ export function deriveResolutionV2(input: ResolutionV2Input): ResolutionV2Deriva
   const p = hashToG1(msg);
   const v = bn254.G1.Point.fromAffine(p).multiply(input.a).toAffine();
   const gtBytes = serGt(pairing(v, input.b2));
-  return { a1, msg, p, v, gtBytes, ...deriveScalars(gtBytes) };
+  return { a1, msg, p, v, gtBytes, commitmentScalar: deriveCommitmentScalar(gtBytes) };
 }
 
 /** The recipient's route to the same secret: `ser_gt(e(P, [b]A2))`, with no resolver response. */
@@ -94,21 +84,6 @@ export function deriveSharedSecretAsRecipient(b: bigint, a2: G2Affine, p: G1Affi
   requireScalar(b, R, 'recipient scalar b');
   const w = bn254.G2.Point.fromAffine(a2).multiply(b).toAffine();
   return serGt(pairing(p, w));
-}
-
-/** `Q = stealthPublicKey + [recoveryTweak]G`, then the Ethereum address of `Q`'s raw coordinates.
- *  Throws when `Q` is the point at infinity — the resolution aborts and produces no SIPA. */
-export function deriveRecoveryAddressV2(stealthPublicKey: Secp256k1Point, recoveryTweak: bigint): Buffer {
-  stealthPublicKey.assertOnCurve();
-  if (recoveryTweak < 0n || recoveryTweak >= N_SECP) {
-    throw new Error('recovery tweak is not a canonical secp256k1 scalar');
-  }
-  // libsecp rejects a zero tweak; `Q = stealthPublicKey` then, and the registry forbids an infinity key.
-  const point =
-    recoveryTweak === 0n
-      ? stealthPublicKey
-      : Secp256k1Point.fromSec1(secp256k1.publicKeyTweakAdd(stealthPublicKey.toSec1(), u256(recoveryTweak), false));
-  return point.toEthAddress().toBuffer();
 }
 
 /** The DLEQ proof over the caller-built 432-byte context (`serializeProofContext`), self-verified. */

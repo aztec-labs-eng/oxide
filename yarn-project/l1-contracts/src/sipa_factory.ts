@@ -79,8 +79,8 @@ export async function readBlessedIntent(
  *  `implementation` with `abi.encode(SIPABase.Args)` as immutable args and salt zero. */
 export function predictSIPALocally(sipaFactory: Address, args: SipaDeployArgs): Address {
   const immutableArgs = encodeAbiParameters(
-    [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }, { type: 'bool' }],
-    [args.intentHash, args.recoveryAddress, args.rollupVersion, args.resweepable],
+    [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'bool' }],
+    [args.intentHash, args.recoveryCommitment, args.rollupVersion, args.resweepable],
   );
   // Byte-for-byte port of OZ `Clones.sol::_cloneCodeWithImmutableArgs` (the init code the factory clones
   // with): 0x61 ++ uint16(args.length + 0x2d) ++ 3d81600a3d39f3363d3d373d3d3d363d73 ++ implementation ++
