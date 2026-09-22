@@ -22,11 +22,7 @@ import {
   deriveDayKey,
   nonceTweak,
 } from '@oxide/resolver-lib/resolution_index.js';
-import {
-  deriveResolutionV2,
-  encodeResponseV2,
-  proveResolutionV2,
-} from '@oxide/resolver-lib/resolution_v2.js';
+import { deriveResolutionV2, encodeResponseV2, proveResolutionV2 } from '@oxide/resolver-lib/resolution_v2.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';

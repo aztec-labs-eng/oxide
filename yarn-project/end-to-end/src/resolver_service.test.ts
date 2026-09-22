@@ -93,7 +93,6 @@ describe('resolver service e2e', () => {
   let nameRegistryAddress: Address;
   let accountMetadataRegistryAddress: Address;
   let sipaFactoryAddress: Address;
-  let sipaResolverAddress: Address;
   let portalAddress: Address;
   let resolverV2Address: Address;
   let depositToken: Address;
@@ -147,7 +146,7 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
+    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress } =
       await deployResolverStack({
         deployerWallet,
         publicClient,
