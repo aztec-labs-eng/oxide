@@ -1,3 +1,4 @@
+import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
@@ -45,7 +46,8 @@ import {
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation, broadcastSipa, fetchSipaNotes } from '@oxide/oxide-client/broadcaster_calls.js';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -389,17 +391,15 @@ describe('e2e_registration_relayer_submission', () => {
   };
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
-    const { accounts } = rollupSetup.context;
-    await broadcastSipa(
-      broadcaster,
-      {
-        recipient: accounts[1],
+    const { accounts, wallet } = rollupSetup.context;
+    await new BatchCall(wallet, [
+      notifySipaRecipient(portal.contract, accounts[1], {
         sharedSecretSalt: fixture.sharedSecretSalt,
         resweepable: false,
         intentHash: fixture.intentHash,
-      },
-      fixture.operation,
-    ).send({ from: accounts[1] });
+      }),
+      broadcastL1Operation(broadcaster, fixture.operation),
+    ]).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
     const discovered = await retryUntil(
       async () => {
@@ -456,13 +456,17 @@ describe('e2e_registration_relayer_submission', () => {
         ),
       };
       await broadcast(fixture);
-      const notes = await fetchSipaNotes(broadcaster, rollupSetup.context.accounts[1]);
+      const events = await fetchSipaEvents(
+        rollupSetup.context.wallet,
+        portal.contract.address,
+        rollupSetup.context.accounts[1],
+      );
       expect(
-        notes.some(
-          note =>
-            note.sharedSecretSalt.equals(fixture.sharedSecretSalt) &&
-            note.intentHash === fixture.intentHash &&
-            !note.resweepable,
+        events.some(
+          event =>
+            event.sharedSecretSalt.equals(fixture.sharedSecretSalt) &&
+            event.intentHash === fixture.intentHash &&
+            !event.resweepable,
         ),
       ).toBe(true);
 

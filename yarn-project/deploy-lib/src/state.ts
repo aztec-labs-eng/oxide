@@ -211,7 +211,7 @@ export interface FpcBeneficiaryBurn {
 export const FPC_BENEFICIARY_BURNS_KEY = 'fpc-beneficiary-burns';
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
- *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
+ *  account resolver-service broadcasts new SIPA from. Each gets its own version-scoped SSM pair. */
 export type L2AccountRole = 'operator' | 'resolver';
 
 /** A version's L2 account keypair, pinned so every run of that version reuses one account per role. */
@@ -952,7 +952,7 @@ export class VersionState {
   setSwapEscrowFactory(address: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
   }
-  /** The version's L2 Broadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
+  /** The version's L2 Broadcaster (AztecAddress) — resolver-service enqueues L1 operations through it. */
   getL2Broadcaster(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-broadcaster'));
   }

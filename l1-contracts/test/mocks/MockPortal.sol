@@ -7,6 +7,7 @@ contract MockPortal {
   IERC20 public immutable UNDERLYING;
 
   uint256 internal version;
+  bytes32 internal l2Portal;
 
   constructor(IERC20 _underlying, uint256 _version) {
     UNDERLYING = _underlying;
@@ -15,6 +16,14 @@ contract MockPortal {
 
   function setRollupVersion(uint256 _version) external {
     version = _version;
+  }
+
+  function setL2Portal(bytes32 _l2Portal) external {
+    l2Portal = _l2Portal;
+  }
+
+  function L2_PORTAL() external view returns (bytes32) {
+    return l2Portal;
   }
 
   function ROLLUP_VERSION() external view returns (uint256) {
