@@ -9,11 +9,15 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
+  ErrorsAbi,
   METADATA_UPDATE_SWEEP_FEE,
   NamePortalAbi,
   OxidePortalAbi,
+  SIPAAbi,
+  SIPAFactoryAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
+  buildSipaSweepOperation,
   buildSipaDeployAndSweepOperation,
   claimName,
   deployAccount,
@@ -104,6 +108,15 @@ const AMOUNT = 2000n * 10n ** 18n;
 const REFUND_TIP = 1000n * 10n ** 18n;
 const FPC_CUT = 10n ** 17n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
+const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
+interface MigrationScenario {
+  schema: 'current' | 'v2';
+  funding: 'external' | 'refund';
+  sourceDeposit: boolean;
+  accountIndex: number;
+  checkResolverResponse: boolean;
+}
+
 const CASES = [
   { schema: 'current', funding: 'external', sourceDeposit: false, accountIndex: 1, checkResolverResponse: false },
   { schema: 'current', funding: 'external', sourceDeposit: true, accountIndex: 2, checkResolverResponse: false },
@@ -111,9 +124,7 @@ const CASES = [
   { schema: 'v2', funding: 'external', sourceDeposit: false, accountIndex: 4, checkResolverResponse: false },
   { schema: 'v2', funding: 'external', sourceDeposit: true, accountIndex: 5, checkResolverResponse: false },
   { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6, checkResolverResponse: true },
-] as const;
-
-type MigrationScenario = (typeof CASES)[number];
+] as const satisfies readonly MigrationScenario[];
 
 function encodeV2(record: UserRecordArg, tag: Hex): Hex {
   return encodeAbiParameters(
@@ -394,7 +405,11 @@ describe('e2e_update_metadata_sipa', () => {
       sharedSecretSalt,
       recipientCommitment,
       sipa,
+      intentData,
       intentHash,
+      proofs,
+      recoveryCommitment,
+      implementation,
       manager,
       executor,
       metadataOperation,
@@ -402,7 +417,202 @@ describe('e2e_update_metadata_sipa', () => {
     };
   }
 
+  type MigrationFixture = Awaited<ReturnType<typeof prepareMigration>>;
+
+  function startRelayer(fixture: MigrationFixture): Promise<RelayerHarness> {
+    const {
+      chainId,
+      rollupVersion,
+      nameRegistry,
+      sipaFactory,
+      destination,
+      destinationRegistry,
+      manager,
+      executor,
+      relayerKey,
+      accountIndex,
+    } = fixture;
+  return RelayerHarness.start({
+    rollupSetup: setup,
+    tempDirPrefix: 'oxide-metadata-migration-',
+    relayerPrivateKey: relayerKey,
+    teeSigner: destination.signer,
+    deployment: {
+      chainId,
+      label: 'local',
+      portal: destination.portal.address.toString(),
+      l2Token: destination.contract.address.toString(),
+      rollupVersion,
+      nameRegistry,
+      accountMetadataRegistry: destinationRegistry,
+      sipaFactory,
+      broadcaster: broadcaster.address.toString(),
+      enclaveUrl: '',
+      depositSubsidy: manager.toString(),
+      withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
+      proverSubsidy: destination.proverSubsidyAddress.toString(),
+      plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
+      operationExecutor: executor.toString(),
+      fpcFunder: destination.fpcFunderAddress.toString(),
+    },
+    config: {
+      readL1RpcUrl: getL1RpcUrl(setup),
+      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+      modes: ['l1-operations'],
+      signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
+      workerId: `migration-${accountIndex}`,
+      leaseTtlMs: 30_000,
+      l1OperationsPollIntervalMs: 1000,
+      disableSubmission: false,
+      allowUnprofitable: true,
+      l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+    },
+  });
+  }
+
+  it(
+    'leaves no partial migration when the sweep cannot settle, and stays recoverable',
+    async () => {
+      const fixture = await prepareMigration({
+        schema: 'current',
+        funding: 'external',
+        sourceDeposit: false,
+        accountIndex: 7,
+        checkResolverResponse: false,
+      });
+      const {
+        logger,
+        source,
+        destination,
+        owner,
+        nameRegistry,
+        sipaFactory,
+        sourceRegistry,
+        destinationRegistry,
+        namePortal,
+        sourceRecord,
+        sipa,
+        intentData,
+        intentHash,
+        proofs,
+        recipientCommitment,
+        recoveryCommitment,
+        rollupVersion,
+        implementation,
+        manager,
+        executor,
+        metadataOperation,
+        metadataOperationId,
+        externalFundingAmount,
+        recipient,
+        sharedSecretSalt,
+      } = fixture;
+      const { accounts, wallet } = setup.context;
+      const { l1Client } = setup.context.deployL1ContractsValues;
+
+      await source.freeze();
+      await waitForL1(l1Client, await source.token.write.transfer([sipa, externalFundingAmount]));
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: sipaFactory,
+          abi: SIPAFactoryAbi,
+          functionName: 'deploySIPA',
+          args: [implementation, intentHash, recoveryCommitment.toString() as Hex, rollupVersion, false],
+        }),
+      );
+
+      // The intent committed the registry the owner consented to. Moving the registry pointer afterwards leaves the
+      // sweep unable to settle, so the relayer must report it and leave the funding recoverable.
+      const strandedRegistry = await deployAccountMetadataRegistry(l1Client, publicClient, nameRegistry);
+      await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, strandedRegistry);
+      await expect(
+        publicClient.simulateContract({
+          account: l1Client.account,
+          address: sipa,
+          abi: SWEEP_ABI,
+          functionName: 'sweep',
+          args: [source.token.address, executor.toString() as Address, intentData, proofs],
+        }),
+      ).rejects.toThrow(/MetadataUpdate__WrongRegistry/);
+
+      let relayer: RelayerHarness | undefined;
+      try {
+        relayer = await startRelayer(fixture);
+        const running = relayer;
+        logger.info('Broadcasting a migration the relayer cannot settle');
+        await new BatchCall(wallet, [
+          notifySipaRecipient(destination.contract, recipient, {
+            sharedSecretSalt,
+            resweepable: false,
+            intentHash,
+          }),
+          broadcastL1Operation(broadcaster, metadataOperation),
+        ]).send({ from: recipient });
+        await retryUntil(
+          async () => {
+            running.assertHealthy();
+            const operation = await running.store.getPendingL1Operation(metadataOperationId);
+            return operation?.status === 'dropped' ? operation : undefined;
+          },
+          'metadata operation exhausts its retries',
+          180,
+          1,
+        );
+
+        expect(await source.token.read.balanceOf([sipa])).toBe(externalFundingAmount);
+        expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
+        expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
+        expect(
+          await getContract({ address: namePortal, abi: NamePortalAbi, client: publicClient }).getEvents.NameNotified(
+            { user: owner },
+            { fromBlock: 0n },
+          ),
+        ).toHaveLength(0);
+        const deposits = getContract({
+          address: destination.portal.address.toString() as Address,
+          abi: OxidePortalAbi,
+          client: publicClient,
+        });
+        expect(await deposits.getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n })).toHaveLength(0);
+
+        logger.info('Restoring the registry and rebroadcasting the sweep');
+        await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
+        const sweepOnly = buildSipaSweepOperation({
+          sipa,
+          sweepArgs: {
+            token: source.token.address,
+            relayer: executor.toString() as Address,
+            intentData,
+            proofs,
+          },
+          depositSubsidy: manager.toString() as Address,
+          payoutToken: source.token.address,
+          condition: L1OperationCondition.immediate(),
+        });
+        await broadcastL1Operation(broadcaster, sweepOnly).send({ from: accounts[0] });
+        const deposit = await retryUntil(
+          async () => {
+            running.assertHealthy();
+            const logs = await deposits.getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n });
+            return logs.length === 1 ? logs[0] : undefined;
+          },
+          'recovered metadata sweep and deposit',
+          180,
+          1,
+        );
+        expect(deposit.args.amount).toBe(AMOUNT - METADATA_UPDATE_SWEEP_FEE - FPC_CUT);
+        expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(fixture.record);
+        expect(await source.token.read.balanceOf([sipa])).toBe(0n);
+      } finally {
+        await relayer?.stop();
+      }
+    },
+    TIMEOUT,
+  );
+
   it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
+    const fixture = await prepareMigration(scenario);
     const {
       schema,
       funding,
@@ -436,12 +646,16 @@ describe('e2e_update_metadata_sipa', () => {
       sharedSecretSalt,
       recipientCommitment,
       sipa,
+      intentData,
       intentHash,
+      proofs,
+      recoveryCommitment,
+      implementation,
       manager,
       executor,
       metadataOperation,
       metadataOperationId,
-    } = await prepareMigration(scenario);
+    } = fixture;
     const { accounts, wallet } = setup.context;
     const { l1Client } = setup.context.deployL1ContractsValues;
     const calls = [
@@ -517,42 +731,7 @@ describe('e2e_update_metadata_sipa', () => {
 
     let relayer: RelayerHarness | undefined;
     try {
-      relayer = await RelayerHarness.start({
-        rollupSetup: setup,
-        tempDirPrefix: 'oxide-metadata-migration-',
-        relayerPrivateKey: relayerKey,
-        teeSigner: destination.signer,
-        deployment: {
-          chainId,
-          label: 'local',
-          portal: destination.portal.address.toString(),
-          l2Token: destination.contract.address.toString(),
-          rollupVersion,
-          nameRegistry,
-          accountMetadataRegistry: destinationRegistry,
-          sipaFactory,
-          broadcaster: broadcaster.address.toString(),
-          enclaveUrl: '',
-          depositSubsidy: manager.toString(),
-          withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
-          proverSubsidy: destination.proverSubsidyAddress.toString(),
-          plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
-          operationExecutor: executor.toString(),
-          fpcFunder: destination.fpcFunderAddress.toString(),
-        },
-        config: {
-          readL1RpcUrl: getL1RpcUrl(setup),
-          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-          modes: ['l1-operations'],
-          signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-          workerId: `migration-${accountIndex}`,
-          leaseTtlMs: 30_000,
-          l1OperationsPollIntervalMs: 1000,
-          disableSubmission: false,
-          allowUnprofitable: true,
-          l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
-        },
-      });
+      relayer = await startRelayer(fixture);
       const running = relayer;
       const awaitExecuted = (operationId: Hex, label: string) =>
         retryUntil(
