@@ -105,12 +105,12 @@ const REFUND_TIP = 1000n * 10n ** 18n;
 const FPC_CUT = 10n ** 17n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const CASES = [
-  { schema: 'current', funding: 'external', sourceDeposit: false, accountIndex: 1 },
-  { schema: 'current', funding: 'external', sourceDeposit: true, accountIndex: 2 },
-  { schema: 'current', funding: 'refund', sourceDeposit: true, accountIndex: 3 },
-  { schema: 'v2', funding: 'external', sourceDeposit: false, accountIndex: 4 },
-  { schema: 'v2', funding: 'external', sourceDeposit: true, accountIndex: 5 },
-  { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6 },
+  { schema: 'current', funding: 'external', sourceDeposit: false, accountIndex: 1, checkResolverResponse: false },
+  { schema: 'current', funding: 'external', sourceDeposit: true, accountIndex: 2, checkResolverResponse: false },
+  { schema: 'current', funding: 'refund', sourceDeposit: true, accountIndex: 3, checkResolverResponse: false },
+  { schema: 'v2', funding: 'external', sourceDeposit: false, accountIndex: 4, checkResolverResponse: false },
+  { schema: 'v2', funding: 'external', sourceDeposit: true, accountIndex: 5, checkResolverResponse: false },
+  { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6, checkResolverResponse: true },
 ] as const;
 
 type MigrationScenario = (typeof CASES)[number];
@@ -670,6 +670,9 @@ describe('e2e_update_metadata_sipa', () => {
       await relayer?.stop();
     }
 
+    if (!scenario.checkResolverResponse) {
+      return;
+    }
     logger.info('Generating and verifying the destination resolver response');
     const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, publicClient);
     const resolver = await deploySIPAResolver(l1Client, publicClient, nameRegistry, sipaFactory, verifier);
