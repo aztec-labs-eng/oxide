@@ -104,6 +104,16 @@ contract MetadataV2Test is RegistrationTestBase {
     sipa.sweep(address(underlying), relayer, data, proofs);
   }
 
+  function test_rejectsRecordRollupVersionMismatch() public {
+    AccountMetadataRegistry.UserRecord memory record =
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION + 1);
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(uint256(2), record, TAG));
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
+    sipa.sweep(address(underlying), relayer, data, proofs);
+    assertFalse(destination.hasUserRecord(defaultOwner));
+    assertFalse(sipa.swept());
+  }
+
   function test_tagChangeInvalidatesPreparedConsent() public {
     vm.prank(defaultOwner);
     destination.setVersionedRecord(defaultOwner, 2, _destinationRecord(), TAG);
