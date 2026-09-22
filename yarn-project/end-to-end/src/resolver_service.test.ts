@@ -4,6 +4,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
 import { BlockNumber } from '@aztec/foundation/branded-types';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
@@ -15,18 +16,23 @@ import {
   OperationExecutorBytecode,
   SIPAAbi,
   SIPAFactoryAbi,
+  SipaIntent,
   TestERC20Abi,
   TestERC20Bytecode,
   deployContract,
   predictSIPA,
+  predictSIPALocally,
+  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { fetchSipaNotes } from '@oxide/oxide-client/broadcaster.js';
 import {
   type BroadcastL1Operation,
   extractL1Operations,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -102,6 +108,9 @@ describe('resolver service e2e', () => {
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
   let sdnServer: Server;
   let broadcasterAddress: AztecAddress;
+  let broadcasterContract: BroadcasterContract;
+  /** The registered user's L2 account — a real sandbox account, so the test can read its SIPA notes. */
+  let recipient: AztecAddress;
 
   jest.setTimeout(TIMEOUT);
 
@@ -140,6 +149,10 @@ describe('resolver service e2e', () => {
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
     const { contract: broadcaster } = await BroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
     broadcasterAddress = broadcaster.address;
+    broadcasterContract = broadcaster;
+
+    recipient = ctx.accounts[0];
+    await ctx.wallet.registerSender(broadcasterAccountAddress, 'resolver-broadcaster');
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
@@ -223,6 +236,7 @@ describe('resolver service e2e', () => {
       accountMetadataRegistryAddress,
       portalAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
+      userL2Address: recipient.toString() as Hex,
     });
 
     await service.start();
@@ -367,6 +381,38 @@ describe('resolver service e2e', () => {
       // The recipient's SIPANote was inserted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
+
+      // The note-driven wallet path: the recipient reads its note and rebuilds the funded SIPA from it alone, with
+      // no resolver input and no pairing.
+      const notes = await retryUntil(
+        async () => {
+          const found = await fetchSipaNotes(broadcasterContract, recipient);
+          return found.length > 0 ? found : undefined;
+        },
+        'SIPA note discovery by the recipient',
+        120,
+        1,
+      );
+      expect(notes).toHaveLength(1);
+      const note = notes[0];
+      // The name owner is the user's L1 account; its passkey recovers, and the same scalar salts the commitment.
+      const recoveryCommitment = deriveRecoveryCommitment(
+        note.sharedSecretSalt,
+        EthAddress.fromString(user.address),
+      ).toString() as Hex;
+      const rederived = predictSIPALocally(sipaFactoryAddress, {
+        implementation: await readSIPAImplementation(
+          publicClient,
+          sipaFactoryAddress,
+          portalAddress,
+          SipaIntent.DepositV2,
+        ),
+        intentHash: note.intentHash,
+        recoveryCommitment,
+        rollupVersion: ROLLUP_VERSION,
+        resweepable: note.resweepable,
+      });
+      expect(rederived.toLowerCase()).toBe(resolvedSipa.toLowerCase());
     },
     TIMEOUT,
   );
