@@ -21,8 +21,9 @@ const ENS_V2_ABI = parseAbi([
 /**
  * Converges the environment's ENS name onto its resolution module. An EIP-3668 client takes the `sender` it calls the
  * gateway with from the contract ENS names, and the gateway answers for one module only, so a record that lags the
- * module fails every resolve with `unexpected sender` — invisible to `/health`, which answers 200 unconditionally,
- * and to the failed-resolve alarm, which excludes the `invalid_request` outcome that a rejected sender lands in.
+ * module fails every resolve with `unexpected sender` — invisible to `/health`, which answers 200 unconditionally, and
+ * to the `oxide-resolver-gateway-failed-requests` alarm, which excludes the `invalid_request` outcome that a rejected
+ * sender lands in.
  *
  * The record moves at cutover, after the gateway is configured for the module it names. Moving it earlier would point
  * live traffic at a module nothing serves yet, which is the same outage in the other direction. Subnames reach the
