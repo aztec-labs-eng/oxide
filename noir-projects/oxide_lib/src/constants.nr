@@ -83,6 +83,9 @@ pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 
+/// RFC 9380 domain separation tag for the SIPA v2 resolution index hashed to BN254 G1.
+pub global DST_INDEX: [u8; 36] = "SIPA-V2-BN254G1_XMD:SHA-256_SVDW_RO_".as_bytes();
+
 // secp256k1 curve parameters, each split big-endian into two u128 limbs.
 // n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
 pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
