@@ -19,7 +19,6 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -29,7 +28,7 @@ import { foundry } from 'viem/chains';
 
 import { buildInboxSiblingPath } from './test_utils/inbox_sibling_path.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
+import { Portal, plainExecutorCall } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
@@ -139,9 +138,7 @@ describe.each([
     const executor = await deployOperationExecutor(l1Client);
     // The OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
-      buildPlainExecutorCall({
-        executor: portal.plainWithdrawalExecutorAddress,
-        recipient,
+      plainExecutorCall(portal, recipient, {
         relayerTip: refundTip,
         tipRecipient: executor,
         withdrawalSubsidy: portal.withdrawalSubsidyAddress,
