@@ -92,9 +92,6 @@ pub global DST_DLEQ: [u8; 38] = "SIPA-V2-DLEQ-CHALLENGE_XMD:SHA-256_RO_".as_byte
 /// RFC 9380 domain separation tag for the SIPA commitment scalar, hashed from `ser_gt(S)` modulo the BN254 `r`.
 pub global DST_BN254: [u8; 36] = "SIPA-V2-BN254-SCALAR_XMD:SHA-256_RO_".as_bytes();
 
-/// RFC 9380 domain separation tag for the SIPA recovery tweak, hashed from `ser_gt(S)` modulo the secp256k1 `n`.
-pub global DST_SECP: [u8; 40] = "SIPA-V2-SECP256K1-SCALAR_XMD:SHA-256_RO_".as_bytes();
-
 /// Mirror of the Aztec protocol's `DOM_SEP__SECRET_HASH`, so the generated Solidity constants carry it.
 pub global DOM_SEP__SECRET_HASH: u32 = 0xFA519E4A;
 

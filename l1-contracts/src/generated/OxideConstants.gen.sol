@@ -18,7 +18,6 @@ library OxideConstants {
   bytes internal constant DST_INDEX = "SIPA-V2-BN254G1_XMD:SHA-256_SVDW_RO_";
   bytes internal constant DST_DLEQ = "SIPA-V2-DLEQ-CHALLENGE_XMD:SHA-256_RO_";
   bytes internal constant DST_BN254 = "SIPA-V2-BN254-SCALAR_XMD:SHA-256_RO_";
-  bytes internal constant DST_SECP = "SIPA-V2-SECP256K1-SCALAR_XMD:SHA-256_RO_";
   uint32 internal constant DOM_SEP__SECRET_HASH = 0xfa519e4a;
   uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
   uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
