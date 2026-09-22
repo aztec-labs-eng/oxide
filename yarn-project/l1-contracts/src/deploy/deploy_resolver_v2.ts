@@ -25,20 +25,20 @@ export type ResolverV2Deployment = {
 
 /**
  * Deploys the SIPA v2 resolution stack: the three public-entry-point libraries (`Pairing`, `HashToG1`, `Poseidon2`),
- * the pool's `DepositSIPAV2` implementation blessed on the factory, and the library-linked `ResolverV2` module.
+ * the portal's `DepositSIPAV2` implementation blessed on the factory, and the library-linked `ResolverV2` module.
  */
 export async function deployResolverV2Stack(
   walletClient: WalletClient,
   publicClient: PublicClient,
   nameRegistry: Address,
   sipaFactory: Address,
-  depositPool: Address,
+  portal: Address,
   depositFee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<ResolverV2Deployment> {
   const pairing = await deployContract(walletClient, publicClient, PairingAbi, PairingBytecode);
   const hashToG1 = await deployContract(walletClient, publicClient, HashToG1Abi, HashToG1Bytecode);
   const poseidon2 = await deployContract(walletClient, publicClient, Poseidon2Abi, Poseidon2Bytecode);
-  const depositSIPAV2Implementation = await deployDepositSIPAV2(walletClient, publicClient, depositPool, depositFee);
+  const depositSIPAV2Implementation = await deployDepositSIPAV2(walletClient, publicClient, portal, depositFee);
   await blessSIPAImplementation(walletClient, publicClient, sipaFactory, depositSIPAV2Implementation);
   const bytecode = linkBytecode(ResolverV2Bytecode, ResolverV2LinkReferences, {
     Pairing: pairing,
