@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
+import { namehash } from 'viem/ens';
 
-import { addEnvironmentStateHandles } from './environment_state.js';
+import { addEnsStateHandles, addEnvironmentStateHandles } from './environment_state.js';
 import { Resources } from './resources.js';
 
 const RESOLVER = '0xbd787C30993919739659dD9DF4Ac69c2db090f45';
@@ -12,9 +13,9 @@ class ParameterNotFound extends Error {
 }
 
 /** A context whose SSM starts at `recorded` and records writes back into it, keyed by the handle's last segment. */
-function contextFor(recorded: Record<string, string>, failOn?: string) {
+function contextFor(recorded: Record<string, string>, failOn?: string, ensDomain = '') {
   return {
-    spec: { environment: 'prod' },
+    spec: { environment: 'prod', manifest: { ensDomain } },
     contracts: { nameRegistry: { address: REGISTRY }, sipaResolver: { address: RESOLVER } },
     aws: {
       ssm: {
@@ -106,5 +107,41 @@ describe('addEnvironmentStateHandles', () => {
     const resources = new Resources();
     const ids = addEnvironmentStateHandles(resources, contextFor({}), []);
     expect(ids).toEqual(['environment/state/handles/name-registry', 'environment/state/handles/sipa-resolver']);
+  });
+});
+
+describe('addEnsStateHandles', () => {
+  const ENS_BINDING = 'environment/ens/resolver';
+
+  // The domain is recorded only in the spec, so a handle left from an earlier domain is republished from it.
+  it('republishes the ENS domain and its namehash from the spec', async () => {
+    const recorded = { 'ens-domain': 'old.eth', 'ens-node': namehash('old.eth') };
+    const resources = new Resources();
+    const ids = addEnsStateHandles(resources, contextFor(recorded, undefined, 'zk.money'), ENS_BINDING, []);
+    expect(ids).toEqual(['environment/state/handles/ens-domain', 'environment/state/handles/ens-node']);
+
+    for (const node of nodesOf(resources, ids)) {
+      expect((await node.observe()).complete).toBe(false);
+      await node.apply!();
+      expect((await node.observe()).complete).toBe(true);
+    }
+    expect(recorded).toEqual({ 'ens-domain': 'zk.money', 'ens-node': namehash('zk.money') });
+  });
+
+  it('follows the ENS binding, so it does not name a domain before its record names the module', () => {
+    const resources = new Resources();
+    const ids = addEnsStateHandles(resources, contextFor({}, undefined, 'zk.money'), ENS_BINDING, [
+      'environment/infrastructure',
+    ]);
+    for (const node of nodesOf(resources, ids)) {
+      expect(node.declaration.phase).toBe('cutover');
+      expect(node.declaration.dependencies).toEqual([ENS_BINDING, 'environment/infrastructure']);
+    }
+  });
+
+  it('declares nothing for an environment without a domain', () => {
+    const resources = new Resources();
+    expect(addEnsStateHandles(resources, contextFor({}), undefined, [])).toEqual([]);
+    expect(resources.byId.size).toBe(0);
   });
 });
