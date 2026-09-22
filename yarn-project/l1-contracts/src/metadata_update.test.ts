@@ -1,4 +1,4 @@
-import { L1OperationCondition, SIPA_BROADCAST_CALLDATA_FIELDS } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { type Hex, keccak256, toHex, zeroHash } from 'viem';
@@ -113,10 +113,10 @@ describe('metadata update', () => {
     expect(metadataUpdateDigest({ ...args, nameRegistry: OWNER })).not.toBe(baseline);
   });
 
-  it.each([65, 512])('fits an update with a %i-byte account signature in a SIPA broadcast', length => {
+  it.each([65, 512])('broadcasts an update with a %i-byte account signature in the 2k tier', length => {
     const signature = `0x${'ab'.repeat(length)}` as Hex;
     const { operation, proofs } = metadataUpdateOperation(signature);
-    expect(operation.calldata.length).toBeLessThanOrEqual(SIPA_BROADCAST_CALLDATA_FIELDS * 31);
+    expect(encodeL1OperationCalldata(operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
     expect(decodeMetadataUpdateProofs(proofs)).toBe(signature);
   });
 
