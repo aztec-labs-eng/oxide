@@ -157,11 +157,16 @@ async function startStubbedGateway(opts: {
     },
   } as unknown as PublicClient;
 
+  const outcomes: string[] = [];
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
     now: opts.now ?? (() => HEARTBEAT),
+    telemetry: {
+      resolveCompleted: (outcome: string) => outcomes.push(outcome),
+      flushBounded: () => Promise.resolve(),
+    } as never,
   });
-  return { gateway, limiterCalls, url: `http://127.0.0.1:${gateway.port}` };
+  return { gateway, limiterCalls, outcomes, url: `http://127.0.0.1:${gateway.port}` };
 }
 
 const HEARTBEAT = new Date('2026-08-22T12:34:56.789Z');
@@ -219,6 +224,10 @@ describe('gateway HTTP round-trip', () => {
 
       const put = await fetch(t.url, { method: 'PUT' });
       expect(put.status).toBe(405);
+
+      // The metric, not just the status: the alarm counts outcomes, so a request path that fell back to a generic
+      // 4xx would still answer 400 here while going silent in CloudWatch.
+      expect(t.outcomes).toContain('unexpected_sender');
     } finally {
       await t.gateway.close();
     }
