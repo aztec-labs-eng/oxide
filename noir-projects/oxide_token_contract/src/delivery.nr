@@ -175,6 +175,8 @@ pub unconstrained fn note_handler(
     }
 }
 
+/// Reads the portal this token is bound to from its own storage, so an attestation made for another portal
+/// cannot validate here.
 unconstrained fn read_l1_portal() -> EthAddress {
     let portal_address: PublicImmutable<EthAddress, UtilityContext> = PublicImmutable::new(
         UtilityContext::new(),

@@ -356,8 +356,7 @@ mod test {
         assert(!validate_siloed_note_hash_in_tee_notes(0, tee_notes));
     }
 
-    // Cross-implementation parity for the TeeSignedData digest: the TS builders compute the same hash, and
-    // `TeeSignedData TS <-> Noir parity` in oxide-lib's types.test.ts pins the expected value from the same fixtures.
+    // Parity with the TS builders: `TeeSignedData TS <-> Noir parity` in oxide-lib's types.test.ts pins this value.
     #[test]
     unconstrained fn ts_parity() {
         // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test types`.

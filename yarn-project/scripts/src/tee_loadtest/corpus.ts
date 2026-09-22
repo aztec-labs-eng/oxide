@@ -153,7 +153,6 @@ export interface Manifest {
   opClass: OpClass;
   histories: number;
   variantsPerHistory: number;
-  /** Portal context in string form for eyeballing; the parsed one lives in each history file. */
   portalDomain: Record<string, string>;
   params: Record<string, number>;
   approxRequestBytes: number;

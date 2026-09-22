@@ -87,8 +87,8 @@ const withdrawal = (
 
 // The signer reads chain id and rollup version from the header, so fixture headers must name the
 // values the expected hashes use.
-const globalsFrom = (context: PortalDomain) =>
-  GlobalVariables.empty({ chainId: new Fr(context.l1ChainId), version: new Fr(context.rollupVersion) });
+const globalsFrom = (domain: PortalDomain) =>
+  GlobalVariables.empty({ chainId: new Fr(domain.l1ChainId), version: new Fr(domain.rollupVersion) });
 
 const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => ({
   anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalDomain) }),
@@ -477,13 +477,13 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
 
   async function refundInput(
     account: RefundAccountFixture,
-    context: PortalDomain = portalDomain,
+    domain: PortalDomain = portalDomain,
   ): Promise<{
     input: UnprocessedDepositRefundFinalizationInput;
     messageHash: Fr;
   }> {
-    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(context);
-    const messageHash = await computeDepositMessageHash(context, {
+    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(domain);
+    const messageHash = await computeDepositMessageHash(domain, {
       sharedSecretSalt,
       recipient: account.address,
       amount,
@@ -637,8 +637,6 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
-    // The varied l1Portal is safe here: the op has no spends, so no creation attestation is re-verified
-    // against the clone's addresses.
     const clone = signer.withPortalLink(
       PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token }),
     );
@@ -811,12 +809,12 @@ class SparseTree {
   }
 }
 
-async function depositFixture(amounts: bigint[], context: PortalDomain = portalDomain): Promise<DepositFixture> {
+async function depositFixture(amounts: bigint[], domain: PortalDomain = portalDomain): Promise<DepositFixture> {
   const recipients = await Promise.all(amounts.map(() => makeSyntheticOwner()));
   const salts = amounts.map((_, i) => new Fr(i + 1));
   const messageHashes = await Promise.all(
     recipients.map((recipient, i) =>
-      computeDepositMessageHash(context, {
+      computeDepositMessageHash(domain, {
         sharedSecretSalt: salts[i]!,
         recipient: recipient.completeAddress.address,
         amount: amounts[i]!,
@@ -825,7 +823,7 @@ async function depositFixture(amounts: bigint[], context: PortalDomain = portalD
     ),
   );
   const tree = await SparseTree.build(L1_TO_L2_MSG_TREE_HEIGHT, messageHashes, DomainSeparator.MERKLE_HASH);
-  const anchorBlockHeader = depositAnchorBlockHeader(tree.root, amounts.length, context);
+  const anchorBlockHeader = depositAnchorBlockHeader(tree.root, amounts.length, domain);
 
   const deposits = recipients.map((recipient, i) => ({
     recipient: recipient.completeAddress.address,
@@ -846,11 +844,11 @@ async function depositFixture(amounts: bigint[], context: PortalDomain = portalD
 }
 
 // A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture(context: PortalDomain = portalDomain) {
+async function frozenTipFixture(domain: PortalDomain = portalDomain) {
   const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
   const frozenTip = BlockHeader.empty({
     lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
-    globalVariables: globalsFrom(context),
+    globalVariables: globalsFrom(domain),
   });
   const blockHash = new Fr((await frozenTip.hash()).toBuffer());
   const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
@@ -878,12 +876,12 @@ async function makeSyntheticOwner(): Promise<SyntheticOwner> {
 function depositAnchorBlockHeader(
   l1ToL2Root: Fr,
   nextAvailableLeafIndex: number,
-  context: PortalDomain = portalDomain,
+  domain: PortalDomain = portalDomain,
 ): BlockHeader {
   const emptyState = StateReference.empty();
   return BlockHeader.empty({
     state: new StateReference(new AppendOnlyTreeSnapshot(l1ToL2Root, nextAvailableLeafIndex), emptyState.partial),
-    globalVariables: globalsFrom(context),
+    globalVariables: globalsFrom(domain),
   });
 }
 

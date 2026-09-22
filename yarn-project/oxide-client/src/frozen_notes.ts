@@ -114,8 +114,6 @@ export async function buildFrozenNotesRefundProof(
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
-  const portalDomain = await portal.getPortalDomain();
-
   if (args.notes.length === 0) {
     throw new PermanentError(`Cannot refund an empty set of notes`);
   }
@@ -125,6 +123,8 @@ export async function buildFrozenNotesRefundProof(
   if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
     throw new PermanentError(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
+
+  const portalDomain = await portal.getPortalDomain();
 
   const derived = await deriveRefundOwnerAddress(args.owner);
   if (!derived.equals(args.owner.address)) {
