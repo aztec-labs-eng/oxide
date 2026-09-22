@@ -136,19 +136,6 @@ export class PgResolverStore implements ResolverStore {
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
         broadcast_tx_hash TEXT
       );
-      -- Databases already in service carry a NOT NULL deposit_fee_store, which nothing supplies any more.
-      ALTER TABLE ${this.#table('resolutions')} DROP COLUMN IF EXISTS deposit_fee_store;
-      -- Databases already in service named the column recovery_address. An old value is a 20-byte address; abi.encode
-      -- left-pads it to the same 32 bytes the SIPA was deployed with, so it broadcasts unchanged as a commitment.
-      DO $$ BEGIN
-        ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN recovery_address TO recovery_commitment;
-      EXCEPTION WHEN undefined_column THEN NULL;
-      END $$;
-      -- Databases already in service named the column deposit_pool, before SIPAs settled straight into the Portal.
-      DO $$ BEGIN
-        ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN deposit_pool TO portal;
-      EXCEPTION WHEN undefined_column THEN NULL;
-      END $$;
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
       CREATE TABLE IF NOT EXISTS ${this.#table('last_scanned_block')} (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
