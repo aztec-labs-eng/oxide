@@ -8,21 +8,19 @@ import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import {
   SipaIntent,
-  encodeDepositIntentData,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
   predictAccountAddressLocally,
-  predictSIPA,
+  predictSIPALocally,
   readAccountMetadataRegistry,
   readResolverOperator,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
-import { type Hex, createPublicClient, http, keccak256 } from 'viem';
+import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
@@ -32,8 +30,8 @@ import { deriveBootstrapKey } from './account_keys.js';
  *
  *   1. Read the account's AccountMetadataRegistry record (keyed by its L1 account) to learn its resolver.
  *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
- *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt` and
- *      the SIPA's `resweepable` flag.
+ *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt`, the
+ *      SIPA's `resweepable` flag and its intent hash.
  *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
  *   5. Record each swept-but-unspent deposit via the token's `store_deposit` utility.
  *
@@ -44,9 +42,11 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const { secret, address: recipient } = accountStore.load(alias);
 
   const l1RpcUrl = env.ethereumHost();
-  const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
+  const chainId = BigInt(env.requireEnv('L1_CHAIN_ID'));
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
+  const nameRegistry = env.nameRegistryAddress();
+  const registry = await readAccountMetadataRegistry(publicClient, nameRegistry);
   const sipaFactory = env.sipaFactoryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the metadata record is
@@ -79,37 +79,33 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
-  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
-  // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
-  // because a pool's pointer is written once.
+  // The note carries the intent hash the SIPA address commits to. The implementation is the one the operator's
+  // portal is pointed at, the same one the resolution derived against, because a portal's pointer is written once.
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
     resolverOperator.oxidePortal,
-    SipaIntent.Deposit,
+    SipaIntent.DepositV2,
   );
   let recorded = 0;
   for (const note of notes) {
-    const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
-    // The recovery commitment binds the salt and the locally derived `l1Account`, not registry state.
-    const recoveryCommitment = deriveRecoveryCommitment(note.sharedSecretSalt, EthAddress.fromString(l1Account));
-    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
+    const sharedSecretSalt = note.sharedSecretSalt;
+    // The recovery commitment binds the scalar and the locally derived `l1Account`, not registry state.
+    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(l1Account));
+    const sipa = predictSIPALocally(sipaFactory as Address, {
       implementation,
-      intentHash,
-      recoveryCommitment.toString() as Hex,
+      intentHash: note.intentHash,
+      recoveryCommitment: recoveryCommitment.toString() as Hex,
       rollupVersion,
-      note.resweepable,
-    );
+      resweepable: note.resweepable,
+    });
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
     for (const sweep of sweeps) {
       const inboxIndex = new Fr(sweep.index);
       try {
         await ctx.l2Token.methods
-          .store_deposit(inboxIndex, sweep.amount, recipient, note.sharedSecretSalt)
+          .store_deposit(inboxIndex, sweep.amount, recipient, sharedSecretSalt)
           .simulate({ from: recipient });
         recorded++;
       } catch (err) {
