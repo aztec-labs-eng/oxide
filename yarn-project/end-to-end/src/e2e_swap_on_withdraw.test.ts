@@ -26,6 +26,7 @@ import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, ru
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, createPublicClient, getContract, http } from 'viem';
@@ -45,7 +46,11 @@ import {
   waitForL1,
 } from './test_utils/l1.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
+import {
+  sdnFixtureUrl,
+  startSdnFixtureServer,
+  writeRelayerDeploymentEnvManifest,
+} from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -165,10 +170,12 @@ describe('e2e_swap_on_withdraw', () => {
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
       let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let sdnServer: Server | undefined;
       let relayerError: unknown;
       let relayerPromise: Promise<void> | undefined;
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        sdnServer = await startSdnFixtureServer();
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           portal: portal.portal.address.toString(),
@@ -192,6 +199,7 @@ describe('e2e_swap_on_withdraw', () => {
           state: { backend: 'sqlite', sqlitePath: statePath },
           workerId: 'e2e-swap-withdrawal-relayer',
           leaseTtlMs: 30_000,
+          sdnUrl: sdnFixtureUrl(sdnServer),
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
           // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),
@@ -347,6 +355,7 @@ describe('e2e_swap_on_withdraw', () => {
         if (nodeHttpServer) {
           await stopAztecNodeRpcServer(nodeHttpServer);
         }
+        sdnServer?.close();
         await store.close();
         await rm(dir, { recursive: true, force: true });
       }
