@@ -63,7 +63,6 @@ jobs:
               // Deployment env deploy orchestrator + deployment env state/manifest/profile.
               'yarn-project/scripts/src/deploy/deployment_env_cli.ts',
               'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',
-              'yarn-project/scripts/src/deploy/steps/ens.ts',
               'yarn-project/scripts/src/deploy/steps/deployment_env_l1.ts',
               'yarn-project/scripts/src/deploy/steps/resolver_signup.ts',
               'yarn-project/scripts/src/deploy/update_deployment_env_manifest.ts',

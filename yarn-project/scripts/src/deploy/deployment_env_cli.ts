@@ -11,13 +11,14 @@ import { accountGuard, requireTools } from './guards.js';
 
 /**
  * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
- * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder gateway),
- * the off-chain service hosting. The per-release stack is `cli.ts`'s job.
+ * Owns the deployment env L1 contracts, the resolver-record signup (placeholder gateway), and the off-chain service
+ * hosting. The per-release stack is `cli.ts`'s job. The ENS record is not set here: the desired-state deploy sets it
+ * from `manifest.ensDomain` in `deployments/<env>.json`.
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *
- * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 06-l1-observer. The deployment
- * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
+ * Steps: 01-contracts, 03-resolver-signup, 04-services, 06-l1-observer. The deployment
+ * env profile (lib/deployment_env_profile.ts) skips 04-services where it does not apply; explicitly
  * naming a skipped step errors. The observer reads the manifest URL from SSM.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
@@ -29,9 +30,6 @@ import { accountGuard, requireTools } from './guards.js';
 /** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, and 06-l1-observer run everywhere. */
 function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep[] {
   return DEPLOYMENT_ENV_STEPS.filter(s => {
-    if (s === '02-ens') {
-      return profile.doesEns;
-    }
     if (s === '04-services') {
       return profile.stagesServices;
     }

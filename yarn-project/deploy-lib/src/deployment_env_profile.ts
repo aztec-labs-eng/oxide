@@ -17,8 +17,6 @@ export interface DeploymentEnvProfile {
   /** Whether the deployment env deploy stages the off-chain services and the version deploy cuts the resolver
    *  over. account-service is staged only where `deploysAccountAbstraction` also holds. */
   stagesServices: boolean;
-  /** Whether the deployment env deploy wires ENS. */
-  doesEns: boolean;
   /** Whether the per-version deploy runs the relayer steps (seeded key, relayer host, resolver cutover). */
   requiresRelayer: boolean;
   /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
@@ -84,7 +82,6 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     l1Token: 'deploy-test',
     deploysAccountAbstraction: true,
     stagesServices: true,
-    doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,
@@ -106,7 +103,6 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     l1Token: 'deploy-test',
     deploysAccountAbstraction: true,
     stagesServices: true,
-    doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,
@@ -128,7 +124,6 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     l1Token: 'seeded',
     deploysAccountAbstraction: false,
     stagesServices: true,
-    doesEns: false,
     requiresRelayer: false,
     fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,

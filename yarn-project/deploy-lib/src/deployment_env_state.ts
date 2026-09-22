@@ -321,7 +321,7 @@ export class DeploymentEnvState {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
   }
 
-  // ── ENS config (set at seed time) ─────────────────────────────────────────────
+  // ── ENS config (published by the desired-state deploy from `manifest.ensDomain`) ──────────
 
   ensDomain(): Promise<string> {
     return this.getRequired(this.sharedParam('ens-domain'));
@@ -330,25 +330,8 @@ export class DeploymentEnvState {
   getEnsDomain(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('ens-domain'));
   }
-  ensRegistry(): Promise<string> {
-    return this.getRequired(this.sharedParam('ens-registry'));
-  }
   getEnsNode(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('ens-node'));
-  }
-  setEnsNode(node: string): Promise<unknown> {
-    return this.put(this.sharedParam('ens-node'), node);
-  }
-  /** ENS generation the deployment env's name lives in: `v1` (classic registry/NameWrapper) or `v2` (per-name registry). */
-  getEnsVersion(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('ens-version'));
-  }
-  async writeEnsConfig(domain: string, registry: string, version?: string): Promise<void> {
-    await this.put(this.sharedParam('ens-domain'), domain);
-    await this.put(this.sharedParam('ens-registry'), registry);
-    if (version) {
-      await this.put(this.sharedParam('ens-version'), version);
-    }
   }
 
   // ── deployment env contract addresses (read/write) ───────────────────────────────────────

@@ -13,7 +13,6 @@ import { run as registerEnclave } from './register_enclave.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
 import type { StepDeps } from './steps/deps.js';
 import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
-import { run as ensStep } from './steps/ens.js';
 import { run as fundSubsidies } from './steps/fund_subsidies.js';
 import { run as l1Step } from './steps/l1.js';
 import { run as l1ObserverStep } from './steps/l1_observer.js';
@@ -78,13 +77,7 @@ export async function runVersionStep(
   }
 }
 
-export const DEPLOYMENT_ENV_STEPS = [
-  '01-contracts',
-  '02-ens',
-  '03-resolver-signup',
-  '04-services',
-  '06-l1-observer',
-] as const;
+export const DEPLOYMENT_ENV_STEPS = ['01-contracts', '03-resolver-signup', '04-services', '06-l1-observer'] as const;
 export type DeploymentEnvStep = (typeof DEPLOYMENT_ENV_STEPS)[number];
 
 /** One deployment env step, as `deploy-deployment-env` and a rehearsal run it. `deps.envState` is required. */
@@ -100,9 +93,6 @@ export async function runDeploymentEnvStep(
   switch (step) {
     case '01-contracts':
       await envL1Step(stepOpts);
-      break;
-    case '02-ens':
-      await ensStep(stepOpts);
       break;
     case '03-resolver-signup':
       await resolverSignupStep(stepOpts);

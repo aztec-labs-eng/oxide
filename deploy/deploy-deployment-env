@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares — the deployment env
-# L1 contracts (Registry etc.), the ENS name, the resolver record, the service hosts. The per-release stack
+# L1 contracts (Registry etc.), the resolver record, the service hosts. The per-release stack
 # (portal, enclave, relayer) is deploy/deploy's job. Execs yarn-project/scripts/dest/deploy/deployment_env_cli.js, which
 # documents the steps and flags. Needs admin creds (not the deploy role).
 #

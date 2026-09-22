@@ -640,7 +640,6 @@ async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
     }
     const unchecked = [
       ...REHEARSAL_STEPS.filter(s => !checked.includes(s)),
-      '02-ens',
       '03-resolver-signup',
       '04-services',
       '06-l1-observer',

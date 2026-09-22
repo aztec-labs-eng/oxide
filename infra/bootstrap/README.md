@@ -66,8 +66,10 @@ writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
+  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point}`,
   launches the service host, and associates its EIP.
+- The **desired-state deploy** (`deploy/deploy`) sets the ENS record and publishes
+  `/oxide/<deployment-env>/shared/{ens-domain,ens-node}` from `manifest.ensDomain` in `deployments/<deployment-env>.json`.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
@@ -268,16 +270,17 @@ With the shared L1 handles in place and the deployment env signing keys seeded +
 (deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the deployment env
 contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory + resolver-proof
-verifier), the ENS resolver wiring, the resolver record, and the off-chain
-services:
+verifier), the resolver record, and the off-chain services:
 
 ```bash
-deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-registry <ens-v2-registry>
+deploy/deploy-deployment-env --deployment-env <name>
 ```
 
-It launches the service host and associates its EIP. The deployer key
-must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
-chain. The resolver-service starts only at the first per-version deploy (it needs
+It launches the service host and associates its EIP. The canonical v0.8
+EntryPoint must already exist on the chain. The ENS record is not set here: set
+`manifest.ensDomain`, `manifest.ensRegistry` and `manifest.ensVersion` in
+`deployments/<name>.json`, and the desired-state deploy points the record at the
+resolution module at cutover. The deployer key must own the ENS name. The resolver-service starts only at the first per-version deploy (it needs
 that version's L2 Broadcaster config). See the header of
 [`../../deploy/deploy-deployment-env`](../../deploy/deploy-deployment-env).
 

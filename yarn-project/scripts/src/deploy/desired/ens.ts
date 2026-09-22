@@ -58,8 +58,8 @@ export function addEnsBinding(
     const blocked =
       `'${ensDomain}' has no ${missing.join(' and ')}, so the deploy cannot converge ENS onto the resolution ` +
       `module and the record drifts on the next redeploy. Name the registry holding the domain and its version ` +
-      `('v1', or 'v2' for a per-name registry); the values are in ` +
-      `/oxide/${context.spec.environment}/shared/{ens-registry,ens-version}.`;
+      `('v1', or 'v2' for a per-name registry) in deployments/${context.spec.environment}.json. The registry is ` +
+      `the contract the ENS app shows as holding the name.`;
     return resources.add({
       declaration,
       observe: () => Promise.resolve({ state: null, complete: false, blocked, delta: { resolver: target } }),
