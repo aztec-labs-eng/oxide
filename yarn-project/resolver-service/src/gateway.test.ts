@@ -106,6 +106,8 @@ describe('redactInfuraKeys', () => {
 type RoundTrip = {
   gateway: RunningGateway;
   limiterCalls: { ip: string; nameHash: string }[];
+  /** The outcome of each resolve, in the order the gateway records it. */
+  outcomes: string[];
   url: string;
 };
 
