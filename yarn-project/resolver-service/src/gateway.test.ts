@@ -235,7 +235,7 @@ describe('gateway HTTP round-trip', () => {
 
   // A rejected sender is the one 4xx that means the deployment is broken rather than the caller: the sender comes
   // from the record ENS names, so a mismatch fails every ENS-rooted resolve. It must not share an outcome with
-  // malformed input, which the failed-resolve alarm excludes as caller error.
+  // malformed input, which the `oxide-resolver-gateway-failed-requests` alarm excludes as caller error.
   it('records a rejected sender as its own outcome, apart from malformed input', () => {
     expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
     expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
