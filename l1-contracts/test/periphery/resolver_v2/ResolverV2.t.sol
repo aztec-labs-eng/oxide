@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {ResolverV2} from "@periphery/ResolverV2.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -16,8 +17,6 @@ import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {ResolverV2TestBase} from "./ResolverV2TestBase.sol";
 
 contract ResolverV2Test is ResolverV2TestBase {
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
-
   function test_resolveWithProof_acceptsEveryFixtureCase() public {
     for (uint256 i = 0; i < _caseCount(); i++) {
       Case memory c_ = _case(i);
@@ -54,22 +53,20 @@ contract ResolverV2Test is ResolverV2TestBase {
 
       uint256 commitmentScalar = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
       assertEq(commitmentScalar, c_.commitmentScalar, string.concat(at, " commitmentScalar"));
-      uint256 recoveryTweak = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_SECP, SECP256K1_N);
-      assertEq(recoveryTweak, c_.recoveryTweak, string.concat(at, " recoveryTweak"));
 
       uint256 commitment =
         Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, commitmentScalar, uint256(c_.l2Address));
       assertEq(bytes32(commitment), c_.recipientCommitment, string.concat(at, " recipientCommitment"));
 
-      address recoveryAddress = resolver.deriveRecoveryAddress(c_.stealthPublicKey, recoveryTweak);
-      assertEq(recoveryAddress, c_.recoveryAddress, string.concat(at, " recoveryAddress"));
+      bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(commitmentScalar), c_.account);
+      assertEq(recoveryCommitment, c_.recoveryCommitment, string.concat(at, " recoveryCommitment"));
 
       bytes memory intentData = abi.encode(c_.recipientCommitment, c_.day, c_.nonce);
       assertEq(intentData, c_.intentData, string.concat(at, " intentData"));
       assertEq(keccak256(intentData), c_.intentHash, string.concat(at, " intentHash"));
 
       address sipa = SIPAFactory(FACTORY_ADDR)
-        .predictSIPA(DEPOSIT_SIPA_V2_IMPL, c_.intentHash, recoveryAddress, ROLLUP_VERSION, true);
+        .predictSIPA(DEPOSIT_SIPA_V2_IMPL, c_.intentHash, recoveryCommitment, ROLLUP_VERSION, true);
       assertEq(sipa, c_.expectedSipa, string.concat(at, " sipa"));
     }
   }
@@ -225,14 +222,15 @@ contract ResolverV2BlessedIntentTest is ResolverV2TestBase {
   }
 
   function test_v2CloneCarriesTheDepositV2Intent() public {
-    address clone =
-      factory.deploySIPA(DEPOSIT_SIPA_V2_IMPL, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true);
+    address clone = factory.deploySIPA(
+      DEPOSIT_SIPA_V2_IMPL, keccak256("intent"), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+    );
     assertEq(uint8(factory.sipaIntentOf(clone)), uint8(SIPABase.Intent.DepositV2));
   }
 
   function test_foreignImplementationCloneCarriesNoIntent() public {
     address clone = factory.deploySIPA(
-      makeAddr("foreignImplementation"), keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true
+      makeAddr("foreignImplementation"), keccak256("intent"), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
     );
     assertEq(uint8(factory.sipaIntentOf(clone)), uint8(SIPABase.Intent.None));
   }

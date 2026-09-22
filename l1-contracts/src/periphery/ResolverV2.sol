@@ -9,6 +9,7 @@ import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {R} from "@periphery/lib/bn254/Fp.sol";
 import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
@@ -24,8 +25,6 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   uint256 private constant RESPONSE_BYTES = 224;
-
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
 
   struct Response {
     uint256 vx;
@@ -53,11 +52,12 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
     internal
     view
     returns (
+      address userAddress,
       AccountMetadataRegistry.UserRecord memory user,
       AccountMetadataRegistry.ResolverOperator memory resolverOperator
     )
   {
-    address userAddress = NAME_REGISTRY.ownerOf(nameHash);
+    userAddress = NAME_REGISTRY.ownerOf(nameHash);
     if (userAddress == address(0)) revert Errors.Resolver__UserNotFound();
 
     AccountMetadataRegistry registry = AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry());
@@ -72,7 +72,7 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
 
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     bytes32 nameHash = _extractNameHash(data);
-    (, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
+    (,, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
@@ -91,8 +91,11 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
-    (AccountMetadataRegistry.UserRecord memory user, AccountMetadataRegistry.ResolverOperator memory resolverOperator) =
-      _loadResolutionRecords(nameHash);
+    (
+      address userAddress,
+      AccountMetadataRegistry.UserRecord memory user,
+      AccountMetadataRegistry.ResolverOperator memory resolverOperator
+    ) = _loadResolutionRecords(nameHash);
 
     Response memory r = _decodeResponse(response);
     _requireDayInWindow(r.day);
@@ -114,7 +117,7 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
       OxideConstants.DST_DLEQ
     );
 
-    address sipa = _deriveSIPA(user, resolverOperator, r, v);
+    address sipa = _deriveSIPA(userAddress, user, resolverOperator, r, v);
 
     if (sipa != r.expectedSIPA) revert Errors.Resolver__SIPAMismatch(r.expectedSIPA, sipa);
 
@@ -131,6 +134,7 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
   }
 
   function _deriveSIPA(
+    address userAddress,
     AccountMetadataRegistry.UserRecord memory user,
     AccountMetadataRegistry.ResolverOperator memory resolverOperator,
     Response memory r,
@@ -138,16 +142,11 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
   ) internal view returns (address) {
     bytes memory gtBytes = Pairing.pairingSerialized(v, _pairingKey(user.bn254Key));
 
+    uint256 commitmentScalar = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
     bytes32 recipientCommitment = bytes32(
-      Poseidon2.hashWithSeparator(
-        OxideConstants.DOM_SEP__SECRET_HASH,
-        HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R),
-        uint256(user.l2Address)
-      )
+      Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, commitmentScalar, uint256(user.l2Address))
     );
-    address recoveryAddress =
-      _deriveRecoveryAddress(user.publicKey, HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_SECP, SECP256K1_N));
-    if (recoveryAddress == address(0)) revert Errors.ResolverV2__RecoveryAddressAtInfinity();
+    bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(commitmentScalar), userAddress);
 
     address implementation = SIPA_FACTORY.implementationFor(resolverOperator.oxidePortal, SIPABase.Intent.DepositV2);
     if (implementation == address(0)) {
@@ -157,7 +156,7 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
     return SIPA_FACTORY.predictSIPA(
       implementation,
       keccak256(abi.encode(recipientCommitment, r.day, r.nonce)),
-      recoveryAddress,
+      recoveryCommitment,
       user.rollupVersion,
       true
     );
@@ -192,15 +191,5 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
 
   function _pairingKey(AccountMetadataRegistry.G2Point memory b2) internal pure returns (uint256[4] memory) {
     return [b2.xRe, b2.xIm, b2.yRe, b2.yIm];
-  }
-
-  function _deriveRecoveryAddress(AccountMetadataRegistry.K1Point memory pk, uint256 tweak)
-    internal
-    pure
-    returns (address)
-  {
-    uint8 v = uint8(27 + (pk.y & 1));
-    bytes32 r = bytes32(pk.x);
-    return ecrecover(bytes32(SECP256K1_N - mulmod(tweak, pk.x, SECP256K1_N)), v, r, r);
   }
 }

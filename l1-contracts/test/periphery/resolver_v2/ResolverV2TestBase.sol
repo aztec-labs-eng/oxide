@@ -6,6 +6,7 @@ import {Test} from "forge-std/Test.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {ResolverV2} from "@periphery/ResolverV2.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 
@@ -39,14 +40,6 @@ contract ResolverV2Harness is ResolverV2 {
   function pairingKey(AccountMetadataRegistry.G2Point memory b2) external pure returns (uint256[4] memory) {
     return _pairingKey(b2);
   }
-
-  function deriveRecoveryAddress(AccountMetadataRegistry.K1Point memory pk, uint256 tweak)
-    external
-    pure
-    returns (address)
-  {
-    return _deriveRecoveryAddress(pk, tweak);
-  }
 }
 
 abstract contract ResolverV2TestBase is Test {
@@ -74,16 +67,15 @@ abstract contract ResolverV2TestBase is Test {
     AccountMetadataRegistry.G1Point a1;
     AccountMetadataRegistry.G2Point a2;
     AccountMetadataRegistry.G2Point b2;
-    AccountMetadataRegistry.K1Point stealthPublicKey;
+    address account;
     bytes32 l2Address;
     bytes msg;
     uint256[2] p;
     uint256[2] v;
     bytes gtBytes;
     uint256 commitmentScalar;
-    uint256 recoveryTweak;
     bytes32 recipientCommitment;
-    address recoveryAddress;
+    bytes32 recoveryCommitment;
     bytes intentData;
     bytes32 intentHash;
     address expectedSipa;
@@ -149,17 +141,15 @@ abstract contract ResolverV2TestBase is Test {
     c_.a1 = AccountMetadataRegistry.G1Point(a1[0], a1[1]);
     c_.a2 = _g2(string.concat(at, ".a2"));
     c_.b2 = _g2(string.concat(at, ".b2"));
-    uint256[2] memory stealth = _read2(string.concat(at, ".stealthPublicKey"));
-    c_.stealthPublicKey = AccountMetadataRegistry.K1Point(stealth[0], stealth[1]);
+    c_.account = vm.parseJsonAddress(json, string.concat(at, ".account"));
     c_.l2Address = vm.parseJsonBytes32(json, string.concat(at, ".l2Address"));
     c_.msg = vm.parseJsonBytes(json, string.concat(at, ".msg"));
     c_.p = _read2(string.concat(at, ".p"));
     c_.v = _read2(string.concat(at, ".v"));
     c_.gtBytes = vm.parseJsonBytes(json, string.concat(at, ".gtBytes"));
     c_.commitmentScalar = vm.parseJsonUint(json, string.concat(at, ".commitmentScalar"));
-    c_.recoveryTweak = vm.parseJsonUint(json, string.concat(at, ".recoveryTweak"));
     c_.recipientCommitment = vm.parseJsonBytes32(json, string.concat(at, ".recipientCommitment"));
-    c_.recoveryAddress = vm.parseJsonAddress(json, string.concat(at, ".recoveryAddress"));
+    c_.recoveryCommitment = vm.parseJsonBytes32(json, string.concat(at, ".recoveryCommitment"));
     c_.intentData = vm.parseJsonBytes(json, string.concat(at, ".intentData"));
     c_.intentHash = vm.parseJsonBytes32(json, string.concat(at, ".intentHash"));
     c_.expectedSipa = vm.parseJsonAddress(json, string.concat(at, ".expectedSipa"));
@@ -183,7 +173,7 @@ abstract contract ResolverV2TestBase is Test {
 
   function _registerCase(Case memory c_, uint256 i) internal returns (address userAddr, address operatorAddr) {
     operatorAddr = makeAddr(string.concat("operator", vm.toString(i)));
-    userAddr = makeAddr(string.concat("user", vm.toString(i)));
+    userAddr = c_.account;
 
     vm.prank(operatorAddr);
     metadataRegistry.setResolverOperator(
@@ -203,7 +193,7 @@ abstract contract ResolverV2TestBase is Test {
       AccountMetadataRegistry.UserRecord({
         l2Address: c_.l2Address,
         rollupVersion: ROLLUP_VERSION,
-        publicKey: c_.stealthPublicKey,
+        publicKey: AccountMetadataRegistry.K1Point(G_X, G_Y),
         bn254Key: c_.b2,
         resolverOperator: operatorAddr
       })
@@ -218,6 +208,10 @@ abstract contract ResolverV2TestBase is Test {
     nameRegistry.claimName(nameHash, account, domainAuth);
     metadataRegistry.setUserRecord(account, record);
     vm.stopPrank();
+  }
+
+  function _recoveryCommitment(string memory label) internal pure returns (bytes32) {
+    return RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256(bytes(label)), address(0));
   }
 
   function _domainAuth(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)

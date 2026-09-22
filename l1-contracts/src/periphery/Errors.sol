@@ -42,7 +42,6 @@ library Errors {
   error ResolverV2__MalformedResponse(uint256 length);
   error ResolverV2__NonceOutOfRange(uint32 nonce);
   error ResolverV2__IndexPointAtInfinity();
-  error ResolverV2__RecoveryAddressAtInfinity();
   error ResolverV2__NoDepositV2Implementation(address pool);
 
   error NameRegistry__EmptyNameHash();
