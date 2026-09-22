@@ -59,6 +59,7 @@ const DeclarationSchema = z.strictObject({
     'terraform',
     'service',
     'manifest',
+    'state-handle',
   ]),
   dependencies: z.array(NodeIdSchema),
   phase: PhaseSchema.optional(),
