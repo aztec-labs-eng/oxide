@@ -42,6 +42,15 @@ Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolch
 
 Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
 
+## Bindings-free client modules
+
+These `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`): `broadcaster_calls.ts`, `sipa_event_calls.ts` and `swap_on_withdraw.ts`. External clients, for example the zk.money wallet, build them with their own bindings and do not build `@oxide/noir-contracts.js`. These clients import the modules through the `@oxide/oxide-client/<module>.js` subpaths.
+
+- Do not import the generated bindings into a bindings-free module. Do not import a module that imports them, for example `broadcaster.ts`, `sipa_events.ts` or `index.ts`. Type each contract handle structurally, as a slice of the bindings that has only the methods that the module calls.
+- Do not delete a bindings-free module. Do not merge it into a module that needs the bindings. When a contract rename or move changes a call, update the bindings-free module in the same change.
+- `broadcaster.ts` and `sipa_events.ts` do a compile-time check that the generated bindings satisfy the structural types.
+- The `no-restricted-imports` rule in `yarn-project/oxide-client/eslint.config.js` enforces the import ban. When you add a bindings-free module, add it to that rule.
+
 ## Documentation style
 
 Use ASD-STE100 (Simplified Technical English).
