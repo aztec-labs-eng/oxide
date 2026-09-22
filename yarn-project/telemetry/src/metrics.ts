@@ -190,9 +190,8 @@ export const RELAYER_SDN_LIST_AGE = defineMetric({
 });
 
 // ── Resolver ──────────────────────────────────────────────────────────────────
-// Two processes share the oxide.resolver.* prefix and split on service.name: the CCIP gateway
-// (oxide-resolver-gateway, a Lambda that flushes per invocation) and the singleton deposit watcher
-// (oxide-resolver-watcher, a long-running service).
+// One long-running process (service.name oxide-resolver) emits every oxide.resolver.* metric: the CCIP
+// gateway half records resolves and proofs, the deposit watcher half records polls and broadcasts.
 
 export const RESOLVER_RESOLVE_COUNT = defineMetric({
   kind: 'counter',

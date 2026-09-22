@@ -178,12 +178,6 @@ variable "registrar_role_arn" {
   default     = ""
 }
 
-variable "resolver_gateway_execution_role_arn" {
-  description = "ARN of the resolver gateway's Lambda execution role the deploy role may PassRole to lambda.amazonaws.com, gating the grants that let the deploy create/update the gateway function. Empty = no gateway in this env."
-  type        = string
-  default     = ""
-}
-
 variable "l1_observer_execution_role_arn" {
   description = "ARN of the L1 observer Lambda execution role. The deploy role may pass it only to Lambda."
   type        = string
@@ -209,9 +203,4 @@ variable "tags" {
   description = "Tags to apply to the role and boundary policy."
   type        = map(string)
   default     = {}
-}
-
-variable "generation_gateway_execution_role_arns" {
-  type    = list(string)
-  default = []
 }

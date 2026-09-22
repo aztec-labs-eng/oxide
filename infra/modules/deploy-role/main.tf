@@ -431,55 +431,6 @@ data "aws_iam_policy_document" "compute" {
     }
   }
 
-  # The resolver gateway's Lambda function is created and updated imperatively by the deploy (Terraform owns only its
-  # substrate), so the deploy role manages the function itself — scoped to that one name prefix.
-  dynamic "statement" {
-    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
-    content {
-      sid    = "ResolverGatewayFunction"
-      effect = "Allow"
-      actions = [
-        "lambda:CreateFunction",
-        "lambda:GetFunction",
-        "lambda:GetFunctionConfiguration",
-        "lambda:UpdateFunctionCode",
-        "lambda:UpdateFunctionConfiguration",
-        "lambda:PutFunctionConcurrency",
-        "lambda:AddPermission",
-        "lambda:RemovePermission",
-        "lambda:GetPolicy",
-        "lambda:TagResource",
-        "lambda:ListTags",
-        # Versioned deploys, provisioned concurrency, and alias-qualified invocation. No lambda:DeleteFunction: unused
-        # versions cost nothing, so the stage keeps them rather than pruning.
-        "lambda:PublishVersion",
-        "lambda:CreateAlias",
-        "lambda:UpdateAlias",
-        "lambda:GetAlias",
-        "lambda:ListVersionsByFunction",
-        "lambda:PutProvisionedConcurrencyConfig",
-        "lambda:GetProvisionedConcurrencyConfig",
-        "lambda:DeleteProvisionedConcurrencyConfig",
-      ]
-      resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
-    content {
-      sid       = "PassResolverGatewayRole"
-      effect    = "Allow"
-      actions   = ["iam:PassRole"]
-      resources = concat([var.resolver_gateway_execution_role_arn], var.generation_gateway_execution_role_arns)
-      condition {
-        test     = "StringEquals"
-        variable = "iam:PassedToService"
-        values   = ["lambda.amazonaws.com"]
-      }
-    }
-  }
-
   dynamic "statement" {
     for_each = var.l1_observer_execution_role_arn != "" ? [1] : []
     content {

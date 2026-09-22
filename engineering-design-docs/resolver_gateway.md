@@ -1,47 +1,75 @@
 # Resolver gateway deployment
 
-Run one gateway deployment at a time. The deployment script does not serialize concurrent runs.
+The resolver runs as one process on the service host of its runtime generation. The process serves the ENS CCIP gateway and the SIPA deposit watcher (`OXIDE_RESOLVER_MODE=all`). A CloudFront distribution per generation terminates TLS in front of the host. No Lambda function and no API Gateway take part.
 
-## Versioned routing
+## Topology
 
-The resolver gateway runs as a Lambda function. Each deployment publishes an immutable version and moves the `live` alias to that version. API Gateway always targets the alias.
+Each runtime generation owns these resources:
 
-Terraform owns the API integration and deployment configuration. The deployment script owns the Lambda function, published versions, alias, and invoke permissions.
+- An Elastic IP and one service host, launched from the shared launch template.
+- A CloudFront distribution with a WAF web ACL for the geo rules, a CORS response policy, and an origin request policy that forwards `CloudFront-Viewer-Address`.
+- A CloudWatch log group `/oxide/<env>-<generation>/resolver-service` and the resolver alarm set.
 
-The script reuses a published version when its managed configuration matches the latest function configuration. An alias revision check protects cutover against concurrent changes. After cutover, the script checks the gateway health endpoint. If that check fails, the script restores the previous alias version when one exists.
+The origin of the distribution is the public DNS name of the Elastic IP. In `us-east-1` the name is `ec2-<a>-<b>-<c>-<d>.compute-1.amazonaws.com`. Terraform derives the name from the address at allocation time, so the origin exists before the host does. CloudFront connects over plain HTTP to port 8081. The host security group admits that port only from the CloudFront origin-facing prefix list.
+
+The bootstrap publishes two handles per generation under `/oxide/<env>/generations/<generation>/resolver-gateway/`:
+
+- `public-url`, the CloudFront URL that the on-chain resolver record points at.
+- `log-group`, the log group the host ships the container logs to.
+
+The shared host publishes the same two handles under `/oxide/<env>/shared/resolver-gateway/`.
 
 ## Deployment
 
-1. Apply Terraform to provision the API with the known `live` alias address.
-2. Run the gateway stage to create or update the function code and configuration.
-3. The stage publishes a version, creates or updates `live`, grants invocation permission, and checks health.
+The canonical pipeline deploys the resolver with three resources:
 
-Terraform does not require the function or alias to exist. Requests fail until initial deployment creates both and grants permission. Migrating an existing unqualified integration can also interrupt requests between the Terraform apply and staging.
+1. `environment/infrastructure` creates the host from the launch template and associates the Elastic IP. The Terraform root in `infra/environment` owns only these two resources.
+2. `labels/<label>/services/resolver` stages the `oxide-resolver-service` unit over SSM on the host, for the active label only. The unit runs the resolver image in mode `all` with `OXIDE_RESOLVER_PROXY_KIND=cloudfront`, the shared SQL store, the Redis rate limiter, and the broadcaster configuration of the label.
+3. The cutover writes the resolver record with the CloudFront URL of the generation.
 
-Traffic moves when the alias changes. Health readiness covers application startup, without prover initialization or a synthetic proof.
+The manifest field `resolverGatewayUrl` must equal the `public-url` handle of the generation. The pipeline refuses to plan the environment when the two differ.
 
-Smoke-failure rollback uses the revision returned by cutover, so it cannot overwrite a later operator change. Cutover atomically records the previous and candidate versions in the alias description. Health success or successful rollback clears that record. An interrupted run can leave the candidate serving traffic. A rerun refuses changes while that record remains.
+The host staging script removes an `oxide-resolver-watcher` unit that an earlier deployment left on the host. Two watcher loops against one store broadcast the same funded SIPA twice.
 
-For recovery, inspect `aws lambda get-alias --function-name <function> --name live`. After checking health and pool readiness, restore the recorded previous version:
+The legacy scripts in `deploy/` stage the same unit on the shared host.
 
-```sh
-aws lambda update-alias --function-name <function> --name live --function-version <previous> --description '' --revision-id <inspected-revision>
-```
+## Client address and rate limit
 
-Alternatively, accept the current candidate after checking health with the same command without `--function-version <previous>`. Both commands reject intervening alias changes.
+The gateway reads the client address from `CloudFront-Viewer-Address`. CloudFront sets this header itself and removes a copy that the client sends. `X-Forwarded-For` stays under client control, so the gateway ignores it. The rate limiter keys on the pair (client address, name) in Redis and fails closed: when Redis is unreachable, every resolve returns 503. The `rate-limiter-unavailable` alarm counts the `rate limiter unavailable` log lines in the log group of the generation.
 
-## Provisioned capacity
+## Telemetry and logs
 
-The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. The default provisioned count is 14 and reserved concurrency remains 70.
+The process exports metrics with `service.name=oxide-resolver` and `deployment.environment.name=<env>-<generation>`. The dashboard and the alarms in the `resolver-gateway` module filter on these two values. The host ships the container logs to the log group of the generation through the `awslogs` driver. The host role may write to every `/oxide/<env>*/resolver-service` group, so one launch template serves every generation.
 
-Bootstrap does not allocate capacity. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation.
+## Capacity
 
-An allocation failure stops the stage. Inspect the live alias and follow the recovery procedure before retrying a pending cutover. A failed health check restores the previous version before pool replacement. An interrupted deployment can leave allocations for manual cleanup.
+One host serves one generation. A resolve costs tens of milliseconds of pairing work. The edge controls are CloudFront, the WAF, and the rate limiter. There is no concurrency cap and no provisioned capacity.
 
-This layer provisions application environments. Native prover initialization and synthetic proof warm-up are separate changes. Keeping both versions warm during deployment is a later change.
+## Migration from the Lambda gateway
 
-## Native prover selection
+A generation that ran the Lambda gateway holds `aws_lambda_function.gateway` and `aws_lambda_permission.gateway_api` in its Terraform state. The pipeline refuses a plan that deletes a resource, so remove the function by hand before the first plan on this version. The example is the `fresh` generation of `staging`.
 
-The resolver proof library requires the native bb backend. The resolver image selects the binary from its matching bb.js dependency and checks that it is executable. Both resolver image build paths target linux/amd64.
+1. Initialize the generation root against its state:
 
-A native initialization failure rejects the proof request instead of selecting WASM. This layer does not initialize the prover during gateway startup. Enclave hashing keeps its separate WASM configuration.
+   ```sh
+   cd infra/environment
+   terraform init -input=false \
+     -backend-config="bucket=oxide-infra-tfstate-469938015483" \
+     -backend-config="key=oxide-infra/staging/generations/fresh/terraform.tfstate" \
+     -backend-config="region=us-east-1"
+   ```
+
+2. Forget the two Lambda resources:
+
+   ```sh
+   terraform state rm aws_lambda_function.gateway aws_lambda_permission.gateway_api
+   ```
+
+3. Delete the function. Lambda releases its VPC network interfaces some minutes later, and the security group of the gateway cannot go before that:
+
+   ```sh
+   aws lambda delete-function --region us-east-1 --function-name oxide-resolver-gateway-staging-fresh
+   ```
+
+4. Apply the bootstrap. The plan replaces the CloudFront origin, removes the HTTP API, the execution role, the gateway security group, and the two security group rules that admitted it to the store and the cache.
+5. Save and apply a deployment plan. The label services step stages `oxide-resolver-service` and removes the old watcher unit.

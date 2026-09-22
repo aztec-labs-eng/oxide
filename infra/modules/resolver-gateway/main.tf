@@ -11,8 +11,8 @@ terraform {
 # Public front and alarms for resolver-service: the CloudFront distribution that terminates TLS for the ENS CCIP
 # gateway, the log group the service ships container logs to, and the resolver's alarm set.
 #
-# The service itself runs on the shared deployment-env service host, staged over SSM by
-# deploy/deployment-env-services-stage.sh. CloudFront is the only source the host SG admits on the service port.
+# The service itself runs on a service host (the shared one, or one per runtime generation), staged over SSM by the
+# deploy. CloudFront is the only source the host SG admits on the service port.
 
 locals {
   service_name = "oxide-${var.name}"
@@ -71,7 +71,7 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_name        = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
-  alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests. Use the resolver outcome dashboard and Lambda logs to identify the dependency or proof failure."
+  alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests. Use the resolver outcome dashboard and the resolver logs to identify the dependency or proof failure."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.failed_request_threshold
@@ -93,8 +93,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
 
 # ---------- Resolver watcher alarms ----------
 
-# The watcher is a systemd unit on the shared service host, not part of this gateway. Its alarms live here
-# because they bind to the dimension sets and the WHERE filter that the resolver dashboard already defines.
+# The watcher shares the resolver process on the service host. Its alarms live here because they bind to the
+# dimension sets and the WHERE filter that the resolver dashboard already defines.
 resource "aws_cloudwatch_metric_alarm" "resolver_watcher_stalled" {
   alarm_name        = "oxide-resolver-watcher-stalled-${var.deployment_env_name}"
   alarm_description = "The resolver watcher has not completed an L1 poll within the allowed age. Funded SIPAs will not broadcast to L2. Check the collector heartbeat, then the watcher host logs, L1 RPC, and database."
@@ -142,7 +142,7 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_telemetry_missing" {
 
 resource "aws_cloudwatch_metric_alarm" "resolver_watcher_sdn_screener_down" {
   alarm_name        = "oxide-resolver-watcher-sdn-screener-down-${var.deployment_env_name}"
-  alarm_description = "No SDN list age arrives for the resolver watcher. Either every watcher is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops the watcher by design, and so does any other fatal fault. If every watcher is down, no SIPA is screened. First, look at the collector heartbeat on the resolver dashboard: a flat line means the metrics pipeline is down, not the watcher. Then read the ${local.watcher_log_group} log group and restart the unit. If the heartbeat is healthy and the watcher is running, check the host clock: the age is a clock subtraction, so a backward adjustment drives it below zero and also fires this alarm."
+  alarm_description = "No SDN list age arrives for the resolver watcher. Either every watcher is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops the watcher by design, and so does any other fatal fault. If every watcher is down, no SIPA is screened. First, look at the collector heartbeat on the resolver dashboard: a flat line means the metrics pipeline is down, not the watcher. Then read the ${local.log_group} log group and restart the unit. If the heartbeat is healthy and the watcher is running, check the host clock: the age is a clock subtraction, so a backward adjustment drives it below zero and also fires this alarm."
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0

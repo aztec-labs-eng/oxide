@@ -659,10 +659,11 @@ resource "aws_eip" "svc_host" {
 }
 
 locals {
-  # Public DNS of the EIP. The `public_dns` attribute is only populated once the EIP is associated to an
-  # instance (which the per-deployment-env deploy does later), so derive the stable name from the public IP,
-  # which is known at allocation time. Region is us-east-1, hence the `compute-1` suffix.
-  svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
+  # Public DNS of an EIP, derived from its address. The `public_dns` attribute is only populated once the EIP is
+  # associated to an instance (which the deploy does later); the derived name is known at allocation time. us-east-1
+  # uses the legacy `compute-1` suffix, every other region `<region>.compute`.
+  ec2_public_dns_suffix = var.region == "us-east-1" ? "compute-1.amazonaws.com" : "${var.region}.compute.amazonaws.com"
+  svc_host_public_dns   = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.${local.ec2_public_dns_suffix}"
 }
 
 # Service host substrate: launch template + SG + host role/instance profile. No
@@ -678,7 +679,9 @@ module "service_host" {
 
   instance_type = var.svc_host_instance_type
 
-  vpc_id = data.aws_vpc.default.id
+  vpc_id     = data.aws_vpc.default.id
+  account_id = var.account_id
+  region     = var.region
 
   account_service_port  = local.account_service_port
   resolver_service_port = local.resolver_service_port
@@ -743,19 +746,15 @@ module "tee_fleet" {
 }
 
 # =============================================================================
-#  Resolver gateway substrate (elastic CCIP proving)
+#  Resolver substrate (store, cache, edge)
 # =============================================================================
 #
-# The ENS CCIP gateway scales elastically: a stateless gateway fleet behind an HTTP API, sharing one SQL store (nonce
-# counters, resolution records, the watcher's scan cursor) and one cache holding the fleet-wide rate-limit buckets. The
-# singleton deposit watcher/broadcaster stays on the svc host and joins the same store across a VPC peering.
+# The resolver runs as one process per service host: the ENS CCIP gateway and the deposit watcher/broadcaster share
+# one SQL store (nonce counters, resolution records, the watcher's scan cursor) and one cache holding the rate-limit
+# buckets. The host lives in the default VPC and joins the store and the cache across a VPC peering.
 #
-# One CCIP resolve is seconds of proving that saturates several vCPUs, so the cost asymmetry against an attacker is
-# brutal and gateway availability under sustained attack is an explicit non-goal. Spend is bounded instead, by two
-# knobs: the function's reserved concurrency and the API stage's throttle.
-#
-# The gateway's Lambda function is created imperatively by the deploy (see modules/resolver-gateway); this root
-# provisions only substrate.
+# One CCIP resolve is tens of milliseconds of pairing work, so the edge controls are CloudFront, its WAF and the
+# per-(IP, name) rate limiter (see modules/resolver-gateway). There is no per-request compute bill to cap.
 
 module "resolver_vpc" {
   source     = "../modules/vpc"
@@ -1056,7 +1055,7 @@ module "deploy_role" {
   ecr_repository_arns = values(module.ecr.repository_arns)
 
   # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
-  # host EIP. account-service is reached at the EIP directly; the resolver watcher takes no inbound.
+  # host EIP. account-service is reached at the EIP directly; the resolver through CloudFront.
   service_host_role_arn       = module.service_host.host_role_arn
   service_launch_template_arn = module.service_host.launch_template_arn
 
@@ -1064,8 +1063,6 @@ module "deploy_role" {
   relayer_host_role_arn       = module.relayer_host.host_role_arn
   relayer_launch_template_arn = module.relayer_host.launch_template_arn
 
-  # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
-  # create/update it and PassRole its bootstrap-minted execution role.
   l1_observer_execution_role_arn = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
@@ -1308,6 +1305,14 @@ module "shared_config" {
     "shared/resolver-service-url" = {
       description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the service host, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
       value       = module.resolver_gateway.api_endpoint
+    }
+    "shared/resolver-gateway/public-url" = {
+      description = "The same public HTTPS base URL under the handle the canonical pipeline reads for the shared host. A runtime generation publishes its own under generations/<generation>/resolver-gateway/."
+      value       = module.resolver_gateway.api_endpoint
+    }
+    "shared/resolver-gateway/log-group" = {
+      description = "CloudWatch log group the shared host ships resolver-service container logs to."
+      value       = module.resolver_gateway.log_group_name
     }
 
     "shared/l1-observer/function-name" = {

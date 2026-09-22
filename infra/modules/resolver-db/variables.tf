@@ -27,7 +27,7 @@ variable "private_subnet_ids" {
 }
 
 variable "peer_cidr_block" {
-  description = "CIDR of the peered VPC carrying the singleton watcher host. Admitted to the proxy on 5432 by CIDR — peering gives no cross-VPC SG references."
+  description = "CIDR of the peered VPC carrying the resolver host. Admitted to the proxy on 5432 by CIDR — peering gives no cross-VPC SG references."
   type        = string
 }
 

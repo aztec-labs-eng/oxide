@@ -6,34 +6,32 @@ locals {
   resolver_dims_broadcast = "${local.resolver_dims_base}, \"oxide.resolver.broadcast_outcome\""
   resolver_dims_state     = "${local.resolver_dims_base}, \"oxide.resolver.sipa_state\""
 
-  gateway_where = "WHERE \"service.name\" = 'oxide-resolver-gateway' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
-  watcher_where = "WHERE \"service.name\" = 'oxide-resolver-watcher' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
-
-  watcher_log_group = "/oxide/${var.deployment_env_name}/resolver-watcher"
+  # One process serves the gateway and the watcher (mode `all`), so every series carries service.name oxide-resolver.
+  resolver_where = "WHERE \"service.name\" = 'oxide-resolver' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
 
   resolver_mi = {
-    resolves_by_outcome   = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""
-    watcher_age           = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
-    scan_lag              = "SELECT MAX(\"oxide.resolver.scan.lag\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
-    resolutions_by_state  = "SELECT MAX(\"oxide.resolver.resolutions\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_state}) ${local.watcher_where} GROUP BY \"oxide.resolver.sipa_state\""
-    sipas_funded          = "SELECT SUM(\"oxide.resolver.sipa.funded\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
-    broadcasts_by_outcome = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} GROUP BY \"oxide.resolver.broadcast_outcome\""
-    fee_juice             = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
-    sdn_list_age          = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
+    resolves_by_outcome   = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.resolver_where} GROUP BY \"oxide.resolver.outcome\""
+    watcher_age           = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where} GROUP BY \"service.version\""
+    scan_lag              = "SELECT MAX(\"oxide.resolver.scan.lag\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where} GROUP BY \"service.version\""
+    resolutions_by_state  = "SELECT MAX(\"oxide.resolver.resolutions\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_state}) ${local.resolver_where} GROUP BY \"oxide.resolver.sipa_state\""
+    sipas_funded          = "SELECT SUM(\"oxide.resolver.sipa.funded\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where} GROUP BY \"service.version\""
+    broadcasts_by_outcome = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.resolver_where} GROUP BY \"oxide.resolver.broadcast_outcome\""
+    fee_juice             = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where} GROUP BY \"service.version\""
+    sdn_list_age          = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where} GROUP BY \"service.version\""
   }
 
   # No GROUP BY: one series per deployment env, so one alarm covers every watcher version.
   resolver_alarm_mi = {
-    failed_resolves    = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} AND \"oxide.resolver.outcome\" != 'success' AND \"oxide.resolver.outcome\" != 'invalid_request' AND \"oxide.resolver.outcome\" != 'rate_limited' AND \"oxide.resolver.outcome\" != 'unknown_name' AND \"oxide.resolver.outcome\" != 'nonce_exhausted'"
-    watcher_age        = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
-    sdn_list_age       = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
-    broadcast_failures = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" != 'sent' AND \"oxide.resolver.broadcast_outcome\" != 'dropped' AND \"oxide.resolver.broadcast_outcome\" != 'blocked'"
-    sipa_blocked       = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
-    fee_juice          = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    failed_resolves    = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.resolver_where} AND \"oxide.resolver.outcome\" != 'success' AND \"oxide.resolver.outcome\" != 'invalid_request' AND \"oxide.resolver.outcome\" != 'rate_limited' AND \"oxide.resolver.outcome\" != 'unknown_name' AND \"oxide.resolver.outcome\" != 'nonce_exhausted'"
+    watcher_age        = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where}"
+    sdn_list_age       = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where}"
+    broadcast_failures = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.resolver_where} AND \"oxide.resolver.broadcast_outcome\" != 'sent' AND \"oxide.resolver.broadcast_outcome\" != 'dropped' AND \"oxide.resolver.broadcast_outcome\" != 'blocked'"
+    sipa_blocked       = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.resolver_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
+    fee_juice          = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.resolver_where}"
   }
 
   # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.
-  gateway_search_filter = "\"service.name\"=\"oxide-resolver-gateway\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
+  gateway_search_filter = "\"service.name\"=\"oxide-resolver\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   resolver_search = {
     resolve_duration = "SEARCH('{Oxide,\"deployment.environment.name\",\"oxide.resolver.outcome\",\"service.name\",\"service.version\"} MetricName=\"oxide.resolver.resolve.duration\" ${local.gateway_search_filter}', 'Average', 60)"
@@ -208,7 +206,7 @@ resource "aws_cloudwatch_dashboard" "resolver" {
           title  = "Gateway errors (latest)"
           region = var.region
           view   = "table"
-          query  = "SOURCE '${local.log_group}' | fields @timestamp, @message | filter @message like /gateway error|rate limiter|ERROR/ | sort @timestamp desc | limit 50"
+          query  = "SOURCE '${local.log_group}' | fields @timestamp, @message | filter @message like /gateway error|rate limiter/ | sort @timestamp desc | limit 50"
         }
       },
       {
@@ -218,10 +216,10 @@ resource "aws_cloudwatch_dashboard" "resolver" {
         width  = 12
         height = 8
         properties = {
-          title  = "Watcher warnings and errors (latest)"
+          title  = "Warnings and errors (latest)"
           region = var.region
           view   = "table"
-          query  = "SOURCE '${local.watcher_log_group}' | fields @timestamp, @message | filter @message like /WARN|ERROR/ | sort @timestamp desc | limit 50"
+          query  = "SOURCE '${local.log_group}' | fields @timestamp, @message | filter @message like /WARN|ERROR/ | sort @timestamp desc | limit 50"
         }
       },
       {

@@ -9,7 +9,7 @@ import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import { type SecretRef, resolverDbSchema } from './spec.js';
+import { type SecretRef, resolverDbSchema, runtimeGeneration } from './spec.js';
 
 export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
@@ -57,7 +57,7 @@ async function addService(
   context: DesiredContext,
   options: {
     id: string;
-    service: 'oxide-account-service' | 'oxide-resolver-watcher' | 'oxide-relayer';
+    service: 'oxide-account-service' | 'oxide-resolver-service' | 'oxide-relayer';
     phase: Phase;
     dependencies: string[];
     image: () => Promise<string | null>;
@@ -202,8 +202,15 @@ export async function addLabelServices(
     ? await addRelayerService(resources, context, label, label.config.relayer, options)
     : undefined;
   if (label.version !== spec.activeLabel) {
-    return { relayer, watcher: undefined };
+    return { relayer, resolver: undefined };
   }
+  const generation = runtimeGeneration(spec);
+  const bootstrap = options.artifacts.bootstrap;
+  const logGroup = bootstrap[`${generation ? 'generation/' : ''}resolver-gateway/log-group`];
+  if (!logGroup) {
+    throw new Error('Apply the bootstrap for this runtime generation before staging the resolver.');
+  }
+  const collector = bootstrap['otel/collector-endpoint'];
   const secrets: Record<string, SecretRef> = {
     OXIDE_RESOLVER_BN254_KEY: spec.services.resolverBn254Key,
     OXIDE_RESOLVER_NONCE_MASTER_KEY: spec.services.resolverNonceMasterKey,
@@ -216,9 +223,9 @@ export async function addLabelServices(
     secrets.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }
   const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
-  const watcher = await addService(resources, context, {
-    id: `labels/${label.version}/services/watcher`,
-    service: 'oxide-resolver-watcher',
+  const resolver = await addService(resources, context, {
+    id: `labels/${label.version}/services/resolver`,
+    service: 'oxide-resolver-service',
     phase: 'cutover',
     dependencies: [
       options.environment.id,
@@ -230,27 +237,31 @@ export async function addLabelServices(
     ],
     instance: async () => (await options.environment.read()).ids['aws_instance.services'],
     image: options.artifacts.shared.resolver.read,
-    port: 8083,
+    port: 8081,
     values: {
-      OXIDE_RESOLVER_MODE: 'watcher',
+      OXIDE_RESOLVER_MODE: 'all',
       OXIDE_RESOLVER_HTTP_HOST: '0.0.0.0',
-      OXIDE_RESOLVER_HTTP_PORT: '8083',
-      OXIDE_RESOLVER_PROXY_KIND: 'none',
+      OXIDE_RESOLVER_HTTP_PORT: '8081',
+      OXIDE_RESOLVER_PROXY_KIND: 'cloudfront',
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
       ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
       OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
-      OXIDE_RESOLVER_DATA_DIR: `/var/lib/oxide-resolver-watcher/${label.version}`,
+      OXIDE_RESOLVER_DATA_DIR: `/var/lib/oxide-resolver-service/${label.version}`,
       OXIDE_RESOLVER_AZTEC_NODE_URL: label.config.aztecNodeUrl,
       OXIDE_RESOLVER_BROADCASTER_ADDRESS: label.l2.broadcaster.instance.address,
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
+      ...(collector ? { OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: collector } : {}),
+      OTEL_RESOURCE_ATTRIBUTES: `service.version=${label.version},deployment.environment.name=${spec.environment}${generation ? `-${generation}` : ''}`,
+      OXIDE_HOST_LOG_GROUP: logGroup,
+      OXIDE_HOST_LOG_STREAM: label.version,
     },
     secrets,
   });
-  return { relayer, watcher };
+  return { relayer, resolver };
 }
 
 async function addRelayerService(

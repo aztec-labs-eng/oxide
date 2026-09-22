@@ -28,7 +28,7 @@ locals {
         condition          = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
-        first_step         = "Check CloudFront, API Gateway, the resolver Lambda, and its logs."
+        first_step         = "Check CloudFront, the service host, and the resolver logs."
       }
       resolver_failures = {
         alarm_name_pattern = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"

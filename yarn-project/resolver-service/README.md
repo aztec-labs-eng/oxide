@@ -49,8 +49,8 @@ heartbeat from the last ten poll intervals. The watcher writes that heartbeat on
 
 Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
-the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
-`CloudFront-Viewer-Address` — set by CloudFront itself, unforgeable by the client.
+the proxy's address. A deployed gateway sits behind CloudFront (`cloudfront`), reading `CloudFront-Viewer-Address` —
+set by CloudFront itself, unforgeable by the client.
 
 ## Configuration
 
@@ -81,9 +81,10 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
 | `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `none` — set `cloudfront` wherever CloudFront terminates TLS.       |
 
-Deployed environments run mode `all` on the shared service host, with every value written into the unit's env file by
-`deploy/deployment-env-services-stage.sh`. CloudFront terminates TLS in front of it and is the only source the host's
-security group admits on the listener port.
+Deployed environments run mode `all` as the `oxide-resolver-service` unit on a service host, one per runtime
+generation, with every value written into the unit's env file by the deploy. CloudFront terminates TLS in front of the
+host and is the only source the host's security group admits on the listener port. See
+`engineering-design-docs/resolver_gateway.md`.
 
 ## Tests
 

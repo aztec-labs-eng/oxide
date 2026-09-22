@@ -47,9 +47,6 @@
     "resolverImage": {
       "kind": "source"
     },
-    "gatewayMemoryMb": 4096,
-    "gatewayTimeoutSeconds": 29,
-    "gatewayConcurrency": 8,
     "accountImage": {
       "kind": "source"
     },

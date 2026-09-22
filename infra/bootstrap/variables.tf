@@ -76,7 +76,7 @@ variable "geo_blocked_countries" {
 }
 
 variable "vpc_cidr" {
-  description = "CIDR for the resolver VPC (data stores + gateway ENIs). Must not overlap the default VPC it peers with."
+  description = "CIDR for the resolver VPC (data stores). Must not overlap the default VPC it peers with."
   type        = string
   default     = "10.20.0.0/16"
 }

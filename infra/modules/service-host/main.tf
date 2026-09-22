@@ -83,21 +83,19 @@ resource "aws_iam_instance_profile" "this" {
 }
 
 # ---------- Container logs ----------
-
-resource "aws_cloudwatch_log_group" "resolver_watcher" {
-  name              = "/oxide/${var.deployment_env_name}/resolver-watcher"
-  retention_in_days = 30
-  tags              = var.tags
-}
+#
+# The resolver ships its container logs to a group per deployment env, owned by the resolver-gateway module:
+# /oxide/<env>/resolver-service for the shared host and /oxide/<env>-<generation>/resolver-service for a runtime
+# generation. One host role serves every generation, so the grant is a name pattern rather than one group ARN.
 
 data "aws_iam_policy_document" "logs" {
   statement {
-    sid = "ShipResolverWatcherContainerLogs"
+    sid = "ShipResolverContainerLogs"
     # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
     actions = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
     resources = [
-      aws_cloudwatch_log_group.resolver_watcher.arn,
-      "${aws_cloudwatch_log_group.resolver_watcher.arn}:*",
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:/oxide/${var.deployment_env_name}*/resolver-service",
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:/oxide/${var.deployment_env_name}*/resolver-service:*",
     ]
   }
 }

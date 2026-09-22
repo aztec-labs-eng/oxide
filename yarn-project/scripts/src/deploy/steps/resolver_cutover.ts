@@ -130,7 +130,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     deploymentEnvState.aztecNodeApiKey(),
   ]);
   console.error(
-    `Starting resolver watcher for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
+    `Starting resolver-service for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
       `executor=${operationExecutor} depositSubsidy=${depositSubsidy ?? '(none)'}`,
   );
   await stageServices(deploymentEnvState, {
@@ -143,7 +143,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSalt: l2Account.salt,
       operationExecutor,
       depositSubsidy,
-      dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
+      dataDir: `/var/lib/oxide-resolver-service/${version}`,
       version,
     },
   });
