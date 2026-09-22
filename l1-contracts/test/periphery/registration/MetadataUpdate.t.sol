@@ -225,6 +225,17 @@ contract MetadataUpdateTest is RegistrationTestBase {
     caller.applyUpdate(registrationController, data, signature);
   }
 
+  function test_rejectSipaVersionMismatch() public {
+    MetadataUpdateIntent memory intent = _intent();
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = MetadataUpdateCaller(
+      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION + 1, false)
+    );
+    bytes memory signature = _signature(data, address(caller));
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
+    caller.applyUpdate(registrationController, data, signature);
+  }
+
   function test_rejectRecordVersionMismatch() public {
     MetadataUpdateIntent memory intent = _intent();
     intent.metadata = abi.encode(
