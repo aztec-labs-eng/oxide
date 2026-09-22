@@ -44,9 +44,9 @@ Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fail
 
 ## Bindings-free client modules
 
-`broadcaster_calls.ts`, `sipa_event_calls.ts` and `swap_on_withdraw.ts` in `@oxide/oxide-client` do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
+Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
 
-- Do not import the bindings, or a module that does (`broadcaster.ts`, `sipa_events.ts`, `index.ts`), into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
+- Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
 - Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
 
 ## Documentation style
