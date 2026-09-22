@@ -8,10 +8,10 @@
 # The image is RUN as a container, not extracted and run with the host's node:
 # each service then keeps its image's own glibc + native addons. @aztec/bb.js's
 # native module is compiled against the image's (newer) glibc and fails to dlopen
-# against the host's older one, so the resolver watcher only works containerized.
+# against the host's older one, so the resolver service only works containerized.
 #
 # Inputs (env):
-#   SVC            oxide-account-service | oxide-resolver-watcher | oxide-relayer (required)
+#   SVC            oxide-account-service | oxide-resolver-service | oxide-relayer (required)
 #   IMAGE_URI      full ECR URI of the service image                            (required)
 #   UNIT_DIR       dir holding <SVC>.service                                    (required)
 #   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
@@ -36,7 +36,7 @@ HEALTH_RETRIES="${HEALTH_RETRIES:-60}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 
 case "$SVC" in
-  oxide-account-service | oxide-resolver-watcher | oxide-relayer) ;;
+  oxide-account-service | oxide-resolver-service | oxide-relayer) ;;
   *) echo "unknown SVC '${SVC}'" >&2; exit 1 ;;
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
@@ -63,10 +63,10 @@ RUN_ENV="/etc/default/${SVC}.run"
   echo "HTTP_PORT=${HEALTH_PORT:-}"
 } | sudo tee "$RUN_ENV" >/dev/null
 
-# The watcher keeps its L1 transfer cache on a host dir bind-mounted into the
+# The resolver keeps its L1 transfer cache on a host dir bind-mounted into the
 # container, so it survives restarts/redeploys. Read the path from the app env,
 # create it, and expose it to the unit.
-if [ "$SVC" = oxide-resolver-watcher ]; then
+if [ "$SVC" = oxide-resolver-service ]; then
   DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
   DATA_DIR="${DATA_DIR:-/var/lib/${SVC}}"
   sudo mkdir -p "$DATA_DIR"
@@ -97,6 +97,18 @@ sudo chmod 0644 "$RUN_ENV"
 
 # Install the checked-in unit verbatim.
 sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
+
+# oxide-resolver-service supersedes oxide-resolver-watcher. A reused host keeps the old unit enabled, and it
+# clashes over nothing the new one takes (its own container name, port and data dir), so both watcher loops
+# would broadcast the same funded SIPAs against the shared store. Runs before the START gate below, because
+# that gate exits early and the old unit must not outlive this stage on either path.
+if [ "$SVC" = oxide-resolver-service ]; then
+  sudo systemctl disable --now oxide-resolver-watcher 2>/dev/null || true
+  sudo docker rm -f oxide-resolver-watcher 2>/dev/null || true
+  sudo rm -f /etc/systemd/system/oxide-resolver-watcher.service \
+    /etc/default/oxide-resolver-watcher /etc/default/oxide-resolver-watcher.run
+fi
+
 sudo systemctl daemon-reload
 
 # resolver-service and relayer must NOT start until a version supplies their

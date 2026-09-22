@@ -108,8 +108,18 @@ variable "tags" {
   default     = {}
 }
 
+variable "account_id" {
+  description = "Account the host runs in. Scopes the log-group grant of the host role."
+  type        = string
+}
+
+variable "region" {
+  description = "Region the host runs in. Scopes the log-group grant of the host role."
+  type        = string
+}
+
 variable "deployment_env_name" {
-  description = "Deployment env this substrate belongs to. Names the resolver-watcher log group."
+  description = "Deployment env this substrate belongs to. Scopes the resolver log groups the host role may write to."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))

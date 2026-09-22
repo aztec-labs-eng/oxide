@@ -1,4 +1,4 @@
-# CloudFront in front of the API Gateway HTTP API.
+# CloudFront in front of the resolver service host.
 
 resource "aws_wafv2_web_acl" "cdn" {
   name  = "oxide-${var.name}-cdn"
@@ -38,9 +38,9 @@ resource "aws_wafv2_web_acl" "cdn" {
   tags = var.tags
 }
 
-# CORS is stamped at the edge, not at API Gateway: the gateway's CORS config ignores `Origin: null`, which is what
-# sandboxed browser contexts (MetaMask's CCIP-Read fetch among them) send. This policy answers every request that
-# carries an Origin header, whatever its value, and overrides whatever the origin returned.
+# CORS is stamped at the edge, not by the service: sandboxed browser contexts (MetaMask's CCIP-Read fetch among
+# them) send `Origin: null`. This policy answers every request that carries an Origin header, whatever its value,
+# and overrides whatever the origin returned.
 resource "aws_cloudfront_response_headers_policy" "cors" {
   name = "oxide-${var.name}-cors"
 
@@ -59,18 +59,15 @@ resource "aws_cloudfront_response_headers_policy" "cors" {
   }
 }
 
-# The origin is the API Gateway HTTPS endpoint
 locals {
-  api_origin_host = replace(replace(aws_apigatewayv2_stage.default.invoke_url, "https://", ""), "/", "")
-  api_origin_id   = "apigw-${var.name}"
+  origin_id = "host-${var.name}"
 }
 
-# Whitelist instead of a forward-everything managed policy: execute-api routes by Host, so a forwarded
-# cloudfront.net Host gets a 403 ForbiddenException from API Gateway. A whitelisted `CloudFront-Viewer-Address`
-# is added by CloudFront itself (any client-supplied copy is stripped), so the gateway reads it as the
-# unforgeable client IP.
+# Whitelist instead of a forward-everything managed policy. A whitelisted `CloudFront-Viewer-Address` is added by
+# CloudFront itself (any client-supplied copy is stripped), so the gateway reads it as the unforgeable client IP —
+# without it the rate limiter would key every viewer behind one POP into a single bucket.
 resource "aws_cloudfront_origin_request_policy" "api" {
-  name = "oxide-${var.name}-apigw-origin"
+  name = "oxide-${var.name}-origin"
 
   cookies_config {
     cookie_behavior = "none"
@@ -78,8 +75,8 @@ resource "aws_cloudfront_origin_request_policy" "api" {
   query_strings_config {
     query_string_behavior = "all"
   }
-  # Origin + the two Access-Control-Request-* headers must pass through: API Gateway emits its CORS response
-  # headers only when the request carries them, and browser wallets fetch the gateway cross-origin.
+  # Origin + the two Access-Control-Request-* headers must pass through so the edge CORS policy answers
+  # preflights correctly; browser wallets fetch the gateway cross-origin.
   headers_config {
     header_behavior = "whitelist"
     headers {
@@ -102,20 +99,23 @@ resource "aws_cloudfront_distribution" "this" {
   http_version    = "http2"
   web_acl_id      = aws_wafv2_web_acl.cdn.arn
 
+  # The service host, by the public DNS name of its Elastic IP. CloudFront needs a domain rather than an address,
+  # and that name is stable from allocation, so it is known before any instance exists. Plain HTTP to the origin:
+  # the host holds no certificate, and the SG admits only CloudFront's origin-facing ranges on this port.
   origin {
-    domain_name = local.api_origin_host
-    origin_id   = local.api_origin_id
+    domain_name = var.origin_domain
+    origin_id   = local.origin_id
 
     custom_origin_config {
-      http_port              = 80
+      http_port              = var.origin_http_port
       https_port             = 443
-      origin_protocol_policy = "https-only"
+      origin_protocol_policy = "http-only"
       origin_ssl_protocols   = ["TLSv1.2"]
     }
   }
 
   default_cache_behavior {
-    target_origin_id       = local.api_origin_id
+    target_origin_id       = local.origin_id
     viewer_protocol_policy = "https-only"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]

@@ -28,12 +28,10 @@ export type ResolverMode = 'all' | 'gateway' | 'watcher';
  * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
  * bucketing:
  *   - `none`      → socket peer address; every forwarded-for header is ignored as client-controlled
- *   - `apigw`     → API Gateway is the sole hop; last `X-Forwarded-For` entry is what API Gateway appended
- *   - `cloudfront`→ CloudFront + API Gateway; read `CloudFront-Viewer-Address`, which CloudFront sets itself and
- *                   strips any client-supplied version of, so it is unforgeable. XFF is now a two-hop chain and its
- *                   last entry is API Gateway's view of the CloudFront edge IP — useless as a client identifier.
+ *   - `cloudfront`→ read `CloudFront-Viewer-Address`, which CloudFront sets itself and strips any client-supplied
+ *                   version of, so it is unforgeable. `X-Forwarded-For` stays client-controlled and is ignored.
  */
-export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
+export type ProxyKind = 'none' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
@@ -128,16 +126,15 @@ function loadMode(): ResolverMode {
   return mode;
 }
 
-function loadProxyKind(mode: ResolverMode): ProxyKind {
-  // In production, the gateway Lambda sits behind CloudFront in front of API Gateway; the deploy sets this env var
-  // explicitly. If it is unset (dev image, or a bare API-GW-only deploy), fall back to `apigw` in gateway mode and
-  // `none` everywhere else — that matches the pre-CloudFront default without a client-controlled bucket.
+function loadProxyKind(): ProxyKind {
+  // The deploy sets this explicitly wherever CloudFront fronts the host. Unset means a directly-reachable listener
+  // (local dev, e2e), where only the socket address is trustworthy.
   const raw = optionalEnv('OXIDE_RESOLVER_PROXY_KIND');
   if (raw === undefined) {
-    return mode === 'gateway' ? 'apigw' : 'none';
+    return 'none';
   }
-  if (raw !== 'none' && raw !== 'apigw' && raw !== 'cloudfront') {
-    throw new Error(`OXIDE_RESOLVER_PROXY_KIND must be none, apigw or cloudfront (got '${raw}')`);
+  if (raw !== 'none' && raw !== 'cloudfront') {
+    throw new Error(`OXIDE_RESOLVER_PROXY_KIND must be none or cloudfront (got '${raw}')`);
   }
   return raw;
 }
@@ -191,7 +188,7 @@ export function loadConfig(): ResolverConfig {
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
     // Gateway instances always sit behind an ingress. The rest of the postures default to a direct connection, so a
     // dev run reads the socket address rather than a header the client controls.
-    proxyKind: loadProxyKind(mode),
+    proxyKind: loadProxyKind(),
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),

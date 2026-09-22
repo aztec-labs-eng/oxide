@@ -29,7 +29,7 @@ import { SIPAWatcher } from './sipa_watcher.js';
 
 /**
  * A service that answers ENS-CCIP lookups with a fresh SIPA, then watches L1 for deposits into those addresses and
- * broadcasts the funded ones to L2. In `watcher` mode the gateway half is left to the separate gateway fleet: no CCIP
+ * broadcasts the funded ones to L2. In `watcher` mode the gateway half is skipped entirely: no CCIP
  * listener, just a /health endpoint for the host staging's gate.
  */
 export class ResolverService {
@@ -93,7 +93,7 @@ export class ResolverService {
       telemetry,
       log: createLogger('oxide:resolver:watcher'),
     });
-    // Store-backed gauges live on the watcher process; the gateway fleet's single-connection pools
+    // Store-backed gauges live on the watcher process; a gateway-only process's single-connection pools
     // must not spend their capacity on periodic counts.
     telemetry?.observeResolutions(() => store.countResolutionsByState());
     telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());

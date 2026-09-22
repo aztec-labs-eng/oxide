@@ -1,21 +1,6 @@
 output "api_endpoint" {
-  description = "Public HTTPS base URL of the gateway. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge; the on-chain resolver record points at this. No trailing slash; consumers append /{sender}/{data}.json."
+  description = "Public HTTPS base URL of the gateway: the CloudFront domain fronting the service host, so viewers hit the WAF-protected edge. The on-chain resolver record points at this. No trailing slash; consumers append /{sender}/{data}.json."
   value       = "https://${aws_cloudfront_distribution.this.domain_name}"
-}
-
-output "api_origin_endpoint" {
-  description = "Internal API Gateway HTTPS base URL — the origin CloudFront forwards to. Deploy smoke checks hit this directly instead of going through the CDN so they do not have to wait for CloudFront propagation."
-  value       = aws_apigatewayv2_stage.default.invoke_url
-}
-
-output "api_execution_arn" {
-  description = "API execution ARN. The deploy's lambda add-permission scopes its source ARN to `<this>/*/*`."
-  value       = aws_apigatewayv2_api.this.execution_arn
-}
-
-output "api_id" {
-  description = "HTTP API ID. CloudWatch API Gateway alarms use it as a metric dimension."
-  value       = aws_apigatewayv2_api.this.id
 }
 
 output "cloudfront_distribution_id" {
@@ -28,17 +13,7 @@ output "cloudfront_domain_name" {
   value       = aws_cloudfront_distribution.this.domain_name
 }
 
-output "function_name" {
-  description = "Name the deploy stage script creates/updates the function under."
-  value       = local.function_name
-}
-
-output "execution_role_arn" {
-  description = "Execution role ARN. The deploy role's iam:PassRole is scoped to this."
-  value       = aws_iam_role.execution.arn
-}
-
-output "security_group_id" {
-  description = "Security group the function's ENIs attach to. Admitted by the store and cache."
-  value       = aws_security_group.this.id
+output "log_group_name" {
+  description = "CloudWatch log group the service host ships resolver-service container logs to."
+  value       = aws_cloudwatch_log_group.this.name
 }

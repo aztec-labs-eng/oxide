@@ -11,15 +11,6 @@ variable "generation" {
   type    = string
   default = ""
 }
-variable "gateway_image" { type = string }
-variable "gateway_environment" {
-  type      = map(string)
-  sensitive = true
-}
-variable "kms_key_arn" { type = string }
-variable "gateway_memory_mb" { type = number }
-variable "gateway_timeout_seconds" { type = number }
-variable "gateway_concurrency" { type = number }
 
 resource "terraform_data" "ownership" {
   input = { schema = 1, environment = var.deployment_env, generation = var.generation }
@@ -29,15 +20,10 @@ data "aws_ssm_parameters_by_path" "host" {
   path = "${local.bootstrap_prefix}/svc-host"
 }
 
-data "aws_ssm_parameters_by_path" "gateway" {
-  path = "${local.bootstrap_prefix}/resolver-gateway"
-}
-
 locals {
   bootstrap_prefix = var.generation == "" ? "/oxide/${var.deployment_env}/shared" : "/oxide/${var.deployment_env}/generations/${var.generation}"
   service_name     = var.generation == "" ? "oxide-svc-${var.deployment_env}-host" : "oxide-svc-${var.deployment_env}-${var.generation}-host"
   host             = zipmap([for name in data.aws_ssm_parameters_by_path.host.names : basename(name)], nonsensitive(data.aws_ssm_parameters_by_path.host.values))
-  gateway          = zipmap([for name in data.aws_ssm_parameters_by_path.gateway.names : basename(name)], nonsensitive(data.aws_ssm_parameters_by_path.gateway.values))
 }
 
 data "aws_launch_template" "host" {
@@ -65,31 +51,4 @@ resource "aws_eip_association" "services" {
   instance_id   = aws_instance.services.id
 }
 
-resource "aws_lambda_function" "gateway" {
-  depends_on                     = [terraform_data.ownership]
-  function_name                  = local.gateway["function-name"]
-  role                           = local.gateway["execution-role-arn"]
-  package_type                   = "Image"
-  image_uri                      = var.gateway_image
-  memory_size                    = var.gateway_memory_mb
-  timeout                        = var.gateway_timeout_seconds
-  kms_key_arn                    = var.kms_key_arn
-  reserved_concurrent_executions = var.gateway_concurrency
-  architectures                  = ["x86_64"]
-  vpc_config {
-    subnet_ids         = split(",", local.gateway["subnet-ids"])
-    security_group_ids = [local.gateway["security-group-id"]]
-  }
-  environment { variables = var.gateway_environment }
-}
-
-resource "aws_lambda_permission" "gateway_api" {
-  statement_id  = "apigateway-invoke"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.gateway.function_name
-  principal     = "apigateway.amazonaws.com"
-  source_arn    = "${local.gateway["api-execution-arn"]}/*/*"
-}
-
 output "service_instance_id" { value = aws_instance.services.id }
-output "gateway_function_name" { value = aws_lambda_function.gateway.function_name }

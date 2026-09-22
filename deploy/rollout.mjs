@@ -19,8 +19,6 @@ export function generationTargets(generation) {
     `aws_eip.generation_services["${generation}"]`,
     `module.generation_gateway["${generation}"]`,
     "aws_ssm_parameter.generation_handles",
-    `aws_vpc_security_group_ingress_rule.generation_cache["${generation}"]`,
-    `aws_vpc_security_group_ingress_rule.generation_database["${generation}"]`,
   ];
 }
 
@@ -30,8 +28,6 @@ export function assertBootstrapPlan(plan, generation) {
     `aws_eip.generation_services["${generation}"]`,
     `module.generation_gateway["${generation}"].`,
     `aws_ssm_parameter.generation_handles["${generation}/`,
-    `aws_vpc_security_group_ingress_rule.generation_cache["${generation}"]`,
-    `aws_vpc_security_group_ingress_rule.generation_database["${generation}"]`,
   ];
   const updates = [];
   for (const resource of plan.resource_changes ?? []) {

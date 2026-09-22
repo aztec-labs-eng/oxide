@@ -61,11 +61,6 @@ export type GatewayDeps = {
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   now: () => Date;
   telemetry?: ResolverTelemetry;
-  /**
-   * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
-   * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
-   */
-  flushAfterEachRequest: boolean;
   /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
    *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
   depositSIPAImplementations?: Map<string, Address>;
@@ -297,10 +292,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
 /**
  * The address the rate limiter buckets by. What is authoritative depends on the ingress:
- *   - `apigw`     → last X-Forwarded-For entry, the one API Gateway appended (earlier entries are client-forgeable)
  *   - `cloudfront`→ CloudFront-Viewer-Address, which CloudFront sets itself and strips any client-supplied version
- *                   of. XFF is now a two-hop chain and its last entry is only API Gateway's view of the CloudFront
- *                   edge, so trusting it would collapse every viewer under one POP into one bucket
+ *                   of. X-Forwarded-For stays client-controlled, so it is never trusted
  *   - `none`      → socket peer address; every forwarded-for header is ignored as client-controlled
  * A missing header falls back to the socket address (never to a spoofable entry, never to `unknown`-except-as-a-last-
  * resort).
@@ -314,19 +307,6 @@ function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
       return header.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
     }
     return req.socket.remoteAddress ?? 'unknown';
-  }
-  if (proxyKind === 'apigw') {
-    const forwarded = req.headers['x-forwarded-for'];
-    const header = Array.isArray(forwarded) ? forwarded[forwarded.length - 1] : forwarded;
-    if (typeof header === 'string') {
-      const entries = header
-        .split(',')
-        .map(e => e.trim())
-        .filter(e => e.length > 0);
-      if (entries.length > 0) {
-        return entries[entries.length - 1];
-      }
-    }
   }
   return req.socket.remoteAddress ?? 'unknown';
 }
@@ -418,10 +398,6 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     body = { message: redactInfuraKeys((err as Error).message) };
   }
   deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
-  // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
-  if (deps.flushAfterEachRequest) {
-    await deps.telemetry?.flushBounded();
-  }
   sendJson(res, status, body);
 }
 
@@ -437,7 +413,7 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
@@ -450,8 +426,6 @@ export async function startGateway(
     log,
     resolve: computeResolveResponse,
     now: () => new Date(),
-    // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
-    flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,
   };
 

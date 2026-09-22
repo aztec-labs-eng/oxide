@@ -16,7 +16,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { defaultClients, readStoredManifest } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { stageResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
@@ -66,7 +65,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       `--plan: would provision the resolver L2 account, re-point the resolver record (Portal ${portal} + ` +
-        `resolver L2 publishing address + CCIP URL) and (re)start the resolver watcher + elastic gateway fleet ` +
+        `resolver L2 publishing address + CCIP URL) and (re)start resolver-service ` +
         `against version '${version}' (Broadcaster ${l2Broadcaster}). No txs, no service changes.`,
     );
     return;
@@ -123,15 +122,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   // resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ deploymentEnv, version, role: 'resolver' });
 
-  // 1. The watcher and the gateway come up against this version before the record can route anything to it. The
-  // svc host keeps only the deposit watcher/broadcaster (on the shared SQL store); the elastic gateway fleet serves
-  // CCIP. The watcher broadcasts SIPA notes from `l2Account`, whose address the record write below publishes.
+  // 1. The resolver comes up against this version before the record can route anything to it. One process on the
+  // svc host serves the CCIP gateway and the deposit watcher/broadcaster (on the shared SQL store). The watcher
+  // broadcasts SIPA notes from `l2Account`, whose address the record write below publishes.
   const [aztecNodeUrl, aztecNodeApiKey] = await Promise.all([
     versionState.aztecNodeUrl(),
     deploymentEnvState.aztecNodeApiKey(),
   ]);
   console.error(
-    `Starting resolver watcher for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
+    `Starting resolver-service for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
       `executor=${operationExecutor} depositSubsidy=${depositSubsidy ?? '(none)'}`,
   );
   await stageServices(deploymentEnvState, {
@@ -144,12 +143,10 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSalt: l2Account.salt,
       operationExecutor,
       depositSubsidy,
-      dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
+      dataDir: `/var/lib/oxide-resolver-service/${version}`,
       version,
     },
   });
-  await stageResolverGateway(deploymentEnvState, { force, serviceVersion: version });
-
   // 2. One record write moves the Portal, the L2 publishing address and the URL together, so no reader sees a record
   // that names the new Portal with the old URL or the old L2 address.
   const url = ccipGatewayUrl(await deploymentEnvState.resolverServiceUrl());

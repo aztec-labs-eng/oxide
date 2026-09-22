@@ -68,7 +68,7 @@ def inspect(spec, environment):
     run_config = run_path.read_text() if run_path.exists() else ""
     run_values = dict(line.split("=", 1) for line in run_config.splitlines() if "=" in line)
     expected_run = {"IMAGE_URI": spec["image"], "HTTP_PORT": str(spec.get("port") or "")}
-    if name == "oxide-resolver-watcher":
+    if name == "oxide-resolver-service":
         expected_run["DATA_DIR"] = environment["OXIDE_RESOLVER_DATA_DIR"]
     if name == "oxide-relayer":
         expected_run["DATA_DIR"] = str(Path(environment["OXIDE_RELAYER_STATE_PATH"]).parent)
@@ -80,7 +80,7 @@ def main():
     os.umask(0o077)
     spec = json.loads(base64.b64decode(sys.argv[2]))
     name = spec["service"]
-    if name not in ["oxide-account-service", "oxide-resolver-watcher", "oxide-relayer"]:
+    if name not in ["oxide-account-service", "oxide-resolver-service", "oxide-relayer"]:
         raise ValueError("Unsupported service")
     os.environ["AWS_DEFAULT_REGION"] = spec["region"]
     os.environ["AWS_REGION"] = spec["region"]

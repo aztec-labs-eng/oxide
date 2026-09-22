@@ -104,17 +104,21 @@ export class LmdbResolverStore implements ResolverStore {
     }
   }
 
-  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void> {
+  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<boolean> {
     const record = await this.getResolution(sipa);
     if (!record) {
       // Only funded SIPAs are broadcast and funded SIPAs are never deleted, so a missing record here is a bug.
       throw new Error(`flipToBroadcasted: no resolution for sipa ${sipa}`);
+    }
+    if (record.sipaState !== SIPAState.FUNDED) {
+      return false;
     }
     await this.#writeResolution({
       ...record,
       sipaState: SIPAState.BROADCASTED,
       broadcastTxHash: broadcastTxHash.toString(),
     });
+    return true;
   }
 
   async revertToFunded(sipa: EthAddress): Promise<void> {

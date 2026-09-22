@@ -46,7 +46,7 @@ test("bootstrap refuses removals and creations outside the generation", () => {
   assert.throws(
     () =>
       assertBootstrapPlan(
-        plan('module.generation_gateway["fresh"].aws_lambda_function.x', ["delete", "create"]),
+        plan('module.generation_gateway["fresh"].aws_cloudfront_distribution.this', ["delete", "create"]),
         "fresh",
       ),
     /removes/,
@@ -57,5 +57,5 @@ test("bootstrap refuses removals and creations outside the generation", () => {
   assert.deepEqual(assertBootstrapPlan(plan("module.otel_collector.service", ["update"]), "fresh"), [
     "module.otel_collector.service",
   ]);
-  assert.equal(generationTargets("fresh").length, 5);
+  assert.equal(generationTargets("fresh").length, 3);
 });

@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Short identifier for this gateway. The function, role, log group, and API are all named `oxide-<name>`."
+  description = "Short identifier for this gateway. The distribution, WAF and alarms are all named `oxide-<name>`."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,28}[a-z0-9]$", var.name))
@@ -7,33 +7,13 @@ variable "name" {
   }
 }
 
-variable "account_id" {
-  description = "Account the gateway lives in. Used to construct the function ARN the API integrates with."
-  type        = string
-}
-
 variable "region" {
-  description = "Region the gateway lives in. Used to construct the function ARN and to scope the role's log/KMS statements."
+  description = "Region the dashboard widgets read their metrics from."
   type        = string
-}
-
-variable "vpc_id" {
-  description = "VPC the gateway's ENIs attach to."
-  type        = string
-}
-
-variable "kms_key_arn" {
-  description = "App CMK encrypting the runtime secrets the gateway reads at cold start."
-  type        = string
-}
-
-variable "runtime_secret_arns" {
-  description = "Secrets the gateway reads at cold start (resolver BN254 key, nonce master key, store URL, cache URL)."
-  type        = list(string)
 }
 
 variable "log_retention_days" {
-  description = "CloudWatch retention for the gateway's log group."
+  description = "CloudWatch retention for the resolver service's log group."
   type        = number
   default     = 30
 }
@@ -87,30 +67,8 @@ variable "fee_juice_low_threshold" {
   default     = 10
 }
 
-variable "throttle_rate" {
-  description = "Steady-state requests/sec admitted at the edge. Must satisfy Little's law against the reserved concurrency — the bootstrap asserts it."
-  type        = number
-  default     = 2
-}
-
-variable "throttle_burst" {
-  description = "Burst allowance at the edge."
-  type        = number
-  default     = 50
-}
-
-variable "integration_timeout_ms" {
-  description = "Per-request integration timeout. 30s is the HTTP API ceiling and the resolve budget."
-  type        = number
-  default     = 30000
-  validation {
-    condition     = var.integration_timeout_ms >= 1000 && var.integration_timeout_ms <= 30000
-    error_message = "integration_timeout_ms must be between 1000 and 30000 (the HTTP API ceiling)."
-  }
-}
-
 variable "geo_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 codes blocked at the CloudFront-scope WAF in front of the API Gateway."
+  description = "ISO 3166-1 alpha-2 codes blocked at the CloudFront-scope WAF in front of the service host."
   type        = list(string)
   default     = []
   validation {
@@ -132,4 +90,14 @@ variable "deployment_env_name" {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
     error_message = "deployment_env_name must be a short lowercase slug."
   }
+}
+
+variable "origin_domain" {
+  description = "DNS name CloudFront forwards to: the public DNS of the service host's Elastic IP. A name rather than an address, because CloudFront custom origins require one."
+  type        = string
+}
+
+variable "origin_http_port" {
+  description = "TCP port CloudFront connects to on the origin over plain HTTP. Must match the resolver's listen port and the port the host SG opens to CloudFront origin ranges."
+  type        = number
 }

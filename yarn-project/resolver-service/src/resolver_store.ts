@@ -47,7 +47,7 @@ export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: numb
 /**
  * Shared state of the resolution lifecycle: per-(user, day) nonce counters, resolution records, the watcher's scan
  * cursor, and the pinned deposit-token set. Backed by LMDB (single-process dev/e2e) or Postgres (prod, shared between
- * the gateway fleet and the watcher) — see {@link LmdbResolverStore} / {@link PgResolverStore}.
+ * the resolver host, and historically a separate gateway) — see {@link LmdbResolverStore} / {@link PgResolverStore}.
  */
 export interface ResolverStore {
   /**
@@ -63,8 +63,11 @@ export interface ResolverStore {
   /** Moves the given SIPAs to FUNDED. Skips any that are unknown or already past UNFUNDED. */
   flipToFunded(sipas: EthAddress[]): Promise<void>;
 
-  /** Moves the given SIPA to BROADCASTED, recording the L2 broadcast tx hash. */
-  flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void>;
+  /**
+   * Moves the given SIPA from FUNDED to BROADCASTED, recording the L2 broadcast tx hash. Returns false when the
+   * record has already left FUNDED, so a second writer cannot overwrite the first one's tx hash.
+   */
+  flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<boolean>;
 
   /** Reverts a BROADCASTED resolution whose broadcast L2 tx dropped back to FUNDED. */
   revertToFunded(sipa: EthAddress): Promise<void>;

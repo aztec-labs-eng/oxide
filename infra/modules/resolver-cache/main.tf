@@ -37,7 +37,9 @@ resource "aws_elasticache_subnet_group" "this" {
 }
 
 resource "aws_security_group" "this" {
-  name        = "oxide-${var.name}"
+  name = "oxide-${var.name}"
+  # Wording frozen: a security group description is immutable, so editing it replaces the group, which
+  # ElastiCache is attached to. The reachable set is the resolver host, via the from_peer rule below.
   description = "oxide-${var.name}: rate-limiter store, reachable from the resolver gateway fleet only."
   vpc_id      = var.vpc_id
   tags = merge(var.tags, {
@@ -45,13 +47,15 @@ resource "aws_security_group" "this" {
   })
 }
 
-resource "aws_vpc_security_group_ingress_rule" "from_gateway" {
-  security_group_id            = aws_security_group.this.id
-  description                  = "Cache port from the resolver gateway fleet."
-  ip_protocol                  = "tcp"
-  from_port                    = var.port
-  to_port                      = var.port
-  referenced_security_group_id = var.gateway_security_group_id
+# The resolver host lives in the peered default VPC, so it is admitted by CIDR rather than by SG reference
+# (cross-VPC SG references need a shared-VPC/ENI relationship that peering alone doesn't give).
+resource "aws_vpc_security_group_ingress_rule" "from_peer" {
+  security_group_id = aws_security_group.this.id
+  description       = "Cache port from the peered VPC carrying the resolver host."
+  ip_protocol       = "tcp"
+  from_port         = var.port
+  to_port           = var.port
+  cidr_ipv4         = var.peer_cidr_block
 }
 
 resource "aws_vpc_security_group_egress_rule" "all" {

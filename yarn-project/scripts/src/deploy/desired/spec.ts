@@ -189,9 +189,6 @@ export type AdoptedLabel = z.infer<typeof AdoptedLabelSchema>;
 
 export const SharedServicesSchema = z.strictObject({
   resolverImage: ImageSchema,
-  gatewayMemoryMb: z.number().int().min(128).max(10240),
-  gatewayTimeoutSeconds: z.number().int().min(1).max(30),
-  gatewayConcurrency: z.number().int().min(1),
   accountImage: ImageSchema,
   resolverBn254Key: SecretRefSchema,
   resolverNonceMasterKey: SecretRefSchema,

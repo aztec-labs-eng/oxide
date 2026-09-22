@@ -99,20 +99,11 @@ resource "aws_vpc_security_group_egress_rule" "db_all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-resource "aws_vpc_security_group_ingress_rule" "proxy_from_lambda" {
-  security_group_id            = aws_security_group.proxy.id
-  description                  = "Postgres from the resolver gateway fleet."
-  ip_protocol                  = "tcp"
-  from_port                    = 5432
-  to_port                      = 5432
-  referenced_security_group_id = var.gateway_security_group_id
-}
-
-# The watcher host lives in the peered default VPC, so it is admitted by CIDR rather than by SG reference
+# The resolver host lives in the peered default VPC, so it is admitted by CIDR rather than by SG reference
 # (cross-VPC SG references need a shared-VPC/ENI relationship that peering alone doesn't give).
 resource "aws_vpc_security_group_ingress_rule" "proxy_from_peer" {
   security_group_id = aws_security_group.proxy.id
-  description       = "Postgres from the peered VPC carrying the singleton watcher host."
+  description       = "Postgres from the peered VPC carrying the resolver host."
   ip_protocol       = "tcp"
   from_port         = 5432
   to_port           = 5432

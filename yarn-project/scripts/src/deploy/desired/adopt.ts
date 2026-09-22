@@ -1,5 +1,4 @@
 import { DescribeAddressesCommand, EC2Client } from '@aws-sdk/client-ec2';
-import { GetFunctionCommand, GetFunctionConcurrencyCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,7 +13,6 @@ export async function adoptEnvironment(context: DesiredContext, planOnly: boolea
   const bootstrap = await readBootstrap(context);
   const config = { region: spec.aws.region, credentials: context.credentials };
   const ec2 = new EC2Client(config);
-  const lambda = new LambdaClient(config);
   try {
     const host = await findHost(context, `oxide-svc-${spec.environment}-host`);
     if (!host) {
@@ -26,22 +24,7 @@ export async function adoptEnvironment(context: DesiredContext, planOnly: boolea
     if (address?.InstanceId !== host || !address.AssociationId) {
       throw new Error('The service EIP is not associated with the host.');
     }
-    const name = bootstrap['resolver-gateway/function-name'];
-    const fn = await lambda.send(new GetFunctionCommand({ FunctionName: name }));
-    const concurrency = await lambda.send(new GetFunctionConcurrencyCommand({ FunctionName: name }));
-    if (!fn.Code?.ResolvedImageUri || !fn.Configuration?.Environment?.Variables) {
-      throw new Error('The live gateway has no image or configuration.');
-    }
-    const variables = {
-      ['account_id']: spec.aws.accountId,
-      ['deployment_env']: spec.environment,
-      ['gateway_image']: fn.Code.ResolvedImageUri,
-      ['gateway_environment']: fn.Configuration.Environment.Variables,
-      ['kms_key_arn']: fn.Configuration.KMSKeyArn ?? '',
-      ['gateway_memory_mb']: fn.Configuration.MemorySize,
-      ['gateway_timeout_seconds']: fn.Configuration.Timeout,
-      ['gateway_concurrency']: concurrency.ReservedConcurrentExecutions ?? -1,
-    };
+    const variables = { ['account_id']: spec.aws.accountId, ['deployment_env']: spec.environment };
     const root = mkdtempSync(path.join(tmpdir(), 'oxide-adopt-environment-'));
     const source = path.join(REPO_ROOT, 'infra/environment');
     for (const file of readdirSync(source)) {
@@ -68,8 +51,6 @@ export async function adoptEnvironment(context: DesiredContext, planOnly: boolea
     const imports = [
       ['aws_instance.services', host],
       ['aws_eip_association.services', address.AssociationId],
-      ['aws_lambda_function.gateway', name],
-      ['aws_lambda_permission.gateway_api', `${name}/apigateway-invoke`],
     ];
     for (const [resource, id] of imports) {
       if (owned[resource] && owned[resource] !== id) {
@@ -86,6 +67,5 @@ export async function adoptEnvironment(context: DesiredContext, planOnly: boolea
     );
   } finally {
     ec2.destroy();
-    lambda.destroy();
   }
 }

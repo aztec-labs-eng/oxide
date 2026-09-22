@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 #
-# Per-deployment-env staging of the off-chain services (account-service, and the resolver's deposit
-# watcher/broadcaster). Builds service images, pushes them to ECR under tag <deployment-env>-<gitshort>,
-# launches-or-reuses the shared (non-Nitro) service host, associates the host's
-# stable EIP, and stages each service over SSM. account-service is reached at the
-# EIP directly on its port; the watcher has no public listener at all. The host
-# registers nowhere — no load balancer. The ENS CCIP gateway half is not staged here:
-# it is the elastic Lambda fleet (deploy/resolver-gateway-stage.sh).
+# Per-deployment-env staging of the off-chain services (account-service and resolver-service, which
+# serves the ENS CCIP gateway and watches L1 for deposits in one process). Builds service images, pushes
+# them to ECR under tag <deployment-env>-<gitshort>, launches-or-reuses the shared (non-Nitro) service
+# host, associates the host's stable EIP, and stages each service over SSM. account-service is reached at
+# the EIP directly on its port; resolver-service is reached through CloudFront, which is the only source
+# the host SG admits on its port. The host registers nowhere — no load balancer.
 # account-service public on the EIP is a testnet-only posture: it verifies nothing
 # and its signatures cost nothing on Sepolia; STAGE_ACCOUNT=false (deployment envs without the
-# ERC-4337 stack) stages the watcher only. The relayer is not staged here —
+# ERC-4337 stack) stages the resolver only. The relayer is not staged here —
 # each version runs its own relayer host (deploy/relayer-stage.sh).
 #
 # account-service starts at env time (its env is fully known). The watcher
@@ -33,12 +32,13 @@
 #   self mode: OXIDE_ACCOUNT_PAYMASTER OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY
 #              OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY
 #
-# resolver watcher env (only the version-independent half is required here; the
+# resolver env (only the version-independent half is required here; the
 # Broadcaster block arrives with RESOLVER_START=true):
 #   OXIDE_RESOLVER_HTTP_PORT OXIDE_RESOLVER_BN254_KEY OXIDE_RESOLVER_NONCE_MASTER_KEY
 #   OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
-#   OXIDE_RESOLVER_DB_URL (the shared SQL store both halves read) [OXIDE_RESOLVER_POLL_INTERVAL_MS]
+#   OXIDE_RESOLVER_DB_URL (the resolution store) OXIDE_RESOLVER_REDIS_URL (the rate limiter)
+#   [OXIDE_RESOLVER_POLL_INTERVAL_MS] [OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR]
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_BROADCASTER_ADDRESS
 #     [OXIDE_RESOLVER_AZTEC_NODE_API_KEY]
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
@@ -242,23 +242,23 @@ EOF
 fi
 fi
 
-# The resolver half staged on this host: the deposit watcher/broadcaster + /health, with resolution state
-# in the shared SQL store and CCIP served by the elastic gateway fleet.
-RESOLVER_SVC=oxide-resolver-watcher
-# The watcher serves /health only, so the port is a health-gate detail, not a public entrypoint. 8083 rather
-# than 8081 keeps it clear of the port the host SG still opens.
-RESOLVER_DEFAULT_PORT=8083
-# Serves /health on loopback only; no proxy in front of it.
-RESOLVER_PROXY_KIND=none
-# Checked here so a missing store fails the stage, not the staged unit's config load.
-[ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "deployment-env-services-stage: the resolver watcher requires OXIDE_RESOLVER_DB_URL."
+# The whole resolver staged on this host: the ENS CCIP gateway and the deposit watcher/broadcaster in one
+# process, with resolution state in the shared SQL store.
+RESOLVER_SVC=oxide-resolver-service
+# The public CCIP listener. The host SG opens exactly this port, and only to CloudFront origin ranges.
+RESOLVER_DEFAULT_PORT=8081
+# CloudFront terminates TLS and forwards plain HTTP here, so the viewer address comes from its own header.
+RESOLVER_PROXY_KIND=cloudfront
+# Checked here so a missing store or limiter fails the stage, not the staged unit's config load.
+[ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "deployment-env-services-stage: the resolver requires OXIDE_RESOLVER_DB_URL."
+[ -n "${OXIDE_RESOLVER_REDIS_URL:-}" ] || die "deployment-env-services-stage: the gateway requires OXIDE_RESOLVER_REDIS_URL."
 
 # resolver: the version-independent half is always written. The Broadcaster
-# block is appended only when RESOLVER_START=true; the watcher refuses to start
-# without it, which is why the unit stays disabled until then.
+# block is appended only when RESOLVER_START=true; the watcher half refuses to
+# start without it, which is why the unit stays disabled until then.
 RESOLVER_PORT="${OXIDE_RESOLVER_HTTP_PORT:-$RESOLVER_DEFAULT_PORT}"
 resolver_env="$(cat <<EOF
-OXIDE_RESOLVER_MODE=watcher
+OXIDE_RESOLVER_MODE=all
 OXIDE_RESOLVER_HTTP_HOST=0.0.0.0
 OXIDE_RESOLVER_HTTP_PORT=${RESOLVER_PORT}
 OXIDE_RESOLVER_PROXY_KIND=${RESOLVER_PROXY_KIND}
@@ -271,11 +271,12 @@ OXIDE_RESOLVER_L1_RPC_URL=${OXIDE_RESOLVER_L1_RPC_URL:?OXIDE_RESOLVER_L1_RPC_URL
 OXIDE_RESOLVER_DEPOSIT_TOKENS=${OXIDE_RESOLVER_DEPOSIT_TOKENS:?OXIDE_RESOLVER_DEPOSIT_TOKENS required (non-empty)}
 OXIDE_RESOLVER_DATA_DIR=${OXIDE_RESOLVER_DATA_DIR:-/var/lib/${RESOLVER_SVC}}
 OXIDE_RESOLVER_DB_URL=${OXIDE_RESOLVER_DB_URL}
+OXIDE_RESOLVER_REDIS_URL=${OXIDE_RESOLVER_REDIS_URL}
 EOF
 )"
-if [ -n "${OXIDE_RESOLVER_REDIS_URL:-}" ]; then
+if [ -n "${OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR:-}" ]; then
   resolver_env="${resolver_env}
-OXIDE_RESOLVER_REDIS_URL=${OXIDE_RESOLVER_REDIS_URL}"
+OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR=${OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR}"
 fi
 if [ -n "${OXIDE_RESOLVER_POLL_INTERVAL_MS:-}" ]; then
   resolver_env="${resolver_env}

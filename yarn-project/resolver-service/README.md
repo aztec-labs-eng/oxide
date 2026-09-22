@@ -49,8 +49,8 @@ heartbeat from the last ten poll intervals. The watcher writes that heartbeat on
 
 Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
-the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
-`CloudFront-Viewer-Address` — set by CloudFront itself, unforgeable by the client.
+the proxy's address. A deployed gateway sits behind CloudFront (`cloudfront`), reading `CloudFront-Viewer-Address` —
+set by CloudFront itself, unforgeable by the client.
 
 ## Configuration
 
@@ -79,11 +79,12 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                                   |
 | `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no                | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                                                                                                                              |
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
-| `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `apigw` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `apigw` in gateway mode and `none` elsewhere. |
+| `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `none` — set `cloudfront` wherever CloudFront terminates TLS.       |
 
-`OXIDE_RESOLVER_{BN254_KEY,NONCE_MASTER_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
-AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
-env config would be readable via `GetFunctionConfiguration`.
+Deployed environments run mode `all` as the `oxide-resolver-service` unit on a service host, one per runtime
+generation, with every value written into the unit's env file by the deploy. CloudFront terminates TLS in front of the
+host and is the only source the host's security group admits on the listener port. See
+`engineering-design-docs/resolver_gateway.md`.
 
 ## Tests
 

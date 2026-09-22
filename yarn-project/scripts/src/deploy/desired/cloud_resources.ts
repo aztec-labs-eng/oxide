@@ -13,7 +13,7 @@ import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
-import { resolverDbSchema, runtimeGeneration } from './spec.js';
+import { runtimeGeneration } from './spec.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -236,60 +236,19 @@ export async function addEnvironmentCloud(
   const hostName = generation
     ? `oxide-svc-${spec.environment}-${generation}-host`
     : `oxide-svc-${spec.environment}-host`;
-  const gatewayName = bootstrap[`${generation ? 'generation/' : ''}resolver-gateway/function-name`];
-  if (!gatewayName) {
+  const gatewayUrl = bootstrap[`${generation ? 'generation/' : ''}resolver-gateway/public-url`];
+  if (!gatewayUrl) {
     throw new Error('Apply the bootstrap for this runtime generation before planning its services.');
   }
-  const gatewayUrl = bootstrap[`${generation ? 'generation/' : ''}resolver-gateway/public-url`];
   if (gatewayUrl !== spec.manifest.resolverGatewayUrl) {
     throw new Error('The desired resolver URL must match the bootstrap gateway for this generation.');
   }
   const id = 'environment/infrastructure';
-  const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
-  const environment: Record<string, string> = {
-    OXIDE_RESOLVER_MODE: 'gateway',
-    OXIDE_RESOLVER_HTTP_HOST: '127.0.0.1',
-    OXIDE_RESOLVER_HTTP_PORT: '8081',
-    OXIDE_RESOLVER_PROXY_KIND: 'cloudfront',
-    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
-    ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
-    OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
-    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
-    OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${spec.environment}${generation ? `-${generation}` : ''}`,
+  const variables: Record<string, Json> = {
+    ['account_id']: spec.aws.accountId,
+    ['deployment_env']: spec.environment,
+    ['generation']: generation,
   };
-  for (const [key, ref] of Object.entries({
-    OXIDE_RESOLVER_BN254_KEY: spec.services.resolverBn254Key,
-    OXIDE_RESOLVER_NONCE_MASTER_KEY: spec.services.resolverNonceMasterKey,
-    OXIDE_RESOLVER_DB_URL: spec.services.databaseUrl,
-    OXIDE_RESOLVER_REDIS_URL: spec.services.redisUrl,
-    OXIDE_RESOLVER_L1_RPC_URL: spec.l1.rpc,
-  })) {
-    if (ref.service !== 'secrets-manager') {
-      throw new Error(`The Lambda gateway requires a Secrets Manager reference for ${key}.`);
-    }
-    const secret = await context.secret(ref);
-    environment[`${key}_SECRET_ID`] = secret.identity.name;
-    environment[`${key}_SECRET_VERSION_ID`] = secret.identity.version;
-    if (secret.identity.jsonField) {
-      environment[`${key}_SECRET_JSON_FIELD`] = secret.identity.jsonField;
-    }
-  }
-  const image = await options.artifacts.shared.resolver.read();
-  const variables: Record<string, Json> | undefined = image
-    ? {
-        ['account_id']: spec.aws.accountId,
-        ['deployment_env']: spec.environment,
-        ['generation']: generation,
-        ['gateway_image']: image,
-        ['gateway_environment']: environment,
-        ['kms_key_arn']: spec.manifest.kmsKeyArn,
-        ['gateway_memory_mb']: spec.services.gatewayMemoryMb,
-        ['gateway_timeout_seconds']: spec.services.gatewayTimeoutSeconds,
-        ['gateway_concurrency']: spec.services.gatewayConcurrency,
-      }
-    : undefined;
   let planned: TerraformPlan | undefined;
   let blocked: string | undefined;
   const capture = async () => {
@@ -300,30 +259,8 @@ export async function addEnvironmentCloud(
     if (host && host !== state.ids['aws_instance.services']) {
       foreign.push(host);
     }
-    const lambda = new LambdaClient({ region: spec.aws.region, credentials: context.credentials });
-    try {
-      const fn = await lambda.send(new GetFunctionCommand({ FunctionName: gatewayName }));
-      if (fn.Configuration?.FunctionName !== state.ids['aws_lambda_function.gateway']) {
-        foreign.push(fn.Configuration?.FunctionName ?? 'gateway');
-      }
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'ResourceNotFoundException') {
-        throw error;
-      }
-    } finally {
-      lambda.destroy();
-    }
-    blocked = rootOwnership(
-      state.addresses,
-      [
-        'aws_instance.services',
-        'aws_eip_association.services',
-        'aws_lambda_function.gateway',
-        'aws_lambda_permission.gateway_api',
-      ],
-      foreign,
-    );
-    if (blocked || !variables) {
+    blocked = rootOwnership(state.addresses, ['aws_instance.services', 'aws_eip_association.services'], foreign);
+    if (blocked) {
       return;
     }
     mkdirSync(options.planDirectory, { recursive: true, mode: 0o700 });
@@ -345,21 +282,8 @@ export async function addEnvironmentCloud(
       id,
       kind: 'terraform',
       operation: 'converge',
-      dependencies: [
-        options.artifacts.shared.resolver.id,
-        'environment/contracts/nameRegistry',
-        'environment/contracts/sipaResolver',
-        'environment/contracts/sipaFactory',
-      ],
-      inputs: {
-        stateKey,
-        environment,
-        memory: spec.services.gatewayMemoryMb,
-        timeout: spec.services.gatewayTimeoutSeconds,
-        concurrency: spec.services.gatewayConcurrency,
-        kmsKeyArn: spec.manifest.kmsKeyArn,
-        imageResource: options.artifacts.shared.resolver.id,
-      },
+      dependencies: [],
+      inputs: { stateKey },
     },
     observe: async () => {
       await capture();
@@ -367,17 +291,13 @@ export async function addEnvironmentCloud(
         state: json((await terraformState(oxideTerraformTarget(context), stateKey)).pin),
         applyGuard: planned?.priorManagedDigest ?? null,
         complete: Boolean(planned && !planned.changes.length && !blocked),
-        ...(blocked
-          ? { blocked }
-          : !variables
-            ? { blocked: 'Build the resolver artifact, then save a deployment plan.' }
-            : {}),
+        ...(blocked ? { blocked } : {}),
         delta: json({ terraform: planned ?? null }),
       };
     },
     apply: async () => {
       const saved = options.savedPlan?.nodes.find(n => n.resource.id === id)?.baseline.delta;
-      if (!saved || typeof saved !== 'object' || Array.isArray(saved) || !saved.terraform || !variables) {
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved) || !saved.terraform) {
         throw new Error('The saved plan has no executable environment Terraform binary.');
       }
       await applyTerraformPlan(oxideTerraformTarget(context), TerraformPlanSchema.parse(saved.terraform), variables);

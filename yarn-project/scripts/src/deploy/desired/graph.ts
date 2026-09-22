@@ -87,9 +87,9 @@ export async function resolveGraph(
         fleetId: fleets.get(version)!.capacity,
       });
       await addTestFunding(resources, context, label, services.relayer ? [services.relayer] : []);
-      if (services.watcher) {
+      if (services.resolver) {
         cutover = await addCutover(resources, context, label, l2s.get(version)!, [
-          services.watcher,
+          services.resolver,
           ...(services.relayer ? [services.relayer] : []),
           manifest.delivery,
         ]);

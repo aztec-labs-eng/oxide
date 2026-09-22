@@ -2,7 +2,6 @@ import { createLogger } from '@aztec/foundation/log';
 
 import { initTelemetry } from '@oxide/telemetry';
 
-import { loadAwsSecrets } from './aws_secrets.js';
 import { loadConfig } from './config.js';
 import { ResolverTelemetry } from './resolver_telemetry.js';
 
@@ -16,7 +15,6 @@ const SERVICE_NAMES = { gateway: 'oxide-resolver-gateway', watcher: 'oxide-resol
 let stopTelemetry: () => Promise<void> = () => Promise.resolve();
 
 async function start(): Promise<Stoppable> {
-  await loadAwsSecrets();
   const config = loadConfig();
   const telemetryClient = await initTelemetry({ serviceName: SERVICE_NAMES[config.mode] });
   stopTelemetry = () => telemetryClient.stop();
