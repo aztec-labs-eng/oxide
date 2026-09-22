@@ -7,7 +7,10 @@ import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem'
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
   type GatewayDeps,
+  GatewayError,
   type RunningGateway,
+  UnexpectedSenderError,
+  classifyResolveError,
   decodeNameHash,
   parseRequest,
   redactInfuraKeys,
@@ -219,6 +222,14 @@ describe('gateway HTTP round-trip', () => {
     } finally {
       await t.gateway.close();
     }
+  });
+
+  // A rejected sender is the one 4xx that means the deployment is broken rather than the caller: the sender comes
+  // from the record ENS names, so a mismatch fails every ENS-rooted resolve. It must not share an outcome with
+  // malformed input, which the failed-resolve alarm excludes as caller error.
+  it('records a rejected sender as its own outcome, apart from malformed input', () => {
+    expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
+    expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
   });
 
   it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {
