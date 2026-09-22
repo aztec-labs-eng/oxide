@@ -12,7 +12,7 @@ import {NonCanonicalInput, R} from "@periphery/lib/bn254/Fp.sol";
 import {InvalidDleqProof} from "@periphery/lib/dleq/Dleq.sol";
 import {HashToScalar} from "@periphery/lib/rfc9380/HashToScalar.sol";
 import {Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
-import {MockDepositPool} from "../registries/mocks/MockDepositPool.sol";
+import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {ResolverV2TestBase} from "./ResolverV2TestBase.sol";
 
 contract ResolverV2Test is ResolverV2TestBase {
@@ -187,7 +187,7 @@ contract ResolverV2Test is ResolverV2TestBase {
 
   function test_resolveWithProof_revertsOnRollupVersionMismatch() public {
     Case memory c_ = _registeredCaseZero();
-    MockDepositPool(POOL_ADDR).setRollupVersion(ROLLUP_VERSION + 1);
+    MockPortal(POOL_ADDR).setRollupVersion(ROLLUP_VERSION + 1);
     vm.expectRevert(
       abi.encodeWithSelector(Errors.Resolver__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
     );

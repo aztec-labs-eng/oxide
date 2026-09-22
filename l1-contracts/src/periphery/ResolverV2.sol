@@ -6,7 +6,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -64,7 +64,7 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
     user = registry.getUserRecord(userAddress);
     resolverOperator = registry.getResolverOperator(user.resolverOperator);
 
-    uint256 resolverOperatorVersion = IDepositPool(resolverOperator.oxidePortal).rollupVersion();
+    uint256 resolverOperatorVersion = IOxidePortal(resolverOperator.oxidePortal).ROLLUP_VERSION();
     if (resolverOperatorVersion != user.rollupVersion) {
       revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }

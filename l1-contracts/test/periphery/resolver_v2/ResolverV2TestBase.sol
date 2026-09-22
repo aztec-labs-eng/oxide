@@ -115,9 +115,7 @@ abstract contract ResolverV2TestBase is Test {
 
     address factoryOwner = makeAddr("factoryOwner");
     deployCodeTo("src/periphery/SIPAFactory.sol:SIPAFactory", abi.encode(factoryOwner), FACTORY_ADDR);
-    deployCodeTo(
-      "test/periphery/registries/mocks/MockDepositPool.sol:MockDepositPool", abi.encode(ROLLUP_VERSION), POOL_ADDR
-    );
+    deployCodeTo("test/mocks/MockPortal.sol:MockPortal", abi.encode(makeAddr("underlying"), ROLLUP_VERSION), POOL_ADDR);
     deployCodeTo(
       "src/periphery/DepositSIPAV2.sol:DepositSIPAV2", abi.encode(POOL_ADDR, SWEEP_FEE), DEPOSIT_SIPA_V2_IMPL
     );
