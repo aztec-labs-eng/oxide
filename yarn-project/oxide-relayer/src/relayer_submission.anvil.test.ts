@@ -2,8 +2,6 @@ import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
 import { startAnvil } from '@aztec/ethereum/test';
 import { sleep } from '@aztec/foundation/sleep';
 
-import type { L1SubmissionBatchSender, SentL1Tx } from '@atlatl/atlatl-js';
-import { L1SubmissionType, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -23,7 +21,9 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import { type L1SubmissionBatchSender, L1SubmissionType } from './l1_submission_batcher.js';
 import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
+import { type SentL1Tx, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { createRelayerL1Client } from './relayer_submission.js';
 
 const ACCOUNT = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');

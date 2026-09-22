@@ -30,6 +30,8 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
+COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
+COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
@@ -52,8 +54,6 @@ COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
 COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
-COPY yarn-project/atlatl-js /repo/yarn-project/atlatl-js
-COPY yarn-project/atlatl-oxide /repo/yarn-project/atlatl-oxide
 COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/oxide-relayer /repo/yarn-project/oxide-relayer
 
@@ -73,8 +73,6 @@ RUN cd yarn-project && \
     yarn workspace @oxide/refund-proof build && \
     (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
-    yarn workspace @atlatl/atlatl-js build && \
-    yarn workspace @oxide/atlatl-oxide build && \
     yarn workspace @oxide/watcher-lib build && \
     yarn workspace @oxide/oxide-relayer build && \
     yarn workspaces focus @oxide/oxide-relayer --production

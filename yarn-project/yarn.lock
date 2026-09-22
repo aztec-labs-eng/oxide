@@ -6166,13 +6166,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:
-    "@atlatl/atlatl-js": "workspace:^"
     "@aztec/aztec.js": "npm:5.2.0"
+    "@aztec/constants": "npm:5.2.0"
     "@aztec/ethereum": "npm:5.2.0"
     "@aztec/foundation": "npm:5.2.0"
     "@aztec/stdlib": "npm:5.2.0"
     "@jest/globals": "npm:^30.0.0"
-    "@oxide/atlatl-oxide": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
