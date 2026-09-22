@@ -205,7 +205,8 @@ export async function addLabelServices(
     return { relayer, watcher: undefined };
   }
   const secrets: Record<string, SecretRef> = {
-    OXIDE_RESOLVER_PRIVATE_KEY: spec.services.resolverCircuitKey,
+    OXIDE_RESOLVER_BN254_KEY: spec.services.resolverBn254Key,
+    OXIDE_RESOLVER_NONCE_MASTER_KEY: spec.services.resolverNonceMasterKey,
     OXIDE_RESOLVER_L1_RPC_URL: spec.l1.rpc,
     OXIDE_RESOLVER_DB_URL: spec.services.databaseUrl,
     OXIDE_RESOLVER_REDIS_URL: spec.services.redisUrl,

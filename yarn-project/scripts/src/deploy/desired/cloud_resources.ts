@@ -256,12 +256,12 @@ export async function addEnvironmentCloud(
     OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
-    OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
     OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${spec.environment}${generation ? `-${generation}` : ''}`,
   };
   for (const [key, ref] of Object.entries({
-    OXIDE_RESOLVER_PRIVATE_KEY: spec.services.resolverCircuitKey,
+    OXIDE_RESOLVER_BN254_KEY: spec.services.resolverBn254Key,
+    OXIDE_RESOLVER_NONCE_MASTER_KEY: spec.services.resolverNonceMasterKey,
     OXIDE_RESOLVER_DB_URL: spec.services.databaseUrl,
     OXIDE_RESOLVER_REDIS_URL: spec.services.redisUrl,
     OXIDE_RESOLVER_L1_RPC_URL: spec.l1.rpc,
