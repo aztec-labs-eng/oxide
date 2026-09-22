@@ -161,10 +161,10 @@ async function depositImplementation(
     return cached;
   }
   const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.DepositV2),
   );
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+    throw new Error(`SIPAFactory ${sipaFactory} has no v2 deposit implementation blessed for portal ${portalKey}`);
   }
   depositImplementations.set(key, implementation);
   return implementation;

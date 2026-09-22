@@ -28,10 +28,12 @@ export {
   type SIPAImplementations,
   blessSIPAImplementation,
   deployDepositSIPA,
+  deployDepositSIPAV2,
   deployRegistrationSIPA,
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
+export { type ResolverV2Deployment, deployResolverV2Stack } from './deploy_resolver_v2.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';

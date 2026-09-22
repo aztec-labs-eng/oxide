@@ -1,11 +1,10 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
+import { type G1Affine, type G2Affine, R, g1Mul, g2Mul } from '@oxide/resolver-lib/bn254.js';
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
-import { type Hex, hexToBytes, isHex } from 'viem';
+import { type Hex, hexToBigInt, hexToBytes, isHex } from 'viem';
 
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
@@ -38,10 +37,14 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
-  /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
-  resolverPrivateKey: Uint8Array;
-  resolverPublicKey: Secp256k1Point;
-  /** NameRegistry — the root every record read goes through. */
+  /** The resolver secret BN254 scalar `a`; the DLEQ witness. */
+  resolverBn254Secret: bigint;
+  /** `A1 = [a]g1` and `A2 = [a]g2`, derived at load. */
+  resolverKeyG1: G1Affine;
+  resolverKeyG2: G2Affine;
+  /** `K_nonce_master` (32 uniform bytes): the HKDF input used for nonce allocation. */
+  nonceMasterKey: Uint8Array;
+  /** NameRegistry — the root every record read and the gateway's sender check go through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
    *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
@@ -75,10 +78,6 @@ export type ResolverConfig = {
   dbCaPath?: string;
   /** Shared rate-limiter store URL. Required wherever the CCIP gateway runs; the watcher never rate-limits. */
   redisUrl?: string;
-  /** Explicit proving thread count; absent → the bb default (min(16, cores)). */
-  proverThreads?: number;
-  /** Native `noir-execute` binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
-  noirExecuteBinaryPath?: string;
   /** Absent in gateway mode — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
 };
@@ -146,11 +145,11 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
 
-  const resolverPrivateKey = hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
-  if (!secp256k1.privateKeyVerify(resolverPrivateKey)) {
-    throw new Error('OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar');
+  const resolverBn254Secret = hexToBigInt(requireHex32('OXIDE_RESOLVER_BN254_KEY'));
+  if (resolverBn254Secret <= 0n || resolverBn254Secret >= R) {
+    throw new Error('OXIDE_RESOLVER_BN254_KEY is not a canonical non-zero BN254 scalar');
   }
-  const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
+  const nonceMasterKey = hexToBytes(requireHex32('OXIDE_RESOLVER_NONCE_MASTER_KEY'));
 
   // Required: the watcher advances its scan cursor whether or not it has tokens to scan, so booting with an empty
   // list would silently skip every deposit made before one is configured.
@@ -175,12 +174,12 @@ export function loadConfig(): ResolverConfig {
     throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
   }
 
-  const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
-
   return {
     mode,
-    resolverPrivateKey,
-    resolverPublicKey,
+    resolverBn254Secret,
+    resolverKeyG1: g1Mul(resolverBn254Secret),
+    resolverKeyG2: g2Mul(resolverBn254Secret),
+    nonceMasterKey,
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
     sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
@@ -201,8 +200,6 @@ export function loadConfig(): ResolverConfig {
     dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
-    proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
-    noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
     sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
   };
 }

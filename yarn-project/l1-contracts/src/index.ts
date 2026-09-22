@@ -119,6 +119,7 @@ export {
   deployNameRegistryStack,
   deployRegistrationController,
   deployDepositSIPA,
+  deployDepositSIPAV2,
   deployRegistrationSIPA,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -127,12 +128,13 @@ export {
   deployNamePortal,
   deploySIPAFactory,
   deploySIPAResolver,
+  deployResolverV2Stack,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, ResolverV2Deployment, SIPAImplementations } from './deploy/index.js';
 export {
   addBeneficiary,
   readIsBeneficiary,

@@ -1,13 +1,28 @@
 // CCIP http service that is exposed by the ResolverService
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
+import {
+  type ResolverOperatorArg,
+  SipaIntent,
+  encodeDepositIntentV2Data,
+  predictSIPALocally,
+  readSIPAImplementation,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
-import { generateResolutionProof } from '@oxide/resolver-proof';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
+import type { G2Affine } from '@oxide/resolver-lib/bn254.js';
+import type { ProofContext } from '@oxide/resolver-lib/dleq.js';
+import {
+  allocateNonce,
+  dayKeyId,
+  deploymentSalt,
+  deriveDayKey,
+  nonceTweak,
+} from '@oxide/resolver-lib/resolution_index.js';
+import { deriveResolutionV2, encodeResponseV2, proveResolutionV2 } from '@oxide/resolver-lib/resolution_v2.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
@@ -17,11 +32,11 @@ import {
   type PublicClient,
   bytesToHex,
   decodeFunctionData,
-  encodeAbiParameters,
   getAbiItem,
+  hexToBytes,
   keccak256,
   parseAbi,
-  parseAbiParameters,
+  toHex,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
@@ -42,7 +57,7 @@ export type GatewayDeps = {
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
   log: ReturnType<typeof createLogger>;
-  /** Resolution core; injectable so gateway tests can stub the proving path. */
+  /** Resolution core; injectable so gateway tests can stub the derivation path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   now: () => Date;
   telemetry?: ResolverTelemetry;
@@ -54,6 +69,8 @@ export type GatewayDeps = {
   /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
    *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
   depositSIPAImplementations?: Map<string, Address>;
+  /** The L1 chain id the transcripts bind. Chain-constant; read once and memoized here. */
+  chainId?: bigint;
 };
 
 /** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
@@ -69,13 +86,35 @@ async function depositImplementation(deps: GatewayDeps, portal: Address): Promis
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
     portal,
-    SipaIntent.Deposit,
+    SipaIntent.DepositV2,
   );
   if (/^0x0{40}$/i.test(implementation)) {
     throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
   }
   cache.set(key, implementation);
   return implementation;
+}
+
+async function chainId(deps: GatewayDeps): Promise<bigint> {
+  return (deps.chainId ??= BigInt(await deps.publicClient.getChainId()));
+}
+
+/**
+ * Fails the resolve when the registered operator pair (A1, A2) does not match the configured scalar `a`: a response
+ * minted under a mismatched key can never verify on-chain, and serving it would burn nonces for nothing.
+ */
+function requireRegisteredOperatorKeys(config: ResolverConfig, operator: ResolverOperatorArg): void {
+  const { bn254KeyG1: a1, bn254KeyG2: a2 } = operator;
+  const matches =
+    a1.x === config.resolverKeyG1.x &&
+    a1.y === config.resolverKeyG1.y &&
+    a2.xRe === config.resolverKeyG2.x.c0 &&
+    a2.xIm === config.resolverKeyG2.x.c1 &&
+    a2.yRe === config.resolverKeyG2.y.c0 &&
+    a2.yIm === config.resolverKeyG2.y.c1;
+  if (!matches) {
+    throw new Error('registered operator BN254 keys do not match the configured resolver scalar');
+  }
 }
 
 export class GatewayError extends Error {
@@ -150,78 +189,96 @@ export function decodeNameHash(callData: Hex): Hex {
 }
 
 /**
- * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
- * `resolveWithProof` consumes.
+ * Core CCIP work: name → fresh resolution index → SIPA derivation and DLEQ proof, persisted as a
+ * {@link ResolutionRecord}. Returns the 224-byte response the resolution module's `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
- * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
- * address.
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the module reverts if its own derivation
+ * disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched address.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
+  const [{ userAddress, user, resolverOperator }, block, chain] = await Promise.all([
     readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
+    chainId(deps),
   ]);
+  requireRegisteredOperatorKeys(config, resolverOperator);
 
+  // derive the day key, then commit the counter. A committed counter
+  // stays consumed if a later step fails.
   const day = dayFromTimestamp(block.timestamp);
-  const nonce = await store.nextNonce(userAddress, day).catch(err => {
+  const registry = hexToBytes(config.nameRegistryAddress.toString() as Hex);
+  const node = hexToBytes(nameHash);
+  const dayKey = deriveDayKey(config.nonceMasterKey, deploymentSalt(chain, registry), day);
+  const counter = await store.allocateNonceCounter(nameHash, day, bytesToHex(dayKeyId(dayKey))).catch(err => {
     throw new ResolveStageError('store', err);
   });
+  const nonce = allocateNonce(dayKey, nonceTweak(node), counter);
 
-  const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
+  // index point, V = [a]P, shared secret, both scalars, and the DLEQ proof over the full context.
+  const b2: G2Affine = {
+    x: { c0: user.bn254Key.xRe, c1: user.bn254Key.xIm },
+    y: { c0: user.bn254Key.yRe, c1: user.bn254Key.yIm },
+  };
+  const derivationStart = performance.now();
+  const derivation = deriveResolutionV2({
+    chainId: chain,
+    registry,
+    node,
+    a: config.resolverBn254Secret,
+    b2,
+    day,
+    nonce,
+  });
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
-  const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
   const recipientCommitment = bytesToHex(
-    (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
+    (await computeRecipientCommitment(new Fr(derivation.sharedSecretSalt), userL2Address)).toBuffer(),
   );
-  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
+  // The shared secret salt salts the recovery commitment too; the name owner is the account whose passkey recovers.
+  const recoveryCommitment = deriveRecoveryCommitment(
+    new Fr(derivation.sharedSecretSalt),
+    EthAddress.fromString(userAddress),
+  );
 
-  // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
-  const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
-  const proofStart = performance.now();
-  const proofPromise = generateResolutionProof(
-    {
-      day,
-      nonce,
-      userPublicKey,
-      resolverPublicKey: config.resolverPublicKey,
-      userL2Address,
-      resolverPrivateKey: config.resolverPrivateKey,
-    },
-    { threads: config.proverThreads, noirExecuteBinaryPath: config.noirExecuteBinaryPath },
-  ).then(
-    result => {
-      deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);
-      return result;
-    },
-    err => {
-      throw new ResolveStageError('proof', err);
-    },
-  );
-  const [{ proof, publicInputs }, sipa] = await Promise.all([
-    proofPromise,
-    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
-      predictSIPA(
-        publicClient,
-        config.sipaFactoryAddress.toString(),
-        implementation,
-        intentHash,
-        recoveryCommitment.toString(),
-        user.rollupVersion,
-        true, // CCIP resolutions always produce resweepable SIPAs.
-      ),
-    ),
-  ]);
+  // The SIPA commits to the keccak of the intent data; `day` and `nonce`.
+  const intentHash = keccak256(encodeDepositIntentV2Data(recipientCommitment, day, nonce));
+  // The pool's implementation, not a module-wide one: #705 made the implementation what fixes a clone's pool.
+  const implementation = await depositImplementation(deps, resolverOperator.oxidePortal);
+  const sipa = predictSIPALocally(config.sipaFactoryAddress.toString() as Address, {
+    implementation,
+    intentHash,
+    recoveryCommitment: recoveryCommitment.toString() as Hex,
+    rollupVersion: user.rollupVersion,
+    resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
+  });
+
+  const ctx: ProofContext = {
+    chainId: chain,
+    registry,
+    node,
+    a1: derivation.a1,
+    b2,
+    p: derivation.p,
+    v: derivation.v,
+    day,
+    nonce,
+    expectedSipa: hexToBytes(sipa),
+  };
+  let proof;
+  try {
+    proof = proveResolutionV2(config.resolverBn254Secret, ctx, derivation);
+  } catch (err) {
+    throw new ResolveStageError('proof', err);
+  }
+  deps.telemetry?.proofGenerated((performance.now() - derivationStart) / 1000);
 
   await store
     .putResolution({
       recipientCommitment,
-      sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
+      sharedSecretSalt: toHex(derivation.sharedSecretSalt, { size: 32 }),
       recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
@@ -235,7 +292,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
+  return bytesToHex(encodeResponseV2(derivation.v, proof, day, nonce, hexToBytes(sipa)));
 }
 
 /**

@@ -13,6 +13,7 @@ const baseUrl = process.env.OXIDE_TEST_PG_URL;
 let databaseUrl: string;
 const redisUrl = process.env.OXIDE_TEST_REDIS_URL;
 const user = `0x${'12'.repeat(32)}` as Hex;
+const dayKeyId = `0x${'ab'.repeat(32)}` as Hex;
 const token = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const otherToken = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
@@ -42,11 +43,11 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
     const admin = new pg.Pool({ connectionString: databaseUrl! });
     const day = Number.parseInt(suffix.slice(0, 6), 16);
     try {
-      expect(await legacy.nextNonce(user, day)).toBe(0);
+      expect(await legacy.allocateNonceCounter(user, day, dayKeyId)).toBe(0);
       await legacy.setLastScannedBlock(10n, user);
       await legacy.assertDepositTokensUnchanged([token]);
       for (const store of [first, second]) {
-        expect(await store.nextNonce(user, day)).toBe(0);
+        expect(await store.allocateNonceCounter(user, day, dayKeyId)).toBe(0);
         expect(await store.getLastScannedBlock()).toBeUndefined();
         await store.assertDepositTokensUnchanged([otherToken]);
       }
@@ -63,11 +64,11 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
       await expect(legacy.assertDepositTokensUnchanged([otherToken])).rejects.toThrow();
       await first.close();
       reopened = await PgResolverStore.open(databaseUrl!, { poolMax: 2, schema: schemas[0] });
-      expect(await reopened.nextNonce(user, day)).toBe(1);
+      expect(await reopened.allocateNonceCounter(user, day, dayKeyId)).toBe(1);
       expect(await reopened.getWatcherHeartbeat()).toEqual(heartbeat);
       expect(await reopened.getResolution(token)).toEqual(record(token));
       expect((await reopened.getLastScannedBlock())?.block).toBe(20n);
-      expect(await legacy.nextNonce(user, day)).toBe(1);
+      expect(await legacy.allocateNonceCounter(user, day, dayKeyId)).toBe(1);
       await expect(PgResolverStore.open(databaseUrl!, { poolMax: 1, schema: 'public,other' })).rejects.toThrow(
         'identifier',
       );
@@ -104,7 +105,7 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
     const stores: PgResolverStore[] = [];
     try {
       stores.push(...(await Promise.all([1, 2].map(() => PgResolverStore.open(databaseUrl, { poolMax: 2, schema })))));
-      const nonces = await Promise.all(stores.map(store => store.nextNonce(user, 5)));
+      const nonces = await Promise.all(stores.map(store => store.allocateNonceCounter(user, 5, dayKeyId)));
       expect(nonces.sort()).toEqual([0, 1]);
       expect(await snapshot()).toEqual(before);
       await stores.pop()!.close();

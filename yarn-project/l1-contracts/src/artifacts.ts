@@ -59,6 +59,11 @@ export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
+export { ResolverV2Abi, ResolverV2Bytecode, ResolverV2LinkReferences } from './abis/ResolverV2.js';
+export { DepositSIPAV2Abi, DepositSIPAV2Bytecode } from './abis/DepositSIPAV2.js';
+export { PairingAbi, PairingBytecode } from './abis/Pairing.js';
+export { HashToG1Abi, HashToG1Bytecode } from './abis/HashToG1.js';
+export { Poseidon2Abi, Poseidon2Bytecode } from './abis/Poseidon2.js';
 // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).
 export { SwapEscrowAbi, SwapEscrowBytecode } from './abis/SwapEscrow.js';
 export { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './abis/SwapEscrowFactory.js';

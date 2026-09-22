@@ -3,6 +3,8 @@ import type { Address, PublicClient, WalletClient } from 'viem';
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
+  DepositSIPAV2Abi,
+  DepositSIPAV2Bytecode,
   RegistrationSIPAAbi,
   RegistrationSIPABytecode,
   SIPAFactoryAbi,
@@ -36,6 +38,17 @@ export function deployDepositSIPA(
   fee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
+}
+
+/** The deposit-intent implementation for one rollup version. `portal` is that version's OxidePortal; the portal and
+ *  the fee both become implementation immutables, so every clone settles through the one and charges the other. */
+export function deployDepositSIPAV2(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  portal: Address,
+  fee: bigint = DEPOSIT_SWEEP_FEE,
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, DepositSIPAV2Abi, DepositSIPAV2Bytecode, [portal, fee]);
 }
 
 /** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on

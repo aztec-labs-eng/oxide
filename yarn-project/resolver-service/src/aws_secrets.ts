@@ -1,5 +1,11 @@
+/**
+ * Resolves `OXIDE_RESOLVER_*_SECRET_ID` indirections: fetches each named Secrets Manager secret and sets the plain env
+ * var before config loads. Lambda env then carries only secret names — values there would be readable via
+ * `GetFunctionConfiguration` — and rotation needs no redeploy.
+ */
 const SECRET_ENV_VARS = [
-  'OXIDE_RESOLVER_PRIVATE_KEY',
+  'OXIDE_RESOLVER_BN254_KEY',
+  'OXIDE_RESOLVER_NONCE_MASTER_KEY',
   'OXIDE_RESOLVER_DB_URL',
   'OXIDE_RESOLVER_REDIS_URL',
   'OXIDE_RESOLVER_L1_RPC_URL',

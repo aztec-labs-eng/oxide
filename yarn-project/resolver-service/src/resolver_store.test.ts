@@ -5,6 +5,9 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
@@ -13,20 +16,23 @@ import { PgResolverStore } from './pg_resolver_store.js';
 import { type ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
-const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
+const NODE = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
+const OTHER_NODE = '0x0000000000000000000000000000000000000000000000000000000000000b0b' as Hex;
+const DAY_KEY = '0x1111111111111111111111111111111111111111111111111111111111111111' as Hex;
+const OTHER_DAY_KEY = '0x2222222222222222222222222222222222222222222222222222222222222222' as Hex;
 
 const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
-  /** Backdoor into the nonce counter so exhaustion is seedable without MAX_NONCE allocations. */
-  setNonceCount: (store: ResolverStore, user: Hex, day: number, n: number) => Promise<void>;
+  /** Backdoor into the counter row so exhaustion and corruption are seedable without MAX_NONCE allocations. */
+  setNonceCounter: (store: ResolverStore, node: Hex, day: number, n: number, dayKeyId: Hex) => Promise<void>;
 };
 
 /** Behavior every ResolverStore backend must satisfy; each backend instantiates it below. */
-function describeResolverStoreContract(name: string, { openStore, setNonceCount }: ContractHooks): void {
-  describe(`${name} nonces`, () => {
+function describeResolverStoreContract(name: string, { openStore, setNonceCounter }: ContractHooks): void {
+  describe(`${name} nonce counters`, () => {
     let store: ResolverStore;
 
     beforeEach(async () => {
@@ -36,29 +42,43 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       await store.close();
     });
 
-    it('hands out sequential nonces starting at 0', async () => {
-      expect(await store.nextNonce(USER, 100)).toBe(0);
-      expect(await store.nextNonce(USER, 100)).toBe(1);
-      expect(await store.nextNonce(USER, 100)).toBe(2);
+    it('hands out sequential counters starting at 0', async () => {
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(0);
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(1);
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(2);
     });
 
-    it('nonces are namespaced per (user, day)', async () => {
-      expect(await store.nextNonce(USER, 100)).toBe(0);
-      expect(await store.nextNonce(USER, 101)).toBe(0);
-      expect(await store.nextNonce(USER, 100)).toBe(1);
+    it('counters are namespaced per (node, day)', async () => {
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(0);
+      expect(await store.allocateNonceCounter(NODE, 101, OTHER_DAY_KEY)).toBe(0);
+      expect(await store.allocateNonceCounter(OTHER_NODE, 100, DAY_KEY)).toBe(0);
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(1);
     });
 
-    // Without per-key serialization, concurrent read-modify-writes would reuse a nonce. Firing 50 at once must still
-    // yield a gapless 0..49, proving each call saw the prior write.
+    // Without per-key serialization, concurrent read-modify-writes would reuse a counter. Firing 50 at once must
+    // still yield a gapless 0..49, proving each call saw the prior write.
     it('concurrent allocations never collide', async () => {
-      const results = await Promise.all(Array.from({ length: 50 }, () => store.nextNonce(USER, 7)));
+      const results = await Promise.all(Array.from({ length: 50 }, () => store.allocateNonceCounter(NODE, 7, DAY_KEY)));
       expect(new Set(results).size).toBe(50);
       expect([...results].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i));
     });
 
-    it('throws once the nonce space is exhausted', async () => {
-      await setNonceCount(store, USER, 9, MAX_NONCE);
-      await expect(store.nextNonce(USER, 9)).rejects.toThrow('nonce space exhausted');
+    // A rotated or restored `K_nonce_master` derives a different day key; handing out counters under it would
+    // repeat already-issued nonces, so the row must fail closed instead.
+    it('rejects an allocation under a different day key and keeps serving the pinned one', async () => {
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(0);
+      await expect(store.allocateNonceCounter(NODE, 100, OTHER_DAY_KEY)).rejects.toThrow('nonce day key mismatch');
+      expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(1);
+    });
+
+    it('throws once the counter space is exhausted', async () => {
+      await setNonceCounter(store, NODE, 9, MAX_NONCE, DAY_KEY);
+      await expect(store.allocateNonceCounter(NODE, 9, DAY_KEY)).rejects.toThrow('nonce space exhausted');
+    });
+
+    it('fails closed on a corrupt counter beyond the domain', async () => {
+      await setNonceCounter(store, NODE, 9, MAX_NONCE + 1, DAY_KEY);
+      await expect(store.allocateNonceCounter(NODE, 9, DAY_KEY)).rejects.toThrow('nonce counter state corrupt');
     });
   });
 
@@ -74,13 +94,21 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
 
     it('drops nonce counters older than the one-day retention window', async () => {
       for (const day of [10, 11, 12]) {
-        await store.nextNonce(USER, day);
+        await store.allocateNonceCounter(NODE, day, DAY_KEY);
       }
       expect(await store.pruneNonces(12)).toBe(1);
       // The pruned day's counter restarts at 0; the kept days continue where they left off.
-      expect(await store.nextNonce(USER, 10)).toBe(0);
-      expect(await store.nextNonce(USER, 11)).toBe(1);
-      expect(await store.nextNonce(USER, 12)).toBe(1);
+      expect(await store.allocateNonceCounter(NODE, 10, DAY_KEY)).toBe(0);
+      expect(await store.allocateNonceCounter(NODE, 11, DAY_KEY)).toBe(1);
+      expect(await store.allocateNonceCounter(NODE, 12, DAY_KEY)).toBe(1);
+    });
+
+    // A pruned day is outside the acceptance window, so a fresh row under a rotated key is safe — nothing it can
+    // collide with is still redeemable.
+    it('a pruned day re-pins under a new day key', async () => {
+      await store.allocateNonceCounter(NODE, 10, DAY_KEY);
+      await store.pruneNonces(12);
+      expect(await store.allocateNonceCounter(NODE, 10, OTHER_DAY_KEY)).toBe(0);
     });
 
     it('reverts a dropped broadcast to funded and clears its broadcast tx hash', async () => {
@@ -249,12 +277,37 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
   });
 }
 
+type NonceCounterMap = AztecAsyncMap<string, { nextCounter: number; dayKeyId: string }>;
+
 describeResolverStoreContract('LmdbResolverStore', {
   openStore: () => LmdbResolverStore.openEphemeral(),
-  setNonceCount: async (store, user, day, n) => {
-    const counters = (store as unknown as { nonces: AztecAsyncMap<string, number> }).nonces;
-    await counters.set(`${user}:${day}`, n);
+  setNonceCounter: async (store, node, day, n, dayKeyId) => {
+    const counters = (store as unknown as { nonceCounters: NonceCounterMap }).nonceCounters;
+    await counters.set(`${node}:${day}`, { nextCounter: n, dayKeyId });
   },
+});
+
+// The counter is the one piece of state a crash must never rewind: a replayed counter re-derives an already-issued
+// nonce and SIPA. The LMDB path reopens from disk, so an `all`-mode restart continues where it stopped.
+describe('LmdbResolverStore durability', () => {
+  it('counters and their pinned day key survive a reopen', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'resolver-store-'));
+    try {
+      const first = await LmdbResolverStore.open(dir);
+      expect(await first.allocateNonceCounter(NODE, 5, DAY_KEY)).toBe(0);
+      await first.close();
+
+      const second = await LmdbResolverStore.open(dir);
+      try {
+        expect(await second.allocateNonceCounter(NODE, 5, DAY_KEY)).toBe(1);
+        await expect(second.allocateNonceCounter(NODE, 5, OTHER_DAY_KEY)).rejects.toThrow('nonce day key mismatch');
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // Needs a live Postgres (docker run -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine and
@@ -273,13 +326,14 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
   describeResolverStoreContract('PgResolverStore', {
     openStore: async () => {
       const store = await PgResolverStore.open(PG_URL!, { poolMax: 5 });
-      await pool.query('TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat');
+      await pool.query('TRUNCATE nonce_counters, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat');
       return store;
     },
-    setNonceCount: async (_store, user, day, n) => {
+    setNonceCounter: async (_store, node, day, n, dayKeyId) => {
       await pool.query(
-        'INSERT INTO nonces (user_address, day, n) VALUES ($1, $2, $3) ON CONFLICT (user_address, day) DO UPDATE SET n = $3',
-        [user, day, n],
+        `INSERT INTO nonce_counters (node, day, next_counter, day_key_id) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (node, day) DO UPDATE SET next_counter = $3, day_key_id = $4`,
+        [node, day, n, dayKeyId],
       );
     },
   });
