@@ -152,7 +152,6 @@ export type { DomainAuthArg, NameClaimTypedData, NameClaimTypedDataArgs } from '
 export {
   encodeSetUserRecord,
   encodeUpdateL2Address,
-  encodeUpdatePublicKey,
   encodeUpdateBn254Key,
   encodeUpdateUserResolverOperator,
   getUserRecord,
@@ -161,13 +160,7 @@ export {
   setUserRecord,
   setResolverOperator,
 } from './account_metadata_registry.js';
-export type {
-  G1PointArg,
-  G2PointArg,
-  K1PointArg,
-  UserRecordArg,
-  ResolverOperatorArg,
-} from './account_metadata_registry.js';
+export type { G1PointArg, G2PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export {
   type OffchainLookup,
   callResolve,

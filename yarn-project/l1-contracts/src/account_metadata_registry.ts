@@ -2,19 +2,16 @@ import { type Address, type Hex, type PublicClient, type WalletClient, encodeFun
 
 import { AccountMetadataRegistryAbi } from './artifacts.js';
 
-export type K1PointArg = { x: bigint; y: bigint };
 export type G1PointArg = { x: bigint; y: bigint };
 export type G2PointArg = { xIm: bigint; xRe: bigint; yIm: bigint; yRe: bigint };
 export type UserRecordArg = {
   l2Address: Hex;
   rollupVersion: bigint;
-  publicKey: K1PointArg;
   bn254Key: G2PointArg; // "B2"
   /** Which gateway operator serves this user (keys the ResolverOperator entry). */
   resolverOperator: Address;
 };
 export type ResolverOperatorArg = {
-  publicKey: K1PointArg;
   bn254KeyG1: G1PointArg;
   bn254KeyG2: G2PointArg;
   l2Address: Hex;
@@ -37,14 +34,6 @@ export function encodeUpdateL2Address(user: Address, l2Address: Hex, rollupVersi
     abi: AccountMetadataRegistryAbi as any,
     functionName: 'updateL2Address',
     args: [user, l2Address, rollupVersion],
-  });
-}
-
-export function encodeUpdatePublicKey(user: Address, publicKey: K1PointArg): Hex {
-  return encodeFunctionData({
-    abi: AccountMetadataRegistryAbi as any,
-    functionName: 'updatePublicKey',
-    args: [user, publicKey],
   });
 }
 
@@ -92,13 +81,13 @@ export async function readResolverOperator(
   registry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal] = (await publicClient.readContract({
+  const [bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal] = (await publicClient.readContract({
     address: registry,
     abi: AccountMetadataRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
-  } as any)) as [K1PointArg, G1PointArg, G2PointArg, Hex, string, Address];
-  return { publicKey, bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal };
+  } as any)) as [G1PointArg, G2PointArg, Hex, string, Address];
+  return { bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal };
 }
 
 /// Write `user`'s record; `walletClient` must sign as `user` or as the blessed registration controller.

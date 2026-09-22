@@ -105,12 +105,6 @@ const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
-// The registry only accepts on-curve public keys. This test never resolves a name, so the operator entry just
-// needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 // The registry validates the operator's BN254 key pair (same scalar in both groups, via the pairing precompile).
 // This test never resolves a name, so the record just needs a valid pair: scalar 1, i.e. the generators g1 and g2
 // (G2 in EIP-197 imaginary-first order).
@@ -544,7 +538,6 @@ async function deployDepositL1(
       functionName: 'setResolverOperator',
       args: [
         {
-          publicKey: SECP256K1_G,
           bn254KeyG1: BN254_G1,
           bn254KeyG2: BN254_G2,
           l2Address: `0x${'11'.repeat(32)}`,

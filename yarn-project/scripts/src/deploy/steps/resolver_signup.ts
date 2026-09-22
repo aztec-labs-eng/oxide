@@ -15,18 +15,8 @@ import {
   setResolverOperator,
   updateDomainOwner,
 } from '@oxide/l1-contracts';
-import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  createPublicClient,
-  createWalletClient,
-  hexToBytes,
-  http,
-} from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { deriveBn254KeyPair } from '../../lib/bn254_keys.js';
@@ -91,14 +81,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (existing.url && existing.url.length > 0) {
     console.log(`Resolver record for ${owner.address} already exists (url=${existing.url}).`);
   } else {
-    // Resolution reads the (A1, A2) pair, never this point; the registry still requires an on-curve key here.
-    const publicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(hexToBytes(recordOwnerKey as Hex), false));
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} (placeholder gateway)`);
     await setResolverOperator(wallet, publicClient, registry, {
-      publicKey: publicKey.toCoordinates(),
       ...deriveBn254KeyPair(bn254Key as Hex),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,

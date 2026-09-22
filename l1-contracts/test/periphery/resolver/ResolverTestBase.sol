@@ -55,9 +55,6 @@ abstract contract ResolverTestBase is Test {
   uint256 internal constant SWEEP_FEE = 25e16;
   uint256 internal constant ROLLUP_VERSION = 7;
 
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
-
   uint256 internal constant SECONDS_PER_DAY = 86_400;
 
   struct Case {
@@ -176,7 +173,6 @@ abstract contract ResolverTestBase is Test {
     vm.prank(operatorAddr);
     metadataRegistry.setResolverOperator(
       AccountMetadataRegistry.ResolverOperator({
-        publicKey: AccountMetadataRegistry.K1Point(G_X, G_Y),
         bn254KeyG1: c_.a1,
         bn254KeyG2: c_.a2,
         l2Address: keccak256("operator-l2-address"),
@@ -189,11 +185,7 @@ abstract contract ResolverTestBase is Test {
       userAddr,
       c_.node,
       AccountMetadataRegistry.UserRecord({
-        l2Address: c_.l2Address,
-        rollupVersion: ROLLUP_VERSION,
-        publicKey: AccountMetadataRegistry.K1Point(G_X, G_Y),
-        bn254Key: c_.b2,
-        resolverOperator: operatorAddr
+        l2Address: c_.l2Address, rollupVersion: ROLLUP_VERSION, bn254Key: c_.b2, resolverOperator: operatorAddr
       })
     );
 

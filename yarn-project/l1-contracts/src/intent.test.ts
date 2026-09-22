@@ -39,7 +39,6 @@ const RECOVERY_COMMITMENT = `0x00${'77'.repeat(31)}` as Hex;
 const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
-  publicKey: { x: 123n, y: 456n },
   bn254Key: { xIm: 11n, xRe: 22n, yIm: 33n, yRe: 44n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
 };
@@ -150,13 +149,13 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest registration bundle measures 2468 bytes, 80 of the 4k tier 133 fields', () => {
+  test('the largest registration bundle measures 2404 bytes, 78 of the 4k tier 133 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(registration.length).toBe(2468);
-    expect(Math.ceil(registration.length / 31)).toBe(80);
+    expect(registration.length).toBe(2404);
+    expect(Math.ceil(registration.length / 31)).toBe(78);
     expect(TIER_4K.fields).toBe(133);
   });
 

@@ -1,5 +1,4 @@
 // Shared on-chain setup for the name-resolution e2e tests
-import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
@@ -15,8 +14,6 @@ import {
   setUserRecord,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
-import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { bn254 } from '@noble/curves/bn254';
 import {
@@ -46,17 +43,6 @@ export const NAME = '0x05616c696365056f7869646503657468' as Hex;
 export const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
 export const USER_L2_ADDRESS =
   AztecAddress.fromBigIntUnsafe(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
-export const USER_PUBLIC_KEY = new Secp256k1Point(
-  0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
-  0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
-);
-export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
-  0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
-  32,
-);
-export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
-  secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
-);
 export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 /** The user's BN254 G2 key B2 = [b]g2 and the operator's pair (A1, A2) = ([a]g1, [a]g2), from fixed test scalars. */
@@ -152,7 +138,6 @@ export async function registerResolverOperatorAndUser(params: {
   const { accountMetadataRegistryAddress } = params;
 
   await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
-    publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     bn254KeyG1: RESOLVER_OPERATOR_BN254_G1,
     bn254KeyG2: RESOLVER_OPERATOR_BN254_G2,
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
@@ -163,7 +148,6 @@ export async function registerResolverOperatorAndUser(params: {
   const record: UserRecordArg = {
     l2Address: params.userL2Address ?? (USER_L2_ADDRESS.toString() as Hex),
     rollupVersion: ROLLUP_VERSION,
-    publicKey: USER_PUBLIC_KEY.toCoordinates(),
     bn254Key: USER_BN254_KEY,
     resolverOperator: deployer.address,
   };

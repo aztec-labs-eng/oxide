@@ -52,8 +52,6 @@ contract RegisterTest is RegistrationTestBase {
     AccountMetadataRegistry.UserRecord memory r = metadataRegistry.getUserRecord(defaultOwner);
     assertEq(r.l2Address, L2_ADDRESS);
     assertEq(r.rollupVersion, ROLLUP_VERSION);
-    assertEq(r.publicKey.x, G_X);
-    assertEq(r.publicKey.y, G_Y);
     assertEq(r.resolverOperator, resolverOperatorAddr);
 
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "the funder takes the fee's remainder");
@@ -258,7 +256,6 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -277,7 +274,6 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,

@@ -96,12 +96,8 @@ const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
-/// The registry only accepts on-curve public keys and this suite never resolves a name, so the record carries the
-/// secp256k1 and BN254 G2 generators.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
+/// The registry only accepts an on-curve BN254 key and this suite never resolves a name, so the record carries the
+/// G2 generator.
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 const BN254_G2 = {
@@ -280,7 +276,6 @@ describe('e2e_registration_relayer_submission', () => {
     const record: UserRecordArg = {
       l2Address: rollupSetup.context.accounts[1].toString() as Hex,
       rollupVersion,
-      publicKey: SECP256K1_G,
       bn254Key: BN254_G2,
       resolverOperator: resolverOperator.toString() as Address,
     };

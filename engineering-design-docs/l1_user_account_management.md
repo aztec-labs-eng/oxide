@@ -35,18 +35,17 @@ The requirement of the signature by the domain owner can be disabled by the owne
 Contract that stores, keyed by user address, everything we know about a user that is not their domain name:
 
 - `l2Address` and `rollupVersion`, updated in tandem.
-- `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
-- `bn254Key`, the BN254 G2 key (`B2`) the SIPA v2 derivation pairs with. It carries the same update semantics as `publicKey`: a SIPA commits to the key it was resolved under.
+- `bn254Key`, the BN254 G2 key (`B2`) the SIPA derivation pairs with. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, the BN254 pair `A1`/`A2`, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+It also stores the `ResolverOperator` entries (the BN254 pair `A1`/`A2`, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
 
 Write methods for users:
 
 - `setUserRecord(user, record)`, which writes the whole record.
-- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, `updateBn254Key(user, ...)`, ...), for partial updates.
+- Granular updaters (`updateL2Address(user, ...)`, `updateBn254Key(user, ...)`, ...), for partial updates.
 
 They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
 

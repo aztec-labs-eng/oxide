@@ -47,11 +47,6 @@ const A = 42n;
 const B = 7n;
 const NONCE_MASTER = new Uint8Array(32).fill(0x33);
 const USER_L2_ADDRESS = '0x0ead00000000000000000000000000000000000000000000000000000000bee0' as Hex;
-// The registry still validates a secp256k1 point on both records; the v2 derivation never reads it.
-const K1_GENERATOR = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 
 // Fixed block timestamp: midday of day 20000.
 const TIMESTAMP = 20_000n * 86_400n + 43_200n;
@@ -78,13 +73,11 @@ function stubPublicClient(): PublicClient {
           return Promise.resolve({
             l2Address: USER_L2_ADDRESS,
             rollupVersion: ROLLUP_VERSION,
-            publicKey: K1_GENERATOR,
             bn254Key: { xIm: b2.x.c1, xRe: b2.x.c0, yIm: b2.y.c1, yRe: b2.y.c0 },
             resolverOperator: USER_ADDRESS,
           });
         case 'resolverOperators':
           return Promise.resolve([
-            K1_GENERATOR,
             { x: a1.x, y: a1.y },
             { xIm: a2.x.c1, xRe: a2.x.c0, yIm: a2.y.c1, yRe: a2.y.c0 },
             USER_L2_ADDRESS,
