@@ -13,11 +13,11 @@ type Satisfies<T extends U, U> = T;
 type _BindingsSatisfyStructuralTypes = Satisfies<OxideTokenContract, SipaNotifier>;
 
 /** Read SIPA events after contract sync. Register the sender with the wallet before calling this function. */
-export function fetchSipaEvents(
+export async function fetchSipaEvents(
   wallet: Pick<Wallet, 'getPrivateEvents'>,
   token: AztecAddress,
   recipient: AztecAddress,
   filter: Pick<PrivateEventFilter, 'fromBlock' | 'toBlock' | 'txHash'> = {},
 ): Promise<SipaEvent[]> {
-  return readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter);
+  return await readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter);
 }
