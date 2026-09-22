@@ -19,6 +19,7 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { decodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -314,6 +315,16 @@ describe.each([
     },
     TIMEOUT,
   );
+
+  // The executor hands the tip recipient to WithdrawalSubsidy.paySubsidy, which refuses the zero address. A subsidy
+  // therefore needs a tip recipient even when the relayer takes no tip.
+  it('names a tip recipient when only a subsidy pays out', () => {
+    const call = plainExecutorCall(portal, EthAddress.fromString(relayerAddress), {
+      withdrawalSubsidy: portal.withdrawalSubsidyAddress,
+    });
+
+    expect(decodePlainRelayerPayload(call.relayerPayload).tipRecipient).toEqual(portal.l1Account());
+  });
 
   it('accounts for relayer refund funding', async () => {
     if (!executes) {
