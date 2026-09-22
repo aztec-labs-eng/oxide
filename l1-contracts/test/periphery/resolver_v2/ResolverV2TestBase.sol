@@ -73,7 +73,7 @@ abstract contract ResolverV2TestBase is Test {
     uint256[2] p;
     uint256[2] v;
     bytes gtBytes;
-    uint256 commitmentScalar;
+    uint256 sharedSecretSalt;
     bytes32 recipientCommitment;
     bytes32 recoveryCommitment;
     bytes intentData;
@@ -147,7 +147,7 @@ abstract contract ResolverV2TestBase is Test {
     c_.p = _read2(string.concat(at, ".p"));
     c_.v = _read2(string.concat(at, ".v"));
     c_.gtBytes = vm.parseJsonBytes(json, string.concat(at, ".gtBytes"));
-    c_.commitmentScalar = vm.parseJsonUint(json, string.concat(at, ".commitmentScalar"));
+    c_.sharedSecretSalt = vm.parseJsonUint(json, string.concat(at, ".sharedSecretSalt"));
     c_.recipientCommitment = vm.parseJsonBytes32(json, string.concat(at, ".recipientCommitment"));
     c_.recoveryCommitment = vm.parseJsonBytes32(json, string.concat(at, ".recoveryCommitment"));
     c_.intentData = vm.parseJsonBytes(json, string.concat(at, ".intentData"));

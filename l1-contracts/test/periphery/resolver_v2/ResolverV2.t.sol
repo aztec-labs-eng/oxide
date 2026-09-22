@@ -51,14 +51,14 @@ contract ResolverV2Test is ResolverV2TestBase {
       bytes memory gtBytes = Pairing.pairingSerialized(c_.v, resolver.pairingKey(c_.b2));
       assertEq(gtBytes, c_.gtBytes, string.concat(at, " gtBytes"));
 
-      uint256 commitmentScalar = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
-      assertEq(commitmentScalar, c_.commitmentScalar, string.concat(at, " commitmentScalar"));
+      uint256 sharedSecretSalt = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
+      assertEq(sharedSecretSalt, c_.sharedSecretSalt, string.concat(at, " sharedSecretSalt"));
 
       uint256 commitment =
-        Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, commitmentScalar, uint256(c_.l2Address));
+        Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, sharedSecretSalt, uint256(c_.l2Address));
       assertEq(bytes32(commitment), c_.recipientCommitment, string.concat(at, " recipientCommitment"));
 
-      bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(commitmentScalar), c_.account);
+      bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(sharedSecretSalt), c_.account);
       assertEq(recoveryCommitment, c_.recoveryCommitment, string.concat(at, " recoveryCommitment"));
 
       bytes memory intentData = abi.encode(c_.recipientCommitment, c_.day, c_.nonce);

@@ -142,11 +142,11 @@ contract ResolverV2 is IExtendedResolver, SupportsInterface {
   ) internal view returns (address) {
     bytes memory gtBytes = Pairing.pairingSerialized(v, _pairingKey(user.bn254Key));
 
-    uint256 commitmentScalar = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
+    uint256 sharedSecretSalt = HashToScalar.hashToScalar(gtBytes, OxideConstants.DST_BN254, R);
     bytes32 recipientCommitment = bytes32(
-      Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, commitmentScalar, uint256(user.l2Address))
+      Poseidon2.hashWithSeparator(OxideConstants.DOM_SEP__SECRET_HASH, sharedSecretSalt, uint256(user.l2Address))
     );
-    bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(commitmentScalar), userAddress);
+    bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(bytes32(sharedSecretSalt), userAddress);
 
     address implementation = SIPA_FACTORY.implementationFor(resolverOperator.oxidePortal, SIPABase.Intent.DepositV2);
     if (implementation == address(0)) {

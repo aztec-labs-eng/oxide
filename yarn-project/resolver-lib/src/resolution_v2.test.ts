@@ -121,9 +121,9 @@ async function buildCase(input: CaseInput) {
 
   // The same scalar salts both commitments: the recipient commitment hides the L2 address, the recovery
   // commitment hides the account that can recover the SIPA with its passkey.
-  const recoveryCommitment = deriveRecoveryCommitment(new Fr(d.commitmentScalar), EthAddress.fromString(input.account));
+  const recoveryCommitment = deriveRecoveryCommitment(new Fr(d.sharedSecretSalt), EthAddress.fromString(input.account));
   const recipientCommitment = await computeRecipientCommitment(
-    new Fr(d.commitmentScalar),
+    new Fr(d.sharedSecretSalt),
     AztecAddress.fromBigIntUnsafe(input.l2Address),
   );
 
@@ -175,7 +175,7 @@ async function buildCase(input: CaseInput) {
     p: [hex(d.p.x), hex(d.p.y)],
     v: [hex(d.v.x), hex(d.v.y)],
     gtBytes: bufHex(d.gtBytes),
-    commitmentScalar: hex(d.commitmentScalar),
+    sharedSecretSalt: hex(d.sharedSecretSalt),
     recipientCommitment: recipientCommitment.toString(),
     recoveryCommitment: recoveryCommitment.toString(),
     intentData,

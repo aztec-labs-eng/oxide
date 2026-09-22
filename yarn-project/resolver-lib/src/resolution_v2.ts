@@ -41,7 +41,7 @@ export type ResolutionV2Derivation = {
   gtBytes: Buffer;
   /** `hash_to_scalar(gtBytes, r, DST_BN254)`; zero is valid. It salts the recipient commitment and the
    *  recovery commitment. */
-  commitmentScalar: bigint;
+  sharedSecretSalt: bigint;
 };
 
 function requireScalar(value: bigint, order: bigint, what: string) {
@@ -55,8 +55,8 @@ export function serGt(s: Fp12): Buffer {
   return serializeFp12(s);
 }
 
-/** The commitment scalar from one 384-byte `ser_gt(S)`. */
-export function deriveCommitmentScalar(gtBytes: Uint8Array): bigint {
+/** The shared secret salt from one 384-byte `ser_gt(S)`. */
+export function deriveSharedSecretSalt(gtBytes: Uint8Array): bigint {
   return hashToScalar(gtBytes, R, DST_BN254_STRING);
 }
 
@@ -76,7 +76,7 @@ export function deriveResolutionV2(input: ResolutionV2Input): ResolutionV2Deriva
   const p = hashToG1(msg);
   const v = bn254.G1.Point.fromAffine(p).multiply(input.a).toAffine();
   const gtBytes = serGt(pairing(v, input.b2));
-  return { a1, msg, p, v, gtBytes, commitmentScalar: deriveCommitmentScalar(gtBytes) };
+  return { a1, msg, p, v, gtBytes, sharedSecretSalt: deriveSharedSecretSalt(gtBytes) };
 }
 
 /** The recipient's route to the same secret: `ser_gt(e(P, [b]A2))`, with no resolver response. */
