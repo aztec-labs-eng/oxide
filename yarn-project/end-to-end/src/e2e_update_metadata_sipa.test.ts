@@ -54,7 +54,8 @@ import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-con
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
-import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import {
   type BroadcastL1Operation,
@@ -343,7 +344,12 @@ describe('e2e_update_metadata_sipa', () => {
     });
     const metadataOperationId = computeL1OperationId(metadataOperation);
     const calls = [
-      broadcastSipa(broadcaster, { recipient, sharedSecretSalt, resweepable: false, intentHash }, metadataOperation),
+      notifySipaRecipient(destination.contract, recipient, {
+        sharedSecretSalt,
+        resweepable: false,
+        intentHash,
+      }),
+      broadcastL1Operation(broadcaster, metadataOperation),
     ];
     let refundOperationId: Hex | undefined;
     const balanceBefore = await source.token.read.balanceOf([domainOwner.address]);
@@ -530,7 +536,6 @@ describe('e2e_update_metadata_sipa', () => {
       );
       expect(transfers[0].args.value).toBe(AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n));
       if (funding === 'external') {
-        expect(calls).toHaveLength(1);
         expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
         expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
       }
