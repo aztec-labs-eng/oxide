@@ -57,9 +57,31 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
     assertEq(abi.encode(v2Destination.getUserRecord(defaultOwner)), abi.encode(_destinationRecord()));
   }
 
+  function test_updateExistingVersionedRecord() public {
+    bytes memory first = abi.encode(uint256(2), _destinationRecord(), TAG);
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(first);
+    sipa.sweep(address(underlying), relayer, data, proofs);
+    assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(first));
+
+    bytes32 secondTag = keccak256("second-migration");
+    AccountMetadataRegistry.UserRecord memory updated =
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(uint256(123)), resolverOperatorAddr, ROLLUP_VERSION);
+    bytes memory second = abi.encode(uint256(2), updated, secondTag);
+    (UpdateMetadataSIPA nextSipa, bytes memory nextData, bytes memory nextProofs) = _prepare(second);
+    nextSipa.sweep(address(underlying), relayer, nextData, nextProofs);
+
+    assertEq(v2Destination.migrationTags(defaultOwner), secondTag);
+    assertNotEq(v2Destination.migrationTags(defaultOwner), TAG);
+    assertEq(keccak256(abi.encode(v2Destination.getUserRecord(defaultOwner))), keccak256(abi.encode(updated)));
+    assertNotEq(
+      keccak256(abi.encode(v2Destination.getUserRecord(defaultOwner))), keccak256(abi.encode(_destinationRecord()))
+    );
+    assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(second));
+  }
+
   function test_rejectsCurrentSchema() public {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(_destinationRecord()));
-    vm.expectRevert();
+    vm.expectRevert(MetadataV2Controller.WrongSchemaEncoding.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertFalse(v2Destination.hasUserRecord(defaultOwner));
     assertFalse(sipa.swept());
@@ -70,6 +92,8 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
       _prepare(abi.encode(uint256(1), _destinationRecord(), TAG));
     vm.expectRevert(MetadataV2Registry.WrongSchemaVersion.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
+    assertFalse(v2Destination.hasUserRecord(defaultOwner));
+    assertFalse(sipa.swept());
   }
 
   function test_rejectsRecordRollupVersionMismatch() public {

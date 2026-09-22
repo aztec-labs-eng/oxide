@@ -31,6 +31,10 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 }
 
 contract MetadataV2Controller is RegistrationController {
+  uint256 internal constant V2_METADATA_LENGTH = 224;
+
+  error WrongSchemaEncoding();
+
   constructor(
     INameRegistry nameRegistry,
     SIPAFactory sipaFactory,
@@ -61,6 +65,7 @@ contract MetadataV2Controller is RegistrationController {
   }
 
   function _writeMetadata(MetadataUpdateIntent memory intent) internal override {
+    require(intent.metadata.length == V2_METADATA_LENGTH, WrongSchemaEncoding());
     (uint256 version, AccountMetadataRegistry.UserRecord memory record, bytes32 tag) =
       abi.decode(intent.metadata, (uint256, AccountMetadataRegistry.UserRecord, bytes32));
     require(record.rollupVersion == intent.rollupVersion, Errors.SIPA__RollupVersionMismatch());
