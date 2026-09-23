@@ -135,11 +135,12 @@ export class ProverClaimRewardCollector {
     }
 
     const rollup = options.rollup;
-    const [rollupVersion, chainId, epochDuration, proofSubmissionEpochs] = await Promise.all([
+    const [rollupVersion, chainId, epochDuration, proofSubmissionEpochs, { ethereumSlotDuration }] = await Promise.all([
       rollup.getVersion(),
       l1Client.getChainId(),
       rollup.getEpochDuration(),
       rollup.getProofSubmissionEpochs(),
+      options.node.getL1Constants(),
     ]);
     const binding = {
       rollupVersion: new Fr(rollupVersion),
@@ -156,6 +157,7 @@ export class ProverClaimRewardCollector {
         client: l1Client,
         rollup,
         roundaboutSize,
+        ethereumSlotDuration,
         maxBlockRange: options.trackerOptions?.maxBlockRange ?? config.FIRST_PROVER_TRACKER__MAX_BLOCK_RANGE,
         log: options.log,
       }));
