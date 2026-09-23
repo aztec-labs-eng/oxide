@@ -16,25 +16,26 @@ const OTHER_SIPA = '0x00000000000000000000000000000000000000f5' as Address;
 const ROLLUP_VERSION = 7n;
 const INTENT_HASH = `0x${'11'.repeat(32)}` as Hex;
 
-/**
- * A client whose factory predicts `SIPA` only for the intent hash and the recovery commitment of `swept`, and whose
- * `SIPA` has one sweep. Any other notification predicts a SIPA without sweeps.
- */
-function fakeClient(swept: SipaEvent) {
+function fakeClient(swept: SipaEvent, sweeps = [{ index: 3n, amount: 100n }]) {
   const predictions: unknown[][] = [];
+  const fromBlocks: unknown[] = [];
   const recoveryCommitment = deriveRecoveryCommitment(swept.sharedSecretSalt, EthAddress.fromString(OWNER)).toString();
   const client = {
     readContract: ({ address, functionName, args }: { address: Address; functionName: string; args: unknown[] }) => {
       expect(address).toBe(FACTORY);
       expect(functionName).toBe('predictSIPA');
       predictions.push(args);
-      const [, intentHash, commitment] = args;
-      return Promise.resolve(intentHash === swept.intentHash && commitment === recoveryCommitment ? SIPA : OTHER_SIPA);
+      const [, intentHash, commitment, , resweepable] = args;
+      const matches =
+        intentHash === swept.intentHash && commitment === recoveryCommitment && resweepable === swept.resweepable;
+      return Promise.resolve(matches ? SIPA : OTHER_SIPA);
     },
-    getContractEvents: ({ address }: { address: Address }) =>
-      Promise.resolve(address === SIPA ? [{ args: { index: 3n, amount: 100n }, blockNumber: 9n }] : []),
+    getContractEvents: ({ address, fromBlock }: { address: Address; fromBlock: unknown }) => {
+      fromBlocks.push(fromBlock);
+      return Promise.resolve(address === SIPA ? sweeps.map(args => ({ args, blockNumber: 9n })) : []);
+    },
   };
-  return { client: client as unknown as PublicClient, predictions };
+  return { client: client as unknown as PublicClient, predictions, fromBlocks };
 }
 
 describe('findNotifiedSipaSweeps', () => {
@@ -71,10 +72,28 @@ describe('findNotifiedSipaSweeps', () => {
 
   it('returns each sweep once when the recipient gets the same notification twice', async () => {
     const event: SipaEvent = { sharedSecretSalt: Fr.random(), resweepable: false, intentHash: INTENT_HASH };
-    const { client } = fakeClient(event);
+    const { client, predictions } = fakeClient(event);
 
     const sweeps = await findNotifiedSipaSweeps(client, [event, { ...event }], opts);
 
+    expect(predictions).toHaveLength(1);
     expect(sweeps).toEqual([{ event, sipa: SIPA, index: 3n, amount: 100n }]);
+  });
+
+  it('returns every sweep of a resweepable SIPA from the given block', async () => {
+    const event: SipaEvent = { sharedSecretSalt: Fr.random(), resweepable: true, intentHash: INTENT_HASH };
+    const { client, predictions, fromBlocks } = fakeClient(event, [
+      { index: 3n, amount: 100n },
+      { index: 4n, amount: 50n },
+    ]);
+
+    const sweeps = await findNotifiedSipaSweeps(client, [event, { ...event }], { ...opts, fromBlock: 5n });
+
+    expect(predictions.map(args => args[4])).toEqual([true]);
+    expect(fromBlocks).toEqual([5n]);
+    expect(sweeps).toEqual([
+      { event, sipa: SIPA, index: 3n, amount: 100n },
+      { event, sipa: SIPA, index: 4n, amount: 50n },
+    ]);
   });
 });

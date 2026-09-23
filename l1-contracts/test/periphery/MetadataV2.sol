@@ -11,6 +11,8 @@ import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataContro
 import {Errors} from "@periphery/Errors.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
+uint256 constant METADATA_V2_SCHEMA_VERSION = 2;
+
 contract MetadataV2Registry is AccountMetadataRegistry {
   mapping(address => bytes32) public migrationTags;
 
@@ -22,7 +24,7 @@ contract MetadataV2Registry is AccountMetadataRegistry {
     external
   {
     _checkMsgSenderAuthorizedToUpdate(user);
-    require(schemaVersion == 2, WrongSchemaVersion());
+    require(schemaVersion == METADATA_V2_SCHEMA_VERSION, WrongSchemaVersion());
     _isValidPublicKey(record.publicKey);
     userRecords[user] = record;
     migrationTags[user] = migrationTag;
@@ -60,7 +62,7 @@ contract MetadataV2Controller is RegistrationController {
   function metadataStateHash(address owner) public view override returns (bytes32) {
     MetadataV2Registry registry = MetadataV2Registry(NAME_REGISTRY.accountMetadataRegistry());
     return registry.hasUserRecord(owner)
-      ? keccak256(abi.encode(uint256(2), registry.getUserRecord(owner), registry.migrationTags(owner)))
+      ? keccak256(abi.encode(METADATA_V2_SCHEMA_VERSION, registry.getUserRecord(owner), registry.migrationTags(owner)))
       : bytes32(0);
   }
 

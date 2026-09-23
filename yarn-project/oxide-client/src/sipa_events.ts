@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { PrivateEventFilter, Wallet } from '@aztec/aztec.js/wallet';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { getSipaSweeps, predictSIPA } from '@oxide/l1-contracts';
+import { type SweepEvent, getSipaSweeps, predictSIPA } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -27,18 +27,14 @@ export async function fetchSipaEvents(
   return await readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter);
 }
 
-/** A sweep of a SIPA that a notification identifies. `index` is the L1->L2 inbox leaf; `amount` is the L2 amount. */
-export interface NotifiedSipaSweep {
+export interface NotifiedSipaSweep extends Omit<SweepEvent, 'blockNumber'> {
   event: SipaEvent;
   sipa: Address;
-  index: bigint;
-  amount: bigint;
 }
 
 /**
- * Find the sweeps of the SIPAs that the notifications identify. Each notification gives the intent hash and the salt.
- * The SIPA address comes from them, the implementation, the owner, and the rollup version. A notification with a
- * salt or an intent hash that no swept SIPA has finds nothing. Repeated notifications of one SIPA return each sweep
+ * Find the sweeps of the notified SIPAs of `opts.implementation`. A notification of another intent kind, or with a
+ * wrong salt or intent hash, finds nothing and does not throw. Repeated notifications of one SIPA return each sweep
  * once. Claim each sweep with `store_deposit(index, amount, recipient, event.sharedSecretSalt)`.
  */
 export async function findNotifiedSipaSweeps(
@@ -47,8 +43,11 @@ export async function findNotifiedSipaSweeps(
   opts: { sipaFactory: Address; implementation: Address; owner: Address; rollupVersion: bigint; fromBlock?: bigint },
 ): Promise<NotifiedSipaSweep[]> {
   const owner = EthAddress.fromString(opts.owner);
+  const unique = new Map(
+    events.map(event => [`${event.intentHash}:${event.sharedSecretSalt}:${event.resweepable}`, event]),
+  );
   const found = await Promise.all(
-    events.map(async event => {
+    [...unique.values()].map(async event => {
       const sipa = await predictSIPA(
         publicClient,
         opts.sipaFactory,
@@ -62,12 +61,5 @@ export async function findNotifiedSipaSweeps(
       return sweeps.map(({ index, amount }) => ({ event, sipa, index, amount }));
     }),
   );
-  const unique = new Map<string, NotifiedSipaSweep>();
-  for (const sweep of found.flat()) {
-    const key = `${sweep.sipa}:${sweep.index}`;
-    if (!unique.has(key)) {
-      unique.set(key, sweep);
-    }
-  }
-  return [...unique.values()];
+  return found.flat();
 }
