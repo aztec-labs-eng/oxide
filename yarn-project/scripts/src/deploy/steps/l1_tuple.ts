@@ -140,7 +140,7 @@ export type TupleAddresses = Record<TupleNode, Address>;
  * Nodes whose identity is the deployment env's: equal code and inputs give one contract shared by every version. The
  * funder is shared state, not stateless: its balances, bounty timer and funding limit carry across the versions.
  */
-const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
+export const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
   'frozenNotesRelationsLib',
   'frozenDepositRelationsLib',
   'unprocessedDepositRelationsLib',
