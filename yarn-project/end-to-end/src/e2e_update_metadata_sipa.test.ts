@@ -188,6 +188,7 @@ describe('e2e_update_metadata_sipa', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
+    // Automine does not prove, so with the default one-epoch proof window the archiver prunes each chain mid-suite.
     sourceSetup = await RollupSetup.create({ numberOfAccounts: 8, setupOptions: { aztecProofSubmissionEpochs: 16 } });
     setup = await RollupSetup.create({
       numberOfAccounts: 8,
