@@ -19,6 +19,7 @@ import {
 } from './rehearse.js';
 import {
   CREATE2_DEPLOYER,
+  ENV_SCOPED,
   TUPLE_NODES,
   type TupleAddresses,
   type TupleInputs,
@@ -178,6 +179,12 @@ async function startFreshAnvil(dir: string): Promise<Awaited<ReturnType<typeof s
   }
   return anvil;
 }
+
+describe('rehearsal fork reset', () => {
+  it('clears every env-scoped node except the funder, whose inputs are the fixture values', () => {
+    expect([...INPUT_FREE_SHARED_NODES]).toEqual(TUPLE_NODES.filter(n => ENV_SCOPED.has(n) && n !== 'fpcFunder'));
+  });
+});
 
 /**
  * A JSON-RPC proxy in the test process. It forwards to the fork and, once armed, answers every
