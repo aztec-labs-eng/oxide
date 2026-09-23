@@ -15,12 +15,14 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * The version-specific half that flips the resolver watcher from staged-disabled to running. The deployment env
  * deploy stages without it (service disabled); the per-version cutover supplies it.
  */
-export interface ResolverSipaBroadcasterBlock {
+export interface ResolverBroadcasterBlock {
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
-  sipaBroadcasterAddress: string;
+  broadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
+  operationExecutor: string;
+  depositSubsidy?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
   /** Cutover version, stamped as service.version on metrics and as the CloudWatch log stream. */
@@ -30,13 +32,13 @@ export interface ResolverSipaBroadcasterBlock {
 /**
  * Resolve the addresses + secrets `deployment-env-services-stage.sh` needs from the deployment env state and
  * run it. With no `resolver` block the resolver watcher is staged disabled (the deployment env deploy); with one
- * it starts against that version's SIPABroadcaster config (the per-version cutover). account-service is
+ * it starts against that version's Broadcaster config (the per-version cutover). account-service is
  * staged only on deployment envs that deploy the ERC-4337 stack. The relayer is not staged here — each
  * version runs its own relayer host (see steps/relayer.ts).
  */
 export async function stageServices(
   state: DeploymentEnvState,
-  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
+  opts: { force: boolean; resolver?: ResolverBroadcasterBlock },
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
@@ -118,9 +120,13 @@ export async function stageServices(
     if (opts.resolver.aztecNodeApiKey) {
       env.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = opts.resolver.aztecNodeApiKey;
     }
-    env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
+    env.OXIDE_RESOLVER_BROADCASTER_ADDRESS = opts.resolver.broadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
+    env.OXIDE_RESOLVER_OPERATION_EXECUTOR = opts.resolver.operationExecutor;
+    if (opts.resolver.depositSubsidy) {
+      env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY = opts.resolver.depositSubsidy;
+    }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
     if (otelEndpoint) {
       env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;

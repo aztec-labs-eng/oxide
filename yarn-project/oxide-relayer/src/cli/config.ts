@@ -1,37 +1,15 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
+import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
+import type { ProverCommanderOptions, ProverRunConfig } from '../prover/cli.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
+export const RELAYER_MODES = ['l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
 export const SIGNER_BACKENDS = ['env', 'keystore'] as const;
 export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
-
-/** Resolver filtering mode for SIPA registry entries. */
-export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
-export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
-
-/**
- * Operator-local policy for submitting deposit sweeps. Only meaningful (and only present on `RunConfig`) when
- * the deposits mode is enabled and submission is not disabled.
- *
- * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
- * Profit is evaluated in the price oracle's common quote currency.
- */
-export interface DepositSubmissionConfig {
-  /** Address credited the sweep reward; defaults to the signer address. */
-  rewardReceiver?: EthAddress;
-  /** Minimum acceptable profit in the price oracle's common quote currency. */
-  minProfit: bigint;
-  /** Backoff before re-checking a deferred target. */
-  retryBackoffMs: number;
-  /** Maximum number of sweep transactions in one Protect submission batch. */
-  batchSize: number;
-}
 
 /**
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
@@ -53,7 +31,7 @@ export interface L1OperationsSubmissionConfig {
  *
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
-export interface RunConfig {
+export interface RunConfig extends ProverRunConfig {
   deploymentEnvManifestUrl: string;
   /** The deployment this relayer serves: the portal of one entry of the v4 manifest. */
   portal: EthAddress;
@@ -67,47 +45,23 @@ export interface RunConfig {
   l1MinPriorityFeeGwei?: number;
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
-  proverNodeUrl?: string;
-  /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
-   *  fall back to the atlatl-js defaults. */
-  earlyProofPolicy?: Partial<EarlySubmitPolicy>;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
-  resolverScope: ResolverScope;
-  resolverAllowlist: EthAddress[];
   workerId: string;
   leaseTtlMs: number;
-  /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
-  depositPollIntervalMs: number;
   sdnUrl?: string;
-  /** Blocks of funder history screened below a SIPA's discovery block before its sweep is submitted. */
-  funderLookbackBlocks?: bigint;
-  /** Blocks per L1 `eth_getLogs` call, for transfer discovery and funder screening alike. */
+  /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
-  /** Submit sweeps and withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
+  /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
-  /** Present only when the deposits mode is enabled and submission is not disabled. */
-  depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
-  /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
-  withdrawalStartCheckpoint?: number;
-  /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
-  withdrawalMaxRetries?: number;
-  /** How long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation. */
-  withdrawalDeferralBackoffMs?: number;
-  /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
-  withdrawalMinTip?: bigint;
-  /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
-  withdrawalMinBatchProfit?: bigint;
-  /** Minimum withdrawal batch profit margin in basis points of the reward value. */
-  withdrawalMinBatchProfitMarginBps?: bigint;
   predicate?: PredicateScreenerConfig;
 }
 
@@ -127,17 +81,13 @@ export interface StateConfig {
 }
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
-export interface CommanderRunOptions {
+export interface CommanderRunOptions extends ProverCommanderOptions {
   deploymentEnvManifest?: string;
   portal?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   l1MinPriorityFeeGwei?: number;
   aztecNode?: string;
-  proverNodeUrl?: string;
-  earlyProofMinProfit?: string;
-  earlyProofMinProfitMarginBps?: string;
-  earlyProofProvingCostPerCheckpoint?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;
@@ -147,30 +97,16 @@ export interface CommanderRunOptions {
   stateBackend?: string;
   state?: string;
   sqlitePath?: string;
-  resolverScope?: ResolverScope;
-  resolverAllowlist?: string;
   workerId?: string;
   leaseTtlMs?: number;
-  depositPollIntervalMs?: number;
   sdnUrl?: string;
-  funderLookbackBlocks?: number;
   logScanWindow?: number;
   disableSubmission?: boolean;
-  withdrawalStartCheckpoint?: number;
-  withdrawalMaxRetries?: number;
-  withdrawalDeferralBackoffMs?: number;
-  withdrawalMinTip?: string;
-  withdrawalMinBatchProfit?: string;
-  withdrawalMinBatchProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;
-  rewardReceiver?: string;
-  minProfit?: string;
   allowUnprofitable?: boolean;
-  sweepRetryBackoffMs?: number;
-  depositBatchSize?: number;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;

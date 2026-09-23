@@ -71,6 +71,9 @@ function recordSnapshotMetrics(
     .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE)
     .record(formatTokenAmount(stats.withdrawalSubsidyBalance, stats.decimals), tokenAttributes);
   meter
+    .createGauge(Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE)
+    .record(formatTokenAmount(stats.proverSubsidyBalance, stats.decimals), tokenAttributes);
+  meter
     .createGauge(Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE)
     .record(formatTokenAmount(stats.fpcFunderBalance, stats.decimals), tokenAttributes);
   meter
@@ -94,6 +97,10 @@ function recordEventMetrics(
   meter
     .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_VOLUME)
     .record(formatTokenAmount(args.events.withdrawalVolume, args.decimals), args.tokenAttributes);
+  meter.createGauge(Metrics.L1_OBSERVER_REFUND_COUNT).record(Number(args.events.refundCount));
+  meter
+    .createGauge(Metrics.L1_OBSERVER_REFUND_VOLUME)
+    .record(formatTokenAmount(args.events.refundVolume, args.decimals), args.tokenAttributes);
   meter.createGauge(Metrics.L1_OBSERVER_TIP_RELEASED_COUNT).record(Number(args.events.tipReleasedCount));
   meter
     .createGauge(Metrics.L1_OBSERVER_TIP_RELEASED_VOLUME)

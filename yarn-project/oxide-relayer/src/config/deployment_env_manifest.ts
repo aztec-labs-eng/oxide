@@ -5,27 +5,21 @@ import { readFile } from 'node:fs/promises';
 
 /**
  * Reader for the published `<deployment-env>.v4.json` deployment env manifest
- * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal and
- * watches withdrawals on every other entry of the same rollup version.
+ * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal.
  */
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
+  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
+   *  blessed under. */
   portal: EthAddress;
-  /** Atlatl Pool this deployment's portal settles through; the key its SIPA implementations are blessed under. */
-  pool: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
-  /** NameRegistry the entry was built against; the deposit relayer's state pins it. */
-  registry: EthAddress;
-  /** AccountMetadataRegistry the entry was built against; resolver-operator records are read from it. */
-  accountMetadataRegistry: EthAddress;
-  /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; sweep deploys target it. */
-  sipaFactory: EthAddress;
-  sipaBroadcaster: AztecAddress;
-  depositSubsidyManager: EthAddress;
-  withdrawalSubsidyManager: EthAddress;
+  broadcaster: AztecAddress;
+  withdrawalSubsidy: EthAddress;
+  proverSubsidy: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -48,21 +42,17 @@ export interface ResolveDeploymentEnvManifestOptions {
   fetch?: typeof fetch;
 }
 
-type SubsidyManagerField = 'depositSubsidyManager' | 'withdrawalSubsidyManager';
-
 interface RawDeployment {
+  withdrawalProtocol?: unknown;
   portal?: unknown;
-  pool?: unknown;
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
   enclaveUrl?: unknown;
-  nameRegistry?: unknown;
-  accountMetadataRegistry?: unknown;
-  sipaFactory?: unknown;
-  l2SipaBroadcaster?: unknown;
-  depositSubsidyManager?: unknown;
-  withdrawalSubsidyManager?: unknown;
+  l2Broadcaster?: unknown;
+  withdrawalSubsidy?: unknown;
+  proverSubsidy?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -72,37 +62,28 @@ interface DeploymentEnvManifestDocument {
   deployments?: unknown;
 }
 
-/** Fetch `<deployment-env>.v4.json`, pin one entry by portal, and collect the other same-rollup entries. */
+/** Fetch `<deployment-env>.v4.json` and pin one entry by portal. */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const url = opts.deploymentEnvManifestUrl;
   const entries = await readDocument(url, opts.fetch ?? fetch);
-  const wanted = opts.portal.toString().toLowerCase();
-  const pinnedRaw = entries.find(e => typeof e.portal === 'string' && e.portal.toLowerCase() === wanted);
-  if (!pinnedRaw) {
-    const available = entries.map(nameOf).join(', ') || '(none)';
+  // Every entry is parsed, not just the pinned one: a manifest the relayer cannot fully read is a bad publish.
+  const deployments = entries.map(raw => parseDeployment(url, raw));
+  const current = deployments.find(d => d.publicConfig.portal.equals(opts.portal));
+  if (!current) {
+    const available = deployments.map(d => `${d.label}:${d.publicConfig.portal}`).join(', ') || '(none)';
     throw new Error(
       `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
     );
   }
-  const current = parseDeployment(url, pinnedRaw);
-  const historical = entries
-    .filter(raw => raw !== pinnedRaw)
-    .map(raw => parseDeployment(url, raw))
-    .filter(deployment => deployment.publicConfig.rollupVersion === current.publicConfig.rollupVersion);
+  const historical = deployments.filter(
+    (d, index) =>
+      entries[index].withdrawalProtocol === 'l1-operation' &&
+      !d.publicConfig.portal.equals(opts.portal) &&
+      d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
+  );
   return { current, historical };
-}
-
-/** The address a mode submits against; the zero address means the entry publishes no such manager. */
-export function requireSubsidyManager(deployment: ResolvedManifestDeployment, key: SubsidyManagerField): EthAddress {
-  const address = deployment.publicConfig[key];
-  if (address.isZero()) {
-    throw new Error(
-      `deployment ${deployment.publicConfig.portal} (${deployment.label}) publishes the zero address for ${key}.`,
-    );
-  }
-  return address;
 }
 
 function nameOf(entry: RawDeployment): string {
@@ -118,16 +99,13 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
       label,
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
-        pool: field(entry, 'pool', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
-        registry: field(entry, 'nameRegistry', v => EthAddress.fromString(v)),
-        accountMetadataRegistry: field(entry, 'accountMetadataRegistry', v => EthAddress.fromString(v)),
-        sipaFactory: field(entry, 'sipaFactory', v => EthAddress.fromString(v)),
-        sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        depositSubsidyManager: field(entry, 'depositSubsidyManager', v => EthAddress.fromString(v)),
-        withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
+        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
+        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },
@@ -136,7 +114,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
 }
-
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');

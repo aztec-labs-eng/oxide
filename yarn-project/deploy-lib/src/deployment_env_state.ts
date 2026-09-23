@@ -11,8 +11,8 @@ import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './sta
  * here; the infra bootstrap owns the host/ECR/CloudFront handles it reads.
  */
 
-/** Sentinel non-zero pool the resolver-operator record is signed up with before any version re-points it. */
-export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
+/** Sentinel non-zero portal the resolver-operator record is signed up with before any version re-points it. */
+export const PLACEHOLDER_OXIDE_PORTAL = '0x0000000000000000000000000000000000000001';
 
 /** Sentinel non-zero L2 address the resolver-operator record is signed up with; each version cutover sets the real
  * one. */
@@ -194,6 +194,10 @@ export class DeploymentEnvState {
   deploymentEnvManifestBucket(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-bucket'));
   }
+  /** Undefined on a deployment env whose bootstrap wrote no manifest handles; such an env advertises nothing. */
+  getDeploymentEnvManifestBucket(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('deployment-env-manifest-bucket'));
+  }
   deploymentEnvManifestCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-cloudfront-id'));
   }
@@ -248,17 +252,27 @@ export class DeploymentEnvState {
     securityGroupId: string;
     subnetIds: string;
     reservedConcurrency: string;
+    provisionedConcurrency: string;
   }> {
-    const [apiEndpoint, apiExecutionArn, functionName, executionRoleArn, securityGroupId, subnetIds, concurrency] =
-      await Promise.all([
-        this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/api-execution-arn')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/function-name')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/execution-role-arn')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
-      ]);
+    const [
+      apiEndpoint,
+      apiExecutionArn,
+      functionName,
+      executionRoleArn,
+      securityGroupId,
+      subnetIds,
+      concurrency,
+      provisionedConcurrency,
+    ] = await Promise.all([
+      this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/api-execution-arn')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/function-name')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/execution-role-arn')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/provisioned-concurrency')),
+    ]);
     return {
       apiEndpoint,
       apiExecutionArn,
@@ -267,6 +281,7 @@ export class DeploymentEnvState {
       securityGroupId,
       subnetIds,
       reservedConcurrency: concurrency,
+      provisionedConcurrency,
     };
   }
 

@@ -7,13 +7,14 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -24,12 +25,7 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import {
-  computeNoteNullifier,
-  computeSignerApprovalLeafSlot,
-  computeSiloedNoteHash,
-  computeWithdrawMessageHash,
-} from '@oxide/oxide-lib/hash.js';
+import { computeNoteNullifier, computeSignerApprovalLeafSlot, computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   assertIsFrozenTip,
   verifyArchiveMembership,
@@ -362,16 +358,30 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
-      if (withdrawal.l1Recipient.isZero()) {
-        throw new Error('Withdrawal l1Recipient is the zero address');
+      if (withdrawal.executor.isZero()) {
+        throw new Error('Withdrawal executor is the zero address');
       }
-      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
-        throw new Error('Withdrawal tips exceed amount');
+      if (withdrawal.proverTip > withdrawal.amount) {
+        throw new Error('Withdrawal prover tip exceeds amount');
       }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
-      withdrawalMessageHashes.push(computeWithdrawMessageHash(portal, withdrawal));
+      withdrawalMessageHashes.push(
+        computeL2ToL1MessageHash({
+          l2Sender: portal.l2Portal,
+          l1Recipient: portal.l1Portal,
+          content: getWithdrawContentHash(
+            withdrawal.executor,
+            withdrawal.userPayloadHash,
+            withdrawal.amount,
+            withdrawal.proverTip,
+            withdrawal.randomness,
+          ),
+          rollupVersion: new Fr(portal.rollupVersion),
+          chainId: new Fr(portal.l1ChainId),
+        }),
+      );
       amountWithdrawn += withdrawal.amount;
     }
     return { withdrawalMessageHashes, amountWithdrawn };
@@ -615,8 +625,16 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
+  /**
+   * Oxide serves as a backup for L2 and for that reason we cannot trust that the L2 to L1 messages included in Outbox
+   * are legitimate. To address this we verify that:
+   * 1. At creation the withdrawal was signed by a legitimate TEE,
+   * 2. the withdrawal message was included in a tx effect that was included in the archiveRoot we anchor to.
+   *
+   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyK1NoteSignature`.
+   */
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
-    const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
+    const { messageHash } = input;
 
     const archiveRoot = publicInput(input.archiveRoot, 'archive root is verified on L1 upon withdrawal finalization');
     const { txEffect: creationEffects, txBlockHeader } = await verifyAndDecodeArchivedTxEffects(
@@ -675,14 +693,14 @@ export class LocalTeeSigner implements TeeSigner {
 
     const signature = this.ecdsaSigner.sign(finalDigest);
 
-    return { withdrawalId, messageHash, finalDigest, signature };
+    return { withdrawalId, finalDigest, signature };
   }
 
   public async signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
 
     // The following root is verified on L1 upon refund's finalization
@@ -700,9 +718,6 @@ export class LocalTeeSigner implements TeeSigner {
     }
 
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
-    if (input.processorTip > amountSpent) {
-      throw new Error('Refund processorTip exceeds amount');
-    }
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
@@ -722,8 +737,8 @@ export class LocalTeeSigner implements TeeSigner {
     // and instance preimage to its address, under the immutables hash of the authorization mode.
     const authMessage = await computeFrozenNotesRefundAuthMessage(
       uniqueNoteHashes,
-      input.l1Recipient,
-      input.processorTip,
+      input.executor,
+      input.userPayloadHash,
     );
     await this.validateRefundAuthorization(
       input.owner,
@@ -739,8 +754,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal: this.portalContext,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       nullifiers,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
@@ -752,11 +767,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
-    }
-    if (input.processorTip > input.amount) {
-      throw new Error('Refund processorTip exceeds amount');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
     const portal = this.portalContext;
     const preimage = {
@@ -792,7 +804,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund: the public keys and instance preimage must hash to
     //    `l2Recipient` under the immutables hash of the authorization mode, and that mode's authorization must verify.
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.executor, input.userPayloadHash);
     await this.validateRefundAuthorization(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
@@ -807,8 +819,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       siloedNullifier,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
@@ -826,11 +838,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput> {
-    if (input.l1Recipient.isZero()) {
-      throw new Error('Refund l1Recipient is the zero address');
-    }
-    if (input.processorTip > input.amount) {
-      throw new Error('Refund processorTip exceeds amount');
+    if (input.executor.isZero()) {
+      throw new Error('Refund executor is the zero address');
     }
     const portal = this.portalContext;
 
@@ -869,8 +878,8 @@ export class LocalTeeSigner implements TeeSigner {
     // the holder of the key the address pins can authorize.
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(
       messageHash,
-      input.l1Recipient,
-      input.processorTip,
+      input.executor,
+      input.userPayloadHash,
     );
     await this.validateRefundAuthorization(
       input.l2Recipient,
@@ -898,8 +907,8 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
-      processorTip: input.processorTip,
-      l1Recipient: input.l1Recipient,
+      executor: input.executor,
+      userPayloadHash: input.userPayloadHash,
       messageHash,
       messageLeafIndex: input.messageLeafIndex,
       siloedNullifier,

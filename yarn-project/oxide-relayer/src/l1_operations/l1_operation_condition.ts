@@ -1,7 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { type Logger, createLogger } from '@aztec/foundation/log';
-import { TxHash } from '@aztec/stdlib/tx';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -13,6 +11,7 @@ import type { PublicClient } from 'viem';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1LogCursor, LogCursorSources, type StateStore, type WaitingBalanceOperation } from '../state/types.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 export interface BalanceWatcherDeps {
   publicClient: PublicClient;
@@ -35,12 +34,28 @@ export class BalanceWatcher {
 
   /** Returns how many waiting operations this poll woke. */
   async runOnce(): Promise<number> {
-    const markedByBalance = await this.#readInitialBalances();
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance, 1);
+    if (waiting.length === 0) {
+      await this.deps.store.deleteL1Cursor(this.#cursorKey());
+      return 0;
+    }
+
+    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
+    const cursorStore = this.#cursorStore();
+    const hasCursor = (await cursorStore.get()) !== undefined;
+    // Without a cursor, no earlier transfer was ingested, so a balance read is necessary for every waiting operation.
+    const toCheck = hasCursor
+      ? await this.deps.store.listUncheckedBalanceOperations(50)
+      : await this.#waitingBalanceOperations();
+    const markedByBalance = await this.#readBalances(toCheck, chainTip);
+    if (!hasCursor) {
+      await cursorStore.set({ block: chainTip, hash: chainTipHash });
+    }
 
     let markedByTransfer = 0;
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
-      cursorStore: this.#cursorStore(),
+      cursorStore,
       tokens: this.deps.tokens,
       window: this.deps.logWindow,
       maxReorgDepth: this.deps.maxReorgDepth,
@@ -49,7 +64,6 @@ export class BalanceWatcher {
         markedByTransfer += await this.#recordMatches(events);
       },
     });
-    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
     await ingester.ingestUpTo(chainTip, chainTipHash);
 
     return markedByBalance + markedByTransfer;
@@ -85,19 +99,26 @@ export class BalanceWatcher {
     return markedPending;
   }
 
-  async #readInitialBalances(): Promise<number> {
+  async #readBalances(operations: WaitingBalanceOperation[], blockNumber: bigint): Promise<number> {
     let markedPending = 0;
-    // Intentionally not `Promise.all`ing this to not kill the RPC.
-    for (const operation of await this.deps.store.listUncheckedBalanceOperations(50)) {
-      const balance = await this.#readBalance(operation.token, operation.recipient);
-      // Mark checked either way: an empty recipient is not read again, it waits for its transfer log.
+    for (const operation of operations) {
+      const balance = await this.#readBalance(operation.token, operation.recipient, blockNumber);
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
       if (balance === 0n) {
         continue;
       }
-      markedPending += await this.#markPending(operation, 'balance');
+      markedPending += await this.#markPending(operation, 'balance', blockNumber);
     }
     return markedPending;
+  }
+
+  async #waitingBalanceOperations(): Promise<WaitingBalanceOperation[]> {
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+    return waiting.map(({ operationId, condition }) => ({
+      operationId,
+      token: condition.token,
+      recipient: condition.recipient,
+    }));
   }
 
   async #markPending(
@@ -120,12 +141,13 @@ export class BalanceWatcher {
     return 1;
   }
 
-  #readBalance(token: EthAddress, recipient: EthAddress): Promise<bigint> {
+  #readBalance(token: EthAddress, recipient: EthAddress, blockNumber: bigint): Promise<bigint> {
     return this.deps.publicClient.readContract({
       address: token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [recipient.toString()],
+      blockNumber,
     }) as Promise<bigint>;
   }
 
@@ -156,89 +178,55 @@ export class BalanceWatcher {
   }
 }
 
-export interface ProvenWatcherDeps {
-  node: AztecNode;
+export interface OutboxWatcherDeps {
+  completion: WithdrawalCompletion;
   store: StateStore;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
 }
 
-/** Checks whether operations conditioned by a proven l2 block are ready and marks them as such if yes. */
-export class ProvenWatcher {
+/** Checks whether operations conditioned by their tx's message reaching the Outbox are ready, and marks them if yes. */
+export class OutboxWatcher {
   private readonly log: Logger;
 
-  constructor(private readonly deps: ProvenWatcherDeps) {
-    this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-proven-watcher');
+  constructor(private readonly deps: OutboxWatcherDeps) {
+    this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-outbox-watcher');
   }
 
   /** Returns how many waiting operations this poll woke. */
-  async runOnce(provenBlock: number): Promise<number> {
-    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven);
+  async runOnce(): Promise<number> {
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox);
     let markedPending = 0;
-    // One receipt read per broadcast tx, however many operations it carried.
-    const receipts = new Map<string, { block: bigint; hash?: string } | undefined>();
     for (const operation of waiting) {
-      if (operation.l2BlockNumber > BigInt(provenBlock)) {
+      const status = await this.deps.completion.outboxStatus(operation.l2TxHash);
+      if (status === 'unrecoverable') {
+        await this.#drop(operation.operationId, operation.l2TxHash);
         continue;
       }
-      if (!receipts.has(operation.l2TxHash)) {
-        receipts.set(operation.l2TxHash, await this.#readReceipt(operation.l2TxHash));
-      }
-      const receipt = receipts.get(operation.l2TxHash);
-      if (!receipt) {
-        await this.#dropPruned(operation.operationId, operation.l2TxHash, operation.l2BlockNumber);
-        continue;
-      }
-      if (receipt.block !== operation.l2BlockNumber) {
-        await this.deps.store.setL1OperationL2Block(
-          operation.sipaBroadcaster,
-          operation.l2TxHash,
-          receipt.block,
-          receipt.hash,
-        );
-        this.log.info('Broadcast tx was re-included in another L2 block; waiting for that one to prove', {
-          event: 'l1_operation_reanchored',
-          operationId: operation.operationId,
-          l2TxHash: operation.l2TxHash,
-          from: operation.l2BlockNumber.toString(),
-          to: receipt.block.toString(),
-        });
-        continue;
-      }
-      if (!(await this.deps.store.markL1OperationPending(operation.operationId))) {
+      if (status === 'waiting' || !(await this.deps.store.markL1OperationPending(operation.operationId))) {
         continue;
       }
       markedPending++;
       this.log.info('L1 operation condition fired; queueing for execution', {
         event: 'l1_operation_ready',
-        condition: 'broadcastBlockProven',
+        condition: 'messageInOutbox',
         operationId: operation.operationId,
-        l2BlockNumber: operation.l2BlockNumber.toString(),
-        provenBlock,
+        l2TxHash: operation.l2TxHash,
       });
     }
     return markedPending;
   }
 
-  async #readReceipt(l2TxHash: string): Promise<{ block: bigint; hash?: string } | undefined> {
-    const receipt = await this.deps.node.getTxReceipt(TxHash.fromString(l2TxHash));
-    if (!receipt || receipt.blockNumber === undefined) {
-      return undefined;
-    }
-    return { block: BigInt(receipt.blockNumber), hash: receipt.blockHash?.toString() };
-  }
-
-  async #dropPruned(operationId: `0x${string}`, l2TxHash: string, l2BlockNumber: bigint): Promise<void> {
+  async #drop(operationId: `0x${string}`, l2TxHash: string): Promise<void> {
     if (!(await this.deps.store.setL1OperationStatus(operationId, 'dropped'))) {
       return;
     }
     this.deps.telemetry?.l1OperationOutcome('dropped');
-    this.log.warn('Broadcast tx was pruned and never re-included; dropping the L1 operation', {
+    this.log.warn('Broadcast tx carries no completable withdrawal; dropping the L1 operation', {
       event: 'l1_operation_dropped',
-      cause: 'broadcast_pruned',
+      cause: 'withdrawal_unrecoverable',
       operationId,
       l2TxHash,
-      l2BlockNumber: l2BlockNumber.toString(),
     });
   }
 }

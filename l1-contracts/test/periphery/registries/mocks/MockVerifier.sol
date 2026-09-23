@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 contract MockVerifier is IVerifier {

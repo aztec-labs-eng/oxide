@@ -1,6 +1,14 @@
 # Oxide
 
-Design documentation lives in [engineering-design-docs/](./engineering-design-docs)
+## Design documentation
+
+The index for design documentation is [engineering-design-docs/README.md](./engineering-design-docs/README.md).
+For design tasks, use the index to select the applicable document, then read only the applicable sections.
+For implementation tasks, read the code, not the design documents, unless the plan or task cites a document.
+The code is authoritative. When a design document conflicts with the code, follow the code and report the mismatch.
+After a context compaction, use your compaction summary first. If you need a detail again, re-read only the applicable section, not the whole document.
+When you add, remove, or rename a design document, update the index in the same change.
+When you change the headings of a document that has a table of contents, update its table of contents in the same change.
 
 ## Agent guidance
 
@@ -43,6 +51,13 @@ Read the environment directly only in a test or in `script/OxideScript.sol`. Dep
 A test of a deploy script declares a harness that inherits the script and `test/helpers/FakeEnv.sol`, overrides `_envRaw` to select the fake, then sets inputs with `withEnv` and removes them with `withoutEnv`.
 
 `./l1-contracts/bootstrap.sh lint` fails on a `setEnv` call anywhere and on an `env*` cheatcode read outside `test/` and `OxideScript.sol`. The check is syntactic and matches on the method name, whatever the receiver.
+
+## Bindings-free client modules
+
+Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
+
+- Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
+- Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
 
 ## Documentation style
 

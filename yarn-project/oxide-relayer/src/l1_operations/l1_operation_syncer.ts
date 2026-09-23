@@ -6,7 +6,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import type { FunctionSelector } from '@aztec/stdlib/abi';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   L1OperationConditionKind,
   computeL1OperationId,
@@ -16,8 +16,14 @@ import {
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
-import { type L1OperationStatus, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
+import {
+  type L1OperationStatus,
+  type L2LogCursor,
+  LogCursorSources,
+  type PendingL1Operation,
+  type StateStore,
+} from '../state/types.js';
+import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -28,12 +34,13 @@ export interface L1OperationSyncSummary {
 export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
-  sipaBroadcaster: AztecAddress;
+  broadcaster: AztecAddress;
+  payoutToken: EthAddress;
   supportedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
-  /** Marks waiting `BroadcastBlockProven` operations pending. */
-  provenWatcher?: ProvenWatcher;
+  /** Marks waiting `MessageInOutbox` operations pending. */
+  outboxWatcher?: OutboxWatcher;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
 }
@@ -42,7 +49,7 @@ export interface L1OperationSyncerDeps {
  * Reads `L1Operation` public logs into the `pending_l1_operations` table. The log is only a signal: the payload
  * lives in the broadcast tx's public call arguments, which the node holds until the tx finalizes, so the syncer
  * scans through the *pending* L2 head. The cursor only commits to the proven tip; the unproven window is re-scanned
- * every poll, which is idempotent because operations are content-keyed and terminal rows are never resurrected.
+ * every poll.
  */
 export class L1OperationSyncer {
   private readonly log: Logger;
@@ -63,15 +70,15 @@ export class L1OperationSyncer {
 
     if (head < fromBlock) {
       await this.advanceCursor(BigInt(lastProcessed));
-      return { discovered: 0, markedPending: await this.runWatchers(provenBlock) };
+      return { discovered: 0, markedPending: await this.runWatchers() };
     }
 
     let discovered = 0;
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
     do {
-      const { events, nextCursor } = await getPublicEvents(this.deps.node, SIPABroadcasterContract.events.L1Operation, {
-        contractAddress: this.deps.sipaBroadcaster,
+      const { events, nextCursor } = await getPublicEvents(this.deps.node, BroadcasterContract.events.L1Operation, {
+        contractAddress: this.deps.broadcaster,
         fromBlock: BlockNumber(fromBlock),
         toBlock: BlockNumber(head + 1),
         afterEvent,
@@ -91,24 +98,24 @@ export class L1OperationSyncer {
     // calls, or a load balancer routed them to differently-synced nodes). Logs were only fetched through `head`, so
     // committing past it would permanently skip the blocks in between.
     await this.advanceCursor(BigInt(Math.min(provenBlock, head)));
-    return { discovered, markedPending: await this.runWatchers(provenBlock) };
+    return { discovered, markedPending: await this.runWatchers() };
   }
 
-  private async runWatchers(provenBlock: number): Promise<number> {
-    const byProven = (await this.deps.provenWatcher?.runOnce(provenBlock)) ?? 0;
+  private async runWatchers(): Promise<number> {
+    const byOutbox = (await this.deps.outboxWatcher?.runOnce()) ?? 0;
     const byBalance = (await this.deps.balanceWatcher?.runOnce()) ?? 0;
-    return byProven + byBalance;
+    return byOutbox + byBalance;
   }
 
   /** Fetch the broadcast tx and persist every operation it carries. */
   private async processTx(txHash: TxHash, l2BlockNumber: bigint): Promise<number> {
     const l2TxHash = txHash.toString();
-    const known = await this.deps.store.l2BlockForL2Tx(this.deps.sipaBroadcaster, l2TxHash);
+    const known = await this.deps.store.l2BlockForL2Tx(this.deps.broadcaster, l2TxHash);
     if (known !== undefined) {
       // A pruned and re-included broadcast comes back under the same tx hash in a new block. Its operations are
-      // already stored; only where they are anchored changed, and the proven watcher reads that.
+      // already stored; only where they are anchored changed.
       if (known !== l2BlockNumber) {
-        await this.deps.store.setL1OperationL2Block(this.deps.sipaBroadcaster, l2TxHash, l2BlockNumber);
+        await this.deps.store.setL1OperationL2Block(this.deps.broadcaster, l2TxHash, l2BlockNumber);
         this.log.info('Broadcast tx re-included in another L2 block; re-anchoring its operations', {
           event: 'l1_operation_reanchored',
           l2TxHash,
@@ -139,9 +146,18 @@ export class L1OperationSyncer {
       return 0;
     }
 
-    let stored = 0;
+    const pending: PendingL1Operation[] = [];
     for (const operation of operations) {
-      const operationId = computeL1OperationId(operation);
+      const operationId = computeL1OperationId(operation, txHash);
+      // The broadcaster chooses the payout token, and a token it controls can report any payout.
+      if (!operation.payoutToken.equals(this.deps.payoutToken)) {
+        this.log.debug('Skipping L1 operation that pays out in a token this relayer does not accept', {
+          operationId,
+          payoutToken: operation.payoutToken.toString().toLowerCase(),
+          l2TxHash,
+        });
+        continue;
+      }
       if (
         operation.condition.kind === L1OperationConditionKind.Balance &&
         !this.watchesToken(operation.condition.token)
@@ -153,12 +169,11 @@ export class L1OperationSyncer {
         });
         continue;
       }
-      stored++;
       const status: L1OperationStatus =
         operation.condition.kind === L1OperationConditionKind.Immediate ? 'pending' : 'waiting';
-      await this.deps.store.upsertPendingL1Operation({
+      pending.push({
         operationId,
-        sipaBroadcaster: this.deps.sipaBroadcaster,
+        broadcaster: this.deps.broadcaster,
         l2TxHash,
         l2BlockNumber,
         target: operation.target,
@@ -168,6 +183,10 @@ export class L1OperationSyncer {
         status,
         attempts: 0,
       });
+    }
+    await this.deps.store.upsertPendingL1Operation(...pending);
+    for (const operation of pending) {
+      const { operationId, status } = operation;
       this.log.info('Discovered L1 operation from L2 broadcast', {
         event: 'l1_operation_discovered',
         operationId,
@@ -183,7 +202,7 @@ export class L1OperationSyncer {
         this.deps.telemetry?.l1OperationOutcome('waiting');
       }
     }
-    return stored;
+    return pending.length;
   }
 
   private watchesToken(token: EthAddress): boolean {
@@ -199,7 +218,7 @@ export class L1OperationSyncer {
   private cursorKey(): Pick<L2LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1OperationBroadcaster,
-      address: this.deps.sipaBroadcaster,
+      address: this.deps.broadcaster,
     };
   }
 

@@ -8,16 +8,20 @@ import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
+import {IAccountMetadataController, MetadataUpdateIntent} from "./interfaces/IAccountMetadataController.sol";
 import {OxideAccount} from "./OxideAccount.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract RegistrationController is IRegistrationController, EIP712 {
+contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712 {
+  bytes32 public constant METADATA_UPDATE_DOMAIN = keccak256("Oxide Metadata Update v1");
   bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
@@ -76,6 +80,53 @@ contract RegistrationController is IRegistrationController, EIP712 {
     beneficiaryId = _addBeneficiary(beneficiary);
   }
 
+  function metadataUpdateDigest(bytes calldata intentData, address sipa) public view override returns (bytes32) {
+    return
+      keccak256(abi.encode(METADATA_UPDATE_DOMAIN, block.chainid, address(NAME_REGISTRY), sipa, keccak256(intentData)));
+  }
+
+  function metadataStateHash(address owner) public view virtual override returns (bytes32) {
+    AccountMetadataRegistry registry = AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry());
+    return registry.hasUserRecord(owner) ? keccak256(abi.encode(registry.getUserRecord(owner))) : bytes32(0);
+  }
+
+  function updateUser(bytes calldata intentData, bytes calldata signature) external override {
+    require(
+      SIPAFactory(SIPA_FACTORY).sipaIntentOf(msg.sender) == SIPABase.Intent.UpdateMetadata,
+      Errors.RegistrationController__CallerNotSIPA(msg.sender)
+    );
+    SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(msg.sender), (SIPABase.Args));
+    require(!args.resweepable, Errors.MetadataUpdate__Resweepable());
+    require(args.intentHash == keccak256(intentData), Errors.SIPA__IntentDataMismatch());
+    MetadataUpdateIntent memory intent = abi.decode(intentData, (MetadataUpdateIntent));
+    require(intent.metadataRegistry == NAME_REGISTRY.accountMetadataRegistry(), Errors.MetadataUpdate__WrongRegistry());
+    require(NAME_REGISTRY.nameOf(intent.owner) != bytes32(0), Errors.NamePortal__NameNotFound(intent.owner));
+    require(args.rollupVersion == intent.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    require(
+      intent.namePortalRecipient == bytes32(0)
+        ? intent.namePortal == address(0)
+        : intent.namePortal == address(NAME_PORTAL),
+      Errors.MetadataUpdate__WrongNamePortal()
+    );
+    require(metadataStateHash(intent.owner) == intent.expectedStateHash, Errors.MetadataUpdate__StaleRecord());
+    require(
+      SignatureChecker.isValidERC1271SignatureNow(
+        intent.owner, metadataUpdateDigest(intentData, msg.sender), signature
+      ),
+      Errors.MetadataUpdate__InvalidConsent()
+    );
+    _writeMetadata(intent);
+    if (intent.namePortalRecipient != bytes32(0)) {
+      NAME_PORTAL.notify(intent.owner, intent.namePortalRecipient, intent.rollupVersion);
+    }
+  }
+
+  function _writeMetadata(MetadataUpdateIntent memory intent) internal virtual {
+    AccountMetadataRegistry.UserRecord memory record = abi.decode(intent.metadata, (AccountMetadataRegistry.UserRecord));
+    require(record.rollupVersion == intent.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    AccountMetadataRegistry(intent.metadataRegistry).setUserRecord(intent.owner, record);
+  }
+
   function _addBeneficiary(address beneficiary) internal returns (uint256 beneficiaryId) {
     require(beneficiary != address(0), Errors.RegistrationController__ZeroBeneficiary());
     beneficiaryId = nextBeneficiaryId++;
@@ -118,12 +169,17 @@ contract RegistrationController is IRegistrationController, EIP712 {
   }
 
   function _register(RegisterArgs memory a, bytes calldata proofs) internal {
-    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms, R1Install memory r1) =
-      abi.decode(proofs, (bytes, DomainAuth, SignedTerms, R1Install));
+    (
+      bytes memory consentSig,
+      address bootstrap,
+      DomainAuth memory domainAuth,
+      SignedTerms memory terms,
+      R1Install memory r1
+    ) = abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install));
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
       abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
-    address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner, msg.sender);
+    _verifyConsent(a.recordData, consentSig, bootstrap, owner, msg.sender);
 
     _checkPayment(nameHash, owner, a, terms);
 
@@ -134,9 +190,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
       NAME_PORTAL.notify(owner, a.namePortalRecipient, record.rollupVersion);
     }
 
-    if (owner.code.length == 0) {
-      ACCOUNT_FACTORY.deploy(bootstrapKey);
-    }
     _installR1Key(owner, r1);
   }
 
@@ -167,14 +220,17 @@ contract RegistrationController is IRegistrationController, EIP712 {
     return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * words;
   }
 
-  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner, address sipa)
-    internal
-    view
-    returns (address bootstrapKey)
-  {
-    bootstrapKey = ECDSA.recover(_consentDigest(recordData, sipa), consentSig);
-    address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
-    require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
+  function _verifyConsent(
+    bytes memory recordData,
+    bytes memory consentSig,
+    address bootstrap,
+    address owner,
+    address sipa
+  ) internal {
+    address account = ACCOUNT_FACTORY.deploy(bootstrap);
+    require(account == owner, Errors.RegistrationController__AccountMismatch(account, owner));
+    bytes4 result = IERC1271(owner).isValidSignature(_consentDigest(recordData, sipa), consentSig);
+    require(result == IERC1271.isValidSignature.selector, Errors.RegistrationController__InvalidConsent(owner));
   }
 
   function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {

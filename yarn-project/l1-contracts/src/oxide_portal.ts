@@ -14,6 +14,7 @@ import {
   type TransactionReceipt,
   type WatchContractEventReturnType,
   decodeEventLog,
+  encodeFunctionData,
   getContract,
 } from 'viem';
 
@@ -22,6 +23,39 @@ import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+
+/**
+ * `OxidePortal.withdraw` calldata with a zeroed argument, which is what a withdrawal broadcast carries: the wallet
+ * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
+ * the relayer rebuilds the call in full once the burn's message is consumable. The broadcast pins the target and the
+ * selector; everything else comes from the burn tx the relayer proves.
+ */
+export function encodeWithdrawalBroadcast(): Hex {
+  return encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'withdraw',
+    args: [
+      {
+        content: {
+          executor: EthAddress.ZERO.toString(),
+          userPayloadHash: `0x${'00'.repeat(32)}`,
+          amount: 0n,
+          proverTip: 0n,
+          randomness: 0n,
+        },
+        userPayload: '0x',
+        relayerPayload: '0x',
+        epochNumber: 0n,
+        numCheckpointsInEpoch: 0n,
+        leafIndex: 0n,
+        path: [],
+        checkpointNumber: 0n,
+        withdrawalId: `0x${'00'.repeat(32)}`,
+        teeSignature: '0x',
+      },
+    ],
+  });
+}
 
 export interface TEEKeys {
   pubKeyX: Buffer32;
@@ -59,7 +93,52 @@ export interface DepositEvent {
   leafIndex: bigint;
 }
 
+export interface ProverClaim {
+  claimArgs: ProverClaimArgs;
+  epochNumber: EpochNumber;
+  messageLeafIndex: bigint;
+  path: Hex[];
+  proofLength: bigint;
+  checkpointNumber: CheckpointNumber;
+}
+
+export interface ProverClaimArgs {
+  content: {
+    executor: EthAddress;
+    userPayloadHash: Fr;
+    amount: bigint;
+    proverTip: bigint;
+    randomness: bigint;
+  };
+  /** Checkpoint whose archive root anchors the TEE finalization signature — any proven checkpoint
+   *  covering the burn; independent of the proof's own (burn) checkpointNumber. */
+  checkpointNumber: CheckpointNumber;
+  withdrawalId: Buffer32;
+  teeSignature: Signature;
+}
+
+export interface FirstProverRecordedEvent {
+  checkpointNumber: CheckpointNumber;
+  prover: EthAddress;
+  l1BlockNumber: bigint;
+}
+
 /** TS Wrapper around OxidePortal.sol */
+/** Executor the portal hands a verified refund to, plus the payloads it runs. */
+export interface ExecutorCall {
+  executor: EthAddress;
+  userPayload: Buffer;
+  relayerPayload: Buffer;
+}
+
+export function encodeExecutorCall(executorCall: ExecutorCall) {
+  return {
+    executor: executorCall.executor.toString() as Hex,
+    userPayload: `0x${executorCall.userPayload.toString('hex')}` as Hex,
+    relayerPayload: `0x${executorCall.relayerPayload.toString('hex')}` as Hex,
+  };
+}
+
 export class OxidePortalContract {
   public readonly address: EthAddress;
   private readonly portal: GetContractReturnType<typeof OxidePortalAbi, ViemClient>;
@@ -90,10 +169,6 @@ export class OxidePortalContract {
   @memoize
   async getOwner(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.owner());
-  }
-  @memoize
-  async getPool(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.POOL());
   }
   @memoize
   async getUnderlying(): Promise<EthAddress> {
@@ -175,6 +250,42 @@ export class OxidePortalContract {
   }
   getFreezeCheckpointCount(): Promise<bigint> {
     return this.portal.read.$freezeCheckpointCount();
+  }
+
+  async firstProver(
+    checkpointNumber: CheckpointNumber,
+    options: { blockNumber?: bigint; strict?: boolean } = {},
+  ): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.$firstProver([BigInt(checkpointNumber)], options));
+  }
+
+  async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.portal.read.$claimed([BigInt(epoch), leafId]);
+  }
+
+  async getFirstProverRecordedEvents({
+    prover,
+    checkpointNumber,
+    fromBlock,
+    toBlock,
+  }: {
+    prover?: EthAddress;
+    checkpointNumber?: CheckpointNumber;
+    fromBlock?: bigint;
+    toBlock?: bigint;
+  } = {}): Promise<FirstProverRecordedEvent[]> {
+    const logs = await this.portal.getEvents.FirstProverRecorded(
+      {
+        ...(prover ? { prover: prover.toString() } : {}),
+        ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
+      },
+      { fromBlock: fromBlock ?? 'earliest', toBlock: toBlock ?? 'latest', strict: true },
+    );
+    return logs.map(log => ({
+      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
+      prover: EthAddress.fromString(log.args.prover!),
+      l1BlockNumber: log.blockNumber,
+    }));
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
@@ -433,11 +544,13 @@ export class OxidePortalContract {
   }
 
   async withdraw(
-    recipient: EthAddress,
+    executor: EthAddress,
+    userPayloadHash: Fr,
     amount: bigint,
-    processorTip: bigint,
     proverTip: bigint,
     randomness: Fr,
+    userPayload: Buffer,
+    relayerPayload: Buffer,
     epochNumber: EpochNumber,
     numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
@@ -452,12 +565,14 @@ export class OxidePortalContract {
         cw.withdraw([
           {
             content: {
-              recipient: recipient.toString(),
+              executor: executor.toString(),
+              userPayloadHash: userPayloadHash.toString(),
               amount,
-              processorTip,
               proverTip,
               randomness: randomness.toBigInt(),
             },
+            userPayload: `0x${userPayload.toString('hex')}`,
+            relayerPayload: `0x${relayerPayload.toString('hex')}`,
             epochNumber: BigInt(epochNumber),
             numCheckpointsInEpoch,
             leafIndex,
@@ -472,9 +587,8 @@ export class OxidePortalContract {
   }
 
   async refundFrozenNotes(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     nullifiers: Fr[],
     proof: Buffer,
     teeSignature: Signature,
@@ -484,9 +598,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundFrozenNotes([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             nullifiers: nullifiers.map(n => n.toString()),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -497,9 +610,8 @@ export class OxidePortalContract {
   }
 
   async refundFrozenDeposit(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     siloedNullifier: Fr,
     proof: Buffer,
     teeSignature: Signature,
@@ -509,9 +621,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundFrozenDeposit([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -522,9 +633,8 @@ export class OxidePortalContract {
   }
 
   async refundUnprocessedDeposit(
-    recipient: EthAddress,
+    executorCall: ExecutorCall,
     amount: bigint,
-    processorTip: bigint,
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
@@ -537,9 +647,8 @@ export class OxidePortalContract {
       cw =>
         cw.refundUnprocessedDeposit([
           {
-            recipient: recipient.toString(),
+            ...encodeExecutorCall(executorCall),
             amount,
-            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
@@ -548,6 +657,17 @@ export class OxidePortalContract {
             teeSignature: teeSignature.toString(),
           },
         ]),
+      options,
+    );
+  }
+
+  async claimProverTips(
+    proverSubsidy: EthAddress,
+    claims: ProverClaim[],
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw => cw.claimProverTips([proverSubsidy.toString(), claims.map(toProverTipClaim)]),
       options,
     );
   }
@@ -649,4 +769,33 @@ export class OxidePortalContract {
     const txHash = await func(this.getWriteContract().write);
     return maybeWaitForReceipt(this.writeClient(), txHash, options);
   }
+}
+
+function toProverClaimArgs(c: ProverClaimArgs) {
+  return {
+    content: {
+      executor: c.content.executor.toString(),
+      userPayloadHash: c.content.userPayloadHash.toString(),
+      amount: c.content.amount,
+      proverTip: c.content.proverTip,
+      randomness: c.content.randomness,
+    },
+    checkpointNumber: BigInt(c.checkpointNumber),
+    withdrawalId: c.withdrawalId.toString(),
+    teeSignature: c.teeSignature.toString(),
+  };
+}
+
+/** Convert a `ProverClaim` into the `{args, proof}` tuple `claimProverTips` expects on chain. */
+export function toProverTipClaim(c: ProverClaim) {
+  return {
+    args: toProverClaimArgs(c.claimArgs),
+    proof: {
+      epochNumber: BigInt(c.epochNumber),
+      messageLeafIndex: c.messageLeafIndex,
+      path: c.path,
+      proofLength: c.proofLength,
+      checkpointNumber: BigInt(c.checkpointNumber),
+    },
+  };
 }

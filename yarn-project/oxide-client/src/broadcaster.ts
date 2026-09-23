@@ -2,42 +2,32 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import type { SipaIntentBroadcaster } from '@oxide/oxide-lib/intent_payload.js';
-import type { L1OperationBroadcaster, SipaBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
-import type { SipaNoteReader } from './broadcaster_calls.js';
+import type { L1OperationBroadcaster, L1OperationPairBroadcaster } from './broadcaster_calls.js';
 
-export {
-  broadcastL1Operation,
-  broadcastSipa,
-  fetchSipaNotes,
-  type SipaNote,
-  type SipaNoteArgs,
-  type SipaNoteReader,
-} from './broadcaster_calls.js';
+export { broadcastL1Operation, broadcastL1OperationPair } from './broadcaster_calls.js';
 
-// Compile-time: the generated bindings satisfy the structural types the artifact-free
-// `broadcaster_calls.ts` is written against, so contract or codegen drift surfaces here as a type error
-// instead of in clients without the artifact.
+// Compile-time check: the generated bindings satisfy the structural types of `broadcaster_calls.ts`.
+// A contract or codegen change that breaks them fails this build.
 type Satisfies<T extends U, U> = T;
 type _BindingsSatisfyStructuralTypes = Satisfies<
-  SIPABroadcasterContract,
-  L1OperationBroadcaster & SipaBroadcaster & SipaIntentBroadcaster & SipaNoteReader
+  BroadcasterContract,
+  L1OperationBroadcaster & L1OperationPairBroadcaster
 >;
 
 /**
- * Register the SIPABroadcaster with the wallet's PXE and return a handle to it.
+ * Register the Broadcaster with the wallet's PXE and return a handle to it.
  */
-export async function registerSipaBroadcaster(
+export async function registerBroadcaster(
   node: AztecNode,
   wallet: Wallet,
   broadcaster: AztecAddress,
-): Promise<SIPABroadcasterContract> {
+): Promise<BroadcasterContract> {
   const instance = await node.getContract(broadcaster);
   if (!instance) {
-    throw new Error(`SIPABroadcaster instance not found at ${broadcaster.toString()}`);
+    throw new Error(`Broadcaster instance not found at ${broadcaster.toString()}`);
   }
-  await wallet.registerContract(instance, SIPABroadcasterContract.artifact);
-  return SIPABroadcasterContract.at(broadcaster, wallet);
+  await wallet.registerContract(instance, BroadcasterContract.artifact);
+  return BroadcasterContract.at(broadcaster, wallet);
 }

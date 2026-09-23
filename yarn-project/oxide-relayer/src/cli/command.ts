@@ -1,13 +1,12 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-
 import { Command } from 'commander';
 
+import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
+import { toProverRunConfig } from '../prover/cli.js';
 import {
   type CommanderRunOptions,
-  type DepositSubmissionConfig,
   type L1OperationsSubmissionConfig,
   RELAYER_MODES,
   type RelayerMode,
@@ -54,8 +53,7 @@ function createRunCommand(): Command {
 /**
  * Convert Commander's raw option bag into the stable relayer config.
  *
- * This is where cross-field rules live: state backend support, resolver allowlist requirements,
- * signer defaulting, and submission disable flag.
+ * This is where cross-field rules live: state backend support, signer defaulting, and submission disable flag.
  */
 // Environment only: a command-line option would put the key in argv, readable by any process.
 function aztecNodeApiKeyFromEnv(): string | undefined {
@@ -70,21 +68,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     throw new Error(`unsupported --state-backend '${stateBackend}'. Only sqlite is implemented in this package.`);
   }
 
-  const resolverScope = opts.resolverScope!;
-  const resolverAllowlist = parseCsv(opts.resolverAllowlist).map(addr => EthAddress.fromString(addr));
-  if (resolverScope === 'allowlist' && resolverAllowlist.length === 0) {
-    throw new Error('--resolver-allowlist is required when --resolver-scope allowlist is selected.');
-  }
-
   const modes = parseModes(opts.modes!);
-  if (modes.includes('epoch-proofs') && !opts.proverNodeUrl) {
-    throw new Error(
-      '--prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL is required when the epoch-proofs mode is enabled.',
-    );
-  }
-
-  const depositSubmission =
-    modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
+  const prover = toProverRunConfig(opts, modes);
 
   const l1OperationsSubmission =
     modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
@@ -98,8 +83,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
-    proverNodeUrl: opts.proverNodeUrl,
-    earlyProofPolicy: toEarlyProofPolicy(opts),
+    ...prover,
     modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
@@ -112,26 +96,15 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
       backend: 'sqlite',
       sqlitePath: opts.sqlitePath ?? opts.state!,
     },
-    resolverScope,
-    resolverAllowlist,
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
-    depositPollIntervalMs: opts.depositPollIntervalMs!,
     sdnUrl: opts.sdnUrl,
-    funderLookbackBlocks: BigInt(opts.funderLookbackBlocks!),
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
     allowUnprofitable: opts.allowUnprofitable!,
-    depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
-    withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
-    withdrawalMaxRetries: opts.withdrawalMaxRetries,
-    withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
-    withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
-    withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     predicate: toPredicateConfig(opts),
   };
 }
@@ -164,31 +137,6 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
     chain: predicateChain,
     baseUrl: predicateBaseUrl,
     timeoutMs: predicateTimeoutMs,
-  };
-}
-
-/**
- * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
- * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `rewardReceiver` is unset when its CLI flag is omitted.
- */
-function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
-  return {
-    rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
-    minProfit: BigInt(opts.minProfit!),
-    retryBackoffMs: opts.sweepRetryBackoffMs!,
-    batchSize: opts.depositBatchSize!,
-  };
-}
-
-function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPolicy'] {
-  const { earlyProofMinProfit, earlyProofMinProfitMarginBps, earlyProofProvingCostPerCheckpoint } = opts;
-  return {
-    minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
-    minEpochProfitMarginBps:
-      earlyProofMinProfitMarginBps === undefined ? undefined : BigInt(earlyProofMinProfitMarginBps),
-    provingCostPerCheckpoint:
-      earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
   };
 }
 
@@ -229,10 +177,6 @@ function parseEnumValue<const T extends readonly string[]>(value: string, allowe
   } catch {
     throw new Error(`invalid ${label} '${value}'. Expected one of: ${allowed.join(', ')}.`);
   }
-}
-
-function toOptionalBigInt(value: string | number | undefined): bigint | undefined {
-  return value === undefined ? undefined : BigInt(value);
 }
 
 function missing(label: string): never {

@@ -8,11 +8,11 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 
 ## Deploy stages
 
-| Stage                    | What                                                                                                                                          | Where                                           | Cadence                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
+| Stage                    | What                                                                                                                                                    | Where                                           | Cadence                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
 | Account bootstrap        | State backend, IAM, KMS, ECR, the deployment-env manifest site, secret slots, TEE host role, TEE fleet substrate (incl. the baked host AMI), shared SSM | `bootstrap/` (Terraform)                        | Once per account, hand-applied (SSO Admin) |
-| Shared L1 deploy         | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                             | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run                 |
-| Per-version tuple deploy | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                                                      | `deploy/deploy`, version branch                 | Per version                                |
+| Shared L1 deploy         | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                                       | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run                 |
+| Per-version tuple deploy | Verifiers + portal (viem), L2 token (aztec.js), the version's fleet (`version/`, applied by `03-enclave-fleet`), enclave registration, manifest publish | `deploy/deploy`, version branch                 | Per version                                |
 
 The cross-boundary contract is **SSM + the deployment-env manifest**, one-way: a version
 reads the shared handles the account bootstrap wrote, and writes its own
@@ -32,6 +32,10 @@ bootstrap/                 # the account bootstrap (Terraform root)
                            #   tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
+version/                   # the per-version fleet (Terraform root): Cloud Map service, launch
+                           #   template + ASG, ALB + router service, registrar Lambda, alarms.
+                           #   One state per (env, version); applied by `deploy/deploy`, never by hand.
+                           #   README.md there covers the adoption of a fleet the SDK path created.
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key

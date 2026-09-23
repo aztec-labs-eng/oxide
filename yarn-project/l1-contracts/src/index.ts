@@ -15,16 +15,18 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
-  PoolAbi,
-  PoolBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
-  DepositSubsidyManagerAbi,
-  DepositSubsidyManagerBytecode,
+  DepositSubsidyAbi,
+  DepositSubsidyBytecode,
   IFPCFunderAbi,
   ErrorsAbi,
-  WithdrawalSubsidyManagerAbi,
-  WithdrawalSubsidyManagerBytecode,
+  WithdrawalSubsidyAbi,
+  WithdrawalSubsidyBytecode,
+  ProverSubsidyAbi,
+  ProverSubsidyBytecode,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   TestCertManagerAbi,
@@ -37,10 +39,11 @@ export {
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
-  deployPool,
   deployFirstProverProofSubmitter,
-  deployDepositSubsidyManager,
-  deployWithdrawalSubsidyManager,
+  deployDepositSubsidy,
+  deployWithdrawalSubsidy,
+  deployProverSubsidy,
+  deployPlainWithdrawalExecutor,
   deployOxidePortal,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
@@ -49,10 +52,13 @@ export {
   type TEEAddedEvent,
   type TEEBinding,
   type TEEKeys,
+  type ProverClaim,
+  type ProverClaimArgs,
+  type ExecutorCall,
+  encodeExecutorCall,
   OxidePortalContract,
+  encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
-export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -60,8 +66,8 @@ export {
   EntryPointBytecode,
   OxidePaymasterAbi,
   OxidePaymasterBytecode,
-  MockDepositPoolAbi,
-  MockDepositPoolBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   MockV3AggregatorAbi,
@@ -94,8 +100,6 @@ export {
   OperationExecutorBytecode,
   MockOperationAbi,
   MockOperationBytecode,
-  MockPortalAbi,
-  MockPortalBytecode,
   FPCFunderTestnetAbi,
   FPCFunderTestnetBytecode,
   MockSwapRouterAbi,
@@ -107,7 +111,8 @@ export {
   deployContract,
   deployEntryPoint,
   deployOxidePaymaster,
-  deployMockDepositPool,
+  deployMockPortal,
+  deployMockLegacyDepositPool,
   deployOxideAccountFactory,
   deployNameRegistry,
   deployAccountMetadataRegistry,
@@ -182,6 +187,7 @@ export {
   predictAccountAddressLocally,
   DUMMY_K1_SIGNATURE,
   deployAccount,
+  accountPersonalSignHash,
   dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
@@ -222,26 +228,32 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
-export type { Aggregate3Call, BuildSipaSweepOperationParams } from './sipa_sweep_operation.js';
+export type {
+  Aggregate3Call,
+  BuildSipaDeployAndSweepOperationParams,
+  BuildSipaSweepOperationParams,
+} from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
+export * from './metadata_update.js';
+export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
 export {
   EMPTY_SIGNED_TERMS,
-  encodeIntentPayload,
-  decodeIntentPayload,
   encodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,
   encodeRegistrationIntentData,
   decodeRegistrationIntentData,
   encodeRegistrationProofs,
+  encodeLegacyRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
 export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';

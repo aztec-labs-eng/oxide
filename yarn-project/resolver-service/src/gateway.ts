@@ -51,16 +51,16 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** Deposit SIPA implementations by deposit pool, memoized. One per pool, and the factory writes a pool's pointer
+  /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
    *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
   depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** The deposit implementation serving `depositPool`, memoized. Zero means the pool has no implementation blessed
+/** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
  *  yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, depositPool: Address): Promise<Address> {
+async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
   const cache = (deps.depositSIPAImplementations ??= new Map());
-  const key = depositPool.toLowerCase();
+  const key = portal.toLowerCase();
   const cached = cache.get(key);
   if (cached) {
     return cached;
@@ -68,11 +68,11 @@ async function depositImplementation(deps: GatewayDeps, depositPool: Address): P
   const implementation = await readSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-    depositPool,
+    portal,
     SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for pool ${depositPool}`);
+    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
   }
   cache.set(key, implementation);
   return implementation;
@@ -85,6 +85,20 @@ export class GatewayError extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * A resolve addressed to a module this gateway does not answer for. Separate from the other 4xx errors because the
+ * client is not at fault: it takes the sender from the record ENS names, so a mismatch means the deployment and the
+ * name disagree, and every ENS-rooted resolve fails until they agree.
+ */
+export class UnexpectedSenderError extends GatewayError {
+  constructor(sender: Hex, expected: string) {
+    super(400, `unexpected sender ${sender}`);
+    this.expected = expected;
+  }
+
+  readonly expected: string;
 }
 
 /** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
@@ -100,6 +114,9 @@ export class ResolveStageError extends Error {
 /** Maps errors to the fixed {@link ResolveOutcome} values recorded in metrics. */
 export function classifyResolveError(err: unknown): ResolveOutcome {
   if (err instanceof GatewayError) {
+    if (err instanceof UnexpectedSenderError) {
+      return 'unexpected_sender';
+    }
     if (err.status === 429) {
       return 'rate_limited';
     }
@@ -225,7 +242,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
-      depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
+      portal: EthAddress.fromString(resolverOperator.oxidePortal),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,
@@ -320,8 +337,9 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 /** Accepts only the Resolver module this gateway answers for. `sender` is client-supplied, so this is a fail-fast
  *  check for a mismatched module, not a security control. */
 function checkSender(deps: GatewayDeps, sender: Hex): void {
-  if (addressKey(sender) !== addressKey(deps.config.resolverAddress.toString())) {
-    throw new GatewayError(400, `unexpected sender ${sender}`);
+  const expected = deps.config.resolverAddress.toString();
+  if (addressKey(sender) !== addressKey(expected)) {
+    throw new UnexpectedSenderError(sender, expected);
   }
 }
 
@@ -357,6 +375,10 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     outcome = classifyResolveError(err);
     if (status >= 500) {
       deps.log.error(`gateway error: ${(err as Error).message}`);
+    } else if (err instanceof UnexpectedSenderError) {
+      // Logged although it is a 4xx: the client is not at fault, and this names both sides of the mismatch that
+      // makes every ENS-rooted resolve fail.
+      deps.log.error(`${err.message}; this gateway answers for ${err.expected}`);
     }
     body = { message: redactInfuraKeys((err as Error).message) };
   }

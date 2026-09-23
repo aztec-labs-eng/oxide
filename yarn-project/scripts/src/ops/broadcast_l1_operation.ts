@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { broadcastL1Operation, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { readFileSync } from 'node:fs';
@@ -26,7 +26,7 @@ async function main() {
 
   const { accounts, node, wallet } = await setupContext({ aliases: [senderAlias] });
   const sender = accounts[senderAlias];
-  const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
 
   const operation = { target, payoutToken, calldata, condition: L1OperationCondition.immediate() };
   const operationId = computeL1OperationId(operation);

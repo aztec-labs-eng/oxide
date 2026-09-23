@@ -51,7 +51,7 @@ export function nameRegistryAddress(): Hex {
 
 /** L1 Resolver — the deployment-env-shared `shared.sipaResolver` module CCIP resolution goes through. Named
  *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
- *  generations keeps that pointer on the module an earlier Pool needs. */
+ *  generations keeps that pointer on the module an earlier generation's SIPA implementations need. */
 export function sipaResolverAddress(): Hex {
   return requireEnv('SIPA_RESOLVER_ADDRESS') as Hex;
 }
@@ -78,7 +78,6 @@ export function l2TokenAddress(): AztecAddress {
   return AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS'));
 }
 
-/** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
-export function sipaBroadcasterAddress(): AztecAddress {
-  return AztecAddress.fromStringUnsafe(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
+export function broadcasterAddress(): AztecAddress {
+  return AztecAddress.fromStringUnsafe(requireEnv('L2_BROADCASTER_ADDRESS'));
 }

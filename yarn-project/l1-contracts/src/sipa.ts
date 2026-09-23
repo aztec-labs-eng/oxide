@@ -1,6 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
-import { DepositSubsidyManagerAbi, SIPAAbi } from './artifacts.js';
+import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
@@ -23,34 +23,29 @@ export function encodeSweep(args: SweepArgs): Hex {
 }
 
 /**
- * `DepositSubsidyManager.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the manager so it is
+ * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy so it is
  * clocked and paid for the gas it burns. A bare `encodeSweep` still bridges the deposit; it just earns nothing on
  * top of the fee.
  */
 export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   return encodeFunctionData({
-    abi: DepositSubsidyManagerAbi,
+    abi: DepositSubsidyAbi,
     functionName: 'sweepForSubsidy',
     args: [sipa, args.token, args.relayer, args.intentData, args.proofs],
   });
 }
 
-/** The deposit pool and sweep fee an intent implementation pins. Every clone of it settles through the one and
- *  charges the other, so reading them off the implementation is how a deploy checks what it just blessed. */
+/** The portal and sweep fee an intent implementation pins. Every clone of it settles into the one and charges the
+ *  other, so reading them off the implementation is how a deploy checks what it just blessed. */
 export async function readSipaPlumbing(
   publicClient: PublicClient,
   implementation: Address,
-): Promise<{ depositPool: Address; depositFee: bigint }> {
-  const [depositPool, depositFee] = await Promise.all([
-    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'DEPOSIT_POOL' }),
+): Promise<{ portal: Address; depositFee: bigint }> {
+  const [portal, depositFee] = await Promise.all([
+    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'PORTAL' }),
     publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'DEPOSIT_FEE' }),
   ]);
-  return { depositPool: depositPool as Address, depositFee: depositFee as bigint };
-}
-
-/** Read a deployed SIPA's `swept` flag: true once a non-resweepable SIPA has been swept. */
-export async function readSipaSwept(publicClient: PublicClient, sipa: Address): Promise<boolean> {
-  return await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' });
+  return { portal: portal as Address, depositFee: depositFee as bigint };
 }
 
 /** A SIPA `Sweep(index, amount)` event. `index` is the L1→L2 inbox leaf; `amount` is the L2-credited amount. */

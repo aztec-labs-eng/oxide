@@ -7,7 +7,7 @@ on:
     # `labeled` lets a draft PR opt in with the `ci-draft` label (see ci-draft.yml).
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
   push:
-    branches: [main]
+    branches: [main, next]
 
 permissions: read-all
 

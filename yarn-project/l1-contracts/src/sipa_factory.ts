@@ -20,6 +20,7 @@ export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
+  UpdateMetadata = 3,
 }
 
 export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
@@ -30,20 +31,20 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   });
 }
 
-/** The implementation new resolutions against `depositPool` predict against for `intent`. Zero where that pool has
- *  none blessed for that intent — a client must not fall back to another pool's or another intent's. The factory
- *  writes each `(pool, intent)` pointer once, so a caller may memoize the answer for as long as the pool lives. */
+/** The implementation new resolutions against `portal` predict against for `intent`. Zero where that portal has
+ *  none blessed for that intent — a client must not fall back to another portal's or another intent's. The factory
+ *  writes each `(portal, intent)` pointer once, so a caller may memoize the answer for as long as the portal lives. */
 export async function readSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  depositPool: Address,
+  portal: Address,
   intent: SipaIntent,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'implementationFor',
-    args: [depositPool, intent],
+    args: [portal, intent],
   } as any)) as Address;
 }
 

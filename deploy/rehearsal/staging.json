@@ -1,0 +1,79 @@
+{
+  "_comment": "Rehearsal fixture for a new staging deployment on a Sepolia fork. Shared L1 handles are the live staging v9 values read from the portal at 0x06aE7D15beCd611bb8B8eac839eFBeacDf705b84 and its withdrawal subsidy manager on 2026-09-15. Keys are the public anvil test accounts 0 to 3. ClaimFPC inputs are fixture constants. The rehearsal writes oxide/staging/l1-rpc-url itself.",
+  "parameters": {
+    "/oxide/staging/l1/chain-id": {
+      "value": "11155111",
+      "type": "String"
+    },
+    "/oxide/staging/l1/token-address": {
+      "value": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
+      "type": "String"
+    },
+    "/oxide/staging/l1/cert-manager": {
+      "value": "0x5A6b9BaF3564cc392B9612C1AE80a3cF12aA70b4",
+      "type": "String"
+    },
+    "/oxide/staging/l1/nitro-validator": {
+      "value": "0x3edB890dc0A654eE2b9104dbBBbdEE1bdDe9a13f",
+      "type": "String"
+    },
+    "/oxide/staging/l1/price-feed": {
+      "value": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+      "type": "String"
+    },
+    "/oxide/staging/l1/aztec-registry": {
+      "value": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
+      "type": "String"
+    },
+    "/oxide/staging/shared/claim-fpc/class-id": {
+      "value": "0x1c7d9a7b9b1e6b0f2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293",
+      "type": "String"
+    },
+    "/oxide/staging/shared/claim-fpc/password-hash": {
+      "value": "0x0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "type": "SecureString"
+    },
+    "/oxide/staging/shared/claim-fpc/salt": {
+      "value": "0x0000000000000000000000000000000000000000726568656172736c2d763931",
+      "type": "String"
+    },
+    "/oxide/staging/versions/v9/aztec-node-url": {
+      "value": "http://aztec-node.rehearsal.invalid",
+      "type": "String"
+    },
+    "/oxide/staging/versions/v9/rollup-version": {
+      "value": "1821665230",
+      "type": "String"
+    },
+    "/oxide/staging/versions/v10/aztec-node-url": {
+      "value": "http://aztec-node.rehearsal.invalid",
+      "type": "String"
+    },
+    "/oxide/staging/versions/v10/rollup-version": {
+      "value": "1821665230",
+      "type": "String"
+    },
+    "/rehearsal/aztec/l1-chain-id": {
+      "value": "11155111",
+      "type": "String"
+    },
+    "/rehearsal/aztec/registry": {
+      "value": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
+      "type": "String"
+    },
+    "/rehearsal/aztec/rollup-version": {
+      "value": "1821665230",
+      "type": "String"
+    },
+    "/rehearsal/aztec/proven-checkpoint": {
+      "value": "1",
+      "type": "String"
+    }
+  },
+  "secrets": {
+    "oxide/staging/portal-deployer-key": "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+    "oxide/staging/domain-owner-key": "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+    "oxide/staging/paymaster-signer-key": "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
+    "oxide/staging/bundler-key": "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
+  }
+}

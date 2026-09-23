@@ -29,17 +29,14 @@ pub struct InputNote {
     pub low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
 }
 
-/// The message the owner authorizes for the whole refund. `unique_note_hashes` holds the unique note hash of every
-/// active note and zero in every padding slot, in circuit input order. The message commits to `l1_recipient` and
-/// `processor_tip`, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination
-/// nor repackaged with an inflated tip. Mirrored by `computeFrozenNotesRefundAuthMessage` in `yarn-project/oxide-lib`.
+// Mirrored by `computeFrozenNotesRefundAuthMessage` in `yarn-project/oxide-lib`.
 pub fn compute_frozen_notes_refund_auth_message(
     unique_note_hashes: [Field; MAX_FROZEN_NOTES_PER_REFUND],
-    l1_recipient: EthAddress,
-    processor_tip: u128,
+    executor: EthAddress,
+    user_payload_hash: Field,
 ) -> Field {
     poseidon2_hash_with_separator(
-        [l1_recipient.to_field(), processor_tip as Field].concat(unique_note_hashes),
+        [executor.to_field(), user_payload_hash].concat(unique_note_hashes),
         DOM_SEP__FROZEN_NOTES_AUTH,
     )
 }
@@ -54,10 +51,11 @@ fn main(
     l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
-    processor_tip: pub u128,
-    // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
-    l1_recipient: pub EthAddress,
+    // Executor the L1 portal hands `amount` to and calls. Public so that an attacker cannot replay the proof
+    // against a different executor.
+    executor: pub EthAddress,
+    // `sha256_to_field` of the payload the executor runs. Public for the same reason.
+    user_payload_hash: pub Field,
     // ===== Private inputs =====
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     frozen_tip: BlockHeader,
@@ -71,8 +69,7 @@ fn main(
     // The owner's authorization of the refund auth message.
     auth: RefundAuthorization,
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
-    assert(processor_tip <= amount, "processor_tip exceeds refund amount");
-    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
+    assert(executor != EthAddress::zero(), "executor must be non-zero");
 
     // 1. CONSTRAINING THE FROZEN TIP to be the rightmost leaf of the frozen archive.
     assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
@@ -150,7 +147,7 @@ fn main(
 
     // 4. VERIFYING THE OWNER'S AUTHORIZATION
 
-    let auth_message = compute_frozen_notes_refund_auth_message(authorized_note_hashes, l1_recipient, processor_tip);
+    let auth_message = compute_frozen_notes_refund_auth_message(authorized_note_hashes, executor, user_payload_hash);
     assert_refund_authorized(owner, owner_public_keys, owner_instance, auth_message, auth);
 
     siloed_nullifiers

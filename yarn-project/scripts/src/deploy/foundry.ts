@@ -4,3 +4,4 @@
  */
 export const FORGE = 'aztec-forge';
 export const CAST = 'aztec-cast';
+export const ANVIL = 'aztec-anvil';

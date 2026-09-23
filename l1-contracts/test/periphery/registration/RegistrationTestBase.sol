@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -17,6 +16,7 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 abstract contract RegistrationTestBase is OxidePortalBase {
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
@@ -196,10 +196,36 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (bytes memory)
   {
+    (address owner, bytes32 digest) = _consentDigest(registrationData, boundRegistry, sipa);
+    return AccountSignatures.k1(_bootstrapKey, AccountSignatures.personalSignDigest(owner, digest));
+  }
+
+  function _r1ConsentSig(uint256 keyIndex, uint256 _r1PrivateKey, bytes memory registrationData)
+    internal
+    view
+    returns (bytes memory)
+  {
+    (address owner, bytes32 digest) = _consentDigest(
+      registrationData, nameRegistry.accountMetadataRegistry(), _predictRegistrationSIPA(registrationData)
+    );
+    return AccountSignatures.r1(keyIndex, _r1PrivateKey, AccountSignatures.personalSignDigest(owner, digest));
+  }
+
+  function _bareConsentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
+    (, bytes32 digest) = _consentDigest(
+      registrationData, nameRegistry.accountMetadataRegistry(), _predictRegistrationSIPA(registrationData)
+    );
+    return AccountSignatures.k1(_bootstrapKey, digest);
+  }
+
+  function _consentDigest(bytes memory registrationData, address boundRegistry, address sipa)
+    internal
+    view
+    returns (address owner, bytes32 digest)
+  {
     bytes memory recordData = abi.decode(registrationData, (bytes));
-    bytes32 digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry, sipa));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
-    return abi.encodePacked(r, s, v);
+    owner = abi.decode(recordData, (address));
+    digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry, sipa));
   }
 
   function _domainSeparator() internal view returns (bytes32) {
@@ -322,7 +348,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (bytes memory)
   {
-    return _regProofs(consentSig, domainAuth, signedTerms, defaultR1Install);
+    return _regProofs(bootstrap, consentSig, domainAuth, signedTerms, defaultR1Install);
   }
 
   function _regProofs(
@@ -330,8 +356,18 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms,
     R1Install memory r1Install
+  ) internal view returns (bytes memory) {
+    return _regProofs(bootstrap, consentSig, domainAuth, signedTerms, r1Install);
+  }
+
+  function _regProofs(
+    address _bootstrap,
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    R1Install memory r1Install
   ) internal pure returns (bytes memory) {
-    return abi.encode(consentSig, domainAuth, signedTerms, r1Install);
+    return abi.encode(consentSig, _bootstrap, domainAuth, signedTerms, r1Install);
   }
 
   function _sweepRegistration(

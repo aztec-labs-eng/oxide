@@ -39,11 +39,10 @@ import {
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolContract,
+  OxidePortalContract,
   deployContract,
   deployFirstProverProofSubmitter,
   deployNameRegistryStack,
-  deployPool,
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
@@ -70,7 +69,7 @@ export type SequencerMode =
   | 'pipelined'
   /**
    * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Pool so every proof records first-prover status.
+   * Portal so every proof records first-prover status.
    */
   | 'prover';
 
@@ -105,14 +104,13 @@ export class RollupSetup {
      * contracts, say - whose refunds go through the fallback-key mode. Not in `context.accounts`.
      */
     public readonly schnorrAccount: InitialAccountData,
-    /** The suite's Pool; `PortalFactory` registers every portal on it. */
-    public readonly pool: PoolContract,
-    /** The NameRegistry the suite's Pools and record reads pin. */
+    /** The NameRegistry the suite's portals and record reads pin. */
     public readonly nameRegistry: EthAddress,
     /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
+    private readonly proverMode: boolean,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -141,17 +139,8 @@ export class RollupSetup {
     // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
     // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
     // preset.
-    //
-    // `priorityFeeBumpPercentage: 0` keeps the L1 gas price on this anvil honest. The publisher prices each
-    // transaction at the 75th percentile of the tips paid in recent blocks and adds this margin to outbid the senders
-    // it sampled. It is the only sender here, so the margin compounds against its own earlier transactions: the tip
-    // grows by the margin per transaction (measured: 6 gwei after 10 sends, 240 gwei after 30) until it reaches the
-    // `maxGwei` cap, three orders of magnitude above the base fee. With no margin the loop has no gain and the price
-    // stays at the 1 gwei priority fee that anvil suggests as its floor. Suites that assert on settlement economics
-    // need this; the rest are unaffected because nothing here contends for inclusion.
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
-      priorityFeeBumpPercentage: 0,
       // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
       anvilPort: 0,
       ...opts.setupOptions,
@@ -206,20 +195,16 @@ export class RollupSetup {
       5,
     );
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
-    const pool = await RollupSetup.deployPoolFor(ctx, nameRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
     const rollupSetup = new RollupSetup(
       ctx,
       fundedAccounts,
       schnorrAccount,
-      pool,
       nameRegistry,
       sipaFactory,
       priceFeed,
+      mode === 'prover',
     );
-    if (mode === 'prover') {
-      await rollupSetup.startProverWithSubmitter();
-    }
     return rollupSetup;
   }
 
@@ -238,17 +223,6 @@ export class RollupSetup {
       l1Client.account.address,
     );
     return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
-  }
-
-  private static async deployPoolFor(ctx: EndToEndContext, nameRegistry: EthAddress): Promise<PoolContract> {
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const address = await deployPool(
-      l1Client,
-      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
-      EthAddress.fromString(l1Client.account.address),
-      nameRegistry,
-    );
-    return new PoolContract(l1Client, address);
   }
 
   /** The funded passkey test account at `address`, or throw. */
@@ -326,13 +300,6 @@ export class RollupSetup {
   /** Spend metadata of a note or deposit that the funded account at `owner` holds. */
   spendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
     return buildPasskeyTestSpendMetadata(this.fundedAccount(owner), creationTxHash);
-  }
-
-  /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's NameRegistry.
-   */
-  deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.nameRegistry);
   }
 
   /**
@@ -519,10 +486,10 @@ export class RollupSetup {
   }
 
   /**
-   * Pool wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Pool
+   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
    * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
    */
-  async poolAsProver(pool: PoolContract, prover: EthAddress): Promise<PoolContract> {
+  async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
     await cheatCodes.eth.startImpersonating(prover);
     await cheatCodes.eth.setBalance(prover, 10n ** 20n);
@@ -532,21 +499,29 @@ export class RollupSetup {
       chain: l1Client.chain,
       transport: custom(l1Client.transport),
     }).extend(publicActions);
-    return new PoolContract(proverClient as unknown as ViemClient, pool.address);
+    return new OxidePortalContract(proverClient as unknown as ViemClient, portal.address);
   }
 
   /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and the pool, then start the prover node
-   * with `proofSubmissionTargetAddress` pointed at it.
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
+   * with `proofSubmissionTargetAddress` pointed at it. Only the first portal gets a prover node. Its proofs
+   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox. The submitter
+   * records first provers only on the first portal, so a later portal cannot pay prover claims.
    */
-  private async startProverWithSubmitter(): Promise<void> {
+  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
+    if (this.proverMode && !this.context.proverNode) {
+      await this.startProverWithSubmitter(portal);
+    }
+  }
+
+  async startProverWithSubmitter(portal: OxidePortalContract): Promise<void> {
     if (this.context.proverNode) {
       throw new Error('Prover node already running');
     }
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      this.pool.address,
+      portal.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
     // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since

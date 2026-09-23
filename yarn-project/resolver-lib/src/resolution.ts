@@ -1,10 +1,8 @@
 // TS mirror of noir-projects/resolver_circuit, pinned by the shared test vector in
 // resolution.test.ts. The shared constants come from the generated source.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
@@ -50,13 +48,7 @@ export function computeSharedSecretSalt(
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
 }
 
-// Recovery is authorized by an ERC-1271 call to `account` (the user's OxideAccount), so the commitment hides the
-// SIPA-to-account link from observers without the shared secret. The low byte of the hash is dropped so the value
-// fits a Field.
-export function deriveRecoveryCommitment(sharedSecretSalt: Fr, account: EthAddress): Fr {
-  const encoded = Buffer.concat([sharedSecretSalt.toBuffer(), account.toBuffer32()]);
-  return Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), keccak256(encoded).subarray(0, 31)]));
-}
+export { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 function assertU32(value: number, name: string) {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {

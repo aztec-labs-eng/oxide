@@ -38,6 +38,8 @@ export interface SharedConfig {
   /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
    *  implementations each version's deploy adds its pair to. */
   sipaFactory: string;
+  sipaRecoveryProtocol?: 'legacy-eoa' | 'account';
+  environmentGeneration?: string;
   sipaResolver: string;
   namePortal: string;
   zkTranscriptLib: string;
@@ -92,15 +94,15 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
 }
 
 export type Deployment = SharedConfig & {
+  withdrawalProtocol?: 'legacy' | 'l1-operation';
   portal: string;
   label: string;
   deployedAt: string;
   updatedAt: string;
   gitSha: string;
   rollupVersion: string;
-  pool: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
+  l2Broadcaster: string;
   enclaveUrl: string;
   pcr0: string;
   frozenNotesRefundVerifier: string;
@@ -109,8 +111,10 @@ export type Deployment = SharedConfig & {
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  depositSubsidy: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
   fpcBeneficiary: string;
@@ -154,8 +158,19 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
- *  frozen, not mutable — and a new entry never gains one. */
-const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore']);
+ *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
+ *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
+ *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`.
+ *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`, and `depositSubsidyManager`
+ *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set([
+  'depositFeeStore',
+  'pool',
+  'depositGateway',
+  'withdrawalSubsidyManager',
+  'l2SipaBroadcaster',
+  'depositSubsidyManager',
+]);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;
@@ -325,6 +340,33 @@ async function readManifestObject(
   }
 }
 
+/** The stored document, or undefined while the object does not exist. A document of another schema is refused. */
+export async function readStoredManifest(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+): Promise<DeploymentEnvManifest | undefined> {
+  const read = await readManifestObject(s3, bucket, key);
+  if (read === undefined) {
+    return undefined;
+  }
+  requireSchemaV4(read.document, bucket, key);
+  validateManifest(read.document);
+  return read.document;
+}
+
+function requireSchemaV4(
+  document: Partial<DeploymentEnvManifest> | null,
+  bucket: string,
+  key: string,
+): asserts document is DeploymentEnvManifest {
+  if (document?.schemaVersion !== '4') {
+    throw new Error(
+      `s3://${bucket}/${key} holds schemaVersion ${JSON.stringify(document?.schemaVersion)}, not "4"; refusing to overwrite it.`,
+    );
+  }
+}
+
 export async function publishDeploymentEnvManifest(opts: {
   bucket: string;
   distributionId: string;
@@ -338,13 +380,10 @@ export async function publishDeploymentEnvManifest(opts: {
   const { s3, cloudfront } = opts.clients ?? defaultClients();
   console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
   const read = await readManifestObject(s3, opts.bucket, opts.key);
-  const fetched = read?.document;
-  if (read !== undefined && fetched?.schemaVersion !== '4') {
-    throw new Error(
-      `s3://${opts.bucket}/${opts.key} holds schemaVersion ${JSON.stringify(fetched?.schemaVersion)}, not "4"; refusing to overwrite it.`,
-    );
+  if (read !== undefined) {
+    requireSchemaV4(read.document, opts.bucket, opts.key);
   }
-  const before = (fetched as DeploymentEnvManifest | undefined) ?? emptyManifest();
+  const before = (read?.document as DeploymentEnvManifest | undefined) ?? emptyManifest();
   const after = opts.mutate(before);
   validateManifest(after);
   const changes = diffManifests(before, after);

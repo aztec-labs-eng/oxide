@@ -34,14 +34,15 @@
 #              OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY
 #
 # resolver watcher env (only the version-independent half is required here; the
-# SIPABroadcaster block arrives with RESOLVER_START=true):
+# Broadcaster block arrives with RESOLVER_START=true):
 #   OXIDE_RESOLVER_HTTP_PORT OXIDE_RESOLVER_PRIVATE_KEY OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS
 #   OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
 #   OXIDE_RESOLVER_DB_URL (the shared SQL store both halves read) [OXIDE_RESOLVER_POLL_INTERVAL_MS]
-#   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
+#   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_BROADCASTER_ADDRESS
 #     [OXIDE_RESOLVER_AZTEC_NODE_API_KEY]
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
+#     OXIDE_RESOLVER_OPERATION_EXECUTOR [OXIDE_RESOLVER_DEPOSIT_SUBSIDY]
 
 set -euo pipefail
 
@@ -115,7 +116,7 @@ if [ "$build_account" = true ]; then
 fi
 if [ "$build_resolver" = true ]; then
   log "== Build resolver-service image =="
-  docker build --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+  docker build --platform linux/amd64 --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
     -f "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
     -t oxide-resolver-service:latest "${REPO_ROOT}"
 fi
@@ -252,7 +253,7 @@ RESOLVER_PROXY_KIND=none
 # Checked here so a missing store fails the stage, not the staged unit's config load.
 [ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "deployment-env-services-stage: the resolver watcher requires OXIDE_RESOLVER_DB_URL."
 
-# resolver: the version-independent half is always written. The SIPABroadcaster
+# resolver: the version-independent half is always written. The Broadcaster
 # block is appended only when RESOLVER_START=true; the watcher refuses to start
 # without it, which is why the unit stays disabled until then.
 RESOLVER_PORT="${OXIDE_RESOLVER_HTTP_PORT:-$RESOLVER_DEFAULT_PORT}"
@@ -282,6 +283,7 @@ fi
 # Optional observability wiring: OTel export and CloudWatch log shipping (host_stage's LOG_OPTS branch).
 for optional in \
   OXIDE_RESOLVER_AZTEC_NODE_API_KEY \
+  OXIDE_RESOLVER_DEPOSIT_SUBSIDY \
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT \
   OTEL_RESOURCE_ATTRIBUTES \
   OXIDE_HOST_LOG_GROUP \
@@ -295,9 +297,10 @@ if [ "$RESOLVER_START" = true ]; then
   resolver_env="$(cat <<EOF
 ${resolver_env}
 OXIDE_RESOLVER_AZTEC_NODE_URL=${OXIDE_RESOLVER_AZTEC_NODE_URL:?OXIDE_RESOLVER_AZTEC_NODE_URL required to start}
-OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS=${OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS:?OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS required to start}
+OXIDE_RESOLVER_BROADCASTER_ADDRESS=${OXIDE_RESOLVER_BROADCASTER_ADDRESS:?OXIDE_RESOLVER_BROADCASTER_ADDRESS required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SECRET=${OXIDE_RESOLVER_L2_ACCOUNT_SECRET:?OXIDE_RESOLVER_L2_ACCOUNT_SECRET required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SALT=${OXIDE_RESOLVER_L2_ACCOUNT_SALT:?OXIDE_RESOLVER_L2_ACCOUNT_SALT required to start}
+OXIDE_RESOLVER_OPERATION_EXECUTOR=${OXIDE_RESOLVER_OPERATION_EXECUTOR:?OXIDE_RESOLVER_OPERATION_EXECUTOR required to start}
 EOF
 )"
 fi

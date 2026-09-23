@@ -1,8 +1,14 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
+import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
+  DepositSubsidyAbi,
+  OxidePortalAbi,
+  PlainWithdrawalExecutorAbi,
+  ProverSubsidyAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
+  WithdrawalSubsidyAbi,
   readBlessedIntent,
   readRegistrationController,
   readRegistrationFee,
@@ -17,9 +23,10 @@ import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
 export interface VerifyManifest {
   portal?: string;
-  pool?: string;
-  depositSubsidyManager?: string;
-  withdrawalSubsidyManager?: string;
+  depositSubsidy?: string;
+  withdrawalSubsidy?: string;
+  proverSubsidy?: string;
+  plainWithdrawalExecutor?: string;
   operationExecutor?: string;
   firstProverProofSubmitter?: string;
   fpcFunder?: string;
@@ -62,9 +69,10 @@ export function linkedLibraries(broadcastRecord: unknown): string[] {
 export function verifyTargets(chainId: string, manifest: VerifyManifest, libraries: readonly string[]): VerifyTarget[] {
   const plain: Array<[VerifyField, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['pool', 'src/periphery/Pool.sol:Pool'],
-    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
-    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
+    ['depositSubsidy', 'src/periphery/DepositSubsidy.sol:DepositSubsidy'],
+    ['withdrawalSubsidy', 'src/periphery/WithdrawalSubsidy.sol:WithdrawalSubsidy'],
+    ['proverSubsidy', 'src/periphery/ProverSubsidy.sol:ProverSubsidy'],
+    ['plainWithdrawalExecutor', 'src/periphery/PlainWithdrawalExecutor.sol:PlainWithdrawalExecutor'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
     [
@@ -110,8 +118,8 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
 /** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
 export interface BlessedImplementations {
   sipaFactory: Address;
-  /** The Pool this deploy stood up; the key the factory files each implementation under, written once. */
-  pool: Address;
+  /** The Portal this deploy stood up; the key the factory files each implementation under, written once. */
+  portal: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
@@ -121,12 +129,12 @@ export interface BlessedImplementations {
 
 /**
  * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this Pool's pair, and each carrying that Pool and its own intent's sweep fee.
+ * as this Portal's pair, and each carrying that portal and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
- * clone still bridges — the Pool admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns no
- * subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
+ * clone still bridges — the Portal admits it — but `DepositSubsidy.sweepForSubsidy` refuses it, so it earns
+ * no subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
  * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
  * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
  * before anyone resolves against it.
@@ -155,8 +163,8 @@ export async function assertImplementationsBlessed(
           `settle at all.`,
       );
     }
-    const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
-    assertSameAddress('deposit pool', implementation, depositPool, expected.pool);
+    const { portal, depositFee } = await readSipaPlumbing(publicClient, implementation);
+    assertSameAddress('portal', implementation, portal, expected.portal);
     // The fee is a constructor argument rather than an ABI member, so a deployer supplying the wrong one is only
     // catchable here. It is also what the subsidy quotes against, so drift under-pays or over-pays every sweep.
     if (depositFee !== expectedFee.get(intent)) {
@@ -171,17 +179,17 @@ export async function assertImplementationsBlessed(
   }
 
   const [deposit, registration] = await Promise.all([
-    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Deposit),
-    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Registration),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Deposit),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Registration),
   ]);
   assertSameAddress(
-    `deposit implementation for pool ${expected.pool}`,
+    `deposit implementation for portal ${expected.portal}`,
     expected.sipaFactory,
     deposit,
     expected.depositSIPAImplementation,
   );
   assertSameAddress(
-    `registration implementation for pool ${expected.pool}`,
+    `registration implementation for portal ${expected.portal}`,
     expected.sipaFactory,
     registration,
     expected.registrationSIPAImplementation,
@@ -254,4 +262,170 @@ function assertSameAddress(what: string, on: Address, actual: Address, expected:
   if (actual.toLowerCase() !== expected.toLowerCase()) {
     throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
   }
+}
+
+/** The recorded L1 tuple's chain bindings: what each recorded address must say about the others. */
+export interface TupleBindings {
+  portal: string;
+  depositSubsidy: string;
+  plainWithdrawalExecutor?: string;
+  withdrawalSubsidy?: string;
+  proverSubsidy?: string;
+  fpcFunder: string;
+  verifiers: { frozenNotes: string; frozenDeposit: string; unprocessedDeposit: string };
+}
+
+/**
+ * Code at a recorded address does not show that the contract belongs to this tuple. These reads do: the portal's
+ * immutables name the recorded funder and verifiers, the deposit subsidy and the prover subsidy are bound
+ * to the portal, the plain withdrawal executor is bound to it, and the withdrawal subsidy pays only that executor.
+ * A mismatch names the binding and both addresses.
+ */
+export async function assertTupleBindings(client: PublicClient, t: TupleBindings): Promise<void> {
+  const read = (address: string, abi: unknown, functionName: string, args: unknown[] = []): Promise<unknown> =>
+    client.readContract({ address: address as Address, abi, functionName, args } as never);
+  const checks: Array<[string, () => Promise<unknown>, string]> = [
+    ['portal.FPC_FUNDER', () => read(t.portal, OxidePortalAbi, 'FPC_FUNDER'), t.fpcFunder],
+    [
+      'portal.FROZEN_NOTES_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_NOTES_REFUND_VERIFIER'),
+      t.verifiers.frozenNotes,
+    ],
+    [
+      'portal.FROZEN_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.frozenDeposit,
+    ],
+    [
+      'portal.UNPROCESSED_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'UNPROCESSED_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.unprocessedDeposit,
+    ],
+    ['depositSubsidy.PORTAL', () => read(t.depositSubsidy, DepositSubsidyAbi, 'PORTAL'), t.portal],
+    ...(t.plainWithdrawalExecutor
+      ? [
+          [
+            'plainWithdrawalExecutor.PORTAL',
+            () => read(t.plainWithdrawalExecutor!, PlainWithdrawalExecutorAbi, 'PORTAL'),
+            t.portal,
+          ] as [string, () => Promise<unknown>, string],
+        ]
+      : []),
+    ...(t.withdrawalSubsidy && t.plainWithdrawalExecutor
+      ? [
+          [
+            'withdrawalSubsidy.EXECUTOR',
+            () => read(t.withdrawalSubsidy!, WithdrawalSubsidyAbi, 'EXECUTOR'),
+            t.plainWithdrawalExecutor,
+          ] as [string, () => Promise<unknown>, string],
+        ]
+      : []),
+    ...(t.proverSubsidy
+      ? [
+          ['proverSubsidy.PORTAL', () => read(t.proverSubsidy!, ProverSubsidyAbi, 'PORTAL'), t.portal] as [
+            string,
+            () => Promise<unknown>,
+            string,
+          ],
+        ]
+      : []),
+  ];
+  for (const [name, readBinding, expected] of checks) {
+    let actual: string;
+    try {
+      actual = String(await readBinding());
+    } catch (err: unknown) {
+      throw new Error(`recorded tuple: ${name} could not be read (${(err as Error).message}); expected ${expected}.`);
+    }
+    if (actual.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(
+        `recorded tuple: ${name} is ${actual}, but the record says ${expected}. The record and the chain disagree.`,
+      );
+    }
+  }
+}
+
+/**
+ * The addresses an earlier `01-l1` run recorded for this version; the withdrawal subsidy is absent while its
+ * broadcast is not.
+ */
+export interface RecordedTuple {
+  portal: string;
+  depositSubsidy: string;
+  withdrawalSubsidy?: string;
+  proverSubsidy?: string;
+  plainWithdrawalExecutor: string;
+  operationExecutor: string;
+  firstProverProofSubmitter: string;
+  fpcFunder: string;
+  depositSIPAImplementation: string;
+  registrationSIPAImplementation: string;
+  verifiers: RefundVerifiers;
+}
+
+/**
+ * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
+ * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
+ */
+export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
+  const [
+    portal,
+    depositSubsidy,
+    withdrawalSubsidy,
+    proverSubsidy,
+    plainWithdrawalExecutor,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  ] = await Promise.all([
+    state.getPortal(),
+    state.getDepositSubsidy(),
+    state.getWithdrawalSubsidy(),
+    state.getProverSubsidy(),
+    state.getPlainWithdrawalExecutor(),
+    state.getOperationExecutor(),
+    state.getFirstProverProofSubmitter(),
+    state.getFpcFunder(),
+    state.getDepositSIPAImplementation(),
+    state.getRegistrationSIPAImplementation(),
+    state.getVerifiers(),
+  ]);
+  if (!portal) {
+    return undefined;
+  }
+  const required = {
+    depositSubsidy,
+    plainWithdrawalExecutor,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  };
+  const missing = Object.entries(required)
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  if (missing.length) {
+    throw new Error(
+      `'${state.version}' records portal ${portal} but no ${missing.join(', ')}. The record is partial; ` +
+        'check the chain for what landed, then re-run with --force to redeploy the tuple.',
+    );
+  }
+  return {
+    portal,
+    withdrawalSubsidy,
+    proverSubsidy,
+    plainWithdrawalExecutor: plainWithdrawalExecutor!,
+    depositSubsidy: depositSubsidy!,
+    operationExecutor: operationExecutor!,
+    firstProverProofSubmitter: firstProverProofSubmitter!,
+    fpcFunder: fpcFunder!,
+    depositSIPAImplementation: depositSIPAImplementation!,
+    registrationSIPAImplementation: registrationSIPAImplementation!,
+    verifiers: verifiers!,
+  };
 }

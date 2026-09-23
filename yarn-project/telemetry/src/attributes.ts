@@ -69,7 +69,7 @@ export const RELAYER_SUBSYSTEM = defineAttribute({
   name: 'oxide.relayer.subsystem',
   description: 'Relayer subsystem that produced the measurement.',
   valueType: 'string',
-  allowedValues: ['deposit_sweep', 'l1_operation', 'withdrawal'] as const,
+  allowedValues: ['l1_operation'] as const,
   privacy: 'A fixed subsystem enum; it contains no user or transaction identifiers.',
 });
 
@@ -87,14 +87,9 @@ export const RELAYER_DEFER_REASON = defineAttribute({
   valueType: 'string',
   allowedValues: [
     'unprofitable',
-    'gas_too_high',
     'screening_error',
-    'unscreenable',
     'simulation_reverted',
-    'pool_out_of_scope',
-    'rollup_version_mismatch',
-    'gas_estimate_failed',
-    'profitability_error',
+    'completion_error',
     'broadcast_failed',
     'other',
   ] as const,
@@ -105,21 +100,8 @@ export const RELAYER_STREAM = defineAttribute({
   name: 'oxide.relayer.stream',
   description: 'Watched log stream behind a relayer cursor heartbeat.',
   valueType: 'string',
-  allowedValues: [
-    'sipa_broadcaster',
-    'l1_transfer_discovery',
-    'l1_operation_broadcaster',
-    'l1_operation_transfer_discovery',
-  ] as const,
+  allowedValues: ['l1_operation_broadcaster', 'l1_operation_transfer_discovery'] as const,
   privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
-});
-
-export const RELAYER_JOB_STATUS = defineAttribute({
-  name: 'oxide.relayer.job_status',
-  description: 'Withdrawal job status in the relayer job store.',
-  valueType: 'string',
-  allowedValues: ['discovered', 'proven', 'candidate', 'retrying', 'unqualified', 'failed'] as const,
-  privacy: 'A fixed status enum; job and transaction identifiers are excluded.',
 });
 
 export const RESOLVER_OUTCOME = defineAttribute({
@@ -129,6 +111,7 @@ export const RESOLVER_OUTCOME = defineAttribute({
   allowedValues: [
     'success',
     'invalid_request',
+    'unexpected_sender',
     'rate_limited',
     'limiter_unavailable',
     'watcher_unavailable',
@@ -180,7 +163,6 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_OUTCOME,
   RELAYER_DEFER_REASON,
   RELAYER_STREAM,
-  RELAYER_JOB_STATUS,
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,

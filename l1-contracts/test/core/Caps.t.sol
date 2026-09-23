@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test} from "forge-std/Test.sol";
 import {Caps} from "@core/Caps.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";

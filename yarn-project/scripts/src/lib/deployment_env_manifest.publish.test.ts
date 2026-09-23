@@ -6,6 +6,7 @@ import {
   type DeploymentEnvManifest,
   type PublishClients,
   publishDeploymentEnvManifest,
+  readStoredManifest,
   upsertDeployment,
 } from './deployment_env_manifest.js';
 
@@ -112,5 +113,23 @@ describe('publishDeploymentEnvManifest', () => {
     const clients = fakeClients(JSON.stringify(stored, null, 2) + '\n');
     await publishDeploymentEnvManifest({ ...target, clients, mutate: doc => doc });
     expect(clients.sent).toEqual(['GetObjectCommand']);
+  });
+});
+
+describe('readStoredManifest', () => {
+  it('returns the stored document, undefined for an absent object, and refuses another schema', async () => {
+    expect(await readStoredManifest(fakeClients(JSON.stringify(stored)).s3, 'b', 'k')).toEqual(stored);
+    expect(await readStoredManifest(fakeClients(undefined).s3, 'b', 'k')).toBeUndefined();
+    await expect(readStoredManifest(fakeClients('{"schemaVersion":"3"}').s3, 'b', 'k')).rejects.toThrow(
+      /schemaVersion "3", not "4"/,
+    );
+    await expect(
+      readStoredManifest(fakeClients('{"schemaVersion":"4","deployments":[{}]}').s3, 'b', 'k'),
+    ).rejects.toThrow();
+    await expect(readStoredManifest(fakeClients('not json').s3, 'b', 'k')).rejects.toThrow(/JSON/);
+    const denied = {
+      send: () => Promise.reject(Object.assign(new Error('AccessDenied'), { name: 'AccessDenied' })),
+    } as unknown as PublishClients['s3'];
+    await expect(readStoredManifest(denied, 'b', 'k')).rejects.toThrow(/AccessDenied/);
   });
 });

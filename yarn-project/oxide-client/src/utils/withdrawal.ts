@@ -5,9 +5,7 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
-import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import type {
   K1NoteSignature,
   SignTokenOperationOutput,
@@ -44,9 +42,9 @@ export interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
   withdrawalSignature: K1NoteSignature;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
 }
@@ -71,9 +69,9 @@ export async function fromInitiation(
     txHash: initiation.receipt.txHash,
     anchorBlockHash: await initiation.tokenOperation.anchorBlockHeader.hash(),
     withdrawalSignature,
-    l1Recipient: withdrawal.l1Recipient,
+    executor: withdrawal.executor,
+    userPayloadHash: withdrawal.userPayloadHash,
     amount: withdrawal.amount,
-    processorTip: withdrawal.processorTip,
     proverTip: withdrawal.proverTip,
     randomness: withdrawal.randomness,
   };
@@ -97,9 +95,9 @@ export async function fromPublished(
     txHash,
     anchorBlockHash,
     withdrawalSignature: entry.signature,
-    l1Recipient: entry.l1Recipient,
+    executor: entry.executor,
+    userPayloadHash: entry.userPayloadHash,
     amount: entry.amount,
-    processorTip: entry.processorTip,
     proverTip: entry.proverTip,
     randomness: entry.randomness,
   };
@@ -110,39 +108,19 @@ export async function fromPublished(
  * caller must have already ensured the epoch containing the burn message is proven (the witness
  * is only available after the burn's epoch lands in the rollup's outbox).
  */
-export async function computeWithdrawalWitness(
-  portal: OxidePortalContract,
-  args: {
-    chain: ChainDataSource;
-    l2Token: AztecAddress;
-    /** Hash of the L2 transaction initiating the withdraw. */
-    txHash: TxHash;
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    proverTip: bigint;
-    randomness: Fr;
-    /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
-    messageIndexInTx?: number;
-  },
-) {
-  const portalContext = {
-    l2Portal: args.l2Token,
-    l1Portal: portal.address,
-    rollupVersion: await portal.getRollupVersion(),
-    l1ChainId: portal.getChainId(),
-  };
-  const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
-  });
+export async function computeWithdrawalWitness(args: {
+  chain: ChainDataSource;
+  /** Hash of the L2 transaction initiating the withdraw. */
+  txHash: TxHash;
+  /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
+  messageHash: Fr;
+  /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
+  messageIndexInTx?: number;
+}) {
   // The witness is built server-side, from the source's own Outbox, resolving the smallest partial-proof root that
   // covers the tx's checkpoint and the matching `numCheckpointsInEpoch`. `messageIndexInTx` disambiguates a
   // message hash that appears more than once in the tx.
-  const witness = await args.chain.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash, args.messageIndexInTx);
+  const witness = await args.chain.getL2ToL1MembershipWitness(args.txHash, args.messageHash, args.messageIndexInTx);
   if (!witness) {
     throw new Error(
       'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before calling withdraw',
@@ -161,40 +139,19 @@ export async function computeWithdrawalWitness(
 /**
  * Compute the outbox membership path a prover claim needs: the burn message proven under the root
  * the claimed proof inserted, built over the epoch tree truncated to exactly `claimProofLength`
- * checkpoints (dropped checkpoints re-padded with zeros). The Pool verifies the claim's `path`
+ * checkpoints (dropped checkpoints re-padded with zeros). The Portal verifies the claim's `path`
  * against that same root, so building at the claimed depth guarantees the path matches the proof's
  * root slot. Returns the message's own epoch/checkpoint/leaf coordinates.
  */
-export async function computeProverClaimWitness(
-  portal: OxidePortalContract,
-  args: {
-    chain: ChainDataSource;
-    l2Token: AztecAddress;
-    txHash: TxHash;
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    proverTip: bigint;
-    randomness: Fr;
-    claimProofLength: bigint;
-    /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
-    messageIndexInTx?: number;
-  },
-) {
-  const portalContext = {
-    l2Portal: args.l2Token,
-    l1Portal: portal.address,
-    rollupVersion: await portal.getRollupVersion(),
-    l1ChainId: portal.getChainId(),
-  };
-  const messageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
-  });
-
+export async function computeProverClaimWitness(args: {
+  chain: ChainDataSource;
+  txHash: TxHash;
+  /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
+  messageHash: Fr;
+  claimProofLength: bigint;
+  /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
+  messageIndexInTx?: number;
+}) {
   const { epochNumber, blockNumber, txIndexInBlock } = await args.chain.getTxReceipt(args.txHash);
   if (epochNumber === undefined || blockNumber === undefined || txIndexInBlock === undefined) {
     throw new Error(`Burn tx ${args.txHash} is not yet included in a block; cannot build the prover claim witness.`);
@@ -228,7 +185,7 @@ export async function computeProverClaimWitness(
   }
   const witness = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
     messagesInEpoch.slice(0, claimCount),
-    messageHash,
+    args.messageHash,
     checkpointIndex,
     blockIndex,
     txIndex,
@@ -246,12 +203,11 @@ export async function computeProverClaimWitness(
 
 /**
  * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation,
- * then sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
- * recompute from `(l2Token, portal, l1Recipient, amount)` — a mismatch means the inputs were
- * inconsistent and the on-chain call would revert.
+ * then sign it. The enclave takes the message hash as given and rejects any hash the burn tx did not
+ * attest.
  */
 export async function signWithdrawFinalization(
-  { portal, chain, signer, l2Token }: L1SubmitContext,
+  { chain, signer, l2Token }: L1SubmitContext,
   args: {
     /** Hash of the L2 burn tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
@@ -260,11 +216,8 @@ export async function signWithdrawFinalization(
     /** TEE withdrawal signature. */
     withdrawalSignature: K1NoteSignature;
     archive: ArchiveRef;
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    proverTip: bigint;
-    randomness: Fr;
+    /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
+    messageHash: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
   const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitness(
@@ -292,36 +245,12 @@ export async function signWithdrawFinalization(
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
 
-  const finalization = await signer.signWithdrawalFinalization({
+  return await signer.signWithdrawalFinalization({
     archiveRoot: args.archive.root,
     hints,
     signature: args.withdrawalSignature,
-    withdrawal: {
-      l1Recipient: args.l1Recipient,
-      amount: args.amount,
-      processorTip: args.processorTip,
-      proverTip: args.proverTip,
-      randomness: args.randomness,
-    },
+    messageHash: args.messageHash,
     anchorBlockHashMembershipWitness,
     signerApprovalWitness,
   });
-
-  const portalContext = {
-    l2Portal: l2Token,
-    l1Portal: portal.address,
-    rollupVersion: await portal.getRollupVersion(),
-    l1ChainId: portal.getChainId(),
-  };
-  const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
-  });
-  if (!finalization.messageHash.equals(expectedMessageHash)) {
-    throw new PermanentError('Finalization message hash does not match expected L2→L1 message hash.');
-  }
-  return finalization;
 }

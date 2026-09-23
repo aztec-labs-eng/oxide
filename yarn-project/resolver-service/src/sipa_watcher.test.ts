@@ -15,11 +15,11 @@ import { SECONDS_PER_DAY } from './day.js';
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
-import type { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
 
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
+const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
 const FUNDER = EthAddress.fromString('0x000000000000000000000000000000000000000f');
 
 /** Deterministic canonical hash of a height. */
@@ -27,23 +27,32 @@ const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
 /**
  * A client that reports the chain tip and canonical per-height block hashes; the watcher's L1 log scanning lives in
- * the (usually mocked) transfer ingester. `logs` feeds `getContractEvents` for tests that wire a real ingester.
+ * the (usually mocked) transfer ingester. `logs` feeds `getLogs` for tests that wire a real ingester.
+ * `balances` answers the watcher's `balanceOf` reads; every SIPA holds `TOKEN` unless a test says otherwise.
  */
 function fakeClient(opts: {
   tip: () => bigint;
   day?: number;
   logs?: () => { to: string; blockNumber: bigint }[];
+  balances?: (token: string, sipa: string) => bigint;
 }): PublicClient {
   return {
     getBlock: (args?: { blockNumber?: bigint }) => {
       const n = args?.blockNumber ?? opts.tip();
       return Promise.resolve({ number: n, hash: defaultHash(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
     },
-    getContractEvents: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+    readContract: (args: { address: string; functionName: string; args: [string] }) => {
+      if (args.functionName !== 'balanceOf') {
+        return Promise.reject(new Error(`unexpected readContract ${args.functionName}`));
+      }
+      return Promise.resolve(opts.balances?.(args.address.toLowerCase(), args.args[0].toLowerCase()) ?? 1n);
+    },
+    getLogs: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
       Promise.resolve(
         (opts.logs?.() ?? [])
           .filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock)
           .map((l, i) => ({
+            address: TOKEN.toString(),
             args: { from: FUNDER.toString(), to: l.to, value: 1n },
             blockNumber: l.blockNumber,
             transactionHash: `0x${'ab'.repeat(32)}` as Hex,
@@ -84,15 +93,17 @@ function fakeTransferIngester() {
 /** Records broadcast calls instead of touching L2. `failNext` makes the next call reject, driving retry tests. */
 class MockSipaBroadcaster {
   readonly broadcasted: ResolutionRecord[] = [];
+  readonly tokens: EthAddress[][] = [];
   failNext?: Error;
 
-  broadcast(record: ResolutionRecord): Promise<TxHash> {
+  broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
     if (this.failNext) {
       const err = this.failNext;
       this.failNext = undefined;
       return Promise.reject(err);
     }
     this.broadcasted.push(record);
+    this.tokens.push(tokens);
     return Promise.resolve(TxHash.fromString('0xfeed'));
   }
 }
@@ -117,9 +128,9 @@ describe('SIPAWatcher', () => {
   const pending = (): Promise<TxStatus> => Promise.resolve(TxStatus.PENDING);
   const clean: SipaScreener = { isSanctioned: () => Promise.resolve(false) };
 
-  // The watcher only ever calls `broadcast`; cast the mock past the concrete broadcaster's private fields.
   const watcher = (opts: {
     publicClient: PublicClient;
+    tokens?: EthAddress[];
     transferStore: TransferEventStore;
     transferIngester: TransferIngester;
     txStatus?: (txHash: TxHash) => Promise<TxStatus>;
@@ -128,10 +139,10 @@ describe('SIPAWatcher', () => {
     now?: () => Date;
   }) =>
     new SIPAWatcher({
-      config,
+      config: opts.tokens ? { ...config, depositTokens: opts.tokens } : config,
       store,
       publicClient: opts.publicClient,
-      broadcaster: broadcaster as unknown as SipaBroadcaster,
+      broadcaster,
       transferStore: opts.transferStore,
       transferIngester: opts.transferIngester,
       getTxStatus: opts.txStatus ?? pending,
@@ -432,9 +443,43 @@ describe('SIPAWatcher', () => {
     }).pollOnce();
 
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+    expect(broadcaster.tokens).toEqual([[TOKEN]]);
     const stored = (await store.getResolution(SIPA_A))!;
     expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
     expect(stored.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString());
+  });
+
+  it('broadcasts one operation per deposit token the SIPA holds', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({
+        tip: () => 42n,
+        balances: token => (token === TOKEN.toString().toLowerCase() ? 0n : 5n),
+      }),
+      tokens: [TOKEN, TOKEN_B],
+      transferStore,
+      transferIngester: ingester,
+    }).pollOnce();
+
+    expect(broadcaster.tokens).toEqual([[TOKEN_B]]);
+  });
+
+  it('keeps a funded SIPA with no balance funded and retries it next poll', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n, balances: () => 0n }),
+      transferStore,
+      transferIngester: ingester,
+    }).pollOnce();
+
+    expect(broadcaster.broadcasted).toEqual([]);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
   });
 
   it('skips broadcasting unfunded and already-broadcast records', async () => {

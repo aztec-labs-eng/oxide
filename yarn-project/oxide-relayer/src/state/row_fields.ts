@@ -26,13 +26,6 @@ export function numberField(row: Row, key: string, opts?: { optional: true }): n
   return value;
 }
 
-export function bigintField(row: Row, key: string): bigint;
-export function bigintField(row: Row, key: string, opts: { optional: true }): bigint | undefined;
-export function bigintField(row: Row, key: string, opts?: { optional: true }): bigint | undefined {
-  const value = opts?.optional ? stringField(row, key, { optional: true }) : stringField(row, key);
-  return value === undefined ? undefined : BigInt(value);
-}
-
 export function dateField(row: Row, key: string): Date;
 export function dateField(row: Row, key: string, opts: { optional: true }): Date | undefined;
 export function dateField(row: Row, key: string, opts?: { optional: true }): Date | undefined {

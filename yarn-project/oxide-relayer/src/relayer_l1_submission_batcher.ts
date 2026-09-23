@@ -1,15 +1,13 @@
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { sleep } from '@aztec/foundation/sleep';
 
-import {
-  type L1Submission,
-  type L1SubmissionBatchSender,
-  type L1SubmissionBatcher,
+import type {
+  L1Submission,
+  L1SubmissionBatchSender,
+  L1SubmissionBatcher,
   L1SubmissionType,
-  type ProtectTxStatus,
-  type RelayerL1TxUtils,
-  type SentL1Tx,
-} from '@atlatl/atlatl-js';
+} from './l1_submission_batcher.js';
+import type { ProtectTxStatus, RelayerL1TxUtils, SentL1Tx } from './relayer_l1_tx_utils.js';
 
 const DEFAULT_STATUS_POLL_INTERVAL_MS = 1_000;
 
@@ -236,14 +234,9 @@ function compareQueuedSubmissions(left: QueuedSubmission, right: QueuedSubmissio
   return rankDelta !== 0 ? rankDelta : left.sequence - right.sequence;
 }
 
-function submissionRank(submission: Pick<QueuedSubmission, 'kind' | 'retry'>): number {
-  if (submission.retry) {
-    return 0;
-  }
-  if (submission.kind === L1SubmissionType.SipaSweep) {
-    return 1;
-  }
-  return 2;
+/** Retries first, so work dropped from an earlier window gets the first nonces; everything else in arrival order. */
+function submissionRank(submission: Pick<QueuedSubmission, 'retry'>): number {
+  return submission.retry ? 0 : 1;
 }
 
 function isTerminalProtectStatus(status: ProtectTxStatus): boolean {

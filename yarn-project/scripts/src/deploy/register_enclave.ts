@@ -37,7 +37,6 @@ import type { StepOpts } from './cli_args.js';
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
-  const portalAddressOverride = parseStringFlag(process.argv, 'portal');
 
   if (!version) {
     throw new Error(
@@ -46,16 +45,26 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
   await hydrateProcessEnvFor(deploymentEnv, version);
-  if (portalAddressOverride) {
-    process.env.PORTAL_ADDRESS = portalAddressOverride;
-    console.log(`Using portal address from --portal: ${portalAddressOverride}`);
-  }
 
   const profile = profileFor(deploymentEnv);
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+
+  // The approval and the renounce bind to the version's recorded portal on the deployment env's chain. The record
+  // is the only source of the portal address: an ambient PORTAL_ADDRESS is replaced before the context reads it.
+  const [recordedPortal, chainId] = await Promise.all([state.getPortal(), state.chainId()]);
+  if (!recordedPortal) {
+    throw new Error(`no portal recorded for '${version}' — run the 01-l1 step first.`);
+  }
+  process.env.PORTAL_ADDRESS = recordedPortal;
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
   const { l1Client, portal } = ctx;
-  console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
+  const actualChainId = String(await l1Client.getChainId());
+  if (actualChainId !== chainId) {
+    throw new Error(
+      `L1 client is on chain ${actualChainId}, but ${deploymentEnv} expects ${chainId}. Nothing was approved.`,
+    );
+  }
+  console.log(`L1 sender (portal owner): ${l1Client.account.address}; portal ${recordedPortal} on chain ${chainId}`);
 
   const fleet = await state.getFleet();
   if (!fleet) {

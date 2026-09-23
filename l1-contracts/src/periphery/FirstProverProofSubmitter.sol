@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
-
 import {IRollup, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
 import {IValidatorSelection} from "@aztec/core/interfaces/IValidatorSelection.sol";
 import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
-import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 contract FirstProverProofSubmitter {
   IRollup public immutable ROLLUP;
-  IFirstProverCapture public immutable POOL;
+  IOxidePortal public immutable PORTAL;
 
-  constructor(IRollup _rollup, IFirstProverCapture _pool) {
+  constructor(IRollup _rollup, IOxidePortal _portal) {
+    require(address(_portal.ROLLUP()) == address(_rollup));
     ROLLUP = _rollup;
-    POOL = _pool;
+    PORTAL = _portal;
   }
 
   function submitEpochRootProof(SubmitEpochRootProofArgs calldata _args) external {
@@ -44,10 +44,10 @@ contract FirstProverProofSubmitter {
 
   function _prepareCapture(uint256 _checkpointNumber, address _prover, bool _strict) internal returns (bool) {
     if (_strict) {
-      POOL.prepareFirstProver(_checkpointNumber, _prover);
+      PORTAL.prepareFirstProver(_checkpointNumber, _prover);
       return true;
     }
-    try POOL.prepareFirstProver(_checkpointNumber, _prover) {
+    try PORTAL.prepareFirstProver(_checkpointNumber, _prover) {
       return true;
     } catch {
       return false;
@@ -56,9 +56,9 @@ contract FirstProverProofSubmitter {
 
   function _recordCapture(uint256 _checkpointNumber, uint256 _proofLength, address _prover, bool _strict) internal {
     if (_strict) {
-      POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover);
+      PORTAL.recordFirstProver(_checkpointNumber, _proofLength, _prover);
     } else {
-      try POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}
+      try PORTAL.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}
     }
   }
 }

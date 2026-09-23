@@ -403,18 +403,18 @@ export const SpentDepositSchema = zodFor<SpentDeposit>()(
  * The content hash is computed from these values.
  */
 export interface OutboxWithdrawal {
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
 }
 
 export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
-    l1Recipient: EthAddress.schema,
+    executor: EthAddress.schema,
+    userPayloadHash: schemas.Fr,
     amount: u128Schema,
-    processorTip: u128Schema,
     proverTip: u128Schema,
     randomness: schemas.Fr,
   }),
@@ -489,7 +489,8 @@ export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   hints: ArchivedTxEffectsHints;
   signature: K1NoteSignature;
-  withdrawal: OutboxWithdrawal;
+  /** L2->L1 message hash of the withdrawal being finalized. */
+  messageHash: Fr;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -506,7 +507,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     archiveRoot: schemas.Fr,
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
-    withdrawal: OutboxWithdrawalSchema,
+    messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: publicDataWitnessSchema,
   }),
@@ -519,8 +520,6 @@ export interface WithdrawalFinalizationOutput {
    * finalization independently of the outbox leaf used to prove message membership.
    */
   withdrawalId: Buffer32;
-  /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
-  messageHash: Fr;
   /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
@@ -530,7 +529,6 @@ export interface WithdrawalFinalizationOutput {
 export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
     withdrawalId: buffer32Schema,
-    messageHash: schemas.Fr,
     finalDigest: buffer32Schema,
     signature: Signature.schema,
   }),
@@ -541,8 +539,8 @@ export interface FrozenNotesRefundFinalizationInput {
   frozenTip: BlockHeader;
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   notes: SpendValidationData[];
-  l1Recipient: EthAddress;
-  processorTip: bigint;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
   owner: AztecAddress;
   ownerPublicKeys: PublicKeys;
@@ -556,8 +554,8 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
-    l1Recipient: EthAddress.schema,
-    processorTip: u128Schema,
+    executor: EthAddress.schema,
+    userPayloadHash: schemas.Fr,
     lowNullifierMembershipWitnesses: boundedArray(
       nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
@@ -595,8 +593,8 @@ export interface FrozenDepositRefundFinalizationInput {
   frozenTip: BlockHeader;
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientPublicKeys: PublicKeys;
@@ -613,8 +611,8 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: u128Schema,
-    processorTip: u128Schema,
-    l1Recipient: EthAddress.schema,
+    executor: EthAddress.schema,
+    userPayloadHash: schemas.Fr,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientPublicKeys: PublicKeys.schema,
@@ -651,8 +649,8 @@ export interface UnprocessedDepositRefundFinalizationInput {
   frozenTip: BlockHeader;
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientPublicKeys: PublicKeys;
@@ -668,8 +666,8 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: u128Schema,
-    processorTip: u128Schema,
-    l1Recipient: EthAddress.schema,
+    executor: EthAddress.schema,
+    userPayloadHash: schemas.Fr,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientPublicKeys: PublicKeys.schema,

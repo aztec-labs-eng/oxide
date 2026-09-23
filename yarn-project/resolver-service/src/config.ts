@@ -11,9 +11,11 @@ import { type Hex, hexToBytes, isHex } from 'viem';
 export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
-  sipaBroadcasterAddress: AztecAddress;
+  broadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
+  operationExecutor: EthAddress;
+  depositSubsidy?: EthAddress;
 };
 
 /**
@@ -68,6 +70,7 @@ export type ResolverConfig = {
   requestsPerHour: number;
   /** Shared SQL store URL. Required in gateway/watcher modes; absent in `all` mode → LMDB at dataDir. */
   dbUrl?: string;
+  dbSchema?: string;
   /** CA bundle for TLS to the SQL store (the baked RDS bundle in prod). */
   dbCaPath?: string;
   /** Shared rate-limiter store URL. Required wherever the CCIP gateway runs; the watcher never rate-limits. */
@@ -105,10 +108,17 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
     aztecNodeApiKey: optionalEnv('OXIDE_RESOLVER_AZTEC_NODE_API_KEY'),
-    sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
+    broadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
+    operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
+    depositSubsidy: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY'),
   };
+}
+
+function optionalAddress(name: string): EthAddress | undefined {
+  const value = optionalEnv(name);
+  return value === undefined ? undefined : EthAddress.fromString(value);
 }
 
 function loadMode(): ResolverMode {
@@ -188,6 +198,7 @@ export function loadConfig(): ResolverConfig {
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
     dbUrl,
+    dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,

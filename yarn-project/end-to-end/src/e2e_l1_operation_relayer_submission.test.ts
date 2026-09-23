@@ -13,7 +13,7 @@ import {
   MockPortalBytecode,
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
@@ -23,6 +23,7 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -53,7 +54,7 @@ const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96'
 
 describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let token: Address;
   let portal: Address;
   let executor: Address;
@@ -78,7 +79,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     const { l1Client, rollupVersion } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
 
-    ({ contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
+    ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
 
     // L1 side: the payout token and the executor the relayer submits through.
     token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
@@ -88,7 +89,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
     // The relayer reads its condition token list off the portal's underlying, the same way it does in production.
-    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token]);
+    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token, BigInt(rollupVersion)]);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
     dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));
@@ -99,7 +100,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion: BigInt(rollupVersion),
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
     });
     nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
     sdnServer = await startSdnFixtureServer();
@@ -107,7 +108,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal,
       rollupVersion: BigInt(rollupVersion),
-      sipaBroadcaster: broadcaster.address.toString(),
+      broadcaster: broadcaster.address.toString(),
       operationExecutor: executor,
     });
 
@@ -121,13 +122,10 @@ describe('e2e_l1_operation_relayer_submission', () => {
       signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
       state: { backend: 'sqlite', sqlitePath: statePath },
       sdnUrl: sdnFixtureUrl(sdnServer),
-      resolverScope: 'all',
-      resolverAllowlist: [],
       workerId: 'e2e-l1-operation-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
       disableSubmission: false,
-      // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
+      // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
@@ -137,7 +135,16 @@ describe('e2e_l1_operation_relayer_submission', () => {
       },
     };
 
-    relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+    relayerPromise = runRelayer(relayerConfig, {
+      shutdownSignal: shutdownRelayer.signal,
+      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
+      teeSigner: LocalTeeSigner.random({
+        l1Portal: EthAddress.fromString(portal),
+        l1ChainId: chainId,
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion: BigInt(rollupVersion),
+      }),
+    }).catch(err => {
       relayerError = err;
     });
   }, TIMEOUT);

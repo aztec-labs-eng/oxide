@@ -34,8 +34,6 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
-COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
-COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
@@ -134,6 +132,11 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 
 # resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
+
+# Pin bb.js to the native binary from resolver-proof's nested 5.0.0 dependency.
+# Fail the image build if the focused install changes this path.
+ENV BB_BINARY_PATH=/repo/yarn-project/resolver-proof/node_modules/@aztec/bb.js/build/amd64-linux/bb
+RUN test -x "$BB_BINARY_PATH"
 
 COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
 ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute

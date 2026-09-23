@@ -14,11 +14,12 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { UnprocessedDepositRefundVerifierAbi } from '@oxide/l1-contracts';
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unprocessed_deposit.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
-import type { Portal } from '../test_utils/portal.js';
+import { type Portal, plainExecutorCall } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
@@ -91,9 +92,9 @@ describe('proof_validation unprocessed-deposit refund', () => {
         signer: portal.signer,
         l2Token: portal.contract.address,
         frozenArchive,
-        l1Recipient: BOB_L1_RECIPIENT,
+        executor: portal.plainWithdrawalExecutorAddress,
+        userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, BOB_L1_RECIPIENT).userPayload),
         amount: UNPROCESSED_AMOUNT,
-        processorTip: 0n,
         sharedSecretSalt: depositSecret,
         ...recipient,
         messageLeafIndex: depositHandle.event!.leafIndex,

@@ -1,150 +1,220 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+import { getPublicClient } from '@aztec/ethereum/client';
 
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { tokenAddress } from '@oxide/deploy-lib/env.js';
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import type { Address, Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
-import { mirrorOperatorFromSsm } from '../lib/operator_alias.js';
 import type { StepOpts } from './cli_args.js';
+import { run as ensureL2Account } from './ensure_l2_account.js';
+import { validateAztecDeployment } from './resolve_aztec_deployment.js';
+import { type L2Tuple, applyL2Tuple, predictL2Tuple, readL2Tuple } from './steps/l2_tuple.js';
 
-/**
- * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
- * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
- * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
- * broadcasts funded SIPAs through. Every L2 tx here is paid from the sender's own bridged fee-juice
- * balance. The L1 tuple is deployed in forge by the 01-l1 step.
- *
- * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
- * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
- * re-run once done.
- *
- *   --deployment-env dev --version v4 [--force] [--plan]
- *       portal address comes from /oxide/<deployment-env>/versions/v4/portal via hydrate.
- */
+export async function pinL2Tuple(
+  state: Pick<VersionState, 'getVersionParam' | 'putVersionParam'>,
+  tuple: L2Tuple,
+): Promise<void> {
+  const value = JSON.stringify(tuple);
+  const key = 'l2-instantiation';
+  const existing = await state.getVersionParam(key);
+  if (existing !== undefined) {
+    if (!isDeepStrictEqual(JSON.parse(existing), tuple)) {
+      throw new Error('The L2 instantiation inputs changed under an existing version. Use a new version.');
+    }
+    return;
+  }
+  try {
+    await state.putVersionParam(key, value, false);
+  } catch (err) {
+    if (!isDeepStrictEqual(JSON.parse((await state.getVersionParam(key)) ?? 'null'), tuple)) {
+      throw err;
+    }
+  }
+}
+
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
-  const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
-
   if (!version) {
+    throw new Error('An L2 deployment requires --version.');
+  }
+  const state = opts?.deps?.versionState ?? VersionState.forDeploymentEnv(deploymentEnv, version);
+  const [
+    portalAddress,
+    rpc,
+    chainId,
+    nodeUrl,
+    apiKey,
+    recordedNetwork,
+    pin,
+    underlying,
+    saved,
+    savedToken,
+    savedBroadcaster,
+  ] = await Promise.all([
+    state.getPortal(),
+    state.l1RpcUrl(),
+    state.chainId(),
+    state.aztecNodeUrl(),
+    state.aztecNodeApiKey(),
+    state.getAztecDeployment(),
+    state.rollupVersionPin(),
+    state.token(),
+    state.getVersionParam('l2-instantiation'),
+    state.getL2Token(),
+    state.getL2Broadcaster(),
+  ]);
+  if (!portalAddress) {
+    throw new Error(`No L1 portal for '${version}'. Deploy the L1 tuple before planning this L2 step.`);
+  }
+  const client = getPublicClient({ l1RpcUrls: [rpc], l1ChainId: Number(chainId) });
+  const portal = new OxidePortalContract(client, portalAddress as Address);
+  const node = createNodeClient({ url: nodeUrl, apiKey });
+  const info = await node.getNodeInfo();
+  const network = validateAztecDeployment(
+    {
+      l1ChainId: String(info.l1ChainId),
+      registry: info.l1ContractAddresses.registryAddress.toString(),
+      rollupVersion: String(info.rollupVersion),
+    },
+    { deploymentEnv, chainId, rollupVersionPin: pin || recordedNetwork?.rollupVersion },
+  );
+  const [
+    actualChain,
+    registry,
+    rollupVersion,
+    rollup,
+    portalUnderlying,
+    initialized,
+    l2Portal,
+    name,
+    symbol,
+    decimals,
+  ] = await Promise.all([
+    client.getChainId(),
+    portal.getRegistry(),
+    portal.getRollupVersion(),
+    portal.getRollup(),
+    portal.getUnderlying(),
+    portal.isInitialized(),
+    portal.getL2Portal(),
+    client.readContract({ address: underlying as Address, abi: TestERC20Abi, functionName: 'name' }),
+    client.readContract({ address: underlying as Address, abi: TestERC20Abi, functionName: 'symbol' }),
+    client.readContract({ address: underlying as Address, abi: TestERC20Abi, functionName: 'decimals' }),
+  ]);
+  if (
+    String(actualChain) !== chainId ||
+    registry.toString().toLowerCase() !== network.registry.toLowerCase() ||
+    String(rollupVersion) !== network.rollupVersion ||
+    !rollup.equals(info.l1ContractAddresses.rollupAddress) ||
+    portalUnderlying.toString().toLowerCase() !== underlying.toLowerCase()
+  ) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      'The L1 RPC, Aztec node, underlying token and recorded portal do not describe the same deployment.',
     );
   }
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
-
-  // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
-  // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
-  // has none yet.
-  if (!plan && !(await state.hasPortal())) {
-    throw new Error(`no portal for '${version}' — run the 01-l1 step first.`);
-  }
-
-  if (plan) {
-    console.log(
-      '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run ' +
-        'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
-        'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
-    );
-    return;
-  }
-
-  // Token and SIPABroadcaster are independently idempotent.
-  const needToken = force || !(await state.hasL2Token());
-  const needSipaBroadcaster = force || !(await state.getL2SipaBroadcaster());
-  if (!needToken && !needSipaBroadcaster) {
-    console.log(`L2 token + SIPABroadcaster for '${version}' already deployed. Re-deploy with --force.`);
-    return;
-  }
-
-  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-  const config = await hydrateProcessEnvFor(deploymentEnv, version);
-  // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
-  const expectedRollupVersion = config.l2RollupVersion || undefined;
-
-  // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
-  // deploy needs neither the portal nor the token.
-  const ctx = await setupContext({ l1: true, portal: needToken });
-  console.log(`L1 sender: ${ctx.l1Client.account.address}`);
-
-  // Every L2 tx here is sent from the version's `operator-<version>` account, which the 02-l2 step's
-  // `ensure_l2_account` run pinned in SSM and bridged fee juice to. Mirror it locally first so this
-  // step reuses that funded account instead of generating a second one under the same alias.
-  const senderAlias = await mirrorOperatorFromSsm(deploymentEnv, version);
-  console.log(`Loading L2 ${senderAlias} alias...`);
-  const deployer = await getOrCreateAccount(senderAlias, ctx);
-
-  if (needToken) {
-    // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
-    // separator, so a portal bound to a stale rollup can't talk to its own L2 token. Refuse to
-    // proceed when a pinned version has drifted from what the live node reports.
-    if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
-      throw new Error(
-        `Aztec node rollupVersion=${ctx.info.rollupVersion} ≠ pin ${expectedRollupVersion}. ` +
-          'Refusing to deploy an L2 token bound to a stale rollup version. Update the version ' +
-          'rollup-version pin (or clear it to track live), then re-run.',
-      );
+  const inputs = {
+    deploymentEnv,
+    version,
+    chainId,
+    ...network,
+    portal: portalAddress.toLowerCase(),
+    name,
+    symbol,
+    decimals,
+  };
+  let tuple: L2Tuple;
+  if (saved) {
+    tuple = JSON.parse(saved) as L2Tuple;
+    if (tuple.schema !== 1 || !isDeepStrictEqual(tuple.inputs, inputs)) {
+      throw new Error('The network or token constructor inputs changed under an existing version. Use a new version.');
     }
-
-    // The L2 token mirrors the L1 underlying's metadata, read from the chain.
-    const underlying = tokenAddress();
-    const [name, symbol, decimals] = await Promise.all([
-      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'name' }),
-      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'symbol' }),
-      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'decimals' }),
-    ]);
-    console.log(
-      `Deploying L2 OxideTokenContract bound to the L1 portal ` +
-        `(metadata ${name}/${symbol}/${decimals} from ${underlying}; real proof, ~10s)...`,
-    );
-    const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
-    const { contract: l2Token, receipt } = await OxideTokenContract.deploy(
-      ctx.wallet,
-      portalEthAddress,
-      name,
-      symbol,
-      decimals,
-    ).send({ from: deployer.address });
-    console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
-
-    console.log('Initializing L1 portal with the L2 token address...');
-    // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a
-    // revert fails the step here rather than silently recording a fresh L2 token against a portal
-    // still bound to an earlier one.
-    const { txHash: initTxHash } = await expectL1Success(
-      'portal.initialize',
-      ctx.portal.initialize(l2Token.address.toField(), { waitForReceipt: true }),
-    );
-    console.log(`  initialize tx: ${initTxHash}`);
-
-    const l2TokenAddress = l2Token.address.toString();
-    await state.setL2Token(l2TokenAddress);
-    console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
+    const predicted = await predictL2Tuple(inputs);
+    for (const kind of ['token', 'broadcaster'] as const) {
+      if (!tuple[kind].external && !isDeepStrictEqual(tuple[kind], predicted[kind])) {
+        throw new Error(`The ${kind} artifact changed under an existing version. Use a new version.`);
+      }
+    }
   } else {
-    console.log('Reusing existing L2 token.');
+    const externalToken = savedToken ?? (initialized ? l2Portal.toString() : undefined);
+    const load = async (address: string | undefined) => {
+      if (!address) {
+        return undefined;
+      }
+      const instance = await node.getContract(AztecAddress.fromStringUnsafe(address));
+      if (!instance) {
+        throw new Error(`Recorded L2 instance ${address} is absent on this rollup.`);
+      }
+      return instance;
+    };
+    const [token, broadcaster] = await Promise.all([load(externalToken), load(savedBroadcaster)]);
+    const artifact = (kind: 'token' | 'broadcaster') => {
+      const file = parseStringFlag(opts?.argv ?? process.argv, `import-l2-${kind}-artifact`);
+      return file ? loadContractArtifact(JSON.parse(readFileSync(file, 'utf8')) as NoirCompiledContract) : undefined;
+    };
+    tuple = await predictL2Tuple(
+      inputs,
+      { token, broadcaster },
+      { token: artifact('token'), broadcaster: artifact('broadcaster') },
+    );
   }
-
-  if (needSipaBroadcaster) {
-    console.log('Deploying L2 SIPABroadcasterContract (real proof, ~10s)...');
-    const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
-      from: deployer.address,
+  for (const [label, recorded, expected] of [
+    ['token', savedToken, tuple.token.instance.address],
+    ['broadcaster', savedBroadcaster, tuple.broadcaster.instance.address],
+  ] as const) {
+    if (recorded && recorded.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(`The recorded L2 ${label} differs from the saved instantiation inputs.`);
+    }
+  }
+  const status = await readL2Tuple(node, portal, tuple);
+  console.log(JSON.stringify({ tuple, status }, null, 2));
+  if (plan) {
+    return;
+  }
+  if (!status.portalInitialized) {
+    const key = (process.env.L1_PRIVATE_KEY ?? (await state.deployerKey())) as Hex;
+    const owner = await portal.getOwner();
+    if (owner.toString().toLowerCase() !== privateKeyToAccount(key).address.toLowerCase()) {
+      throw new Error('The L1 deployer does not own the uninitialized portal.');
+    }
+    process.env.L1_PRIVATE_KEY = key;
+  }
+  await pinL2Tuple(state, tuple);
+  if (!status.tokenInitialized || !status.portalInitialized || !status.broadcasterPublished) {
+    process.env.ETHEREUM_HOST = rpc;
+    process.env.AZTEC_NODE_URL = nodeUrl;
+    process.env.AZTEC_NODE_API_KEY = apiKey ?? '';
+    const account = await ensureL2Account({ ...opts, deploymentEnv, version, force: false, plan: false });
+    const ctx = await setupContext({ l1: true });
+    const secret = Fr.fromHexString(account.secret);
+    const sender = await ctx.wallet.createSchnorrAccount(
+      secret,
+      Fr.fromHexString(account.salt),
+      deriveSchnorrSigningKey(secret),
+    );
+    if (sender.address.toString() !== account.address) {
+      throw new Error('The L2 sender differs from the funded operator account.');
+    }
+    await applyL2Tuple(node, new OxidePortalContract(ctx.l1Client, portalAddress as Address), tuple, {
+      wallet: ctx.wallet,
+      address: sender.address,
     });
-    const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
-    console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);
-    await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
-    console.log(
-      `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
-    );
-  } else {
-    console.log('Reusing existing L2 SIPABroadcaster.');
   }
+  await state.setL2Token(tuple.token.instance.address);
+  await state.setL2Broadcaster(tuple.broadcaster.instance.address);
 }
 
 runAsScript(import.meta.url, run);

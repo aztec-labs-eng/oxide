@@ -16,12 +16,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@atlatl/atlatl-js": "workspace:^",
     "@aztec/aztec.js": "5.2.0",
+    "@aztec/constants": "5.2.0",
     "@aztec/ethereum": "5.2.0",
     "@aztec/foundation": "5.2.0",
     "@aztec/stdlib": "5.2.0",
-    "@oxide/atlatl-oxide": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

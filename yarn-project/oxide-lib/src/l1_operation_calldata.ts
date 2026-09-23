@@ -1,10 +1,8 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import type { Fr } from '@aztec/aztec.js/fields';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { FunctionSelector } from '@aztec/stdlib/abi';
-import type { Tx } from '@aztec/stdlib/tx';
+import type { Tx, TxHash } from '@aztec/stdlib/tx';
 
 import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {
@@ -17,11 +15,11 @@ import {
   L1_OPERATION_METADATA_FIELDS,
 } from './oxide_constants.gen.js';
 
-/** Mirrors `Condition` in `noir-projects/sipa_broadcaster_contract/src/condition.nr`. */
+/** Mirrors `Condition` in `noir-projects/broadcaster_contract/src/condition.nr`. */
 export enum L1OperationConditionKind {
   Immediate = 0,
   Balance = 1,
-  BroadcastBlockProven = 2,
+  MessageInOutbox = 2,
 }
 
 export class L1OperationCondition {
@@ -39,8 +37,8 @@ export class L1OperationCondition {
     return new L1OperationCondition(L1OperationConditionKind.Balance, token, recipient);
   }
 
-  static broadcastBlockProven(): L1OperationCondition {
-    return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
+  static messageInOutbox(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.MessageInOutbox, EthAddress.ZERO, EthAddress.ZERO);
   }
 
   static decode(kind: number, token?: EthAddress, recipient?: EthAddress): L1OperationCondition {
@@ -60,20 +58,15 @@ export class L1OperationCondition {
           throw new Error('A Balance condition needs both a token and a recipient.');
         }
         return L1OperationCondition.balance(usedToken, usedRecipient);
-      case L1OperationConditionKind.BroadcastBlockProven:
-        rejectUnused('BroadcastBlockProven');
-        return L1OperationCondition.broadcastBlockProven();
+      case L1OperationConditionKind.MessageInOutbox:
+        rejectUnused('MessageInOutbox');
+        return L1OperationCondition.messageInOutbox();
       default:
         throw new Error(`Unknown L1 operation condition kind ${kind}.`);
     }
   }
 }
 
-/**
- * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
- * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`. The 2k tier carries a SIPA
- * deploy-and-sweep bundle, the 4k tier a registration bundle; the larger tiers carry refund proofs.
- */
 export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_2k', fields: L1_OPERATION_CALLDATA_FIELDS_2K },
   { method: 'broadcast_l1_operation_4k', fields: L1_OPERATION_CALLDATA_FIELDS_4K },
@@ -83,43 +76,6 @@ export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_128k', fields: L1_OPERATION_CALLDATA_FIELDS_128K },
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
-
-/** The slice of the SIPABroadcaster bindings that broadcasting an L1 operation uses. */
-export interface L1OperationBroadcaster {
-  methods: {
-    [M in L1OperationBroadcastTier['method']]: (
-      target: EthAddress,
-      payoutToken: EthAddress,
-      bytesLen: number,
-      fields: Fr[],
-      condition: L1OperationCondition,
-    ) => ContractFunctionInteraction;
-  };
-}
-
-/** The calldata capacity of `broadcast_sipa`, in fields: the 2k tier, which a deposit bundle fits with room to spare. */
-export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_2K;
-
-/**
- * The slice of the SIPABroadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
- * operation that sweeps the SIPA, enqueued exactly like a `broadcast_l1_operation_*` call.
- */
-export interface SipaBroadcaster {
-  methods: {
-    broadcast_sipa: (
-      recipient: AztecAddress,
-      sharedSecretSalt: Fr,
-      resweepable: boolean,
-      intentHashHi: bigint,
-      intentHashLo: bigint,
-      target: EthAddress,
-      payoutToken: EthAddress,
-      bytesLen: number,
-      fields: Fr[],
-      condition: L1OperationCondition,
-    ) => ContractFunctionInteraction;
-  };
-}
 
 /** An Ethereum tx's maximum calldata; the 128k tier is sized to carry exactly this. */
 export const MAX_L1_OPERATION_CALLDATA_BYTES = 128 * 1024;
@@ -152,13 +108,6 @@ export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffe
   return unpackFieldsToBytes(bytesLen, fields);
 }
 
-/**
- * Recovering broadcast L1 operations from a tx's public call arguments. The `L1Operation` public log carries no
- * payload; the payload is the calldata of the enqueued `l1_operation_event()` call, which the node only holds
- * until the tx finalizes. Every broadcast method, `broadcast_sipa` included, enqueues that one call.
- */
-
-/** One expected calldata length per broadcast size tier. */
 const L1_OPERATION_EVENT_CALLDATA_LENS = new Set(
   L1_OPERATION_BROADCAST_TIERS.map(tier => L1_OPERATION_EVENT_PREFIX_FIELDS + tier.fields),
 );
@@ -213,7 +162,10 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
   return operations;
 }
 
-export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
+export function computeL1OperationId(operation: BroadcastL1Operation, sourceTxHash?: TxHash): `0x${string}` {
+  if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox && !sourceTxHash) {
+    throw new Error('A withdrawal operation ID requires its burn transaction hash.');
+  }
   const { kind, token, recipient } = operation.condition;
   const packed = Buffer.concat([
     operation.target.toBuffer(),
@@ -222,6 +174,7 @@ export function computeL1OperationId(operation: BroadcastL1Operation): `0x${stri
     token.toBuffer(),
     recipient.toBuffer(),
     operation.calldata,
+    ...(kind === L1OperationConditionKind.MessageInOutbox ? [sourceTxHash!.toBuffer()] : []),
   ]);
   return `0x${keccak256(packed).toString('hex')}`;
 }

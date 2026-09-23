@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test, stdJson} from "forge-std/Test.sol";
 import {ECDSA384} from "@solarity/libs/crypto/ECDSA384.sol";
 import {ECDSA384Curve} from "@nitro-validator/ECDSA384Curve.sol";

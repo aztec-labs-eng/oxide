@@ -300,6 +300,10 @@ describe('VersionState required reads + deletes', () => {
     const { st } = newState('v9');
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
+    await st.setPlainWithdrawalExecutor('0xe');
+    await st.putVersionParam('l2-instantiation', 'old', false);
+    await st.clearVersionParams([...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS]);
+    expect(await st.getVersionParam('l2-instantiation')).toBe('old');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
     await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
@@ -307,12 +311,17 @@ describe('VersionState required reads + deletes', () => {
       [
         '/oxide/dev/versions/v9/aztec-deployment',
         '/oxide/dev/versions/v9/l2-token',
+        '/oxide/dev/versions/v9/l2-instantiation',
+        '/oxide/dev/versions/v9/plain-withdrawal-executor',
         '/oxide/dev/versions/v9/portal',
         '/oxide/dev/versions/v9/verifiers',
       ].sort(),
     );
     expect(await st.hasPortal()).toBe(false);
     expect(await st.hasL2Token()).toBe(false);
+    expect(await st.getPlainWithdrawalExecutor()).toBeUndefined();
+    await st.putVersionParam('l2-instantiation', 'new', false);
+    expect(await st.getVersionParam('l2-instantiation')).toBe('new');
   });
 });
 
@@ -403,11 +412,11 @@ describe('DeploymentEnvState relayer secrets', () => {
 describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
-    ssm.seed(st.versionParam('pool'), '0xpool');
-    ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
-    ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
+    ssm.seed(st.versionParam('deposit-subsidy'), '0xsubsidy');
+    ssm.seed(st.versionParam('withdrawal-subsidy'), '0xexitsubsidy');
+    ssm.seed(st.versionParam('prover-subsidy'), '0xproversubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
-    ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
+    ssm.seed(st.versionParam('l2-broadcaster'), '0xpub');
     ssm.seed(
       st.versionParam('verifiers'),
       JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
@@ -434,11 +443,11 @@ describe('VersionState.readDeployment', () => {
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
-      pool: '0xpool',
-      depositSubsidyManager: '0xsubsidy',
-      withdrawalSubsidyManager: '0xexitsubsidy',
+      depositSubsidy: '0xsubsidy',
+      withdrawalSubsidy: '0xexitsubsidy',
+      proverSubsidy: '0xproversubsidy',
       l2Token: '0xl2',
-      l2SipaBroadcaster: '0xpub',
+      l2Broadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
       frozenDepositRefundVerifier: '0xfm',
       unprocessedDepositRefundVerifier: '0xfu',
@@ -598,5 +607,25 @@ describe('isSecretNotFound', () => {
     expect(isSecretNotFound(named('ResourceNotFoundException', 'x'))).toBe(true);
     expect(isSecretNotFound(named('ThrottlingException', 'x'))).toBe(false);
     expect(isSecretNotFound(null)).toBe(false);
+  });
+});
+
+describe('desired runtime authority', () => {
+  it('does not revive an omitted version setting from legacy rows', async () => {
+    const { st, ssm } = newState();
+    ssm.seed('/oxide/dev/versions/v9/swap-escrow-factory', 'legacy-factory');
+    ssm.seed(
+      '/oxide/dev/versions/v9/desired-runtime',
+      JSON.stringify({
+        schema: 1,
+        environment: 'dev',
+        version: 'v9',
+        values: { '/oxide/dev/versions/v9/portal': 'reviewed-portal' },
+        secrets: {},
+      }),
+    );
+    expect(await st.getPortal()).toBe('reviewed-portal');
+    expect(await st.getSwapEscrowFactory()).toBeUndefined();
+    expect(ssm.puts).toHaveLength(0);
   });
 });
