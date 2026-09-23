@@ -115,11 +115,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
-    // Every mode is paid in the pinned portal's underlying
-    const payoutToken = await readPayoutToken(
-      publicClient,
-      new OxidePortalContract(publicClient, currentPublicConfig.portal),
-    );
     console.log(
       [
         `oxide-relayer starting label=${manifest.current.label}`,
@@ -136,7 +131,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
-        `payoutToken=${payoutToken.toString()}`,
         `sdn=${sdn ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
         `l1OperationScreening=${
           config.modes.includes('l1-operations') && !config.disableSubmission ? 'enabled' : 'disabled'
@@ -241,6 +235,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('epoch-proofs')) {
+      // Prover tips and subsidies are paid in the pinned portal's underlying.
+      await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
         await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
       );
@@ -289,8 +285,8 @@ function rpcHost(url: string): string {
 }
 
 /**
- * Reads the portal underlying, the token every relayer payout is in. Each profit floor is `weiToUSD`, an 18-decimal
- * USD amount, so the relayer can price only an 18-decimal USD stablecoin.
+ * Reads the portal underlying, the token that L1-operation and epoch-proof payouts are in. Each profit floor is
+ * `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD stablecoin.
  */
 export async function readPayoutToken(
   client: Pick<ViemPublicClient, 'readContract'>,
