@@ -18,7 +18,6 @@ import {
   type UserRecordArg,
   buildNameClaimTypedData,
   buildSipaDeployAndSweepOperation,
-  buildSipaSweepOperation,
   claimName,
   deployAccount,
   deployAccountMetadataRegistry,
@@ -54,6 +53,7 @@ import {
   MetadataV2ControllerBytecode,
 } from '@oxide/l1-contracts/abis/MetadataV2Controller.js';
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
+import { encodeSipaRecoverERC20, sipaERC20RecoveryDigest } from '@oxide/l1-contracts/sipa_recovery.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
@@ -407,6 +407,7 @@ describe('e2e_update_metadata_sipa', () => {
     const metadataOperationId = computeL1OperationId(metadataOperation);
     return {
       schema,
+      bootstrap,
       funding,
       sourceDeposit,
       accountIndex,
@@ -504,7 +505,7 @@ describe('e2e_update_metadata_sipa', () => {
   }
 
   it(
-    'leaves no partial migration when the sweep cannot settle, and stays recoverable',
+    'rolls back an underfunded metadata sweep and lets the owner recover the funds',
     async () => {
       const fixture = await prepareMigration({
         schema: 'current',
@@ -516,10 +517,11 @@ describe('e2e_update_metadata_sipa', () => {
       });
       const {
         logger,
+        chainId,
+        bootstrap,
         source,
         destination,
         owner,
-        nameRegistry,
         sipaFactory,
         sourceRegistry,
         destinationRegistry,
@@ -533,19 +535,19 @@ describe('e2e_update_metadata_sipa', () => {
         recoveryCommitment,
         rollupVersion,
         implementation,
-        manager,
         executor,
         metadataOperation,
         metadataOperationId,
-        externalFundingAmount,
         recipient,
         sharedSecretSalt,
       } = fixture;
-      const { accounts, wallet } = setup.context;
+      const { wallet } = setup.context;
       const { l1Client } = setup.context.deployL1ContractsValues;
+      const sweepArgs = [source.token.address, executor.toString() as Address, intentData, proofs] as const;
 
       await source.freeze();
-      await waitForL1(l1Client, await source.token.write.transfer([sipa, externalFundingAmount]));
+      // The sweep fee is the whole balance, so the sweep reverts after the metadata write and the name notification.
+      await waitForL1(l1Client, await source.token.write.transfer([sipa, METADATA_UPDATE_SWEEP_FEE]));
       await waitForL1(
         l1Client,
         await l1Client.writeContract({
@@ -555,46 +557,38 @@ describe('e2e_update_metadata_sipa', () => {
           args: [implementation, intentHash, recoveryCommitment.toString() as Hex, rollupVersion, false],
         }),
       );
-
-      // The intent committed the registry the owner consented to. Moving the registry pointer afterwards leaves the
-      // sweep unable to settle, so the relayer must report it and leave the funding recoverable.
-      const strandedRegistry = await deployAccountMetadataRegistry(l1Client, publicClient, nameRegistry);
-      await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, strandedRegistry);
       await expect(
         publicClient.simulateContract({
           account: l1Client.account,
           address: sipa,
           abi: SWEEP_ABI,
           functionName: 'sweep',
-          args: [source.token.address, executor.toString() as Address, intentData, proofs],
+          args: sweepArgs,
         }),
-      ).rejects.toThrow(/MetadataUpdate__WrongRegistry/);
+      ).rejects.toThrow(/SIPA__SweepBelowDepositFee/);
 
-      let relayer: RelayerHarness | undefined;
-      try {
-        relayer = await startRelayer(fixture);
-        const running = relayer;
-        logger.info('Broadcasting a migration the relayer cannot settle');
-        await new BatchCall(wallet, [
-          notifySipaRecipient(destination.contract, recipient, {
-            sharedSecretSalt,
-            resweepable: false,
-            intentHash,
-          }),
-          broadcastL1Operation(broadcaster, metadataOperation),
-        ]).send({ from: recipient });
-        await retryUntil(
-          async () => {
-            running.assertHealthy();
-            const operation = await running.store.getPendingL1Operation(metadataOperationId);
-            return operation?.status === 'dropped' ? operation : undefined;
-          },
-          'metadata operation exhausts its retries',
-          180,
-          1,
-        );
+      logger.info('Sending the underfunded sweep on L1');
+      const gas = 5_000_000n;
+      const sweepReceipt = await publicClient.waitForTransactionReceipt({
+        hash: await l1Client.writeContract({
+          address: sipa,
+          abi: SWEEP_ABI,
+          functionName: 'sweep',
+          args: sweepArgs,
+          gas,
+        }),
+      });
+      expect(sweepReceipt.status).toBe('reverted');
+      expect(sweepReceipt.gasUsed).toBeLessThan(gas);
 
-        expect(await source.token.read.balanceOf([sipa])).toBe(externalFundingAmount);
+      const deposits = getContract({
+        address: destination.portal.address.toString() as Address,
+        abi: OxidePortalAbi,
+        client: publicClient,
+      });
+      const expectNoMigration = async () => {
+        expect(await source.token.read.balanceOf([sipa])).toBe(METADATA_UPDATE_SWEEP_FEE);
+        expect(await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' })).toBe(false);
         expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
         expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
         expect(
@@ -603,44 +597,72 @@ describe('e2e_update_metadata_sipa', () => {
             { fromBlock: 0n },
           ),
         ).toHaveLength(0);
-        const deposits = getContract({
-          address: destination.portal.address.toString() as Address,
-          abi: OxidePortalAbi,
-          client: publicClient,
-        });
         expect(await deposits.getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n })).toHaveLength(0);
+      };
+      await expectNoMigration();
 
-        logger.info('Restoring the registry and rebroadcasting the sweep');
-        await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
-        const sweepOnly = buildSipaSweepOperation({
-          sipa,
-          sweepArgs: {
-            token: source.token.address,
-            relayer: executor.toString() as Address,
-            intentData,
-            proofs,
-          },
-          depositSubsidy: manager.toString() as Address,
-          payoutToken: source.token.address,
-          condition: L1OperationCondition.immediate(),
-        });
-        await broadcastL1Operation(broadcaster, sweepOnly).send({ from: accounts[0] });
-        const deposit = await retryUntil(
+      let relayer: RelayerHarness | undefined;
+      try {
+        relayer = await startRelayer(fixture);
+        const running = relayer;
+        logger.info('Broadcasting the underfunded migration');
+        await new BatchCall(wallet, [
+          notifySipaRecipient(destination.contract, recipient, {
+            sharedSecretSalt,
+            resweepable: false,
+            intentHash,
+          }),
+          broadcastL1Operation(broadcaster, metadataOperation),
+        ]).send({ from: recipient });
+        const dropped = await retryUntil(
           async () => {
             running.assertHealthy();
-            const logs = await deposits.getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n });
-            return logs.length === 1 ? logs[0] : undefined;
+            const operation = await running.store.getPendingL1Operation(metadataOperationId);
+            if (operation?.status === 'executed' || operation?.status === 'blocked') {
+              throw new Error(`Underfunded metadata operation reached ${operation.status}`);
+            }
+            return operation?.status === 'dropped' ? operation : undefined;
           },
-          'recovered metadata sweep and deposit',
+          'underfunded metadata operation drop',
           180,
           1,
         );
-        expect(deposit.args.amount).toBe(AMOUNT - METADATA_UPDATE_SWEEP_FEE - FPC_CUT);
-        expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(fixture.record);
-        expect(await source.token.read.balanceOf([sipa])).toBe(0n);
+        expect(dropped.lastReason).toBe('simulation_reverted');
       } finally {
         await relayer?.stop();
       }
+      await expectNoMigration();
+
+      logger.info('Recovering the SIPA funds with the owner signature');
+      const target = privateKeyToAccount(generatePrivateKey()).address;
+      const nonce = bytesToHex(Fr.random().toBuffer());
+      const digest = sipaERC20RecoveryDigest(sipa, chainId, target, source.token.address, nonce);
+      const signature = await bootstrap.sign({
+        hash: oxideAccountPersonalSignDigest({ chainId, account: owner, digest }),
+      });
+      await waitForL1(
+        l1Client,
+        await l1Client.sendTransaction({
+          to: sipa,
+          data: encodeSipaRecoverERC20({
+            sharedSecretSalt: sharedSecretSalt.toString() as Hex,
+            account: owner,
+            signature,
+            target,
+            token: source.token.address,
+            nonce,
+          }),
+        }),
+      );
+      expect(await source.token.read.balanceOf([target])).toBe(METADATA_UPDATE_SWEEP_FEE);
+      expect(await source.token.read.balanceOf([sipa])).toBe(0n);
+      const recovered = await getContract({ address: sipa, abi: SIPAAbi, client: publicClient }).getEvents.Recovered(
+        { token: source.token.address, target },
+        { fromBlock: 0n },
+      );
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0].args.amount).toBe(METADATA_UPDATE_SWEEP_FEE);
+      expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
     },
     TIMEOUT,
   );
