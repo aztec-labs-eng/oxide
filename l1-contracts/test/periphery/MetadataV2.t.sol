@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {UpdateMetadataSIPAFixture} from "@test/periphery/UpdateMetadataSIPAFixture.sol";
-import {MetadataV2Registry, MetadataV2Controller, METADATA_V2_SCHEMA_VERSION} from "@test/periphery/MetadataV2.sol";
+import {MetadataV2Registry, MetadataV2Controller} from "@test/periphery/MetadataV2.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
@@ -41,9 +41,9 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
     return _fund(intent, 10 ether);
   }
 
-  function test_versionedWriteAndCompleteStateHash() public {
+  function test_taggedWriteAndCompleteStateHash() public {
     assertEq(registrationController.metadataStateHash(defaultOwner), bytes32(0));
-    bytes memory metadata = abi.encode(METADATA_V2_SCHEMA_VERSION, _destinationRecord(), TAG);
+    bytes memory metadata = abi.encode(_destinationRecord(), TAG);
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(metadata);
     vm.expectCall(
       address(namePortal), abi.encodeCall(INamePortal.notify, (defaultOwner, NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
@@ -57,8 +57,8 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
     assertEq(abi.encode(v2Destination.getUserRecord(defaultOwner)), abi.encode(_destinationRecord()));
   }
 
-  function test_updateExistingVersionedRecord() public {
-    bytes memory first = abi.encode(METADATA_V2_SCHEMA_VERSION, _destinationRecord(), TAG);
+  function test_updateExistingTaggedRecord() public {
+    bytes memory first = abi.encode(_destinationRecord(), TAG);
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(first);
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(first));
@@ -66,7 +66,7 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
     bytes32 secondTag = keccak256("second-migration");
     AccountMetadataRegistry.UserRecord memory updated =
       _record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(uint256(123)), resolverOperatorAddr, ROLLUP_VERSION);
-    bytes memory second = abi.encode(METADATA_V2_SCHEMA_VERSION, updated, secondTag);
+    bytes memory second = abi.encode(updated, secondTag);
     (UpdateMetadataSIPA nextSipa, bytes memory nextData, bytes memory nextProofs) = _prepare(second);
     nextSipa.sweep(address(underlying), relayer, nextData, nextProofs);
 
@@ -83,20 +83,10 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
     assertFalse(sipa.swept());
   }
 
-  function test_rejectsWrongVersion() public {
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) =
-      _prepare(abi.encode(uint256(1), _destinationRecord(), TAG));
-    vm.expectRevert(MetadataV2Registry.WrongSchemaVersion.selector);
-    sipa.sweep(address(underlying), relayer, data, proofs);
-    assertFalse(v2Destination.hasUserRecord(defaultOwner));
-    assertFalse(sipa.swept());
-  }
-
   function test_rejectsRecordRollupVersionMismatch() public {
     AccountMetadataRegistry.UserRecord memory record =
       _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION + 1);
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) =
-      _prepare(abi.encode(METADATA_V2_SCHEMA_VERSION, record, TAG));
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(record, TAG));
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertFalse(v2Destination.hasUserRecord(defaultOwner));
@@ -105,14 +95,11 @@ contract MetadataV2Test is UpdateMetadataSIPAFixture {
 
   function test_tagChangeInvalidatesPreparedConsent() public {
     vm.prank(defaultOwner);
-    v2Destination.setVersionedRecord(defaultOwner, METADATA_V2_SCHEMA_VERSION, _destinationRecord(), TAG);
+    v2Destination.setTaggedRecord(defaultOwner, _destinationRecord(), TAG);
     bytes32 beforeHash = registrationController.metadataStateHash(defaultOwner);
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) =
-      _prepare(abi.encode(METADATA_V2_SCHEMA_VERSION, _destinationRecord(), TAG));
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _prepare(abi.encode(_destinationRecord(), TAG));
     vm.prank(defaultOwner);
-    v2Destination.setVersionedRecord(
-      defaultOwner, METADATA_V2_SCHEMA_VERSION, _destinationRecord(), bytes32(uint256(123))
-    );
+    v2Destination.setTaggedRecord(defaultOwner, _destinationRecord(), bytes32(uint256(123)));
     assertNotEq(registrationController.metadataStateHash(defaultOwner), beforeHash);
     vm.expectRevert(Errors.MetadataUpdate__StaleRecord.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);

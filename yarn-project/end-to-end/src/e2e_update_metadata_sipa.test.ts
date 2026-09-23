@@ -119,7 +119,7 @@ const REFUND_TIP = 1000n * 10n ** 18n;
 const FPC_CUT = 10n ** 17n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
-const [, ...V2_METADATA_PARAMETERS] = getAbiItem({ abi: MetadataV2RegistryAbi, name: 'setVersionedRecord' }).inputs;
+const [, ...V2_METADATA_PARAMETERS] = getAbiItem({ abi: MetadataV2RegistryAbi, name: 'setTaggedRecord' }).inputs;
 const RELAYER_KEY = getL1PrivateKey(9);
 const RELAYER_ADDRESS = privateKeyToAccount(RELAYER_KEY).address;
 const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
@@ -186,7 +186,7 @@ const CASES = [
 ] as const satisfies readonly MigrationScenario[];
 
 function encodeV2(record: UserRecordArg, tag: Hex): Hex {
-  return encodeAbiParameters(V2_METADATA_PARAMETERS, [2n, record, tag]);
+  return encodeAbiParameters(V2_METADATA_PARAMETERS, [record, tag]);
 }
 
 describe('e2e_update_metadata_sipa', () => {

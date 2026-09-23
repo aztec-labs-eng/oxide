@@ -11,20 +11,13 @@ import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataContro
 import {Errors} from "@periphery/Errors.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-uint256 constant METADATA_V2_SCHEMA_VERSION = 2;
-
 contract MetadataV2Registry is AccountMetadataRegistry {
   mapping(address => bytes32) public migrationTags;
 
-  error WrongSchemaVersion();
-
   constructor(INameRegistry nameRegistry) AccountMetadataRegistry(nameRegistry) {}
 
-  function setVersionedRecord(address user, uint256 schemaVersion, UserRecord calldata record, bytes32 migrationTag)
-    external
-  {
+  function setTaggedRecord(address user, UserRecord calldata record, bytes32 migrationTag) external {
     _checkMsgSenderAuthorizedToUpdate(user);
-    require(schemaVersion == METADATA_V2_SCHEMA_VERSION, WrongSchemaVersion());
     _isValidPublicKey(record.publicKey);
     userRecords[user] = record;
     migrationTags[user] = migrationTag;
@@ -33,7 +26,7 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 }
 
 contract MetadataV2Controller is RegistrationController {
-  uint256 internal constant V2_METADATA_LENGTH = 224;
+  uint256 internal constant V2_METADATA_LENGTH = 192;
 
   error WrongSchemaEncoding();
 
@@ -62,15 +55,15 @@ contract MetadataV2Controller is RegistrationController {
   function metadataStateHash(address owner) public view override returns (bytes32) {
     MetadataV2Registry registry = MetadataV2Registry(NAME_REGISTRY.accountMetadataRegistry());
     return registry.hasUserRecord(owner)
-      ? keccak256(abi.encode(METADATA_V2_SCHEMA_VERSION, registry.getUserRecord(owner), registry.migrationTags(owner)))
+      ? keccak256(abi.encode(registry.getUserRecord(owner), registry.migrationTags(owner)))
       : bytes32(0);
   }
 
   function _writeMetadata(MetadataUpdateIntent memory intent) internal override {
     require(intent.metadata.length == V2_METADATA_LENGTH, WrongSchemaEncoding());
-    (uint256 version, AccountMetadataRegistry.UserRecord memory record, bytes32 tag) =
-      abi.decode(intent.metadata, (uint256, AccountMetadataRegistry.UserRecord, bytes32));
+    (AccountMetadataRegistry.UserRecord memory record, bytes32 tag) =
+      abi.decode(intent.metadata, (AccountMetadataRegistry.UserRecord, bytes32));
     require(record.rollupVersion == intent.rollupVersion, Errors.SIPA__RollupVersionMismatch());
-    MetadataV2Registry(intent.metadataRegistry).setVersionedRecord(intent.owner, version, record, tag);
+    MetadataV2Registry(intent.metadataRegistry).setTaggedRecord(intent.owner, record, tag);
   }
 }
