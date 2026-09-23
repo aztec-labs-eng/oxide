@@ -30,6 +30,7 @@ export interface L1OperationRelayerConfig {
   publicClient: ViemPublicClient;
   store: StateStore;
   broadcaster: AztecAddress;
+  payoutToken: EthAddress;
   supportedTokens: EthAddress[];
   logScanWindow?: bigint;
   /**
@@ -79,6 +80,7 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       broadcaster: config.broadcaster,
+      payoutToken: config.payoutToken,
       supportedTokens: config.supportedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
