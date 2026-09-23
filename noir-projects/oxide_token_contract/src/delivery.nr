@@ -1,5 +1,6 @@
 use super::{
     asserted_note::{AssertedNote, note_creation_tx_hash_slot},
+    deposits::sync_deposits,
     effects::emit_insertion_effect,
     validation::validate_note,
 };
@@ -270,4 +271,6 @@ pub unconstrained fn sync_state_batched(
             validate_and_store_enqueued_notes_and_events(scope);
         }
     }
+
+    sync_deposits(contract_address, scope);
 }
