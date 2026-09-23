@@ -21,8 +21,6 @@ export interface ProfitablePartialEpochProofStarterConfig {
   proverNodeApiKey?: string;
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
-  /** Address credited the prover reward. */
-  rewardRecipient: EthAddress;
   l1Client: ViemClient;
   priceOracle: ChainlinkPriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
