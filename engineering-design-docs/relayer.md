@@ -70,7 +70,7 @@ On a match, the relayer drops the operation.
 
 ## Deployment compatibility
 
-The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 60 seconds and starts workers for unseen compatible portals. It keeps existing workers, including workers for entries removed from the manifest. The startup rollup version and pinned deployment do not change. A failed refresh leaves existing workers active.
+The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 5 minutes and starts workers for unseen compatible portals. It keeps existing workers, including workers for entries removed from the manifest. The startup rollup version and pinned deployment do not change. A failed refresh leaves existing workers active.
 
 Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.
 

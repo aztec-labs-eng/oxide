@@ -7,7 +7,7 @@ import {
   resolveDeploymentEnvManifest,
 } from './deployment_env_manifest.js';
 
-export const MANIFEST_REFRESH_INTERVAL_MS = 60_000;
+export const MANIFEST_REFRESH_INTERVAL_MS = 5 * 60_000;
 const MANIFEST_FETCH_TIMEOUT_MS = 10_000;
 
 interface DeploymentManifestRefresherOptions {
