@@ -17,7 +17,15 @@ import {
   selectRehearsalSteps,
   startAnvil,
 } from './rehearse.js';
-import { CREATE2_DEPLOYER, TUPLE_NODES } from './steps/l1_tuple.js';
+import {
+  CREATE2_DEPLOYER,
+  TUPLE_NODES,
+  type TupleAddresses,
+  type TupleInputs,
+  create2Address,
+  tupleInitcode,
+  tupleSalt,
+} from './steps/l1_tuple.js';
 
 describe('rehearse argument rules', () => {
   it('runs the whole pair, an env-only prefix, or one step, and refuses every other step', () => {
@@ -141,6 +149,37 @@ async function hasCode(url: string, address: string): Promise<boolean> {
 }
 
 /**
+ * Env-scoped nodes whose creation code takes no input. Their address depends only on the deployment env and the
+ * bytecode, so a live staging deploy on Sepolia creates them at the addresses this rehearsal predicts.
+ */
+const INPUT_FREE_SHARED_NODES = [
+  'frozenNotesRelationsLib',
+  'frozenDepositRelationsLib',
+  'unprocessedDepositRelationsLib',
+  'frozenNotes',
+  'frozenDeposit',
+  'unprocessedDeposit',
+  'operationExecutor',
+] as const;
+
+/**
+ * Starts a fork of the live Sepolia head as a chain where the fixture's deployment env is new. It removes the live
+ * staging contracts at the input-free shared addresses, with their nonce, so a CREATE2 deploy can land there again.
+ */
+async function startFreshAnvil(dir: string): Promise<Awaited<ReturnType<typeof startAnvil>>> {
+  const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+  const client = createPublicClient({ transport: http(anvil.url) });
+  const inputs = { deploymentEnv: ENV, version: VERSION } as TupleInputs;
+  const addresses: Partial<TupleAddresses> = {};
+  for (const node of INPUT_FREE_SHARED_NODES) {
+    addresses[node] = create2Address(tupleSalt(inputs, node), tupleInitcode(node, inputs, addresses));
+    await client.request({ method: 'anvil_setCode' as never, params: [addresses[node], '0x'] as never });
+    await client.request({ method: 'anvil_setNonce' as never, params: [addresses[node], '0x0'] as never });
+  }
+  return anvil;
+}
+
+/**
  * A JSON-RPC proxy in the test process. It forwards to the fork and, once armed, answers every
  * `eth_sendRawTransaction` after the allowed nonce with an error, so the deploy fails between two mined
  * transactions the way a provider outage does.
@@ -230,7 +269,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('deploys the env tuple and the label tuple on the fork and every recorded address holds code there', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     try {
       const store = join(dir, 'store.json');
       const nonceBefore = await nonce(anvil.url);
@@ -254,7 +293,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('refuses an invalid --registration-min before any transaction', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     try {
       const store = join(dir, 'store.json');
       const nonceBefore = await nonce(anvil.url);
@@ -280,7 +319,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('completes an interrupted apply at the predicted addresses and deploys nothing twice', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     const proxy = new FailingRpcProxy(anvil.url);
     await proxy.start();
     try {
@@ -320,7 +359,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('completes a tuple whose subsidy creation failed, then completes a recorded tuple from the chain', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     const proxy = new FailingRpcProxy(anvil.url);
     await proxy.start();
     try {
@@ -421,7 +460,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('adopts a subsidy contract whose creation landed but whose bindings did not, and deploys a second version beside the first', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     const proxy = new FailingRpcProxy(anvil.url);
     await proxy.start();
     try {
@@ -480,7 +519,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('refuses a version deploy whose Aztec node settles on another L1 before any transaction', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     try {
       const fixture = join(dir, 'fixture.json');
       copyFileSync(FIXTURE, fixture);
@@ -522,7 +561,7 @@ describeFork('rehearse on a Sepolia fork', () => {
 
   it('refuses a fork whose chain id is not the fixture chain id before any transaction', async () => {
     const dir = workDir();
-    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    const anvil = await startFreshAnvil(dir);
     try {
       const fixture = join(dir, 'fixture.json');
       copyFileSync(FIXTURE, fixture);
