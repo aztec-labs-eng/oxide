@@ -162,15 +162,20 @@ const SHARED_NODES = TUPLE_NODES.filter(n => ENV_SCOPED.has(n) && n !== 'fpcFund
  */
 async function startFreshAnvil(dir: string): Promise<Awaited<ReturnType<typeof startAnvil>>> {
   const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
-  const client = createPublicClient({ transport: http(anvil.url) });
-  const inputs = { deploymentEnv: ENV, version: VERSION } as TupleInputs;
-  const addresses: Partial<TupleAddresses> = {};
-  for (const node of SHARED_NODES) {
-    addresses[node] = create2Address(tupleSalt(inputs, node), tupleInitcode(node, inputs, addresses));
-    await client.request({ method: 'anvil_setCode' as never, params: [addresses[node], '0x'] as never });
-    await client.request({ method: 'anvil_setNonce' as never, params: [addresses[node], '0x0'] as never });
+  try {
+    const client = createPublicClient({ transport: http(anvil.url) });
+    const inputs = { deploymentEnv: ENV, version: VERSION } as TupleInputs;
+    const addresses: Partial<TupleAddresses> = {};
+    for (const node of SHARED_NODES) {
+      addresses[node] = create2Address(tupleSalt(inputs, node), tupleInitcode(node, inputs, addresses));
+      await client.request({ method: 'anvil_setCode' as never, params: [addresses[node], '0x'] as never });
+      await client.request({ method: 'anvil_setNonce' as never, params: [addresses[node], '0x0'] as never });
+    }
+    return anvil;
+  } catch (error) {
+    anvil.child.kill();
+    throw error;
   }
-  return anvil;
 }
 
 /**
