@@ -679,9 +679,9 @@ module "service_host" {
 # =============================================================================
 #
 # Relayer host substrate: launch template + SG (egress-only) + host role/instance
-# profile. No running instance — the per-version relayer deploy step launches one
-# small host per version (`oxide-relayer-<deployment-env>-<version>-host`), so relayers for
-# two versions run side by side during a migration. The version teardown
+# profile. No running instance — each version's `infra/version` root launches one
+# small host (`oxide-relayer-<deployment-env>-<version>-host`), so relayers for
+# two versions run side by side during a migration. Destroying the version's root
 # terminates it. The relayer signs with a version-scoped L1 key seeded into the
 # version's SSM scope; its address is published in the deployment env manifest entry so it
 # can be looked up and funded.
@@ -714,8 +714,8 @@ module "relayer_host" {
 # cluster (router services), Cloud Map namespace, fleet IAM (router task/exec
 # roles, registrar Lambda role, host-role additions), ALB/router SGs, and the
 # registrar key secret slot. Per-version resources (ASG, ALB, router service,
-# registrar Lambda) are created by the per-version deploy and torn down with the
-# version.
+# registrar Lambda) are created by the deploy's `infra/version` root and destroyed
+# with it.
 
 module "tee_fleet" {
   source                = "../modules/tee-fleet"
@@ -1122,9 +1122,8 @@ check "deploy_role_arn_matches" {
 # Runtime-owned params are intentionally NOT managed here:
 #   - The shared L1 deploy writes /oxide/<deployment-env>/l1/{test-token-address,
 #     cert-manager,nitro-validator,price-feed,aztec-registry}.
-#   - The per-version deploy seeds per-version /oxide/<deployment-env>/versions/<version>/{rollup-version,
-#     aztec-node-url,aztec-deployment} and writes outputs /oxide/<deployment-env>/versions/<version>/{portal,
-#     l2-token,pcr0,verifiers,enclave-url}.
+#   - The desired deploy records /oxide/<deployment-env>/versions/<version>/desired-runtime through
+#     infra/version, and `deploy/deploy seed-label` writes each label's secrets beside it.
 # Terraform managing those would fight the deploy role's put-parameter writes.
 
 module "shared_config" {
@@ -1293,7 +1292,7 @@ module "shared_config" {
       value       = module.tee_fleet.nat_public_ip
     }
     "shared/fleet/alarms-topic-arn" = {
-      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      description = "SNS topic ARN the per-version fleet alarms publish to."
       value       = module.tee_fleet.alarms_topic_arn
     }
     "shared/fleet/alert-tee-unavailable-minutes" = {

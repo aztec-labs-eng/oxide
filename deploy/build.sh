@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build every artifact a per-version deploy consumes, in dependency order. Run
+# Build every artifact the deploy consumes, in dependency order. Run
 # identically from a laptop and from the GitHub Action — CI adds only a clean
 # toolchain (aztec + node/yarn + docker), never a different recipe, so
 # a green build here is real evidence the Action's build will pass.
