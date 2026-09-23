@@ -92,6 +92,12 @@ processors:
             where attributes["cloud.platform"] == nil
             and (attributes["service.name"] == "oxide-relayer"
               or attributes["service.name"] == "oxide-resolver-watcher")
+  # Producers export delta temporality for CloudWatch EMF. Prometheus ingests only cumulative sums and
+  # histograms, so the global copy is converted here. One task per env holds all running totals; a task
+  # replacement resets them, which Prometheus treats as a counter reset.
+  deltatocumulative/global:
+    max_stale: 10m
+    max_streams: 10000
   batch/global:
     timeout: 5s
     send_batch_size: 1024
@@ -228,7 +234,7 @@ service:
 %{ if global_enabled }
     metrics/global:
       receivers: [otlp]
-      processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, batch/global]
+      processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, deltatocumulative/global, batch/global]
       exporters: [otlphttp/global]
 %{ endif }
     metrics/internal:

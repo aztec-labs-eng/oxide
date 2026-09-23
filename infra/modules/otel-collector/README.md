@@ -12,22 +12,22 @@ Self-observability is one heartbeat: the collector scrapes its own internal metr
 
 ## Global metrics forwarding
 
-Set `global_otel_endpoint` to render the `metrics/global` pipeline. The bootstrap passes its variable of the same name, set per env in `deployment-envs/<env>.tfvars`. The pipeline sends a copy of all application metrics to that URL. With the input null, the module renders no global pipeline, references no secret, and grants no SSM or KMS access, so the env stays CloudWatch-only. The CloudWatch application pipeline and internal heartbeat pipeline stay in place either way. The global copy keeps the original metric units, adds `project=oxide`, and adds missing AWS account and region attributes. It does not label all producers as ECS workloads because producers can also run on EC2.
+Set `global_otel_endpoint` to `https://otel.aztec-labs.com` to render the `metrics/global` pipeline. The bootstrap passes its variable of the same name, set per env in `deployment-envs/<env>.tfvars`. The pipeline sends a copy of all application metrics to that URL. With the input null, the module renders no global pipeline, references no secret, and grants no SSM or KMS access, so the env stays CloudWatch-only. The CloudWatch application pipeline and internal heartbeat pipeline stay in place either way. The global copy keeps the original metric units, converts delta sums and histograms to cumulative (Prometheus does not ingest delta), adds `project=oxide`, and adds missing AWS account and region attributes. It does not label all producers as ECS workloads because producers can also run on EC2.
 
 The global pipeline fills a missing `cloud.platform` from the service's deployed role:
 
-| Service | Platform | Deployment definition |
-| --- | --- | --- |
-| `oxide-tee-router` | `aws_ecs` | `infra/version/main.tf` (Fargate task) |
-| `oxide-tee-registrar` | `aws_lambda` | `infra/version/main.tf` |
-| `oxide-l1-observer` | `aws_lambda` | `deploy/l1-observer-stage.sh` |
-| `oxide-resolver-gateway` | `aws_lambda` | `infra/environment/main.tf` |
-| `oxide-relayer` | `aws_ec2` | `infra/version/relayer.tf` |
-| `oxide-resolver-watcher` | `aws_ec2` | `yarn-project/scripts/src/deploy/desired/services.ts` (services host) |
+| Service                  | Platform     | Deployment definition                                                 |
+| ------------------------ | ------------ | --------------------------------------------------------------------- |
+| `oxide-tee-router`       | `aws_ecs`    | `infra/version/main.tf` (Fargate task)                                |
+| `oxide-tee-registrar`    | `aws_lambda` | `infra/version/main.tf`                                               |
+| `oxide-l1-observer`      | `aws_lambda` | `deploy/l1-observer-stage.sh`                                         |
+| `oxide-resolver-gateway` | `aws_lambda` | `infra/environment/main.tf`                                           |
+| `oxide-relayer`          | `aws_ec2`    | `infra/version/relayer.tf`                                            |
+| `oxide-resolver-watcher` | `aws_ec2`    | `yarn-project/scripts/src/deploy/desired/services.ts` (services host) |
 
 Producer-supplied values take precedence. Unknown service names and the combined/local `oxide-resolver` mode remain unset. Update the mapping when a service moves platforms. These are deployment fallbacks, not runtime detection. The CloudWatch pipeline does not apply this transform.
 
-Before the bootstrap apply, create `/oxide/<env>/secrets/global-otel-api-key` as an SSM `SecureString` in the collector's AWS account and region. Store the raw token supplied by the observability operator, without a `Bearer ` prefix or a trailing newline. Use the AWS-managed SSM key by default. If a customer-managed key is required, set the collector module's `global_otel_api_key_kms_key_arn` input and permit its execution role in the key policy.
+Before the bootstrap apply, create `/oxide/<env>/secrets/global-otel-api-key` as an SSM `SecureString` in the collector's AWS account and region. Store the raw token supplied by the observability operator, without a `Bearer ` prefix or a trailing newline. Use the AWS-managed SSM key (`alias/aws/ssm`). Customer-managed keys are not supported.
 
 This parameter is an operator-managed exception to the non-secret `ssm-params` module. Do not add the token to that module, Terraform variables, or an SSM data source. ECS reads the parameter at startup through its execution role and injects `GLOBAL_OTEL_API_KEY`. Terraform holds only the parameter ARN and the collector's environment-variable reference. A missing parameter or denied access prevents new tasks from starting, including their CloudWatch pipeline. To recover, unset `global_otel_endpoint` for the env and apply; that removes the secret reference and the task starts without the token.
 
@@ -73,7 +73,7 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Inputs
 
-`env_name`, `account_id`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `global_otel_api_key_kms_key_arn` (default null), `tags`.
+`env_name`, `account_id`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `tags`.
 
 ## Outputs
 

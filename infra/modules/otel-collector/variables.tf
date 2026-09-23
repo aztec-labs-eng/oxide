@@ -87,10 +87,9 @@ variable "global_otel_endpoint" {
   description = "OTLP/HTTP base URL of the global Aztec collector. Null disables global forwarding."
   type        = string
   default     = null
-}
 
-variable "global_otel_api_key_kms_key_arn" {
-  description = "Customer-managed KMS key for the global OTLP token SecureString. Null uses the AWS-managed SSM key. The key policy must also permit the execution role."
-  type        = string
-  default     = null
+  validation {
+    condition     = var.global_otel_endpoint == null || var.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "global_otel_endpoint must be https://otel.aztec-labs.com or null."
+  }
 }

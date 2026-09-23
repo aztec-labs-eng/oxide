@@ -229,25 +229,6 @@ data "aws_iam_policy_document" "execution" {
     }
   }
 
-  dynamic "statement" {
-    for_each = local.global_enabled && var.global_otel_api_key_kms_key_arn != null ? [var.global_otel_api_key_kms_key_arn] : []
-    content {
-      sid       = "DecryptGlobalOtelApiKey"
-      actions   = ["kms:Decrypt"]
-      resources = [statement.value]
-      condition {
-        test     = "StringEquals"
-        variable = "kms:ViaService"
-        values   = ["ssm.${var.region}.amazonaws.com"]
-      }
-      condition {
-        test     = "StringEquals"
-        variable = "kms:EncryptionContext:PARAMETER_ARN"
-        values   = [local.global_otel_api_key_parameter_arn]
-      }
-    }
-  }
-
   statement {
     sid     = "ShipCollectorLogs"
     actions = ["logs:CreateLogStream", "logs:PutLogEvents"]

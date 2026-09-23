@@ -37,6 +37,11 @@ run "copy_metrics_with_runtime_token" {
   }
 
   assert {
+    condition     = contains(yamldecode(local.collector_config).service.pipelines["metrics/global"].processors, "deltatocumulative/global") && !contains(yamldecode(local.collector_config).service.pipelines["metrics/app"].processors, "deltatocumulative/global")
+    error_message = "Only the global copy must be converted to cumulative temporality; CloudWatch EMF needs delta."
+  }
+
+  assert {
     condition     = yamldecode(local.collector_config).exporters["otlphttp/global"].headers.Authorization == "Bearer $${env:GLOBAL_OTEL_API_KEY}"
     error_message = "The rendered configuration must reference the runtime token, not its value."
   }
@@ -75,22 +80,6 @@ run "copy_metrics_with_runtime_token" {
   }
 }
 
-run "custom_kms_key" {
-  command = plan
-
-  variables {
-    global_otel_api_key_kms_key_arn = "arn:aws:kms:us-east-1:111111111111:key/12345678-1234-1234-1234-123456789012"
-  }
-
-  assert {
-    condition = one([
-      for statement in data.aws_iam_policy_document.execution.statement : statement
-      if statement.sid == "DecryptGlobalOtelApiKey"
-    ]).resources == toset([var.global_otel_api_key_kms_key_arn])
-    error_message = "Custom KMS decrypt permission must be scoped to the selected key."
-  }
-}
-
 run "global_forwarding_disabled" {
   command = plan
 
@@ -102,6 +91,7 @@ run "global_forwarding_disabled" {
     condition     = !contains(keys(yamldecode(local.collector_config).service.pipelines), "metrics/global") && !contains(keys(yamldecode(local.collector_config).exporters), "otlphttp/global")
     error_message = "A null endpoint must render no global pipeline or exporter."
   }
+
 
   assert {
     condition     = !strcontains(local.collector_config, "GLOBAL_OTEL_API_KEY")
@@ -125,4 +115,36 @@ run "global_forwarding_disabled" {
     ]) == 0
     error_message = "A null endpoint must grant no SSM access."
   }
+}
+
+run "plaintext_endpoint" {
+  command = plan
+  variables {
+    global_otel_endpoint = "http://otel.aztec-labs.com"
+  }
+  expect_failures = [var.global_otel_endpoint]
+}
+
+run "untrusted_endpoint" {
+  command = plan
+  variables {
+    global_otel_endpoint = "https://example.com"
+  }
+  expect_failures = [var.global_otel_endpoint]
+}
+
+run "endpoint_with_userinfo" {
+  command = plan
+  variables {
+    global_otel_endpoint = "https://otel.aztec-labs.com@example.com"
+  }
+  expect_failures = [var.global_otel_endpoint]
+}
+
+run "endpoint_with_path" {
+  command = plan
+  variables {
+    global_otel_endpoint = "https://otel.aztec-labs.com/v1/metrics"
+  }
+  expect_failures = [var.global_otel_endpoint]
 }
