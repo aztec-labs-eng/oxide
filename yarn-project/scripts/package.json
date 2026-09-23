@@ -92,6 +92,6 @@
     "typescript": "^5.3.3"
   },
   "exports": {
-    "./deploy/steps/l2_tuple.js": "./dest/deploy/steps/l2_tuple.js"
+    "./deploy/desired/l2_tuple.js": "./dest/deploy/desired/l2_tuple.js"
   }
 }

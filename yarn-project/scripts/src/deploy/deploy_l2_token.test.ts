@@ -10,7 +10,7 @@ import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { fileURLToPath } from 'node:url';
 
-import { type L2InstanceRecord, predictL2Tuple } from './steps/l2_tuple.js';
+import { type L2InstanceRecord, predictL2Tuple } from './desired/l2_tuple.js';
 
 const ethereumClient = await import('@aztec/ethereum/client');
 const portalModule = await import('@oxide/l1-contracts/oxide_portal.js');

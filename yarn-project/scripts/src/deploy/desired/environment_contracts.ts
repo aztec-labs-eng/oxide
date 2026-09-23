@@ -28,9 +28,9 @@ import {
   zeroAddress,
 } from 'viem';
 
-import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from '../steps/l1_tuple.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
+import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from './l1_tuple.js';
 import type { Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { DesiredEnvironment, EnvironmentContracts } from './spec.js';

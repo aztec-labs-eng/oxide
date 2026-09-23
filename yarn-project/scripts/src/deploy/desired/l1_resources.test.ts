@@ -1,8 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 import { type PublicClient, zeroAddress } from 'viem';
 
-import { TUPLE_DEFAULTS, TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from '../steps/l1_tuple.js';
 import { addL1Resources } from './l1_resources.js';
+import { TUPLE_DEFAULTS, TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
 import { type PlannedNode, assertPlanFresh, digest, savePlan } from './plan.js';
 import { Resources } from './resources.js';
 
