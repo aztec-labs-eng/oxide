@@ -40,7 +40,7 @@ export interface NotifiedSipaSweep extends Omit<SweepEvent, 'blockNumber'> {
 export async function findNotifiedSipaSweeps(
   publicClient: PublicClient,
   events: SipaEvent[],
-  opts: { sipaFactory: Address; implementation: Address; owner: Address; rollupVersion: bigint; fromBlock?: bigint },
+  opts: { sipaFactory: Address; implementation: Address; owner: Address; rollupVersion: bigint },
 ): Promise<NotifiedSipaSweep[]> {
   const owner = EthAddress.fromString(opts.owner);
   const unique = new Map(
@@ -57,7 +57,7 @@ export async function findNotifiedSipaSweeps(
         opts.rollupVersion,
         event.resweepable,
       );
-      const sweeps = await getSipaSweeps(publicClient, sipa, opts.fromBlock);
+      const sweeps = await getSipaSweeps(publicClient, sipa);
       return sweeps.map(({ index, amount }) => ({ event, sipa, index, amount }));
     }),
   );
