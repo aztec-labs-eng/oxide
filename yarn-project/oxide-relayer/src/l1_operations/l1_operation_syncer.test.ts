@@ -38,14 +38,14 @@ const L1_TIP = 4_321n;
 
 const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(WATCHED_TOKEN, SIPA);
 
-async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
+async function fakeTx(condition: L1OperationCondition, payoutToken: EthAddress): Promise<Tx> {
   const selector = await l1OperationEventSelector();
   const { bytesLen, fields } = encodeL1OperationCalldata(CALLDATA);
   const { kind, token, recipient } = condition;
   const values = [
     selector.toField(),
     TARGET.toField(),
-    PAYOUT_TOKEN.toField(),
+    payoutToken.toField(),
     new Fr(bytesLen),
     new Fr(kind),
     token.toField(),
@@ -58,7 +58,13 @@ async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
 function fakeNode(
   head: number,
   proven: number,
-  opts: { txAvailable?: boolean; condition?: L1OperationCondition; broadcastBlock?: number; txHashes?: TxHash[] } = {},
+  opts: {
+    txAvailable?: boolean;
+    condition?: L1OperationCondition;
+    payoutToken?: EthAddress;
+    broadcastBlock?: number;
+    txHashes?: TxHash[];
+  } = {},
 ) {
   const block = opts.broadcastBlock ?? BROADCAST_BLOCK;
   return {
@@ -78,7 +84,7 @@ function fakeNode(
     getTxByHash: jest.fn(() =>
       opts.txAvailable === false
         ? Promise.resolve(undefined)
-        : fakeTx(opts.condition ?? L1OperationCondition.immediate()),
+        : fakeTx(opts.condition ?? L1OperationCondition.immediate(), opts.payoutToken ?? PAYOUT_TOKEN),
     ),
     getTxReceipt: jest.fn(() => Promise.resolve({ blockNumber: block, blockHash: BlockHash.random() })),
   } as unknown as AztecNode;
@@ -112,6 +118,7 @@ function buildSyncer(
     node,
     store,
     broadcaster: BROADCASTER,
+    payoutToken: PAYOUT_TOKEN,
     supportedTokens: [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
@@ -190,6 +197,17 @@ describe('L1OperationSyncer', () => {
     });
   });
 
+  it('never stores an operation that pays out in a token this relayer does not accept', async () => {
+    await withStore(async store => {
+      const node = fakeNode(10, 4, { payoutToken: EthAddress.random() });
+      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 0 });
+
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      // The broadcast is still consumed: the cursor moves past it.
+      await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
+    });
+  });
+
   it('stores a Balance operation waiting when there is no balance watcher', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
@@ -197,6 +215,7 @@ describe('L1OperationSyncer', () => {
         node,
         store,
         broadcaster: BROADCASTER,
+        payoutToken: PAYOUT_TOKEN,
         supportedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
