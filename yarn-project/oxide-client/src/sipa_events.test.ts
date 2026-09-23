@@ -23,7 +23,9 @@ describe('findNotifiedSipaSweeps', () => {
       intentHash: `0x${'11'.repeat(32)}` as Hex,
     };
 
-    const sweeps = await findNotifiedSipaSweeps(client, [event, { ...event }], {
+    const repeat: SipaEvent = { ...event, sharedSecretSalt: new Fr(event.sharedSecretSalt.toBigInt()) };
+
+    const sweeps = await findNotifiedSipaSweeps(client, [event, repeat], {
       sipaFactory: '0x00000000000000000000000000000000000000f1',
       implementation: '0x00000000000000000000000000000000000000f2',
       owner: '0x00000000000000000000000000000000000000f3',
