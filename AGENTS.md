@@ -44,13 +44,9 @@ Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fail
 
 ## Forge environment variables
 
-Do not call the `setEnv` cheatcode. Forge runs test contracts and test functions in parallel, and they share one process environment, so a write in one test changes what another test reads at the same time.
+Calling the `setEnv` cheatcode is banned. Forge runs tests in parallel and they share one process environment, so a write in one test changes what another test reads at the same time.
 
-Read the environment directly only in a test or in `script/OxideScript.sol`. Deploy scripts inherit `OxideScript` and use its `_envOr`, `_envAddress`, `_envUint` and `_envBytes32` helpers. Missing and empty values use the default. Required values must be present and not empty. An invalid non-empty value causes a revert.
-
-A test of a deploy script declares a harness that inherits the script and `test/helpers/FakeEnv.sol`, overrides `_envRaw` to select the fake, then sets inputs with `withEnv` and removes them with `withoutEnv`.
-
-`./l1-contracts/bootstrap.sh lint` fails on a `setEnv` call anywhere and on an `env*` cheatcode read outside `test/` and `OxideScript.sol`. The check is syntactic and matches on the method name, whatever the receiver.
+Outside tests, read the environment only through `OxideScript`, so tests can fake it with `test/helpers/FakeEnv.sol`. Tests can read the environment directly, because only `setEnv` writes it. `./l1-contracts/bootstrap.sh lint` enforces these rules.
 
 ## Bindings-free client modules
 
