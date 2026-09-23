@@ -10,13 +10,19 @@ import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
+/** What {@link buildWithdrawalPortalCalldata} reads from its context. A client can give the portal identity it knows
+ *  without an L1 client. */
+export type WithdrawalPortalCalldataContext = Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'> & {
+  portal: Pick<L1SubmitContext['portal'], 'address' | 'getRollupVersion' | 'getChainId'>;
+};
+
 /** Build direct Portal calldata for one withdrawal published in `txHash`'s burn
  *  tx. The relayer uses it, and external clients use it too: the zk.money wallet self-finalizes with it.
  *  `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
  *  the burn, or the freeze archive for a freeze-epoch withdrawal on a frozen portal.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */
 export async function buildWithdrawalPortalCalldata(
-  ctx: L1SubmitContext,
+  ctx: WithdrawalPortalCalldataContext,
   args: {
     txHash: TxHash;
     archiveRoot: Fr;
