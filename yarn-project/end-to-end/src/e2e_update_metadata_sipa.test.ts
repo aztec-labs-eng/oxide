@@ -1,138 +1,59 @@
 import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { RegistryContract } from '@aztec/ethereum/contracts';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { SecretValue } from '@aztec/foundation/config';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { RegistryAbi } from '@aztec/l1-artifacts/RegistryAbi';
 
 import {
-  ErrorsAbi,
   METADATA_UPDATE_SWEEP_FEE,
-  NamePortalAbi,
-  OxidePortalAbi,
-  OxidePortalContract,
-  type ResolverOperatorArg,
   SIPAAbi,
-  type SipaDeployArgs,
-  type SweepArgs,
-  type UserRecordArg,
-  buildNameClaimTypedData,
-  buildSipaDeployAndSweepOperation,
-  claimName,
-  deployAccount,
-  deployAccountMetadataRegistry,
-  deployDepositSubsidy,
-  deployNamePortal,
-  deployOperationExecutor,
-  deployOxideAccountFactory,
-  deployRegistrationController,
-  deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAImplementations,
-  deploySIPAResolver,
   encodeDeploySIPA,
-  encodeDepositIntentData,
-  encodeMetadataUpdateIntentData,
-  encodeMetadataUpdateProofs,
-  encodeUserRecordMetadata,
   getUserRecord,
-  hasUserRecord,
-  metadataUpdateDigest,
   oxideAccountPersonalSignDigest,
-  predictSIPA,
   readMetadataStateHash,
   readNameOf,
-  readResolverOperator,
   readUserAddress,
   resolveWithProof,
-  setResolverOperator,
-  setUserRecord,
-  updateAccountMetadataRegistry,
-  updateRegistrationController,
-  updateResolver,
 } from '@oxide/l1-contracts';
-import {
-  MetadataV2ControllerAbi,
-  MetadataV2ControllerBytecode,
-} from '@oxide/l1-contracts/abis/MetadataV2Controller.js';
-import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
+import { MetadataV2RegistryAbi } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { encodeSipaRecoverERC20, sipaERC20RecoveryDigest } from '@oxide/l1-contracts/sipa_recovery.js';
-import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
-import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { fetchSipaEvents, findNotifiedSipaSweeps, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { fetchSipaEvents, findNotifiedSipaSweeps } from '@oxide/oxide-client/sipa_events.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import {
-  type Address,
   type Hex,
-  type PublicClient,
   bytesToHex,
-  concatHex,
-  createPublicClient,
-  createWalletClient,
   decodeAbiParameters,
   encodeAbiParameters,
-  getAbiItem,
   getContract,
-  http,
   keccak256,
   parseAbiParameters,
-  toBytes,
-  toFunctionSelector,
-  zeroHash,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
+import { waitForL1 } from './test_utils/l1.js';
+import {
+  AMOUNT,
+  DOMAIN_OWNER,
+  FPC_CUT,
+  MetadataMigrationHarness,
+  type MigrationScenario,
+  REFUND_TIP,
+  RELAYER_ADDRESS,
+  SWEEP_ABI,
+  nameNotificationContentHash,
+  waitForOperationStatus,
+} from './test_utils/metadata_migration.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   RESOLVER_OPERATOR_PUBLIC_KEY,
-  SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
 } from './test_utils/name_resolution.js';
-import type { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
-const AMOUNT = 2000n * 10n ** 18n;
-const REFUND_TIP = 1000n * 10n ** 18n;
-const FPC_CUT = 10n ** 17n;
-const RESOLVER_URL = 'http://resolver.local.invalid';
-const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
-const [, ...V2_METADATA_PARAMETERS] = getAbiItem({ abi: MetadataV2RegistryAbi, name: 'setTaggedRecord' }).inputs;
-const RELAYER_KEY = getL1PrivateKey(9);
-const RELAYER_ADDRESS = privateKeyToAccount(RELAYER_KEY).address;
-const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 const logger = getLogger();
-
-interface MigrationScenario {
-  schema: 'current' | 'v2';
-  funding: 'external' | 'refund';
-  sourceDeposit: boolean;
-  accountIndex: number;
-  checkResolverResponse: boolean;
-  forgeNotifications: boolean;
-}
 
 const CASES = [
   {
@@ -185,377 +106,23 @@ const CASES = [
   },
 ] as const satisfies readonly MigrationScenario[];
 
-function encodeV2(record: UserRecordArg, tag: Hex): Hex {
-  return encodeAbiParameters(V2_METADATA_PARAMETERS, [record, tag]);
-}
-
 describe('e2e_update_metadata_sipa', () => {
-  let sourceSetup: RollupSetup;
-  let setup: RollupSetup;
-  let publicClient: PublicClient;
-  let accountFactory: Address;
-  let chainId: bigint;
-  let rollupVersion: bigint;
-  let nameRegistry: Address;
-  let sipaFactory: Address;
-  let broadcaster: BroadcasterContract;
-  let notification: NameNotificationTestContract;
+  let harness: MetadataMigrationHarness;
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // Automine does not prove, so with the default one-epoch proof window the archiver prunes each chain mid-suite.
-    sourceSetup = await RollupSetup.create({ numberOfAccounts: 8, setupOptions: { aztecProofSubmissionEpochs: 16 } });
-    setup = await RollupSetup.create({
-      numberOfAccounts: 8,
-      setupOptions: {
-        l1RpcUrls: [getL1RpcUrl(sourceSetup)],
-        // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.
-        sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
-        aztecProofSubmissionEpochs: 16,
-      },
-    });
-    expect(setup.context.deployL1ContractsValues.rollupVersion).not.toBe(
-      sourceSetup.context.deployL1ContractsValues.rollupVersion,
-    );
-    expect(setup.rollup.address).not.toBe(sourceSetup.rollup.address);
-    expect(setup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString()).not.toBe(
-      sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString(),
-    );
-    const { accounts, wallet, deployL1ContractsValues } = setup.context;
-    chainId = BigInt(deployL1ContractsValues.l1Client.chain.id);
-    rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
-    nameRegistry = sourceSetup.nameRegistry.toString() as Address;
-    sipaFactory = sourceSetup.sipaFactory.toString() as Address;
-    publicClient = createPublicClient({
-      chain: deployL1ContractsValues.l1Client.chain,
-      transport: http(getL1RpcUrl(setup)),
-      ccipRead: false,
-    });
-    // Production has one Aztec Registry. Governance adds the destination rollup to it, so anyone can freeze a source portal.
-    const { cheatCodes } = sourceSetup.context;
-    const aztecRegistry = new RegistryContract(publicClient as unknown as ViemClient, sourceAztecRegistry());
-    const governance = await aztecRegistry.getOwner();
-    expect(governance).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
-    await cheatCodes.eth.startImpersonating(governance);
-    await cheatCodes.eth.setBalance(governance, 10n ** 18n);
-    await publicClient.waitForTransactionReceipt({
-      hash: await createWalletClient({
-        account: governance.toString(),
-        chain: deployL1ContractsValues.l1Client.chain,
-        transport: http(getL1RpcUrl(sourceSetup)),
-      }).writeContract({
-        address: aztecRegistry.address.toString(),
-        abi: RegistryAbi,
-        functionName: 'addRollup',
-        args: [setup.rollup.address as Address],
-      }),
-    });
-    await cheatCodes.eth.stopImpersonating(governance);
-    expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
-    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
-    notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
-    accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
+    harness = await MetadataMigrationHarness.create();
   }, TIMEOUT);
 
   afterAll(async () => {
-    // The source setup owns the shared Anvil, so it stops last.
-    try {
-      await setup?.teardown();
-    } finally {
-      await sourceSetup?.teardown();
-    }
+    await harness?.teardown();
   });
-
-  function sourceAztecRegistry(): Address {
-    return sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address;
-  }
-
-  /** Freezes the portal from an account that is not its owner. Only a non-canonical rollup permits this freeze. */
-  async function freezeAsNonOwner(portal: Portal): Promise<void> {
-    const caller = privateKeyToAccount(generatePrivateKey());
-    await sourceSetup.context.cheatCodes.eth.setBalance(caller.address, 10n ** 18n);
-    const client = createExtendedL1Client([getL1RpcUrl(sourceSetup)], caller, publicClient.chain);
-    await new OxidePortalContract(client as unknown as ViemClient, portal.portal.address).freeze({
-      waitForReceipt: true,
-    });
-    await portal.getFrozenArchiveRoot();
-  }
-
-  async function prepareMigration(
-    scenario: Pick<MigrationScenario, 'schema' | 'funding' | 'sourceDeposit' | 'accountIndex'>,
-  ) {
-    const { schema, funding, sourceDeposit, accountIndex } = scenario;
-    logger.info(`Starting ${schema} metadata migration with ${funding} funding (source deposit: ${sourceDeposit})`);
-    const { accounts, deployL1ContractsValues } = setup.context;
-    const { l1Client } = deployL1ContractsValues;
-    const sourceRollupVersion = BigInt(sourceSetup.context.deployL1ContractsValues.rollupVersion);
-    const sourceRecipient = sourceSetup.context.accounts[accountIndex];
-    const recipient = accounts[accountIndex];
-    const bootstrap = privateKeyToAccount(generatePrivateKey());
-    const sourceDepositAmount = sourceDeposit ? AMOUNT : 0n;
-    const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
-    const source = await new PortalFactory(sourceSetup).deployPortal({
-      mintAmount: sourceDepositAmount + externalFundingAmount,
-    });
-    const destination = await new PortalFactory(setup).deployPortal({
-      token: source.token,
-      fpcFundingCut: FPC_CUT,
-    });
-    const { account: owner } = await deployAccount(l1Client, publicClient, accountFactory, bootstrap.address, {
-      waitForReceipt: true,
-    });
-    const sourceRegistry = await deployAccountMetadataRegistry(l1Client, publicClient, nameRegistry);
-    const nameHash = keccak256(toBytes(`migration-${schema}-${funding}-${accountIndex}.oxide.eth`));
-    const deadline = (await publicClient.getBlock()).timestamp + 3600n;
-    const nonce = BigInt(accountIndex);
-
-    await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, sourceRegistry);
-    await updateRegistrationController(l1Client, publicClient, nameRegistry, DOMAIN_OWNER.address);
-    await claimName(l1Client, publicClient, nameRegistry, nameHash, owner, {
-      nonce,
-      deadline,
-      signature: await DOMAIN_OWNER.signTypedData(
-        buildNameClaimTypedData({
-          chainId,
-          nameRegistry,
-          nameHash,
-          userAddress: owner,
-          nonce,
-          deadline,
-        }),
-      ),
-    });
-    const sourceRecord: UserRecordArg = {
-      l2Address: sourceRecipient.toString() as Hex,
-      rollupVersion: sourceRollupVersion,
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
-      resolverOperator: DOMAIN_OWNER.address,
-    };
-    await setUserRecord(l1Client, publicClient, sourceRegistry, owner, sourceRecord);
-    const sourceOperator: ResolverOperatorArg = {
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
-      l2Address: sourceSetup.context.accounts[0].toString() as Hex,
-      url: RESOLVER_URL,
-      oxidePortal: source.portal.address.toChecksumString() as Address,
-    };
-    await setResolverOperator(l1Client, publicClient, sourceRegistry, sourceOperator);
-    expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
-    expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
-
-    const namePortal = await deployNamePortal(l1Client, publicClient, nameRegistry, sourceAztecRegistry());
-    const controllerArgs = [
-      nameRegistry,
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      source.token.address,
-      0n,
-      0n,
-      DOMAIN_OWNER.address,
-    ] as const;
-    // The current schema keeps the registry in place, so the migration overwrites the source record.
-    let destinationRegistry = sourceRegistry;
-    let controller: Address;
-    if (schema === 'v2') {
-      destinationRegistry = await deploy(l1Client, MetadataV2RegistryAbi, MetadataV2RegistryBytecode, [nameRegistry]);
-      await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
-      controller = await deploy(l1Client, MetadataV2ControllerAbi, MetadataV2ControllerBytecode, [...controllerArgs]);
-    } else {
-      controller = await deployRegistrationController(l1Client, publicClient, ...controllerArgs);
-    }
-    await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
-    const implementations = await deploySIPAImplementations(l1Client, publicClient, {
-      sipaFactory,
-      portal: destination.portal.address.toString() as Address,
-      nameRegistry,
-    });
-    const operator: ResolverOperatorArg = {
-      ...sourceOperator,
-      l2Address: accounts[0].toString() as Hex,
-      oxidePortal: destination.portal.address.toChecksumString() as Address,
-    };
-    await setResolverOperator(l1Client, publicClient, destinationRegistry, operator);
-    expect(await readResolverOperator(publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(
-      operator,
-    );
-    expect(await readResolverOperator(publicClient, sourceRegistry, sourceRecord.resolverOperator)).toEqual(
-      schema === 'v2' ? sourceOperator : operator,
-    );
-    const record: UserRecordArg = {
-      ...sourceRecord,
-      l2Address: recipient.toString() as Hex,
-      rollupVersion,
-      publicKey: USER_PUBLIC_KEY.toCoordinates(),
-    };
-    const tag = keccak256(toBytes(`destination-${accountIndex}`));
-    const metadata = schema === 'v2' ? encodeV2(record, tag) : encodeUserRecordMetadata(record);
-    expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(schema === 'current');
-    const expectedStateHash = await readMetadataStateHash(publicClient, controller, owner);
-    expect(expectedStateHash).toBe(schema === 'current' ? keccak256(encodeUserRecordMetadata(sourceRecord)) : zeroHash);
-    const sharedSecretSalt = Fr.random();
-    const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
-    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
-    const intentData = encodeMetadataUpdateIntentData({
-      owner,
-      metadataRegistry: destinationRegistry,
-      metadata,
-      expectedStateHash,
-      rollupVersion,
-      namePortal,
-      namePortalRecipient: notification.address.toString() as Hex,
-      recipientCommitment,
-    });
-    const intentHash = keccak256(intentData);
-    const deployArgs: SipaDeployArgs = {
-      implementation: implementations.updateMetadataSIPAImplementation,
-      intentHash,
-      recoveryCommitment: recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      resweepable: false,
-    };
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      deployArgs.implementation,
-      intentHash,
-      deployArgs.recoveryCommitment,
-      rollupVersion,
-      deployArgs.resweepable,
-    );
-    const signature = await bootstrap.sign({
-      hash: oxideAccountPersonalSignDigest({
-        chainId,
-        account: owner,
-        digest: metadataUpdateDigest({ chainId, nameRegistry, sipa, intentData }),
-      }),
-    });
-    // The destination setup's DepositSubsidy accepts only SIPAs of that setup's SIPAFactory. The metadata SIPA comes
-    // from the source SIPAFactory, which the NameRegistry and every controller share.
-    const depositSubsidy = await deployDepositSubsidy(
-      l1Client,
-      EthAddress.fromString(DOMAIN_OWNER.address),
-      destination.portal.address,
-      setup.priceFeed,
-      sourceSetup.sipaFactory,
-    );
-    const executor = await deployOperationExecutor(l1Client);
-    const sweepArgs: SweepArgs = {
-      token: source.token.address,
-      relayer: executor.toString() as Address,
-      intentData,
-      proofs: encodeMetadataUpdateProofs(signature),
-    };
-    const metadataOperation: BroadcastL1Operation = buildSipaDeployAndSweepOperation({
-      sipa,
-      sipaFactory,
-      deployArgs,
-      sweepArgs,
-      depositSubsidy: depositSubsidy.toString() as Address,
-      payoutToken: source.token.address,
-      condition: L1OperationCondition.balance(EthAddress.fromString(source.token.address), EthAddress.fromString(sipa)),
-    });
-    return {
-      bootstrap,
-      sourceRecipient,
-      recipient,
-      sourceDepositAmount,
-      externalFundingAmount,
-      source,
-      destination,
-      owner,
-      sourceRegistry,
-      nameHash,
-      sourceRecord,
-      destinationRegistry,
-      namePortal,
-      controller,
-      implementations,
-      record,
-      tag,
-      metadata,
-      sharedSecretSalt,
-      recipientCommitment,
-      sipa,
-      intentHash,
-      deployArgs,
-      sweepArgs,
-      depositSubsidy,
-      executor,
-      metadataOperation,
-      metadataOperationId: computeL1OperationId(metadataOperation),
-    };
-  }
-
-  type MigrationFixture = Awaited<ReturnType<typeof prepareMigration>>;
-
-  function startRelayer(fixture: MigrationFixture, workerId: string): Promise<RelayerHarness> {
-    const { destination, destinationRegistry, depositSubsidy, executor } = fixture;
-    return RelayerHarness.start({
-      rollupSetup: setup,
-      tempDirPrefix: 'oxide-metadata-migration-',
-      relayerPrivateKey: RELAYER_KEY,
-      teeSigner: destination.signer,
-      deployment: {
-        chainId,
-        label: 'local',
-        portal: destination.portal.address.toString(),
-        l2Token: destination.contract.address.toString(),
-        rollupVersion,
-        nameRegistry,
-        accountMetadataRegistry: destinationRegistry,
-        sipaFactory,
-        broadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
-        depositSubsidy: depositSubsidy.toString(),
-        withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: destination.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
-        operationExecutor: executor.toString(),
-        fpcFunder: destination.fpcFunderAddress.toString(),
-      },
-      config: {
-        readL1RpcUrl: getL1RpcUrl(setup),
-        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        modes: ['l1-operations'],
-        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-        workerId,
-        leaseTtlMs: 30_000,
-        l1OperationsPollIntervalMs: 1000,
-        disableSubmission: false,
-        allowUnprofitable: true,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
-      },
-    });
-  }
-
-  function waitForOperationStatus(
-    relayer: RelayerHarness,
-    operationId: Hex,
-    label: string,
-    status: 'executed' | 'dropped',
-  ) {
-    return retryUntil(
-      async () => {
-        relayer.assertHealthy();
-        const operation = await relayer.store.getPendingL1Operation(operationId);
-        if (!operation || operation.status === 'waiting' || operation.status === 'pending') {
-          return undefined;
-        }
-        if (operation.status !== status) {
-          throw new Error(`${label} reached ${operation.status} (${operation.lastReason}), not ${status}`);
-        }
-        return operation;
-      },
-      `${label} ${status}`,
-      180,
-      1,
-    );
-  }
 
   it(
     'rolls back an underfunded metadata sweep and lets the owner recover the funds',
     async () => {
-      const fixture = await prepareMigration({
+      const { setup, publicClient, chainId, sipaFactory } = harness;
+      const fixture = await harness.prepareMigration({
         schema: 'current',
         funding: 'external',
         sourceDeposit: false,
@@ -564,18 +131,13 @@ describe('e2e_update_metadata_sipa', () => {
       const {
         bootstrap,
         source,
-        destination,
         owner,
         sourceRegistry,
         destinationRegistry,
-        namePortal,
         sourceRecord,
         sipa,
-        intentHash,
         deployArgs,
         sweepArgs,
-        recipientCommitment,
-        metadataOperation,
         metadataOperationId,
         recipient,
         sharedSecretSalt,
@@ -614,37 +176,20 @@ describe('e2e_update_metadata_sipa', () => {
       expect(sweepReceipt.status).toBe('reverted');
       expect(sweepReceipt.gasUsed).toBeLessThan(gas);
 
-      const deposits = getContract({
-        address: destination.portal.address.toString() as Address,
-        abi: OxidePortalAbi,
-        client: publicClient,
-      });
       const expectNoMigration = async () => {
         expect(await source.token.read.balanceOf([sipa])).toBe(METADATA_UPDATE_SWEEP_FEE);
         expect(await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' })).toBe(false);
         expect(destinationRegistry).toBe(sourceRegistry);
         expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
-        expect(
-          await getContract({ address: namePortal, abi: NamePortalAbi, client: publicClient }).getEvents.NameNotified(
-            { user: owner },
-            { fromBlock: 0n },
-          ),
-        ).toHaveLength(0);
-        expect(await deposits.getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n })).toHaveLength(0);
+        expect(await harness.nameNotifications(fixture)).toHaveLength(0);
+        expect(await harness.depositEvents(fixture)).toHaveLength(0);
       };
       await expectNoMigration();
 
-      const relayer = await startRelayer(fixture, 'migration-underfunded');
+      const relayer = await harness.startRelayer(fixture, 'migration-underfunded');
       try {
         logger.info('Broadcasting the underfunded migration');
-        const { receipt } = await new BatchCall(wallet, [
-          notifySipaRecipient(destination.contract, recipient, {
-            sharedSecretSalt,
-            resweepable: false,
-            intentHash,
-          }),
-          broadcastL1Operation(broadcaster, metadataOperation),
-        ]).send({ from: recipient });
+        const { receipt } = await new BatchCall(wallet, harness.migrationCalls(fixture)).send({ from: recipient });
         const dropped = await waitForOperationStatus(relayer, metadataOperationId, 'Metadata operation', 'dropped');
         expect(dropped.lastReason).toBe('simulation_reverted');
         // Each relayer reads broadcasts from the proven tip, so this keeps the broadcast from the next case's relayer.
@@ -690,7 +235,8 @@ describe('e2e_update_metadata_sipa', () => {
 
   it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
     const { schema, funding, sourceDeposit, accountIndex } = scenario;
-    const fixture = await prepareMigration(scenario);
+    const { setup, publicClient, rollupVersion, nameRegistry, sipaFactory, notification } = harness;
+    const fixture = await harness.prepareMigration(scenario);
     const {
       sourceRecipient,
       recipient,
@@ -710,79 +256,29 @@ describe('e2e_update_metadata_sipa', () => {
       tag,
       metadata,
       sharedSecretSalt,
-      recipientCommitment,
       sipa,
       intentHash,
-      executor,
-      metadataOperation,
       metadataOperationId,
     } = fixture;
     const { accounts, wallet } = setup.context;
     const { l1Client } = setup.context.deployL1ContractsValues;
     const refundTip = funding === 'refund' ? REFUND_TIP : 0n;
-    const calls = [
-      notifySipaRecipient(destination.contract, recipient, {
-        sharedSecretSalt,
-        resweepable: false,
-        intentHash,
-      }),
-      broadcastL1Operation(broadcaster, metadataOperation),
-    ];
+    const calls = harness.migrationCalls(fixture);
     let refundOperationId: Hex | undefined;
     const balanceBefore = await source.token.read.balanceOf([DOMAIN_OWNER.address]);
     const relayerBalanceBefore = await source.token.read.balanceOf([RELAYER_ADDRESS]);
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
 
     if (sourceDeposit) {
-      const depositSecret = Fr.random();
-      const sender = sourceSetup.context.accounts[0];
-      const deposit = await source.deposit(sender, AMOUNT, depositSecret);
-      await sourceSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await source.storeDeposit(sender, AMOUNT, depositSecret, deposit.event!.leafIndex);
-      const materialized = await source.transfer(sender, sourceRecipient, AMOUNT);
-      await sourceSetup.waitForReceiptProven(materialized);
+      await harness.depositOnSource(fixture);
     }
     expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
     expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
-    await freezeAsNonOwner(source);
+    await harness.freezeAsNonOwner(source);
 
     if (funding === 'refund') {
-      const notesToRefund = await getRefundableFrozenNotes(
-        source.portal,
-        source.contract,
-        sourceSetup.context.aztecNode,
-        sourceRecipient,
-        source.resolveSpendMetadata,
-      );
-      expect(notesToRefund).toHaveLength(1);
-      expect(notesToRefund[0].amount.toBigInt()).toBe(AMOUNT);
-      const calldata = await buildRefundFrozenNotesPortalCalldata(
-        {
-          portal: source.portal,
-          chain: sourceSetup.context.aztecNode,
-          signer: source.signer,
-          l2Token: source.contract.address,
-        },
-        {
-          executorCall: buildPlainExecutorCall({
-            executor: source.plainWithdrawalExecutorAddress,
-            recipient: EthAddress.fromString(sipa),
-            relayerTip: REFUND_TIP,
-            tipRecipient: executor,
-            withdrawalSubsidy: source.withdrawalSubsidyAddress,
-          }),
-          notesToRefund,
-          owner: sourceSetup.passkeyAccount(sourceRecipient),
-          resolveSpendMetadata: source.resolveSpendMetadata,
-        },
-      );
-      const refundOperation: BroadcastL1Operation = {
-        target: source.portal.address,
-        payoutToken: EthAddress.fromString(source.token.address),
-        calldata: Buffer.from(calldata.slice(2), 'hex'),
-        condition: L1OperationCondition.immediate(),
-      };
-      calls.unshift(broadcastL1Operation(broadcaster, refundOperation));
+      const refundOperation = await harness.buildRefundOperation(fixture);
+      calls.unshift(broadcastL1Operation(harness.broadcaster, refundOperation));
       refundOperationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
     } else {
@@ -791,22 +287,11 @@ describe('e2e_update_metadata_sipa', () => {
 
     const forgedSalt = Fr.random();
     const forgedIntentHash = bytesToHex(Fr.random().toBuffer());
-    const relayer = await startRelayer(fixture, `migration-${accountIndex}`);
+    const relayer = await harness.startRelayer(fixture, `migration-${accountIndex}`);
     try {
       if (scenario.forgeNotifications) {
         logger.info('Sending forged SIPA notifications to the recipient');
-        await new BatchCall(wallet, [
-          notifySipaRecipient(destination.contract, recipient, {
-            sharedSecretSalt: forgedSalt,
-            resweepable: false,
-            intentHash,
-          }),
-          notifySipaRecipient(destination.contract, recipient, {
-            sharedSecretSalt,
-            resweepable: false,
-            intentHash: forgedIntentHash,
-          }),
-        ]).send({ from: accounts[0] });
+        await harness.sendForgedNotifications(fixture, forgedSalt, forgedIntentHash);
       }
       logger.info('Broadcasting migration intent');
       const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
@@ -826,11 +311,7 @@ describe('e2e_update_metadata_sipa', () => {
       // The relayer read the SIPA balance and never simulated the sweep before the SIPA was funded.
       expect(migrationOperation.lastBalanceCheckAt).toBeDefined();
       expect(migrationOperation.attempts).toBe(0);
-      const deposits = await getContract({
-        address: destination.portal.address.toString() as Address,
-        abi: OxidePortalAbi,
-        client: publicClient,
-      }).getEvents.Deposit({ recipientCommitment }, { fromBlock: 0n });
+      const deposits = await harness.depositEvents(fixture);
       expect(deposits).toHaveLength(1);
       const [deposit] = deposits;
       logger.info('Migration settled on L1');
@@ -874,11 +355,7 @@ describe('e2e_update_metadata_sipa', () => {
         expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
         expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
       }
-      const notifications = await getContract({
-        address: namePortal,
-        abi: NamePortalAbi,
-        client: publicClient,
-      }).getEvents.NameNotified({ user: owner }, { fromBlock: 0n });
+      const notifications = await harness.nameNotifications(fixture);
       expect(notifications).toHaveLength(1);
       const notified = notifications[0];
       expect(notified.transactionHash).toBe(deposit.transactionHash);
@@ -886,16 +363,7 @@ describe('e2e_update_metadata_sipa', () => {
       expect(notified.args.l2Recipient).toBe(notification.address.toString());
       expect(notified.args.rollupVersion).toBe(rollupVersion);
       await setup.makeInboxMessageConsumable(Fr.fromString(deposit.args.key!), Fr.fromString(notified.args.key!));
-      const contentHash = sha256ToField([
-        Buffer.from(
-          toBytes(
-            concatHex([
-              toFunctionSelector('name_ownership_verified(address,bytes32)'),
-              encodeAbiParameters(parseAbiParameters('address,bytes32'), [owner, nameHash]),
-            ]),
-          ),
-        ),
-      ]);
+      const contentHash = nameNotificationContentHash(owner, nameHash);
       const consume = () =>
         notification.methods.consume(contentHash, EthAddress.fromString(namePortal), notified.args.index!);
       logger.info('Consuming the name notification');
@@ -939,21 +407,8 @@ describe('e2e_update_metadata_sipa', () => {
       return;
     }
     logger.info('Generating and verifying the destination resolver response');
-    const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, publicClient);
-    const resolver = await deploySIPAResolver(l1Client, publicClient, nameRegistry, sipaFactory, verifier);
-    await updateResolver(l1Client, publicClient, nameRegistry, resolver);
-    const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
-    const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, accountIndex);
-    const commitment = bytesToHex((await computeRecipientCommitment(salt, recipient)).toBuffer());
-    const predicted = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      implementations.depositSIPAImplementation,
-      keccak256(encodeDepositIntentData(commitment)),
-      deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
-      rollupVersion,
-      true,
-    );
+    const resolver = await harness.deployDestinationResolver();
+    const { day, commitment, predicted } = await harness.expectedResolution(fixture, accountIndex);
     const proof = await generateResolutionProof({
       day,
       nonce: accountIndex,
