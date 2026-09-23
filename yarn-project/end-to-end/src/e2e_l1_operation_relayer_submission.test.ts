@@ -166,25 +166,26 @@ describe('e2e_l1_operation_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A reward-paying operation target, funded with `REWARD`. */
-  async function deployOperation(): Promise<Address> {
+  /** A target that pays `REWARD` of `payoutToken`, funded with it. */
+  async function deployOperation(payoutToken: Address = token): Promise<Address> {
     const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-    const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [token, REWARD]);
-    const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
+    const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [payoutToken, REWARD]);
+    const tokenContract = getContract({ address: payoutToken, abi: TestERC20Abi, client: l1Client });
     await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
     return operation;
   }
 
-  /** Broadcasts `(target, token, calldata, condition)` on L2 and returns the operation's content hash. */
+  /** Broadcasts `(target, payoutToken, calldata, condition)` on L2 and returns the operation's content hash. */
   async function broadcast(
     target: Address,
     calldata: Buffer,
     condition: L1OperationCondition = L1OperationCondition.immediate(),
+    payoutToken: Address = token,
   ): Promise<Hex> {
     const { accounts } = rollupSetup.context;
     const operation = {
       target: EthAddress.fromString(target),
-      payoutToken: EthAddress.fromString(token),
+      payoutToken: EthAddress.fromString(payoutToken),
       calldata,
       condition,
     };
@@ -319,6 +320,40 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       await expect(store.getPendingL1Operation(skippedId)).resolves.toBeUndefined();
       expect(await readExecuted(unwatched)).toBe(false);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'never relays an operation that pays in a token the relayer cannot price',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // Anyone can deploy and mint a token. The relayer prices every payout as the portal underlying, so this payout
+      // clears the minimum by its raw amount and has no value.
+      const worthless = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+        'Worthless',
+        'WRTH',
+        l1Client.account.address,
+      ]);
+      const worthlessOperation = await deployOperation(worthless);
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
+      const skippedId = await broadcast(worthlessOperation, runCalldata, L1OperationCondition.immediate(), worthless);
+
+      // A later broadcast the relayer does execute. Reaching it proves the syncer read past the worthless one, so
+      // the absent row below is a decision and not a race with discovery.
+      const sentinel = await deployOperation();
+      await waitForStatus(await broadcast(sentinel, runCalldata), 'executed');
+
+      await expect(store.getPendingL1Operation(skippedId)).resolves.toBeUndefined();
+      expect(await readExecuted(worthlessOperation)).toBe(false);
+      const worthlessContract = getContract({ address: worthless, abi: TestERC20Abi, client: l1Client });
+      expect(await worthlessContract.read.balanceOf([relayerAddress])).toBe(0n);
+      // The sentinel is the only transaction the relayer paid gas for.
+      expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore + 1);
     },
     TIMEOUT,
   );
