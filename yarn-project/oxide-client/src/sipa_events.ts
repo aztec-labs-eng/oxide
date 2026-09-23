@@ -38,8 +38,8 @@ export interface NotifiedSipaSweep {
 /**
  * Find the sweeps of the SIPAs that the notifications identify. Each notification gives the intent hash and the salt.
  * The SIPA address comes from them, the implementation, the owner, and the rollup version. A notification with a
- * salt or an intent hash that no swept SIPA has finds nothing. Claim each sweep with `store_deposit(index, amount,
- * recipient, event.sharedSecretSalt)`.
+ * salt or an intent hash that no swept SIPA has finds nothing. Repeated notifications of one SIPA return each sweep
+ * once. Claim each sweep with `store_deposit(index, amount, recipient, event.sharedSecretSalt)`.
  */
 export async function findNotifiedSipaSweeps(
   publicClient: PublicClient,
@@ -62,5 +62,12 @@ export async function findNotifiedSipaSweeps(
       return sweeps.map(({ index, amount }) => ({ event, sipa, index, amount }));
     }),
   );
-  return found.flat();
+  const unique = new Map<string, NotifiedSipaSweep>();
+  for (const sweep of found.flat()) {
+    const key = `${sweep.sipa}:${sweep.index}`;
+    if (!unique.has(key)) {
+      unique.set(key, sweep);
+    }
+  }
+  return [...unique.values()];
 }

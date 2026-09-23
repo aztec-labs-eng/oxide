@@ -68,4 +68,13 @@ describe('findNotifiedSipaSweeps', () => {
 
     expect(sweeps).toEqual([{ event, sipa: SIPA, index: 3n, amount: 100n }]);
   });
+
+  it('returns each sweep once when the recipient gets the same notification twice', async () => {
+    const event: SipaEvent = { sharedSecretSalt: Fr.random(), resweepable: false, intentHash: INTENT_HASH };
+    const { client } = fakeClient(event);
+
+    const sweeps = await findNotifiedSipaSweeps(client, [event, { ...event }], opts);
+
+    expect(sweeps).toEqual([{ event, sipa: SIPA, index: 3n, amount: 100n }]);
+  });
 });
