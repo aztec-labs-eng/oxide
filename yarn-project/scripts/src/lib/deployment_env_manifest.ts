@@ -1,8 +1,3 @@
-import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
-import { type DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
-
-import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import AjvDefault, { type ValidateFunction } from 'ajv';
 import addFormatsDefault from 'ajv-formats';
 import { readFileSync } from 'node:fs';
@@ -13,8 +8,7 @@ import { fileURLToPath } from 'node:url';
  * The `<deployment-env>.v4.json` document: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained
  * entry per portal. Entries are frozen facts: a republish can change provenance, the fleet fields, the endpoints and
  * the relayer identity, never a chain handle; a new deployment appends one entry and changes no other entry;
- * membership means supported. `05-manifest` is the only writer; publishes are read-modify-write with no
- * compare-and-swap, so one operator publishes at a time per env.
+ * membership means supported. The desired-state deploy is the only writer (`deploy/desired/manifest.ts`).
  */
 
 type AjvCtor = new (opts?: { allErrors?: boolean; strict?: boolean }) => {
@@ -26,7 +20,7 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-/** The env-level handles every entry carries, read from `/oxide/<env>/shared/*` at publish time. */
+/** The env-level handles every entry carries. */
 export interface SharedConfig {
   chainId: string;
   nameRegistry: string;
@@ -50,47 +44,6 @@ export interface SharedConfig {
   ensNode: string;
   resolverGatewayUrl: string;
   accountServiceUrl: string;
-}
-
-export async function readSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
-  const contracts = await state.getContracts();
-  if (!contracts) {
-    throw new Error(
-      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
-    );
-  }
-  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
-    [
-      state.chainId(),
-      state.token(),
-      state.certManager(),
-      state.nitroValidator(),
-      state.getEnsDomain(),
-      state.getEnsNode(),
-      state.getResolverServiceUrl(),
-      state.accountServiceUrl(),
-    ],
-  );
-  return {
-    chainId,
-    nameRegistry: contracts.nameRegistry,
-    accountMetadataRegistry: contracts.accountMetadataRegistry,
-    paymaster: contracts.paymaster,
-    accountFactory: contracts.accountFactory,
-    resolverProofVerifier: contracts.resolverProofVerifier,
-    entryPoint: contracts.entryPoint,
-    sipaFactory: contracts.sipaFactory,
-    sipaResolver: contracts.sipaResolver,
-    namePortal: contracts.namePortal ?? ZERO_ADDRESS,
-    zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
-    token,
-    certManager,
-    nitroValidator,
-    ensDomain: ensDomain ?? '',
-    ensNode: ensNode ?? '',
-    resolverGatewayUrl: resolverBase ? ccipGatewayUrl(resolverBase) : '',
-    accountServiceUrl: accountUrl ?? '',
-  };
 }
 
 export type Deployment = SharedConfig & {
@@ -209,16 +162,6 @@ export function loadValidator(): ValidateFunction {
   return newAjv().compile(loadSchema());
 }
 
-let entryValidator: ValidateFunction | undefined;
-
-export function validateDeployment(entry: unknown): asserts entry is Deployment {
-  entryValidator ??= newAjv().compile(loadSchema().properties.deployments.items);
-  if (!entryValidator(entry)) {
-    const portal = (entry as { portal?: string })?.portal ?? '?';
-    throw new Error(`entry ${portal} fails the deployment schema:\n${formatErrors(entryValidator)}`);
-  }
-}
-
 export function validateManifest(doc: DeploymentEnvManifest): void {
   const validate = loadValidator();
   if (!validate(doc)) {
@@ -268,165 +211,4 @@ export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, 
   }
   const replaced = { ...entry, ...retired, deployedAt: stored.deployedAt, updatedAt: now };
   return { ...doc, deployments: doc.deployments.map((d, i) => (i === index ? replaced : d)) };
-}
-
-export function removeDeployment(doc: DeploymentEnvManifest, portal: string): DeploymentEnvManifest {
-  if (!doc.deployments.some(d => samePortal(d.portal, portal))) {
-    throw new Error(`no entry for portal ${portal}`);
-  }
-  return { ...doc, deployments: doc.deployments.filter(d => !samePortal(d.portal, portal)) };
-}
-
-export function patchEndpoints(
-  doc: DeploymentEnvManifest,
-  urls: { resolverGatewayUrl: string; accountServiceUrl: string },
-  now: string,
-): DeploymentEnvManifest {
-  return { ...doc, deployments: doc.deployments.map(d => ({ ...d, ...urls, updatedAt: now })) };
-}
-
-export function diffManifests(before: DeploymentEnvManifest, after: DeploymentEnvManifest): string[] {
-  const lines: string[] = [];
-  for (const old of before.deployments) {
-    const next = after.deployments.find(d => samePortal(d.portal, old.portal));
-    if (!next) {
-      lines.push(`removed ${old.label} ${old.portal}`);
-      continue;
-    }
-    const keys = [...new Set([...Object.keys(old), ...Object.keys(next)])].filter(
-      k => JSON.stringify(old[k as keyof Deployment]) !== JSON.stringify(next[k as keyof Deployment]),
-    );
-    if (keys.length > 0) {
-      lines.push(`replaced ${next.label} ${next.portal} (${keys.join(', ')})`);
-    }
-  }
-  for (const next of after.deployments) {
-    if (!before.deployments.some(d => samePortal(d.portal, next.portal))) {
-      lines.push(`added ${next.label} ${next.portal}`);
-    }
-  }
-  return lines;
-}
-
-export interface PublishClients {
-  s3: S3Client;
-  cloudfront: CloudFrontClient;
-}
-
-export function defaultClients(): PublishClients {
-  const credentials = cliCredentialProvider();
-  return {
-    s3: new S3Client({ region: 'us-east-1', credentials }),
-    cloudfront: new CloudFrontClient({ region: 'us-east-1', credentials }),
-  };
-}
-
-async function readManifestObject(
-  s3: S3Client,
-  bucket: string,
-  key: string,
-): Promise<{ document: Partial<DeploymentEnvManifest> | null; etag: string } | undefined> {
-  try {
-    const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    if (!res.ETag) {
-      throw new Error(`s3://${bucket}/${key} came back without an ETag; a conditional write is not possible.`);
-    }
-    return { document: JSON.parse(await res.Body!.transformToString('utf8')), etag: res.ETag };
-  } catch (err: unknown) {
-    if (err instanceof NoSuchKey) {
-      return undefined;
-    }
-    throw err;
-  }
-}
-
-/** The stored document, or undefined while the object does not exist. A document of another schema is refused. */
-export async function readStoredManifest(
-  s3: S3Client,
-  bucket: string,
-  key: string,
-): Promise<DeploymentEnvManifest | undefined> {
-  const read = await readManifestObject(s3, bucket, key);
-  if (read === undefined) {
-    return undefined;
-  }
-  requireSchemaV4(read.document, bucket, key);
-  validateManifest(read.document);
-  return read.document;
-}
-
-function requireSchemaV4(
-  document: Partial<DeploymentEnvManifest> | null,
-  bucket: string,
-  key: string,
-): asserts document is DeploymentEnvManifest {
-  if (document?.schemaVersion !== '4') {
-    throw new Error(
-      `s3://${bucket}/${key} holds schemaVersion ${JSON.stringify(document?.schemaVersion)}, not "4"; refusing to overwrite it.`,
-    );
-  }
-}
-
-export async function publishDeploymentEnvManifest(opts: {
-  bucket: string;
-  distributionId: string;
-  kmsKeyArn: string;
-  key: string;
-  label?: string;
-  plan?: boolean;
-  clients?: PublishClients;
-  mutate: (doc: DeploymentEnvManifest) => DeploymentEnvManifest;
-}): Promise<{ before: DeploymentEnvManifest; after: DeploymentEnvManifest; changes: string[] }> {
-  const { s3, cloudfront } = opts.clients ?? defaultClients();
-  console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
-  const read = await readManifestObject(s3, opts.bucket, opts.key);
-  if (read !== undefined) {
-    requireSchemaV4(read.document, opts.bucket, opts.key);
-  }
-  const before = (read?.document as DeploymentEnvManifest | undefined) ?? emptyManifest();
-  const after = opts.mutate(before);
-  validateManifest(after);
-  const changes = diffManifests(before, after);
-  console.log(changes.length ? changes.map(l => `  ${l}`).join('\n') : '  (no entry changes)');
-  if (opts.plan) {
-    console.log(`--plan: no write to s3://${opts.bucket}/${opts.key}.`);
-    return { before, after, changes };
-  }
-  const body = JSON.stringify(after, null, 2) + '\n';
-  if (read !== undefined && body === JSON.stringify(before, null, 2) + '\n') {
-    console.log(`No change to s3://${opts.bucket}/${opts.key}; nothing written.`);
-    return { before, after, changes };
-  }
-  console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
-  const condition = read === undefined ? { IfNoneMatch: '*' } : { IfMatch: read.etag };
-  try {
-    await s3.send(
-      new PutObjectCommand({
-        Bucket: opts.bucket,
-        Key: opts.key,
-        Body: body,
-        ContentType: 'application/json',
-        CacheControl: 'public, max-age=60',
-        ServerSideEncryption: 'aws:kms',
-        SSEKMSKeyId: opts.kmsKeyArn,
-        ...condition,
-      }),
-    );
-  } catch (err: unknown) {
-    if ((err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode === 412) {
-      throw new Error(`s3://${opts.bucket}/${opts.key} changed since it was read; re-run the publish.`);
-    }
-    throw err;
-  }
-  console.log(`Invalidating /${opts.key} on CloudFront distribution ${opts.distributionId}...`);
-  await cloudfront.send(
-    new CreateInvalidationCommand({
-      DistributionId: opts.distributionId,
-      InvalidationBatch: {
-        CallerReference: `${opts.label ?? 'publish'}-${Date.now()}`,
-        Paths: { Quantity: 1, Items: [`/${opts.key}`] },
-      },
-    }),
-  );
-  return { before, after, changes };
 }

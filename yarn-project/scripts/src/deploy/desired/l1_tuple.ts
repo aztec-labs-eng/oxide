@@ -61,13 +61,6 @@ export const CREATE2_DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4
 export const CREATE2_DEPLOYER_CODE_HASH: Hex = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 
-/** Inputs the forge scripts defaulted; a fixture or an operator overrides them through the OXIDE_* variables. */
-export const TUPLE_DEFAULTS = {
-  rate: (50_000n * 10n ** 18n) / 86_400n,
-  globalLimit: 50_000n * 10n ** 18n,
-  depositConfig: { approximateMinProfit: 10n ** 17n, max: 12n * 10n ** 18n, minFee: DEPOSIT_SWEEP_FEE },
-} as const;
-
 export interface WithdrawalPricing {
   withdrawalSubsidyStartPriceWei: bigint;
   refundSubsidyStartPriceWei: bigint;
@@ -606,76 +599,4 @@ export async function applyTupleBinding(
     throw new Error(`${name} did not satisfy its postcondition.`);
   }
   return true;
-}
-
-export interface TupleApply {
-  predicted: PredictedTuple;
-  deployed: TupleNode[];
-  bound: string[];
-}
-
-/**
- * Deploy every node whose predicted address holds no code, through the deterministic deployer, then run each binding
- * whose read says it is not done. Equal code and inputs are the same contract, so a node with code is reused, across
- * versions for the env-scoped nodes. A binding whose read names a state no write repairs stops the apply.
- */
-export async function applyTuple(
-  c: TupleClients,
-  i: TupleInputs,
-  existing: Partial<TupleAddresses> = {},
-  log: (line: string) => void = line => console.error(line),
-): Promise<TupleApply> {
-  if (!same(c.account, i.owner)) {
-    throw new Error(`the signer ${c.account} is not the tuple owner ${i.owner}; the bindings need the owner.`);
-  }
-  const deployerCode = await c.publicClient.getCode({ address: CREATE2_DEPLOYER });
-  if (!deployerCode || keccak256(deployerCode) !== CREATE2_DEPLOYER_CODE_HASH) {
-    throw new Error(
-      `the deterministic deployer ${CREATE2_DEPLOYER} on chain ${i.chainId} does not hold the canonical proxy code.`,
-    );
-  }
-  const predicted = predictTuple(i, existing);
-  const a = predicted.addresses;
-  // Conflicts are refused before anything is deployed: a factory entry that names another implementation is a
-  // state no write repairs, and a new version label is the exit.
-  const before = await readBindings(c.publicClient, i, a);
-  const conflicts = before.filter(b => b.blocked);
-  if (conflicts.length > 0) {
-    throw new Error(
-      `the tuple cannot be bound: ${conflicts.map(b => `${b.name}: ${b.blocked}`).join(' ')} Nothing was deployed.`,
-    );
-  }
-  const deployed: TupleNode[] = [];
-  for (const node of TUPLE_NODES) {
-    if (a[node] === undefined) {
-      continue;
-    }
-    log(`  ${node} -> ${a[node]}`);
-    if (await applyTupleContract(c, predicted, node)) {
-      deployed.push(node);
-    }
-  }
-  const bound: string[] = [];
-  for (const call of tupleBindingCalls(i, a)) {
-    log(`  ${call.name}`);
-    if (await applyTupleBinding(c, i, a, call.name)) {
-      bound.push(call.name);
-    }
-  }
-
-  const after = await readBindings(c.publicClient, i, a);
-  const undone = after.filter(b => !b.done);
-  if (undone.length > 0) {
-    throw new Error(`bindings still not done after apply: ${undone.map(b => b.name).join(', ')}.`);
-  }
-  return { predicted, deployed, bound };
-}
-
-/** The forge `--libraries` entries for the linked verifiers, from the predicted library addresses. */
-export function verifierLibraries(a: TupleAddresses): string[] {
-  return [
-    `src/generated/FrozenNotesRefundVerifier.sol:RelationsLib:${a.frozenNotesRelationsLib}`,
-    `src/generated/FrozenDepositRefundVerifier.sol:RelationsLib:${a.frozenDepositRelationsLib}`,
-    `src/generated/UnprocessedDepositRefundVerifier.sol:RelationsLib:${a.unprocessedDepositRelationsLib}`,
-  ];
 }

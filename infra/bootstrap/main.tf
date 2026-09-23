@@ -631,8 +631,8 @@ module "tee_host" {
 #   - the resolver's deposit watcher/broadcaster: no public listener at all, just a
 #     loopback /health for the host staging's gate. The ENS CCIP gateway half is
 #     PUBLIC and served by the elastic Lambda fleet, not by this host.
-# The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
-# associates the EIP, and stages services over SSM. The relayer does NOT live here:
+# The desired deploy's `infra/environment` root launches the host and associates the EIP, and the
+# deploy stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
 #
 # Network: the default VPC, mirroring the tee-host substrate. Pass a dedicated VPC

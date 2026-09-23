@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * True when `metaUrl` (a module's `import.meta.url`) is the process entry point — i.e. the module was
- * run directly (`node foo.js`), not imported by another module. Lets a step file stay runnable
- * standalone (the `yarn deploy:*` / `yarn smoke` local flows) while also exporting its run function
- * for `cli.ts` to call in-process without triggering a second execution on import.
+ * run directly (`node foo.js`), not imported by another module. Lets a script stay runnable
+ * standalone (the `yarn deploy:*` / `yarn ops:*` local flows) while also exporting its run function
+ * for another module to call in-process without triggering a second execution on import.
  *
  * `process.argv[1]` is the path as invoked, while `import.meta.url` is realpath-resolved by Node, so a
  * direct string compare returns false when the script is reached through a symlink (e.g. a worktree

@@ -4,7 +4,12 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
 import { PublicKeys } from '@aztec/stdlib/keys';
 
-import type { ClaimFpcInputs } from '@oxide/deploy-lib/state.js';
+/** The ClaimFPC class, password hash and salt that fix the FPC beneficiary's address. */
+export interface ClaimFpcInputs {
+  classId: string;
+  passwordHash: string;
+  salt: string;
+}
 
 /** Only `name` and `parameters` feed `computeInitializationHash`; the ABI is not loaded from an artifact. */
 const CLAIM_FPC_CONSTRUCTOR = {
