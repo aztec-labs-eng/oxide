@@ -46,8 +46,8 @@ re-applied, always by hand by an SSO Admin.
   ranges only and the account port publicly (testnet posture).
 - **Relayer host substrate** — a third launch template + security group (egress-only + SSH)
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
-    the per-version relayer step launches one small host per version
-    (`oxide-relayer-<deployment-env>-<version>-host`); the version teardown terminates it.
+    each version's `infra/version` root launches one small host
+    (`oxide-relayer-<deployment-env>-<version>-host`); destroying that root terminates it.
 - **Operational alerting** — public Route 53 checks for the resolver and deployment environment manifest,
   CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
   plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
