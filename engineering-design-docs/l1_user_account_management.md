@@ -92,6 +92,12 @@ A new metadata format requires a compatible wallet and controller; the relayer o
 
 The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
 
+The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
+
+Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+
+Later deposits do not require another metadata update.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
