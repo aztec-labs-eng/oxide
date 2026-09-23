@@ -789,8 +789,8 @@ describe('e2e_update_metadata_sipa', () => {
           async () => {
             running.assertHealthy();
             const operation = await running.store.getPendingL1Operation(operationId);
-            if (operation?.status === 'dropped') {
-              throw new Error(`${label} dropped: ${JSON.stringify(operation.lastReason)}`);
+            if (operation?.status === 'dropped' || operation?.status === 'blocked') {
+              throw new Error(`${label} reached ${operation.status}: ${JSON.stringify(operation.lastReason)}`);
             }
             return operation?.status === 'executed' ? operation : undefined;
           },
@@ -815,16 +815,17 @@ describe('e2e_update_metadata_sipa', () => {
       }
       logger.info('Broadcasting migration intent');
       const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
-      const migrationOperation = await awaitExecuted(metadataOperationId, 'Metadata operation');
-      expect(migrationOperation.l2TxHash).toBe(receipt.txHash.toString());
-      expect(migrationOperation.condition.kind).toBe(L1OperationConditionKind.Balance);
-      expect(migrationOperation.condition.token.toString().toLowerCase()).toBe(source.token.address.toLowerCase());
-      expect(migrationOperation.condition.recipient.toString().toLowerCase()).toBe(sipa.toLowerCase());
+      // The metadata operation waits for the refund to fund the SIPA, so a dropped refund fails here first.
       if (refundOperationId) {
         const operation = await awaitExecuted(refundOperationId, 'Refund operation');
         expect(operation.l2TxHash).toBe(receipt.txHash.toString());
         expect(await source.getPortalBalance()).toBe(0n);
       }
+      const migrationOperation = await awaitExecuted(metadataOperationId, 'Metadata operation');
+      expect(migrationOperation.l2TxHash).toBe(receipt.txHash.toString());
+      expect(migrationOperation.condition.kind).toBe(L1OperationConditionKind.Balance);
+      expect(migrationOperation.condition.token.toString().toLowerCase()).toBe(source.token.address.toLowerCase());
+      expect(migrationOperation.condition.recipient.toString().toLowerCase()).toBe(sipa.toLowerCase());
       const deposits = getContract({
         address: destination.portal.address.toString() as Address,
         abi: OxidePortalAbi,
