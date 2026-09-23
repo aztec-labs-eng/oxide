@@ -9,7 +9,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -67,6 +67,11 @@ export interface SwapOnWithdraw {
   recoverySalt: Fr;
   /** Pass in `submit`'s `operations`: the withdrawal, addressed to the escrow. */
   operation: Operation;
+  /**
+   * The L1 operation that completes the swap. Use it to broadcast the swap in one pair with the withdrawal's own L1
+   * operation (`broadcastL1OperationPair`).
+   */
+  l1Operation: BroadcastL1Operation;
   /** Pass in `submit`'s `teeUnsignedInteractions`: the L1 operation broadcast completing the swap. */
   broadcast: ContractFunctionInteraction;
 }
@@ -123,12 +128,13 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     amount,
     proverTip,
   };
-  const broadcast = broadcastL1Operation(broadcaster, {
+  const l1Operation: BroadcastL1Operation = {
     target: swapEscrowFactory,
     payoutToken: dai,
     calldata: Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
     condition: L1OperationCondition.balance(dai, escrow),
-  });
+  };
+  const broadcast = broadcastL1Operation(broadcaster, l1Operation);
 
-  return { escrow, escrowArgs, nonce, recoverySalt, operation, broadcast };
+  return { escrow, escrowArgs, nonce, recoverySalt, operation, l1Operation, broadcast };
 }

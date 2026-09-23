@@ -2,8 +2,8 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { SwapRoute, predictSwapEscrowAddressLocally } from '@oxide/l1-contracts';
-import { L1_OPERATION_BROADCAST_TIERS } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { SwapRoute, encodeSwapEscrowDeploy, predictSwapEscrowAddressLocally } from '@oxide/l1-contracts';
+import { L1OperationCondition, L1_OPERATION_BROADCAST_TIERS } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -77,6 +77,17 @@ describe('buildSwapOnWithdraw', () => {
     expect(first.nonce).not.toBe(second.nonce);
     expect(first.recoverySalt.equals(second.recoverySalt)).toBe(false);
     expect(first.escrow.equals(second.escrow)).toBe(false);
+  });
+
+  it('returns the L1 operation that it broadcasts', async () => {
+    const args = await swapArgs();
+
+    const { escrow, escrowArgs, l1Operation } = buildSwapOnWithdraw(args);
+
+    expect(l1Operation.target.equals(args.swapEscrowFactory)).toBe(true);
+    expect(l1Operation.payoutToken.equals(args.dai)).toBe(true);
+    expect(l1Operation.calldata).toEqual(Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'));
+    expect(l1Operation.condition).toEqual(L1OperationCondition.balance(args.dai, escrow));
   });
 
   it('withdraws to the escrow through the plain withdrawal executor', async () => {
