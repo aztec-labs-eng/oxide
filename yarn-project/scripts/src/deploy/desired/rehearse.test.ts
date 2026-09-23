@@ -10,7 +10,7 @@ import {
 
 import { describe, expect, jest, test } from '@jest/globals';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { openSync, readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,6 +66,8 @@ async function startFork(): Promise<{ url: string; child: ChildProcess }> {
   const child = spawn(ANVIL, ['--fork-url', FORK_URL!, '--port', String(port), '--host', '127.0.0.1'], {
     stdio: ['ignore', log, log],
   });
+  // The child holds its own copy of the descriptor.
+  closeSync(log);
   const url = `http://127.0.0.1:${port}`;
   const client = createPublicClient({ transport: http(url) });
   const deadline = Date.now() + 120_000;
