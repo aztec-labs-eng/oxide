@@ -2,17 +2,22 @@ import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployMulticall3 } from '@aztec/ethereum/contracts';
+import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { RegistryContract, deployMulticall3 } from '@aztec/ethereum/contracts';
+import type { ViemClient } from '@aztec/ethereum/types';
 import { SecretValue } from '@aztec/foundation/config';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { RegistryAbi } from '@aztec/l1-artifacts/RegistryAbi';
 
 import {
   ErrorsAbi,
   METADATA_UPDATE_SWEEP_FEE,
   NamePortalAbi,
   OxidePortalAbi,
+  OxidePortalContract,
+  type ResolverOperatorArg,
   SIPAAbi,
   SIPAFactoryAbi,
   type UserRecordArg,
@@ -40,6 +45,7 @@ import {
   predictSIPA,
   readMetadataStateHash,
   readNameOf,
+  readResolverOperator,
   readUserAddress,
   resolveWithProof,
   setResolverOperator,
@@ -80,6 +86,7 @@ import {
   bytesToHex,
   concatHex,
   createPublicClient,
+  createWalletClient,
   decodeAbiParameters,
   encodeAbiParameters,
   getContract,
@@ -99,6 +106,7 @@ import {
   SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
 } from './test_utils/name_resolution.js';
+import type { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RelayerHarness } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -213,6 +221,27 @@ describe('e2e_update_metadata_sipa', () => {
       transport: http(getL1RpcUrl(setup)),
       ccipRead: false,
     });
+    // Production has one Aztec Registry. Governance adds the destination rollup to it, so anyone can freeze a source portal.
+    const { cheatCodes } = sourceSetup.context;
+    const aztecRegistry = new RegistryContract(publicClient as unknown as ViemClient, sourceAztecRegistry());
+    const governance = await aztecRegistry.getOwner();
+    expect(governance).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
+    await cheatCodes.eth.startImpersonating(governance);
+    await cheatCodes.eth.setBalance(governance, 10n ** 18n);
+    await publicClient.waitForTransactionReceipt({
+      hash: await createWalletClient({
+        account: governance.toString(),
+        chain: deployL1ContractsValues.l1Client.chain,
+        transport: http(getL1RpcUrl(sourceSetup)),
+      }).writeContract({
+        address: aztecRegistry.address.toString(),
+        abi: RegistryAbi,
+        functionName: 'addRollup',
+        args: [setup.rollup.address as Address],
+      }),
+    });
+    await cheatCodes.eth.stopImpersonating(governance);
+    expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
     broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
     notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
     accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
@@ -226,12 +255,27 @@ describe('e2e_update_metadata_sipa', () => {
     }
   });
 
+  function sourceAztecRegistry(): Address {
+    return sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address;
+  }
+
+  /** Freezes the portal from an account that is not its owner. Only a non-canonical rollup permits this freeze. */
+  async function freezeAsNonOwner(portal: Portal): Promise<void> {
+    const caller = privateKeyToAccount(generatePrivateKey());
+    await sourceSetup.context.cheatCodes.eth.setBalance(caller.address, 10n ** 18n);
+    const client = createExtendedL1Client([getL1RpcUrl(sourceSetup)], caller, publicClient.chain);
+    await new OxidePortalContract(client as unknown as ViemClient, portal.portal.address).freeze({
+      waitForReceipt: true,
+    });
+    await portal.getFrozenArchiveRoot();
+  }
+
   async function prepareMigration(scenario: MigrationScenario) {
     const { schema, funding, sourceDeposit, accountIndex } = scenario;
     const logger = getLogger();
     logger.info(`Starting ${schema} metadata migration with ${funding} funding (source deposit: ${sourceDeposit})`);
     const { accounts, deployL1ContractsValues } = setup.context;
-    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
+    const { l1Client } = deployL1ContractsValues;
     const chainId = BigInt(l1Client.chain.id);
     const rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
     const sourceRollupVersion = BigInt(sourceSetup.context.deployL1ContractsValues.rollupVersion);
@@ -284,19 +328,22 @@ describe('e2e_update_metadata_sipa', () => {
       resolverOperator: domainOwner.address,
     };
     await setUserRecord(l1Client, publicClient, sourceRegistry, owner, sourceRecord);
+    const sourceOperator: ResolverOperatorArg = {
+      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+      l2Address: sourceSetup.context.accounts[0].toString() as Hex,
+      url: RESOLVER_URL,
+      oxidePortal: source.portal.address.toChecksumString() as Address,
+    };
+    await setResolverOperator(l1Client, publicClient, sourceRegistry, sourceOperator);
     expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
     expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
 
+    // The current schema keeps the registry in place, so the migration overwrites the source record.
     const destinationRegistry =
       schema === 'v2'
         ? await deploy(l1Client, MetadataV2RegistryAbi, MetadataV2RegistryBytecode, [nameRegistry])
-        : await deployAccountMetadataRegistry(l1Client, publicClient, nameRegistry);
-    const namePortal = await deployNamePortal(
-      l1Client,
-      publicClient,
-      nameRegistry,
-      l1ContractAddresses.registryAddress.toString() as Address,
-    );
+        : sourceRegistry;
+    const namePortal = await deployNamePortal(l1Client, publicClient, nameRegistry, sourceAztecRegistry());
     const controller =
       schema === 'v2'
         ? await deploy(l1Client, MetadataV2ControllerAbi, MetadataV2ControllerBytecode, [
@@ -321,19 +368,27 @@ describe('e2e_update_metadata_sipa', () => {
             0n,
             domainOwner.address,
           );
-    await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
+    if (schema === 'v2') {
+      await updateAccountMetadataRegistry(l1Client, publicClient, nameRegistry, destinationRegistry);
+    }
     await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
     const implementations = await deploySIPAImplementations(l1Client, publicClient, {
       sipaFactory,
       portal: destination.portal.address.toString() as Address,
       nameRegistry,
     });
-    await setResolverOperator(l1Client, publicClient, destinationRegistry, {
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+    const operator: ResolverOperatorArg = {
+      ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
-      url: RESOLVER_URL,
-      oxidePortal: destination.portal.address.toString() as Address,
-    });
+      oxidePortal: destination.portal.address.toChecksumString() as Address,
+    };
+    await setResolverOperator(l1Client, publicClient, destinationRegistry, operator);
+    expect(await readResolverOperator(publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(
+      operator,
+    );
+    expect(await readResolverOperator(publicClient, sourceRegistry, sourceRecord.resolverOperator)).toEqual(
+      schema === 'v2' ? sourceOperator : operator,
+    );
     const record: UserRecordArg = {
       ...sourceRecord,
       l2Address: recipient.toString() as Hex,
@@ -342,9 +397,9 @@ describe('e2e_update_metadata_sipa', () => {
     };
     const tag = keccak256(toBytes(`destination-${accountIndex}`));
     const metadata = schema === 'v2' ? encodeV2(record, tag) : encodeUserRecordMetadata(record);
-    expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
+    expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(schema === 'current');
     const expectedStateHash = await readMetadataStateHash(publicClient, controller, owner);
-    expect(expectedStateHash).toBe(zeroHash);
+    expect(expectedStateHash).toBe(schema === 'current' ? keccak256(encodeUserRecordMetadata(sourceRecord)) : zeroHash);
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
@@ -546,7 +601,7 @@ describe('e2e_update_metadata_sipa', () => {
       const { l1Client } = setup.context.deployL1ContractsValues;
       const sweepArgs = [source.token.address, executor.toString() as Address, intentData, proofs] as const;
 
-      await source.freeze();
+      await freezeAsNonOwner(source);
       // The sweep fee is the whole balance, so the sweep reverts after the metadata write and the name notification.
       await waitForL1(l1Client, await source.token.write.transfer([sipa, METADATA_UPDATE_SWEEP_FEE]));
       await waitForL1(
@@ -590,7 +645,7 @@ describe('e2e_update_metadata_sipa', () => {
       const expectNoMigration = async () => {
         expect(await source.token.read.balanceOf([sipa])).toBe(METADATA_UPDATE_SWEEP_FEE);
         expect(await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' })).toBe(false);
-        expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
+        expect(destinationRegistry).toBe(sourceRegistry);
         expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
         expect(
           await getContract({ address: namePortal, abi: NamePortalAbi, client: publicClient }).getEvents.NameNotified(
@@ -663,7 +718,7 @@ describe('e2e_update_metadata_sipa', () => {
       );
       expect(recovered).toHaveLength(1);
       expect(recovered[0].args.amount).toBe(METADATA_UPDATE_SWEEP_FEE);
-      expect(await hasUserRecord(publicClient, destinationRegistry, owner)).toBe(false);
+      expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
     },
     TIMEOUT,
   );
@@ -732,7 +787,7 @@ describe('e2e_update_metadata_sipa', () => {
     }
     expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
     expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
-    await source.freeze();
+    await freezeAsNonOwner(source);
 
     if (funding === 'refund') {
       const notesToRefund = await getRefundableFrozenNotes(
@@ -846,7 +901,11 @@ describe('e2e_update_metadata_sipa', () => {
       const amount = AMOUNT - (funding === 'refund' ? REFUND_TIP : 0n) - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
       expect(deposit.args.amount).toBe(amount);
       expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
-      expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
+      if (schema === 'v2') {
+        expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
+      } else {
+        expect(destinationRegistry).toBe(sourceRegistry);
+      }
       expect(await readNameOf(publicClient, nameRegistry, owner)).toBe(nameHash);
       expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
       expect(await readMetadataStateHash(publicClient, controller, owner)).toBe(keccak256(metadata));
