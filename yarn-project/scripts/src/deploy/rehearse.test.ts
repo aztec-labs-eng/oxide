@@ -150,41 +150,28 @@ async function hasCode(url: string, address: string): Promise<boolean> {
 }
 
 /**
- * Env-scoped nodes whose creation code takes no input. Their address depends only on the deployment env and the
- * bytecode, so a live staging deploy on Sepolia creates them at the addresses this rehearsal predicts.
+ * Env-scoped nodes except the funder, in deploy order. Their address depends only on the deployment env and the
+ * bytecode, so a live staging deploy on Sepolia creates them at the addresses this rehearsal predicts. The funder's
+ * creation code takes the fixture's inputs, so its address is not an address of a live deploy.
  */
-const INPUT_FREE_SHARED_NODES = [
-  'frozenNotesRelationsLib',
-  'frozenDepositRelationsLib',
-  'unprocessedDepositRelationsLib',
-  'frozenNotes',
-  'frozenDeposit',
-  'unprocessedDeposit',
-  'operationExecutor',
-] as const;
+const SHARED_NODES = TUPLE_NODES.filter(n => ENV_SCOPED.has(n) && n !== 'fpcFunder');
 
 /**
  * Starts a fork of the live Sepolia head as a chain where the fixture's deployment env is new. It removes the live
- * staging contracts at the input-free shared addresses, with their nonce, so a CREATE2 deploy can land there again.
+ * staging contracts at the shared addresses, with their nonce, so a CREATE2 deploy can land there again.
  */
 async function startFreshAnvil(dir: string): Promise<Awaited<ReturnType<typeof startAnvil>>> {
   const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
   const client = createPublicClient({ transport: http(anvil.url) });
   const inputs = { deploymentEnv: ENV, version: VERSION } as TupleInputs;
   const addresses: Partial<TupleAddresses> = {};
-  for (const node of INPUT_FREE_SHARED_NODES) {
+  for (const node of SHARED_NODES) {
     addresses[node] = create2Address(tupleSalt(inputs, node), tupleInitcode(node, inputs, addresses));
     await client.request({ method: 'anvil_setCode' as never, params: [addresses[node], '0x'] as never });
     await client.request({ method: 'anvil_setNonce' as never, params: [addresses[node], '0x0'] as never });
   }
   return anvil;
 }
-
-describe('rehearsal fork reset', () => {
-  it('clears every env-scoped node except the funder, whose inputs are the fixture values', () => {
-    expect([...INPUT_FREE_SHARED_NODES]).toEqual(TUPLE_NODES.filter(n => ENV_SCOPED.has(n) && n !== 'fpcFunder'));
-  });
-});
 
 /**
  * A JSON-RPC proxy in the test process. It forwards to the fork and, once armed, answers every
