@@ -16,12 +16,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
-import { FORGE } from '../foundry.js';
-import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
-import { chainGuard } from '../guards.js';
-import { validateAztecDeployment } from '../resolve_aztec_deployment.js';
-import { pricingFromEnv, readPricingConfigEnv } from './config.js';
-import { liveAztecDiscovery } from './deps.js';
+import { deriveClaimFpcAddress } from '../desired/claim_fpc.js';
 import {
   TUPLE_DEFAULTS,
   TUPLE_NODES,
@@ -31,7 +26,13 @@ import {
   predictTuple,
   readBindings,
   verifierLibraries,
-} from './l1_tuple.js';
+} from '../desired/l1_tuple.js';
+import { FORGE } from '../foundry.js';
+import { assertFpcBeneficiaryFresh, readClaimFpcEligibility } from '../fpc_beneficiary.js';
+import { chainGuard } from '../guards.js';
+import { validateAztecDeployment } from '../resolve_aztec_deployment.js';
+import { pricingFromEnv, readPricingConfigEnv } from './config.js';
+import { liveAztecDiscovery } from './deps.js';
 import {
   type RecordedTuple,
   type VerifyManifest,
@@ -46,7 +47,7 @@ import {
  * (DeployOxide.s.sol), then record their addresses in version SSM.
  *
  * The step resolves its inputs (shared L1 handles, the version's seed inputs and secrets, all from `VersionState`),
- * discovers the Aztec deployment, guards the chain and the funding, and applies the tuple through `l1_tuple.ts`:
+ * discovers the Aztec deployment, guards the chain and the funding, and applies the tuple through `desired/l1_tuple.ts`:
  * every contract at its CREATE2 address through the deterministic deployer, every binding after a read. The
  * addresses follow from the inputs, so a rerun needs no record to complete an interrupted apply, and a version
  * whose record predates deterministic addresses keeps its contracts as inputs. The record is written after the

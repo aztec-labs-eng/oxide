@@ -23,13 +23,13 @@ import { type Address, type Hex, type PublicClient, createPublicClient, http, pa
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { parseDeployArgs, rejectUnknownFlags, requireVersionLabel } from './cli_args.js';
+import { EXECUTOR_FLOW, TUPLE_DEFAULTS, flowPricing } from './desired/l1_tuple.js';
 import { runDeploymentEnvStep, runVersionStep } from './dispatch.js';
 import { ANVIL } from './foundry.js';
 import { chainGuard, requireTools } from './guards.js';
 import { PRICING_ENV, pricingFromEnv, readPricingConfigEnv } from './steps/config.js';
 import type { AztecDiscovery, StepDeps } from './steps/deps.js';
 import { TESTNET_PRICING } from './steps/l1.js';
-import { EXECUTOR_FLOW, TUPLE_DEFAULTS, flowPricing } from './steps/l1_tuple.js';
 import { assertImplementationsBlessed } from './steps/l1_verify.js';
 
 /**

@@ -18,9 +18,9 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
+import { type L2Tuple, applyL2Tuple, predictL2Tuple, readL2Tuple } from './desired/l2_tuple.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { validateAztecDeployment } from './resolve_aztec_deployment.js';
-import { type L2Tuple, applyL2Tuple, predictL2Tuple, readL2Tuple } from './steps/l2_tuple.js';
 
 export async function pinL2Tuple(
   state: Pick<VersionState, 'getVersionParam' | 'putVersionParam'>,

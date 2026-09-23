@@ -4,12 +4,7 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import {
-  type ResolverOperatorArg,
-  readAccountMetadataRegistry,
-  readResolverOperator,
-  setResolverOperator,
-} from '@oxide/l1-contracts';
+import { readAccountMetadataRegistry, readResolverOperator, setResolverOperator } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -19,6 +14,7 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import { stageResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
+import { resolverRecordUpdate } from '../desired/cutover.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
 import { chainGuard } from '../guards.js';
 import { assertImplementationsBlessed, assertTupleBindings, readRecordedTuple } from './l1_verify.js';
@@ -173,23 +169,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('Record write confirmed and read back.');
   }
   console.error(`Resolver cutover complete for '${version}'.`);
-}
-
-/** The record with the target fields applied, and which fields differ from the record as read. */
-export function resolverRecordUpdate(
-  record: ResolverOperatorArg,
-  target: Pick<ResolverOperatorArg, 'oxidePortal' | 'l2Address' | 'url'>,
-): { next: ResolverOperatorArg; changed: { field: string; from: string; to: string }[] } {
-  const changed: { field: string; from: string; to: string }[] = [];
-  for (const field of ['oxidePortal', 'l2Address', 'url'] as const) {
-    const from = record[field];
-    const to = target[field];
-    const equal = field === 'url' ? from === to : from.toLowerCase() === to.toLowerCase();
-    if (!equal) {
-      changed.push({ field, from, to });
-    }
-  }
-  return { next: { ...record, ...target }, changed };
 }
 
 runAsScript(import.meta.url, run);

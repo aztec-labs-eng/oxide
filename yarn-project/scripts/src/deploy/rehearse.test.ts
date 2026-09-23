@@ -10,14 +10,6 @@ import { type Address, type Hex, createPublicClient, getContractAddress, http, p
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
-  REHEARSAL_STEPS,
-  type RehearsalResult,
-  parseRehearseArgs,
-  requiredFixtureEntries,
-  selectRehearsalSteps,
-  startAnvil,
-} from './rehearse.js';
-import {
   CREATE2_DEPLOYER,
   ENV_SCOPED,
   TUPLE_NODES,
@@ -26,7 +18,15 @@ import {
   create2Address,
   tupleInitcode,
   tupleSalt,
-} from './steps/l1_tuple.js';
+} from './desired/l1_tuple.js';
+import {
+  REHEARSAL_STEPS,
+  type RehearsalResult,
+  parseRehearseArgs,
+  requiredFixtureEntries,
+  selectRehearsalSteps,
+  startAnvil,
+} from './rehearse.js';
 
 describe('rehearse argument rules', () => {
   it('runs the whole pair, an env-only prefix, or one step, and refuses every other step', () => {

@@ -9,11 +9,11 @@ import { type Address, type PublicClient, createPublicClient, createWalletClient
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH } from '../steps/l1_tuple.js';
 import { applyResources } from './apply.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
 import { addEnvironmentContracts, predictEnvironment } from './environment_contracts.js';
+import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH } from './l1_tuple.js';
 import type { addL2Resources } from './l2_resources.js';
 import { digest, savePlan } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';

@@ -2,7 +2,7 @@ import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 
 import { readFileSync } from 'node:fs';
 
-import type { WithdrawalPricing } from './l1_tuple.js';
+import type { WithdrawalPricing } from '../desired/l1_tuple.js';
 
 export const PRICING_ENV: Record<keyof WithdrawalPricing, string> = {
   withdrawalSubsidyStartPriceWei: 'OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI',

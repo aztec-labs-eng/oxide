@@ -5,12 +5,12 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { type Address, type Hex, keccak256 } from 'viem';
 
-import { deriveClaimFpcAddress } from '../fpc_beneficiary.js';
-import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from '../steps/l1_tuple.js';
-import { predictL2Tuple } from '../steps/l2_tuple.js';
+import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
+import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
+import { predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';

@@ -16,7 +16,7 @@ import {
   bindingCalldata,
   readBindings,
   tupleBindingCalls,
-} from '../steps/l1_tuple.js';
+} from './l1_tuple.js';
 import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { ExistingContractSchema } from './spec.js';
