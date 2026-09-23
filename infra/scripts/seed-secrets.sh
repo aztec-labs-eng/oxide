@@ -192,4 +192,4 @@ fi
 
 echo
 echo "Done. (Fund the deployer, resolver record owner, and TEE registrar EOAs. Fund the bundler/paymaster only for self mode.)"
-echo "(Relayer L1 keys are version-scoped: seed one per version via deploy/deploy seed --relayer-key.)"
+echo "(Relayer L1 keys are version-scoped: create one per label with deploy/deploy seed-label.)"
