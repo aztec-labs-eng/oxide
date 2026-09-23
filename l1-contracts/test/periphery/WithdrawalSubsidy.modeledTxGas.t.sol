@@ -110,7 +110,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function setUp() public virtual override {
-    fpcFundingCut = 0.1 ether;
     super.setUp();
     underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);

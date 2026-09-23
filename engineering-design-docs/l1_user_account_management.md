@@ -17,7 +17,7 @@ Ownable contract that stores:
 - The consumed NameClaim nonces.
 - The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
 
-A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address. 
+A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address.
 
 The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
 
@@ -38,7 +38,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and FPC cut beneficiary), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
 
@@ -53,10 +53,9 @@ Write methods for resolver operators:
 
 - `setResolverOperator(entry)`, which writes the caller's whole operator entry, keyed by `msg.sender`.
 
-
 ## Resolver
 
-The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at. 
+The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at.
 
 The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
 

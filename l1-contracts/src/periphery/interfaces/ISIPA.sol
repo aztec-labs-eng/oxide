@@ -9,4 +9,6 @@ interface ISIPA {
   function portal() external view returns (IOxidePortal);
 
   function depositFee() external view returns (uint256);
+
+  function fpcCut() external view returns (uint256);
 }

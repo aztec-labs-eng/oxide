@@ -115,6 +115,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       userPayloadHash: withdrawal.userPayloadHash,
       recipient: withdrawal.recipient,
       relayerTip: withdrawal.relayerTip,
+      fpcBeneficiary: withdrawal.fpcBeneficiary,
+      fpcCut: withdrawal.fpcCut,
       proverTip: withdrawal.proverTip,
       withdrawalIndex,
     }));
@@ -137,10 +139,13 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       if (message.recipient.equals(EthAddress.ZERO)) {
         return { status: 'park', reason: 'Withdrawal recipient is zero' };
       }
-      const userPayload = encodePlainWithdrawalPayload({
+      const payload = {
         recipient: message.recipient,
         relayerTip: message.relayerTip,
-      });
+        fpcBeneficiary: message.fpcBeneficiary,
+        fpcCut: message.fpcCut,
+      };
+      const userPayload = encodePlainWithdrawalPayload(payload);
       if (!getUserPayloadHash(userPayload).equals(message.userPayloadHash)) {
         return { status: 'park', reason: 'Withdrawal user payload hash does not match published metadata' };
       }
@@ -152,11 +157,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
       }
 
-      const [portalFrozen, fpcFundingCut, indexedTxEffect] = await Promise.all([
-        this.portal.isFrozen(),
-        this.portal.getFpcFundingCut(),
-        this.node.getTxEffect(tx.txHash),
-      ]);
+      const indexedTxEffect = await this.node.getTxEffect(tx.txHash);
       if (!indexedTxEffect) {
         return { status: 'retry', reason: 'Withdrawal transaction effect is not yet available' };
       }
@@ -174,13 +175,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         return { status: 'park', reason: 'Withdrawal recipient is zero' };
       }
       try {
-        assertPlainWithdrawalTip(
-          withdrawal.amount,
-          withdrawal.proverTip,
-          withdrawal.relayerTip,
-          fpcFundingCut,
-          portalFrozen,
-        );
+        assertPlainWithdrawalTip(withdrawal.amount, withdrawal.proverTip, payload);
       } catch (error: any) {
         return { status: 'park', reason: error.message };
       }

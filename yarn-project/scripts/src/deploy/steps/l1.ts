@@ -63,7 +63,8 @@ import {
  * salt) and written back as the version's `fpc-beneficiary` + `fpc-beneficiary-salt` so the manifest carries
  * the pair zkmoney deploys against. A salt whose address was already baked against a since-replaced
  * NameRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
- * salt. The portal's funding cut comes from the deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
+ * salt. The SIPA implementations' FPC cut comes from the deployment env profile; the portal takes no cut. The
+ * funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
@@ -313,6 +314,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     depositSIPAImplementation: a.depositSIPAImplementation,
     registrationSIPAImplementation: a.registrationSIPAImplementation,
     nameRegistry: nameRegistry as Address,
+    fpcCut: BigInt(profile.fpcFundingCut),
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${a.portal}.`);
 
@@ -497,6 +499,7 @@ async function verifyRecordedBlessing(
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
     nameRegistry: nameRegistry as `0x${string}`,
+    fpcCut: BigInt(profileFor(state.deploymentEnv).fpcFundingCut),
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);
 }

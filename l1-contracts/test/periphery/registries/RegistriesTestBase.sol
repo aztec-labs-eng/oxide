@@ -46,6 +46,7 @@ abstract contract RegistriesTestBase is Test {
     0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
   bytes32 internal constant RESOLVER_OPERATOR_L2_ADDRESS = keccak256("resolverOperator-l2-address");
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
+  address internal constant RESOLVER_OPERATOR_FPC_BENEFICIARY = address(0xF9C);
 
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
@@ -86,9 +87,9 @@ abstract contract RegistriesTestBase is Test {
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     resolver = new Resolver(nameRegistry, sipaFactory, verifier);
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE, 0);
     registrationSIPAImplementation = new RegistrationSIPA(
-      IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+      IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, 0
     );
 
     vm.startPrank(registryOwner);
@@ -183,6 +184,7 @@ abstract contract RegistriesTestBase is Test {
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
     resolverOperator.oxidePortal = address(mockPortal);
+    resolverOperator.fpcBeneficiary = RESOLVER_OPERATOR_FPC_BENEFICIARY;
   }
 
   function _registerDefaultResolverOperator() internal {

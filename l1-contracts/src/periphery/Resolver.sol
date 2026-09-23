@@ -112,7 +112,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
-    address sipa = _predictSIPA(resolution, userAddress, user.rollupVersion, resolverOperator.oxidePortal);
+    address sipa = _predictSIPA(resolution, userAddress, user.rollupVersion, resolverOperator);
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
@@ -123,14 +123,15 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     ResolutionPublicInputs memory resolution,
     address userAddress,
     uint256 rollupVersion,
-    address portal
+    AccountMetadataRegistry.ResolverOperator memory resolverOperator
   ) internal view returns (address) {
+    address portal = resolverOperator.oxidePortal;
     address implementation = SIPA_FACTORY.implementationFor(portal, SIPABase.Intent.Deposit);
     if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPortal(portal);
 
     return SIPA_FACTORY.predictSIPA(
       implementation,
-      keccak256(abi.encode(resolution.recipientCommitment)),
+      keccak256(abi.encode(resolution.recipientCommitment, resolverOperator.fpcBeneficiary)),
       RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
       rollupVersion,
       true

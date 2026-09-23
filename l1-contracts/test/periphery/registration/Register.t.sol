@@ -797,7 +797,7 @@ contract RegisterFpcCutTest is RegistrationTestBase {
   uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
-    fpcFundingCut = CUT;
+    fpcCut = CUT;
     super.setUp();
   }
 
@@ -815,7 +815,7 @@ contract RegisterFpcCutTest is RegistrationTestBase {
 
     assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "0.5 of the 5 is the relayer's");
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "4.5 of the 5 is the funder's");
-    assertEq(underlying.balanceOf(FPC_FUNDER), CUT, "the portal takes its cut out of the bridged floor");
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT, "the SIPA pays the FPC cut out of the bridged floor");
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
       REGISTRATION_MIN - CUT,

@@ -113,14 +113,17 @@ export class SipaBroadcaster {
 
   /**
    * The calls that make up the broadcast: one sweep operation per funded token, the first of them carried by
-   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A deposit's intent is
-   * the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
+   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. The intent has no proofs
+   * and is rebuilt from the record: the funded SIPA committed to the beneficiary of its resolution, not the current one.
    */
   async #buildInteractions(record: ResolutionRecord, tokens: EthAddress[]): Promise<ContractFunctionInteraction[]> {
     if (tokens.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
-    const intentData = encodeDepositIntentData(record.recipientCommitment);
+    const intentData = encodeDepositIntentData({
+      recipientCommitment: record.recipientCommitment,
+      fpcBeneficiary: record.fpcBeneficiary.toString() as Address,
+    });
     const [implementation, deployed, chainId, depositSubsidy] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),

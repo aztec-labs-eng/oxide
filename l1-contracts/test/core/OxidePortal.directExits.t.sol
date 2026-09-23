@@ -11,7 +11,7 @@ contract OxidePortalDirectExitsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 1 ether;
-    p.userPayloadHash = Hash.sha256ToField(abi.encode(p.recipient, p.processorTip));
+    _syncPayloadHash(p);
     p.proverTip = 2 ether;
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);

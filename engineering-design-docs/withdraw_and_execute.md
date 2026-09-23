@@ -117,8 +117,8 @@ The exact broadcasting mechanism is TBD.
 
 ### Plain withdrawals
 
-Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
-The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
+Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip, fpcBeneficiary, fpcCut)`.
+The executor pays `relayerTip` to the relayer-named recipient, `fpcCut` to `fpcBeneficiary` (see [fpc_funding.md](./fpc_funding.md)), and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
 ### Reentrancy

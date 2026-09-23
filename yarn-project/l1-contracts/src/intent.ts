@@ -10,9 +10,24 @@ import type { DomainAuthArg } from './name_registry.js';
  * understand a specific record.
  */
 
-/** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */
-export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
-  return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
+/** The deposit intent a deposit SIPA commits to: the L2 recipient, and who receives the implementation's FPC cut.
+ *  A zero `fpcBeneficiary` waives the cut. */
+export interface DepositIntent {
+  recipientCommitment: Hex;
+  fpcBeneficiary: Address;
+}
+
+const DEPOSIT_INTENT_ABI = [{ type: 'bytes32' }, { type: 'address' }] as const;
+
+/** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment, address fpcBeneficiary)`. Proofs are
+ *  empty. */
+export function encodeDepositIntentData(intent: DepositIntent): Hex {
+  return encodeAbiParameters(DEPOSIT_INTENT_ABI, [intent.recipientCommitment, intent.fpcBeneficiary]);
+}
+
+export function decodeDepositIntentData(intentData: Hex): DepositIntent {
+  const [recipientCommitment, fpcBeneficiary] = decodeAbiParameters(DEPOSIT_INTENT_ABI, intentData);
+  return { recipientCommitment, fpcBeneficiary };
 }
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
@@ -67,6 +82,8 @@ export interface RegistrationIntent {
   beneficiary: Address;
   recipientCommitment: Hex;
   namePortalRecipient: Hex;
+  /** Who receives the implementation's FPC cut out of the bridged remainder. Zero waives the cut. */
+  fpcBeneficiary: Address;
 }
 
 const REGISTRATION_INTENT_ABI = [
@@ -75,10 +92,11 @@ const REGISTRATION_INTENT_ABI = [
   { type: 'address' },
   { type: 'bytes32' },
   { type: 'bytes32' },
+  { type: 'address' },
 ] as const;
 
 /** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 fee, address beneficiary, bytes32
- *  recipientCommitment, bytes32 namePortalRecipient)`. */
+ *  recipientCommitment, bytes32 namePortalRecipient, address fpcBeneficiary)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
     encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
@@ -86,15 +104,23 @@ export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
     intent.beneficiary,
     intent.recipientCommitment,
     intent.namePortalRecipient,
+    intent.fpcBeneficiary,
   ]);
 }
 
 export function decodeRegistrationIntentData(intentData: Hex): RegistrationIntent {
-  const [recordData, fee, beneficiary, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
+  const [recordData, fee, beneficiary, recipientCommitment, namePortalRecipient, fpcBeneficiary] = decodeAbiParameters(
     REGISTRATION_INTENT_ABI,
     intentData,
   );
-  return { ...decodeRegistrationRecord(recordData), fee, beneficiary, recipientCommitment, namePortalRecipient };
+  return {
+    ...decodeRegistrationRecord(recordData),
+    fee,
+    beneficiary,
+    recipientCommitment,
+    namePortalRecipient,
+    fpcBeneficiary,
+  };
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration

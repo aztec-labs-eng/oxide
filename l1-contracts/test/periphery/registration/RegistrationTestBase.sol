@@ -148,7 +148,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (bytes memory)
   {
-    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
+    return abi.encode(
+      _recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT, FPC_FUNDER
+    );
   }
 
   function _registrationDataRouted(
@@ -159,7 +161,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     bytes32 recipientCommitment,
     bytes32 namePortalRecipient
   ) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, recipientCommitment, namePortalRecipient);
+    return abi.encode(
+      _recordData(nameHash, owner), fee, beneficiary, recipientCommitment, namePortalRecipient, FPC_FUNDER
+    );
   }
 
   function _registrationDataFull(
@@ -176,7 +180,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     bytes memory recordData = abi.encode(
       owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
     );
-    return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
+    return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient, FPC_FUNDER);
   }
 
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {

@@ -29,6 +29,7 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
+    vm.setEnv("OXIDE_FPC_FUNDING_CUT", "100000000000000000");
     feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
@@ -42,8 +43,8 @@ contract DeployOxideTest is OxidePortalBase {
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
     assertEq(address(OxidePortal(d.portal).UNDERLYING()), address(underlying));
-    assertEq(OxidePortal(d.portal).FPC_FUNDER(), d.fpcFunder);
-    assertEq(OxidePortal(d.portal).FPC_FUNDING_CUT(), 10e16);
+    assertEq(SIPABase(d.depositSIPAImplementation).FPC_CUT(), 10e16);
+    assertEq(SIPABase(d.registrationSIPAImplementation).FPC_CUT(), 10e16);
     assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));

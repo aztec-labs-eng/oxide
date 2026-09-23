@@ -26,6 +26,7 @@ import {
   createWalletClient,
   hexToBytes,
   http,
+  zeroAddress,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -35,7 +36,8 @@ import { planDomainOwnerHandover } from './domain_owner_handover.js';
 
 /**
  * Creates the deployment env's single resolver-operator entry in the AccountMetadataRegistry the NameRegistry points
- * at, owned by the resolver-record-owner key. The entry's `oxidePortal` and `l2Address` are sentinel placeholders —
+ * at, owned by the resolver-record-owner key. The entry's `oxidePortal` and `l2Address` are sentinel placeholders and
+ * `fpcBeneficiary` is zero, so the SIPAs it would resolve pay no FPC cut until the cutover names a funder —
  * `setResolverOperator` only requires them non-zero and never dereferences them before a version exists. Every version
  * deploy re-points the entry to its real portal and L2 publishing account at cutover (another `setResolverOperator`
  * call); the publishing account is version-scoped, so it is not known here.
@@ -101,6 +103,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
       oxidePortal: PLACEHOLDER_OXIDE_PORTAL as Address,
+      fpcBeneficiary: zeroAddress,
     });
     console.error('Resolver signup confirmed.');
   }

@@ -74,9 +74,7 @@ interface IOxidePortal {
     ProverClaimLib.ProverClaim proof;
   }
 
-  function deposit(bytes32 recipientCommitment, uint256 amount)
-    external
-    returns (bytes32 key, uint256 index, uint256 creditedAmount);
+  function deposit(bytes32 recipientCommitment, uint256 amount) external returns (bytes32 key, uint256 index);
 
   function approveTeePcr0(bytes32 _pcr0Hash) external;
 

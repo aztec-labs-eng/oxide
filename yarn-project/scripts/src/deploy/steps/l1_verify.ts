@@ -2,6 +2,7 @@ import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/d
 import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
+  DepositSIPAAbi,
   DepositSubsidyAbi,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
@@ -125,11 +126,13 @@ export interface BlessedImplementations {
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
    *  implementation has to fit inside. */
   nameRegistry: Address;
+  /** The flat FPC cut the profile sets; both implementations must pin it. */
+  fpcCut: bigint;
 }
 
 /**
  * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this Portal's pair, and each carrying that portal and its own intent's sweep fee.
+ * as this Portal's pair, and each carrying that portal, its own intent's sweep fee and the profile's FPC cut.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
@@ -171,6 +174,17 @@ export async function assertImplementationsBlessed(
       throw new Error(
         `${SipaIntent[intent]} implementation ${implementation} pins a sweep fee of ${depositFee}, ` +
           `expected ${expectedFee.get(intent)}.`,
+      );
+    }
+    // The FPC cut is a constructor argument too. A wrong one skims every sweep of this version by the wrong amount.
+    const fpcCut = (await publicClient.readContract({
+      address: implementation,
+      abi: DepositSIPAAbi,
+      functionName: 'FPC_CUT',
+    })) as bigint;
+    if (fpcCut !== expected.fpcCut) {
+      throw new Error(
+        `${SipaIntent[intent]} implementation ${implementation} pins an FPC cut of ${fpcCut}, expected ${expected.fpcCut}.`,
       );
     }
     if (intent === SipaIntent.Registration) {
@@ -271,21 +285,19 @@ export interface TupleBindings {
   plainWithdrawalExecutor?: string;
   withdrawalSubsidy?: string;
   proverSubsidy?: string;
-  fpcFunder: string;
   verifiers: { frozenNotes: string; frozenDeposit: string; unprocessedDeposit: string };
 }
 
 /**
  * Code at a recorded address does not show that the contract belongs to this tuple. These reads do: the portal's
- * immutables name the recorded funder and verifiers, the deposit subsidy and the prover subsidy are bound
- * to the portal, the plain withdrawal executor is bound to it, and the withdrawal subsidy pays only that executor.
- * A mismatch names the binding and both addresses.
+ * immutables name the recorded verifiers, the deposit subsidy and the prover subsidy are bound to the portal, the
+ * plain withdrawal executor is bound to it, and the withdrawal subsidy pays only that executor. A mismatch names
+ * the binding and both addresses.
  */
 export async function assertTupleBindings(client: PublicClient, t: TupleBindings): Promise<void> {
   const read = (address: string, abi: unknown, functionName: string, args: unknown[] = []): Promise<unknown> =>
     client.readContract({ address: address as Address, abi, functionName, args } as never);
   const checks: Array<[string, () => Promise<unknown>, string]> = [
-    ['portal.FPC_FUNDER', () => read(t.portal, OxidePortalAbi, 'FPC_FUNDER'), t.fpcFunder],
     [
       'portal.FROZEN_NOTES_REFUND_VERIFIER',
       () => read(t.portal, OxidePortalAbi, 'FROZEN_NOTES_REFUND_VERIFIER'),

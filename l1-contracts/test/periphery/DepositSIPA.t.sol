@@ -35,22 +35,18 @@ contract MockDepositPortal {
     ROLLUP_VERSION = _version;
   }
 
-  function deposit(bytes32 recipientCommitment, uint256 amount)
-    external
-    returns (bytes32 key, uint256 index, uint256 creditedAmount)
-  {
+  function deposit(bytes32 recipientCommitment, uint256 amount) external returns (bytes32 key, uint256 index) {
     UNDERLYING.transferFrom(msg.sender, address(this), amount);
     escrowed += amount;
     lastRecipientCommitment = recipientCommitment;
     lastAmount = amount;
     index = nextIndex++;
     key = keccak256(abi.encode(recipientCommitment, amount, index));
-    creditedAmount = amount;
   }
 }
 
 contract FeeRoutingSIPA is SIPABase {
-  constructor(IOxidePortal portal_, uint256 fee) SIPABase(portal_, fee) {}
+  constructor(IOxidePortal portal_, uint256 fee) SIPABase(portal_, fee, 0) {}
 
   function INTENT() external pure override returns (Intent) {
     return Intent.Deposit;
@@ -64,7 +60,13 @@ contract FeeRoutingSIPA is SIPABase {
   {
     (bytes32 recipientCommitment, address feeRecipient, uint256 fee) =
       abi.decode(intentData, (bytes32, address, uint256));
-    return Routing({token: token, feeRecipient: feeRecipient, fee: fee, remainderRecipient: recipientCommitment});
+    return Routing({
+      token: token,
+      feeRecipient: feeRecipient,
+      fee: fee,
+      fpcBeneficiary: address(0),
+      remainderRecipient: recipientCommitment
+    });
   }
 }
 
@@ -99,7 +101,7 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)), ROLLUP_VERSION);
-    implementation = new DepositSIPA(IOxidePortal(address(portal)), fee);
+    implementation = new DepositSIPA(IOxidePortal(address(portal)), fee, 0);
 
     accountFactory = new OxideAccountFactory();
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
@@ -163,7 +165,7 @@ contract DepositSIPATest is Test {
   }
 
   function _intentData(bytes32 recipientCommitment) internal pure returns (bytes memory) {
-    return abi.encode(recipientCommitment);
+    return abi.encode(recipientCommitment, address(0));
   }
 
   function _deploy(bytes32 recoveryCommitment) internal returns (DepositSIPA) {
@@ -308,10 +310,10 @@ contract DepositSIPATest is Test {
 
   function test_implementationRejectsZeroPlumbing() public {
     vm.expectRevert(Errors.SIPA__ZeroPortal.selector);
-    new DepositSIPA(IOxidePortal(address(0)), fee);
+    new DepositSIPA(IOxidePortal(address(0)), fee, 0);
 
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, 0);
   }
 
   function test_implementationRevertsAsNotClone() public {
@@ -525,7 +527,7 @@ contract DepositSIPAStableSettleTest is Test {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
-    implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE, 0);
   }
 
   function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
@@ -610,7 +612,7 @@ contract DepositSIPAStableSettleTest is Test {
   function test_offMainnetAPortalForUsdcTakesTheDirectPath() public {
     vm.chainId(31_337);
     MockDepositPortal usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
-    DepositSIPA sipa = _sipaOf(new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4));
+    DepositSIPA sipa = _sipaOf(new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4, 0));
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
     sipa.sweep(address(USDC), relayer, _intent(), "");
@@ -621,7 +623,7 @@ contract DepositSIPAStableSettleTest is Test {
   }
 
   function _intent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT_HASH);
+    return abi.encode(RECIPIENT_HASH, address(0));
   }
 
   function _sipaOf(DepositSIPA _implementation) internal returns (DepositSIPA) {

@@ -1,6 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -101,6 +102,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
     registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
+    fpcCut: BigInt(profileFor(deploymentEnv).fpcFundingCut),
   });
   if (!manifestBucket) {
     throw new Error(`${deploymentEnv} has no manifest bucket handle; a cutover needs the published manifest.`);
@@ -150,16 +152,20 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   await stageResolverGateway(deploymentEnvState, { force, serviceVersion: version });
 
-  // 2. One record write moves the Portal, the L2 publishing address and the URL together, so no reader sees a record
-  // that names the new Portal with the old URL or the old L2 address.
+  // 2. One record write moves the Portal, the L2 publishing address, the URL and the FPC beneficiary together, so no
+  // reader sees a record that names the new Portal with the old URL, the old L2 address or another version's funder.
   const url = ccipGatewayUrl(await deploymentEnvState.resolverServiceUrl());
   const update = resolverRecordUpdate(record, {
     oxidePortal: portal as Address,
     l2Address: l2Account.address as Hex,
     url,
+    fpcBeneficiary: tuple.fpcFunder as Address,
   });
   if (update.changed.length === 0) {
-    console.error(`Resolver record already points at Portal ${portal}, L2 address ${l2Account.address} and ${url}.`);
+    console.error(
+      `Resolver record already points at Portal ${portal}, L2 address ${l2Account.address}, ${url} and FPC funder ` +
+        `${tuple.fpcFunder}.`,
+    );
   } else {
     console.error(
       `Re-pointing resolver ${owner.address}: ${update.changed.map(c => `${c.field} ${c.from} -> ${c.to}`).join(', ')}`,
@@ -177,13 +183,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Resolver cutover complete for '${version}'.`);
 }
 
+export type ResolverRecordTarget = Pick<ResolverOperatorArg, 'oxidePortal' | 'l2Address' | 'url' | 'fpcBeneficiary'>;
+
 /** The record with the target fields applied, and which fields differ from the record as read. */
 export function resolverRecordUpdate(
   record: ResolverOperatorArg,
-  target: Pick<ResolverOperatorArg, 'oxidePortal' | 'l2Address' | 'url'>,
+  target: ResolverRecordTarget,
 ): { next: ResolverOperatorArg; changed: { field: string; from: string; to: string }[] } {
   const changed: { field: string; from: string; to: string }[] = [];
-  for (const field of ['oxidePortal', 'l2Address', 'url'] as const) {
+  for (const field of ['oxidePortal', 'l2Address', 'url', 'fpcBeneficiary'] as const) {
     const from = record[field];
     const to = target[field];
     const equal = field === 'url' ? from === to : from.toLowerCase() === to.toLowerCase();

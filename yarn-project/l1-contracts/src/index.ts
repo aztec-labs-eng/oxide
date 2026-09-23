@@ -246,6 +246,7 @@ export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
   encodeDepositIntentData,
+  decodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,
   encodeRegistrationIntentData,
@@ -254,7 +255,7 @@ export {
   encodeLegacyRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { DepositIntent, R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,

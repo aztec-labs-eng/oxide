@@ -37,6 +37,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   uint256 internal kCheapest;
 
   function setUp() public virtual override {
+    fpcCut = DEPOSIT_FEE;
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
@@ -164,7 +165,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_field(_salt));
+    return abi.encode(_field(_salt), FPC_FUNDER);
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {

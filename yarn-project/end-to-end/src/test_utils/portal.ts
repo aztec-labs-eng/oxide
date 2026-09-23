@@ -76,6 +76,7 @@ export class Portal {
   readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
+  readonly fpcCut: bigint;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
@@ -109,6 +110,7 @@ export class Portal {
     this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
+    this.fpcCut = l1Contracts.fpcCut;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
@@ -170,7 +172,12 @@ export class Portal {
       kind: 'withdraw',
       from,
       executor: this.plainWithdrawalExecutorAddress,
-      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip }),
+      userPayload: encodePlainWithdrawalPayload({
+        recipient: l1Recipient,
+        relayerTip,
+        fpcBeneficiary: this.fpcCut > 0n ? this.fpcFunderAddress : EthAddress.ZERO,
+        fpcCut: this.fpcCut,
+      }),
       amount,
       proverTip,
     });
@@ -207,8 +214,6 @@ export class Portal {
         return { ownerAddressPreimage, masterNullifierHidingKey };
       },
       plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
-      fpcFundingCut: await this.portal.getFpcFundingCut(),
-      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
     const payloads = operations
       .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')

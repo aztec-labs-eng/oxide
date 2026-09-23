@@ -44,14 +44,22 @@ async function main() {
     l2TokenAddress: deployment.l2Token,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
-  const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
+  // The FPC cut is the payload's own choice: `--fpc-beneficiary` and `--fpc-cut` name it, and both default to none.
+  const fpcBeneficiaryFlag = parseStringFlag(process.argv, 'fpc-beneficiary');
+  const fpcCutFlag = parseStringFlag(process.argv, 'fpc-cut');
+  const userPayload = encodePlainWithdrawalPayload({
+    recipient: l1Recipient,
+    relayerTip: processorTip,
+    fpcBeneficiary: fpcBeneficiaryFlag ? EthAddress.fromString(fpcBeneficiaryFlag) : EthAddress.ZERO,
+    fpcCut: fpcCutFlag ? BigInt(fpcCutFlag) : 0n,
+  });
 
   console.log(
     `Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()} ` +
-      `(processorTip=${processorTip}, proverTip=${proverTip})`,
+      `(processorTip=${processorTip}, proverTip=${proverTip}, fpcCut=${fpcCutFlag ?? '0'})`,
   );
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
@@ -62,8 +70,6 @@ async function main() {
       { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
     ],
     plainWithdrawalExecutor: deployment.executor,
-    fpcFundingCut: await portal.getFpcFundingCut(),
-    portalFrozen: await portal.isFrozen(),
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

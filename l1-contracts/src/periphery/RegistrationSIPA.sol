@@ -14,7 +14,9 @@ uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
 contract RegistrationSIPA is SIPABase {
   INameRegistry public immutable NAME_REGISTRY;
 
-  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee) SIPABase(portal_, fee) {
+  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee, uint256 fpcCut)
+    SIPABase(portal_, fee, fpcCut)
+  {
     require(address(nameRegistry) != address(0), Errors.RegistrationSIPA__ZeroNameRegistry());
     NAME_REGISTRY = nameRegistry;
   }
@@ -29,10 +31,16 @@ contract RegistrationSIPA is SIPABase {
     returns (Routing memory)
   {
     address settledToken = ThreePoolLib.swapToDai(token);
-    (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
-      abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
+    (, uint256 fee, address beneficiary, bytes32 recipientCommitment,, address fpcBeneficiary) =
+      abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32, address));
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     controller.register(settledToken, IERC20(settledToken).balanceOf(address(this)), intentData, proofs);
-    return Routing({token: settledToken, feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
+    return Routing({
+      token: settledToken,
+      feeRecipient: beneficiary,
+      fee: fee,
+      fpcBeneficiary: fpcBeneficiary,
+      remainderRecipient: recipientCommitment
+    });
   }
 }

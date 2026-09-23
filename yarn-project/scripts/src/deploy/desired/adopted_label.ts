@@ -93,7 +93,6 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         UNDERLYING: entry.token,
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
-        FPC_FUNDER: entry.fpcFunder,
       },
     };
     for (const [name, pin] of Object.entries(config.l1)) {

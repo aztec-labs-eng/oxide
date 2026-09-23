@@ -188,7 +188,12 @@ export async function buildSpendHistory(args: {
       t === 0
         ? Array.from({ length: withdrawalsPerTx }, () => {
             const recipient = EthAddress.random();
-            const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip: 0n });
+            const userPayload = encodePlainWithdrawalPayload({
+              recipient,
+              relayerTip: 0n,
+              fpcBeneficiary: EthAddress.ZERO,
+              fpcCut: 0n,
+            });
             return {
               executor: EthAddress.random(),
               userPayloadHash: getUserPayloadHash(userPayload),

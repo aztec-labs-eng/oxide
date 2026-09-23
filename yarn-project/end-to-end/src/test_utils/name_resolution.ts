@@ -56,6 +56,8 @@ export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
 export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
+/** The FPC beneficiary the operator entry names. Every resolution derived under the entry commits to it. */
+export const RESOLVER_OPERATOR_FPC_BENEFICIARY = `0x${'f9'.repeat(20)}` as Address;
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -99,6 +101,7 @@ export async function deployResolverStack(params: {
     sipaFactory,
     portal: portalAddress,
     nameRegistry,
+    fpcCut: 0n,
   });
   return {
     verifierAddress,
@@ -134,6 +137,7 @@ export async function registerResolverOperatorAndUser(params: {
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     oxidePortal: params.portalAddress,
+    fpcBeneficiary: RESOLVER_OPERATOR_FPC_BENEFICIARY,
   });
 
   const record: UserRecordArg = {

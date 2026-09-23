@@ -46,9 +46,9 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     RegistrationTestBase.setUp();
 
     daiPortal = _buildPortal(address(DAI));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE, 0);
     registrationSIPAImplementation = new RegistrationSIPA(
-      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, 0
     );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
@@ -186,7 +186,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     DepositSIPA sipa = _sipa();
     deal(address(USDC), address(sipa), 2e5);
 
-    vm.expectPartialRevert(Errors.SIPA__SweepBelowDepositFee.selector);
+    vm.expectPartialRevert(Errors.SIPA__SweepBelowFees.selector);
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
@@ -215,7 +215,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(THREE_POOL));
     vm.chainId(31_337);
 
-    DepositSIPA sixDecImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4);
+    DepositSIPA sixDecImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4, 0);
     _sweep(_sipaOf(address(sixDecImplementation)), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC - 25e4);
@@ -227,7 +227,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
     vm.prank(OWNER);
     usdcPortal.initialize(L2_PORTAL);
-    DepositSIPA freshImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), DEPOSIT_FEE);
+    DepositSIPA freshImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), DEPOSIT_FEE, 0);
     DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
@@ -367,7 +367,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT);
+    return abi.encode(RECIPIENT, address(0));
   }
 
   function _sipa() internal returns (DepositSIPA) {

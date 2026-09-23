@@ -181,8 +181,10 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
 
-  // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
-  const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
+  // The SIPA address commits to the keccak of the intent, and the intent names who receives the FPC cut.
+  const intentHash = keccak256(
+    encodeDepositIntentData({ recipientCommitment, fpcBeneficiary: resolverOperator.fpcBeneficiary }),
+  );
   const proofStart = performance.now();
   const proofPromise = generateResolutionProof(
     {
@@ -226,6 +228,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       portal: EthAddress.fromString(resolverOperator.oxidePortal),
+      fpcBeneficiary: EthAddress.fromString(resolverOperator.fpcBeneficiary),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

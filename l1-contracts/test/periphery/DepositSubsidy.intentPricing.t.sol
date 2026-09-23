@@ -64,7 +64,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_field(_salt));
+    return abi.encode(_field(_salt), address(0));
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
@@ -86,9 +86,9 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenASIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
     MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    DepositSIPA foreignImplementation = new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE);
+    DepositSIPA foreignImplementation = new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE, 0);
     RegistrationSIPA foreignRegistration =
-      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE);
+      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE, 0);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(foreignImplementation));
     sipaFactory.bless(address(foreignRegistration));

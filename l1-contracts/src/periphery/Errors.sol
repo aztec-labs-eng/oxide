@@ -11,6 +11,8 @@ library Errors {
   error PlainWithdrawalExecutor__ZeroRecipient();
   error PlainWithdrawalExecutor__ZeroTipRecipient();
   error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
+  error PlainWithdrawalExecutor__FpcCutExceedsAmount();
+  error PlainWithdrawalExecutor__ZeroFpcBeneficiary();
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
@@ -100,7 +102,7 @@ library Errors {
   error SIPA__AlreadySwept();
   error SIPA__IntentDataMismatch();
   error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
-  error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
+  error SIPA__SweepBelowFees(uint256 balance, uint256 fees);
   error SIPA__TokenNotPortalUnderlying(address token);
 
   error DepositSubsidy__NotASIPA(address sipa);

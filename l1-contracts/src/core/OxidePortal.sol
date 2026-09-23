@@ -45,10 +45,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
 
-  address public immutable FPC_FUNDER;
-
-  uint256 public immutable FPC_FUNDING_CUT;
-
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
@@ -94,14 +90,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     IVerifier unprocessedDeposit;
   }
 
-  struct FpcFunding {
-    address funder;
-    uint256 cut;
-  }
-
   constructor(
     address _owner,
-    FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IERC20 _underlying,
@@ -111,8 +101,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
-    FPC_FUNDER = _fpcFunding.funder;
-    FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     UNDERLYING = _underlying;
@@ -205,28 +193,24 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
     override(IOxidePortal)
-    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+    returns (bytes32 key, uint256 index)
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__FrozenPortal());
     require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
-    require(_amount > FPC_FUNDING_CUT, Errors.OxidePortal__AmountNotAboveFpcFundingCut());
+    require(_amount > 0, Errors.OxidePortal__ZeroAmount());
     require(_amount <= type(uint128).max, Errors.OxidePortal__AmountTooLarge());
-    creditedAmount = _amount - FPC_FUNDING_CUT;
-    _markUsage(creditedAmount);
+    _markUsage(_amount);
 
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", creditedAmount));
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _amount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
-    if (FPC_FUNDING_CUT > 0) {
-      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_CUT);
-    }
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
 
-    emit Deposit(_recipientCommitment, creditedAmount, key, index);
+    emit Deposit(_recipientCommitment, _amount, key, index);
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
@@ -255,24 +239,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path);
 
-    uint256 netAfterProverTip = _args.content.amount - _args.content.proverTip;
-    uint256 fpcCut = _fpcFundingCutOn(netAfterProverTip);
-    uint256 executionAmount = netAfterProverTip - fpcCut;
-    if (fpcCut > 0) {
-      UNDERLYING.safeTransfer(FPC_FUNDER, fpcCut);
-    }
+    uint256 executionAmount = _args.content.amount - _args.content.proverTip;
     UNDERLYING.safeTransfer(_args.content.executor, executionAmount);
     IExecutor(_args.content.executor)
       .execute(IExecutor.Flow.Withdrawal, executionAmount, _args.userPayload, _args.relayerPayload);
 
     emit WithdrawalOrRefund(IExecutor.Flow.Withdrawal, _args.withdrawalId, _args.content.executor, executionAmount);
-  }
-
-  function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
-    if ($frozen) {
-      return 0;
-    }
-    return FPC_FUNDING_CUT < _netAfterTips ? FPC_FUNDING_CUT : _netAfterTips;
   }
 
   function _enforceFreezeGate(uint256 _anchorCheckpoint, uint256 _epochNumber, uint256 _numCheckpointsInEpoch)

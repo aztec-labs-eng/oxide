@@ -255,7 +255,8 @@ export interface VersionDeployment {
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
    *  versions deployed before the implementations were recorded. */
   registrationSIPAImplementation?: string;
-  /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
+  /** The version's FPCFunder; receives the FPC cut the SIPAs and the plain withdrawal executor pay. Absent on
+   *  versions that predate it. */
   fpcFunder?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
   fpcBeneficiary?: string;

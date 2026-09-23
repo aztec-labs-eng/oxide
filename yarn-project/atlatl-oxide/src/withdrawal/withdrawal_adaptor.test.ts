@@ -28,15 +28,18 @@ beforeAll(async () => {
   siloedTag = await computeSiloedWithdrawalTag(l2Portal);
 });
 
+const noCut = { fpcBeneficiary: EthAddress.ZERO, fpcCut: 0n };
+
 const message = (): DiscoveredMessage => {
   const recipient = EthAddress.random();
   const relayerTip = 100n;
   return {
     content: Fr.random(),
     executor: plainWithdrawalExecutor,
-    userPayloadHash: getUserPayloadHash(encodePlainWithdrawalPayload({ recipient, relayerTip })),
+    userPayloadHash: getUserPayloadHash(encodePlainWithdrawalPayload({ recipient, relayerTip, ...noCut })),
     recipient,
     relayerTip,
+    ...noCut,
     proverTip: 10n,
     withdrawalIndex: 0,
     messageHash: Fr.random(),
@@ -45,10 +48,14 @@ const message = (): DiscoveredMessage => {
 };
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
-// [siloedTag, executor, userPayloadHash, amount, proverTip, randomness, recipient, relayerTip, sLo, sHi, rLo, rHi].
-const withdrawalLog = (amount: bigint, relayerTip: bigint, proverTip: bigint) => {
+// [siloedTag, executor, userPayloadHash, amount, proverTip, randomness, recipient, relayerTip, fpcBeneficiary, fpcCut,
+//  sLo, sHi, rLo, rHi].
+const withdrawalLog = (amount: bigint, relayerTip: bigint, proverTip: bigint, fpcCut = 0n) => {
   const recipient = EthAddress.random();
-  const userPayloadHash = getUserPayloadHash(encodePlainWithdrawalPayload({ recipient, relayerTip }));
+  const fpcBeneficiary = fpcCut > 0n ? EthAddress.random() : EthAddress.ZERO;
+  const userPayloadHash = getUserPayloadHash(
+    encodePlainWithdrawalPayload({ recipient, relayerTip, fpcBeneficiary, fpcCut }),
+  );
   return {
     fields: [
       siloedTag,
@@ -59,6 +66,8 @@ const withdrawalLog = (amount: bigint, relayerTip: bigint, proverTip: bigint) =>
       Fr.random(),
       recipient.toField(),
       new Fr(relayerTip),
+      fpcBeneficiary.toField(),
+      new Fr(fpcCut),
       Fr.ZERO,
       Fr.ZERO,
       Fr.ZERO,
@@ -81,7 +90,6 @@ const liveAdaptor = () =>
     {} as any,
     {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any,
@@ -109,7 +117,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
   it('routes a pre-freeze withdrawal to the withdraw path, deferring until the archive reference block exists', async () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
@@ -138,7 +145,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const burnArchive = Fr.random();
     const portal = {
       isFrozen: () => Promise.resolve(true),
-      getFpcFundingCut: () => Promise.resolve(0n),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       listenToFrozen: () => () => {},
@@ -172,7 +178,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
     const portal = {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: (cb: (event: FrozenEvent) => unknown) => {
         onFrozen = cb;
         return () => {};
@@ -233,7 +238,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
         });
         return Promise.resolve(false);
       },
-      getFpcFundingCut: () => Promise.resolve(0n),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       getL2Portal: () => Promise.resolve(l2Portal),
@@ -272,7 +276,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata semantic validation', () => {
   it('parks a zero recipient before TEE signing', async () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
@@ -289,7 +292,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata semantic validation', () => {
       ...message(),
       recipient: EthAddress.ZERO,
       userPayloadHash: getUserPayloadHash(
-        encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
+        encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n, ...noCut }),
       ),
     };
 
@@ -312,12 +315,11 @@ describe('WithdrawalAdaptor.buildPortalCalldata semantic validation', () => {
     });
   });
 
-  it('parks a relayer tip above the current executor amount before TEE signing', async () => {
-    const log = withdrawalLog(100n, 66n, 10n);
+  it('parks a relayer tip and FPC cut above the executor amount before TEE signing', async () => {
+    const log = withdrawalLog(100n, 66n, 10n, 25n);
     const tx = txRef(1, 3);
     const portal = {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(25n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
@@ -342,7 +344,10 @@ describe('WithdrawalAdaptor.buildPortalCalldata semantic validation', () => {
       await makePortalContext(),
     );
 
-    expect(result).toMatchObject({ status: 'park', reason: expect.stringMatching(/exceeds executor amount/) });
+    expect(result).toMatchObject({
+      status: 'park',
+      reason: expect.stringMatching(/exceeds the 24 left after the relayer tip/),
+    });
   });
 });
 
@@ -376,7 +381,6 @@ describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
     } as any;
     const portal = {
       isFrozen: () => Promise.resolve(false),
-      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;

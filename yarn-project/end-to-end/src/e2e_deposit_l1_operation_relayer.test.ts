@@ -99,6 +99,12 @@ const SUBSIDY_MAX = 100n * 10n ** 18n;
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
+/**
+ * The flat FPC cut the deposit implementation pins, and the beneficiary the operator entry names for it. A plain EOA
+ * stands in for the FPC funder: the suite only reads its balance.
+ */
+const FPC_CUT = 25n;
+const FPC_BENEFICIARY = '0x00000000000000000000000000000000000f9c00' as Address;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
@@ -263,12 +269,16 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   /**
    * Derives the L1 address a SIPA will have from the parameters it will be broadcast with, so a test can fund it
    * first, the way a real sender does: the resolver only broadcasts a SIPA once it holds a deposit. A received
-   * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
+   * deposit's intent is the recipient commitment and the operator entry's FPC beneficiary, with no proofs; the SIPA
+   * address commits to its keccak.
    */
   const prepareSipa = async () => {
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
-    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
+    const intentData = encodeDepositIntentData({
+      recipientCommitment: bytesToHex(recipientCommitment.toBuffer()),
+      fpcBeneficiary: FPC_BENEFICIARY,
+    });
     const intentHash = keccak256(intentData);
     // Resweepable, as every CCIP resolution is.
     const sipa = await predictSIPA(
@@ -410,7 +420,12 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
       expectNotOverPaid(s1, receipt.gasUsed, receipt.effectiveGasPrice);
-      expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
+      // The sweep paid the implementation's FPC cut to the beneficiary the intent named, and bridged the rest.
+      expect(
+        await getContract({ address: l1.depositSIPAImplementation, abi: SIPAAbi, client: l1Client }).read.FPC_CUT(),
+      ).toBe(FPC_CUT);
+      expect(await token.read.balanceOf([FPC_BENEFICIARY])).toBe(FPC_CUT);
+      expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee - FPC_CUT);
       expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_BUDGET - s1);
 
       await retryUntil(
@@ -480,8 +495,6 @@ async function deployDepositL1(
   const owner = EthAddress.fromString(l1Client.account.address);
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    fpcFunder: EthAddress.random(),
-    fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),
@@ -504,6 +517,7 @@ async function deployDepositL1(
     sipaFactory,
     portal: portalAddress,
     nameRegistry,
+    fpcCut: FPC_CUT,
   });
   const depositSubsidy = (
     await deployDepositSubsidy(
@@ -535,8 +549,10 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the Portal SIPAs sweep into.
+          // The entry's `oxidePortal` names the Portal SIPAs sweep into, and `fpcBeneficiary` who receives the
+          // implementation's FPC cut out of each sweep.
           oxidePortal: portalAddress,
+          fpcBeneficiary: FPC_BENEFICIARY,
         },
       ],
     }),

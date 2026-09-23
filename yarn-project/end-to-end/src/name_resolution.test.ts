@@ -19,6 +19,7 @@ import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
+  type Address,
   type Hex,
   bytesToHex,
   createPublicClient,
@@ -42,6 +43,7 @@ import {
   MOCK_PORTAL_UNDERLYING,
   NAME,
   NAME_HASH,
+  RESOLVER_OPERATOR_FPC_BENEFICIARY,
   RESOLVER_OPERATOR_PUBLIC_KEY,
   ROLLUP_VERSION,
   SECONDS_PER_DAY,
@@ -140,14 +142,16 @@ describe('name resolution', () => {
     expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
-    // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
+    // The deposit intent names the operator entry's FPC beneficiary; the SIPA address commits to its keccak.
     const implementation = await readSIPAImplementation(
       publicClient,
       sipaFactoryAddress,
       portalAddress,
       SipaIntent.Deposit,
     );
-    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
+    const intentHash = keccak256(
+      encodeDepositIntentData({ recipientCommitment, fpcBeneficiary: RESOLVER_OPERATOR_FPC_BENEFICIARY }),
+    );
     const predictedSipa = await predictSIPA(
       publicClient,
       sipaFactoryAddress,
@@ -167,6 +171,22 @@ describe('name resolution', () => {
 
     expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
 
+    // The entry's FPC beneficiary is part of the address the resolver derives: moving it alone makes the resolver
+    // refuse the response it accepted a moment ago. Restored below, so the portal rotation is checked on its own.
+    const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
+    expect(operatorRecord.fpcBeneficiary.toLowerCase()).toBe(RESOLVER_OPERATOR_FPC_BENEFICIARY.toLowerCase());
+    await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
+      ...operatorRecord,
+      fpcBeneficiary: `0x${'a1'.repeat(20)}` as Address,
+    });
+    await expect(
+      resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),
+    ).rejects.toThrow('Resolver__SIPAMismatch');
+    await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, operatorRecord);
+    expect(
+      (await resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData)).toLowerCase(),
+    ).toBe(resolved.toLowerCase());
+
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
     //
@@ -178,8 +198,8 @@ describe('name resolution', () => {
       sipaFactory: sipaFactoryAddress,
       portal: rotatedPortal,
       nameRegistry: nameRegistryAddress,
+      fpcCut: 0n,
     });
-    const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
     await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
       oxidePortal: rotatedPortal,

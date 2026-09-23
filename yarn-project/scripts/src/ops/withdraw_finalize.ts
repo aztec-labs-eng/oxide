@@ -38,6 +38,8 @@ async function main() {
   const userPayload = encodePlainWithdrawalPayload({
     recipient: withdrawal.recipient,
     relayerTip: withdrawal.relayerTip,
+    fpcBeneficiary: withdrawal.fpcBeneficiary,
+    fpcCut: withdrawal.fpcCut,
   });
   if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
     throw new Error(`withdrawal-index ${withdrawalIndex} has an invalid user payload hash`);

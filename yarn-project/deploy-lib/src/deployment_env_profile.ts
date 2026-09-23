@@ -21,7 +21,8 @@ export interface DeploymentEnvProfile {
   doesEns: boolean;
   /** Whether the per-version deploy runs the relayer steps (seeded key, relayer host, resolver cutover). */
   requiresRelayer: boolean;
-  /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
+  /** The flat FPC cut the version's SIPA implementations take from a sweep whose intent names a beneficiary, in
+   *  underlying base units (decimal string). The portal takes no cut. */
   fpcFundingCut: string;
   /** The registration fee schedule the RegistrationController is deployed with, in fee-token base units (decimal
    *  strings). `fee` is the WHOLE fee a registration is charged: the sweeping SIPA's relayer cut comes out of it
@@ -61,8 +62,8 @@ export interface DeploymentEnvProfile {
 /**
  * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 0.50 of it is the
  * registration SIPA implementation's relayer cut, paid by the SIPA itself, and the FPC funder takes the remaining
- * 4.50. 9.50 has to bridge on top, so a registration at the floor deposits 14.50 — of which the portal's own FPC
- * funding cut then takes 0.10.
+ * 4.50. 9.50 has to bridge on top, so a registration at the floor deposits 14.50 — of which the registration SIPA's
+ * own FPC cut then takes 0.10 when its intent names a beneficiary.
  *
  * The UI quotes `REGISTRATION_QUOTE`, which sits 0.50 above the floor. A registration funded in USDC or USDT is
  * swapped into DAI by the SIPA before the controller checks the floor, and the swap's min-out allows a loss of up to

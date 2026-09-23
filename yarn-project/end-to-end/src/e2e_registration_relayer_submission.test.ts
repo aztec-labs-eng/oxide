@@ -94,6 +94,10 @@ const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 /// The controller's allowlisted funder (seeded as id 0), and the beneficiary every intent here commits; a plain EOA
 /// stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
+/// The flat FPC cut the registration implementation pins, taken out of the bridged remainder, and the beneficiary the
+/// operator entry and every intent here name for it. Another plain EOA, so the two fee legs stay apart.
+const FPC_CUT = 25n;
+const FPC_BENEFICIARY = '0x00000000000000000000000000000000000f9c00' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
 /// The registry only accepts on-curve public keys and this suite never resolves a name, so the record carries the
@@ -180,6 +184,8 @@ describe('e2e_registration_relayer_submission', () => {
       sipaFactory: rollupSetup.sipaFactory,
       portal: portal.portal.address,
       resolverUrl: RESOLVER_URL,
+      fpcCut: FPC_CUT,
+      fpcBeneficiary: EthAddress.fromString(FPC_BENEFICIARY),
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
     resolverOperator = periphery.resolverOperator;
@@ -291,6 +297,8 @@ describe('e2e_registration_relayer_submission', () => {
       recipientCommitment,
       // No L2 name relay: this suite asserts the L1 sweep.
       namePortalRecipient: zeroHash,
+      // The implementation's FPC cut goes here, out of the bridged remainder.
+      fpcBeneficiary: FPC_BENEFICIARY,
     });
     const intentHash = keccak256(intentData);
 
@@ -498,10 +506,11 @@ describe('e2e_registration_relayer_submission', () => {
       expect(authKeys[0].key).toEqual(fixture.r1Key);
 
       // (d) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
-      // allowlisted beneficiary took the rest, and the whole remainder bridged.
+      // allowlisted beneficiary took the rest; the FPC cut came out of the remainder, and the rest bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
+      expect(await portal.token.read.balanceOf([FPC_BENEFICIARY])).toBe(FPC_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
-      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
+      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - FPC_CUT);
     },
     TIMEOUT,
   );
@@ -512,6 +521,7 @@ describe('e2e_registration_relayer_submission', () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const fixture = await prepareRegistration({ name: 'namehash(carol.oxide.eth)' });
       const feeBefore = await portal.token.read.balanceOf([FEE_BENEFICIARY]);
+      const fpcBefore = await portal.token.read.balanceOf([FPC_BENEFICIARY]);
       const setController = async (registrationFee: bigint) => {
         const controller = await deployRegistrationController(
           l1Client,
@@ -602,8 +612,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(fixture.owner);
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(feeBefore + REGISTRATION_FUNDER_CUT);
+      expect(await portal.token.read.balanceOf([FPC_BENEFICIARY])).toBe(fpcBefore + FPC_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
-      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
+      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - FPC_CUT);
     },
     TIMEOUT,
   );

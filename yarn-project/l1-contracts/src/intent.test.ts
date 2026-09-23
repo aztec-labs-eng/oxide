@@ -11,6 +11,7 @@ import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
+  decodeDepositIntentData,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
   decodeRegistrationRecord,
@@ -30,6 +31,7 @@ const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
 const BENEFICIARY = '0x3333333333333333333333333333333333333333' as const;
+const FPC_BENEFICIARY = '0x5555555555555555555555555555555555555555' as const;
 const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
 const RECOVERY_COMMITMENT = `0x00${'77'.repeat(31)}` as Hex;
 const RECORD: UserRecordArg = {
@@ -47,7 +49,10 @@ const INTENT: RegistrationIntent = {
   beneficiary: BENEFICIARY,
   recipientCommitment: RECIPIENT_COMMITMENT,
   namePortalRecipient: NAME_PORTAL_RECIPIENT,
+  fpcBeneficiary: FPC_BENEFICIARY,
 };
+
+const DEPOSIT_INTENT = { recipientCommitment: RECIPIENT_COMMITMENT, fpcBeneficiary: FPC_BENEFICIARY };
 
 const PROOFS: RegistrationProofs = {
   consentSig: `0x${'cd'.repeat(65)}`,
@@ -89,9 +94,12 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
 }
 
 describe('intent codec', () => {
-  test('deposit intentData is the abi-encoded 32-byte commitment', () => {
-    // abi.encode(bytes32) is the word itself, so DepositSIPA's `abi.decode(intentData, (bytes32))` recovers it.
-    expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
+  test('deposit intentData is the commitment word and the beneficiary word', () => {
+    // abi.encode(bytes32, address) is two words, so DepositSIPA's `abi.decode(intentData, (bytes32, address))`
+    // recovers both.
+    const encoded = encodeDepositIntentData(DEPOSIT_INTENT);
+    expect(encoded).toBe(`${RECIPIENT_COMMITMENT}${'00'.repeat(12)}${FPC_BENEFICIARY.slice(2)}`);
+    expect(decodeDepositIntentData(encoded)).toEqual(DEPOSIT_INTENT);
   });
 
   test('registration record round-trips', () => {
@@ -134,19 +142,19 @@ describe('intent codec', () => {
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
     expect(encodeL1OperationCalldata(registration).tier).toBe(TIER_4K);
-    const deposit = sweepBundle(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x');
+    const deposit = sweepBundle(encodeDepositIntentData(DEPOSIT_INTENT), '0x');
     expect(encodeL1OperationCalldata(deposit).tier).toBe(TIER_2K);
     expect(TIER_4K.fields).toBeGreaterThan(TIER_2K.fields);
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest registration bundle measures 2340 bytes, 76 of the 4k tier 133 fields', () => {
+  test('the largest registration bundle measures 2372 bytes, 77 of the 4k tier 133 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(registration.length).toBe(2340);
-    expect(Math.ceil(registration.length / 31)).toBe(76);
+    expect(registration.length).toBe(2372);
+    expect(Math.ceil(registration.length / 31)).toBe(77);
     expect(TIER_4K.fields).toBe(133);
   });
 

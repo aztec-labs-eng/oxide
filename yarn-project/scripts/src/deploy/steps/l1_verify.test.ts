@@ -92,12 +92,14 @@ describe('assertImplementationsBlessed', () => {
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
   const NAME_REGISTRY = `0x${'66'.repeat(20)}` as const;
   const CONTROLLER = `0x${'77'.repeat(20)}` as const;
+  const FPC_CUT = 10n ** 17n;
   const expected = {
     sipaFactory: FACTORY,
     portal: PORTAL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
     nameRegistry: NAME_REGISTRY,
+    fpcCut: FPC_CUT,
   };
 
   /** A chain where every read answers as a correct deploy would; `overrides` breaks one answer at a time. A
@@ -112,6 +114,8 @@ describe('assertImplementationsBlessed', () => {
       [`PORTAL:${REGISTRATION}`]: PORTAL,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
+      [`FPC_CUT:${DEPOSIT}`]: FPC_CUT,
+      [`FPC_CUT:${REGISTRATION}`]: FPC_CUT,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
       [`REGISTRATION_FEE:${CONTROLLER}`]: 5_000_000_000_000_000_000n,
       [`REGISTRATION_MIN:${CONTROLLER}`]: 9_500_000_000_000_000_000n,
@@ -131,6 +135,12 @@ describe('assertImplementationsBlessed', () => {
     await expect(assertImplementationsBlessed(client({ [`intentOf:${DEPOSIT}`]: 0 }), expected)).rejects.toThrow(
       /records .* as intent None, expected Deposit/,
     );
+  });
+
+  it('fails when an implementation pins another FPC cut', async () => {
+    await expect(
+      assertImplementationsBlessed(client({ [`FPC_CUT:${REGISTRATION}`]: FPC_CUT + 1n }), expected),
+    ).rejects.toThrow(/pins an FPC cut of/);
   });
 
   it('fails when an implementation carries another portal', async () => {

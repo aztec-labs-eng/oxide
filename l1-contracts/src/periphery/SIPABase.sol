@@ -31,6 +31,7 @@ abstract contract SIPABase {
     address token;
     address feeRecipient;
     uint256 fee;
+    address fpcBeneficiary;
     bytes32 remainderRecipient;
   }
 
@@ -39,15 +40,17 @@ abstract contract SIPABase {
   IOxidePortal public immutable PORTAL;
   IERC20 public immutable UNDERLYING;
   uint256 public immutable DEPOSIT_FEE;
+  uint256 public immutable FPC_CUT;
 
   uint256 private immutable PORTAL_ROLLUP_VERSION;
 
-  constructor(IOxidePortal portal_, uint256 fee) {
+  constructor(IOxidePortal portal_, uint256 fee, uint256 fpcCut_) {
     require(address(portal_) != address(0), Errors.SIPA__ZeroPortal());
     require(fee > 0, Errors.SIPA__ZeroDepositFee());
     PORTAL = portal_;
     UNDERLYING = IERC20(address(portal_.UNDERLYING()));
     DEPOSIT_FEE = fee;
+    FPC_CUT = fpcCut_;
     PORTAL_ROLLUP_VERSION = portal_.ROLLUP_VERSION();
   }
 
@@ -77,6 +80,10 @@ abstract contract SIPABase {
 
   function depositFee() external view returns (uint256) {
     return DEPOSIT_FEE;
+  }
+
+  function fpcCut() external view returns (uint256) {
+    return FPC_CUT;
   }
 
   function resweepable() external view returns (bool) {
@@ -114,14 +121,19 @@ abstract contract SIPABase {
       }
     }
 
-    require(balance > DEPOSIT_FEE, Errors.SIPA__SweepBelowDepositFee(balance, DEPOSIT_FEE));
-    uint256 bridged = balance - DEPOSIT_FEE;
+    uint256 fpcCutDue = routing.fpcBeneficiary == address(0) ? 0 : FPC_CUT;
+    uint256 fees = DEPOSIT_FEE + fpcCutDue;
+    require(balance > fees, Errors.SIPA__SweepBelowFees(balance, fees));
+    uint256 bridged = balance - fees;
 
     token.safeTransfer(relayer, DEPOSIT_FEE);
+    if (fpcCutDue > 0) {
+      token.safeTransfer(routing.fpcBeneficiary, fpcCutDue);
+    }
     token.forceApprove(address(PORTAL), bridged);
-    (, uint256 index, uint256 creditedAmount) = PORTAL.deposit(routing.remainderRecipient, bridged);
+    (, uint256 index) = PORTAL.deposit(routing.remainderRecipient, bridged);
 
-    emit Sweep(index, creditedAmount);
+    emit Sweep(index, bridged);
   }
 
   function _execute(address token, bytes calldata intentData, bytes calldata proofs)

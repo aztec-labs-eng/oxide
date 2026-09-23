@@ -65,6 +65,7 @@ import {
   parseEther,
   toBytes,
   toHex,
+  zeroAddress,
 } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -395,11 +396,14 @@ describe('sipa recovery', () => {
       sipaFactory,
       portal,
       nameRegistry,
+      fpcCut: 0n,
     }));
   }
 
   async function deploySipa(label: string): Promise<Address> {
-    const intentHash = keccak256(encodeDepositIntentData(keccak256(toBytes(label))));
+    const intentHash = keccak256(
+      encodeDepositIntentData({ recipientCommitment: keccak256(toBytes(label)), fpcBeneficiary: zeroAddress }),
+    );
     const recoveryCommitment = deriveRecoveryCommitment(
       sharedSecretSalt,
       EthAddress.fromString(account),

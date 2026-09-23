@@ -86,7 +86,7 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 
-  uint256 internal fpcFundingCut;
+  uint256 internal fpcCut;
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
@@ -134,6 +134,8 @@ abstract contract OxidePortalBase is Test {
     bytes32 userPayloadHash;
     uint256 amount;
     uint256 processorTip;
+    address fpcBeneficiary;
+    uint256 fpcCut;
     uint256 proverTip;
     uint256 randomness;
     uint256 epochNumber;
@@ -185,9 +187,10 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
     portal = _buildPortal(address(underlying));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
-    registrationSIPAImplementation =
-      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE, fpcCut);
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, fpcCut
+    );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
@@ -206,7 +209,6 @@ abstract contract OxidePortalBase is Test {
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
       IERC20(_underlying),
@@ -303,9 +305,11 @@ abstract contract OxidePortalBase is Test {
       recipient: USER,
       tipRecipient: PROCESSOR,
       executor: address(plainWithdrawalExecutor),
-      userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
+      userPayloadHash: bytes32(0),
       amount: 75 ether,
       processorTip: 0,
+      fpcBeneficiary: address(0),
+      fpcCut: 0,
       proverTip: 0,
       randomness: 0xDEC0DE,
       epochNumber: 9,
@@ -314,6 +318,7 @@ abstract contract OxidePortalBase is Test {
       archiveRoot: DEFAULT_ARCHIVE_ROOT,
       withdrawalId: bytes32(uint256(0xDEADBEEF))
     });
+    _syncPayloadHash(p);
   }
 
   function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
@@ -623,7 +628,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _userPayload(WithdrawParams memory p) internal pure returns (bytes memory) {
-    return abi.encode(p.recipient, p.processorTip);
+    return abi.encode(p.recipient, p.processorTip, p.fpcBeneficiary, p.fpcCut);
   }
 
   function _relayerPayload(address _tipRecipient, address _withdrawalSubsidy) internal pure returns (bytes memory) {

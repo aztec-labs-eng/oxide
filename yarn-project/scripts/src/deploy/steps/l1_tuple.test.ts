@@ -48,6 +48,15 @@ describe('predictTuple', () => {
     expect(new Set(Object.values(a.addresses)).size).toBe(TUPLE_NODES.length);
   });
 
+  it('moves the SIPA implementations, not the portal, when the FPC cut changes', () => {
+    const base = predictTuple(INPUTS).addresses;
+    const other = predictTuple({ ...INPUTS, fpcFundingCut: INPUTS.fpcFundingCut + 1n }).addresses;
+    expect(other.portal).toBe(base.portal);
+    expect(other.fpcFunder).toBe(base.fpcFunder);
+    expect(other.depositSIPAImplementation).not.toBe(base.depositSIPAImplementation);
+    expect(other.registrationSIPAImplementation).not.toBe(base.registrationSIPAImplementation);
+  });
+
   it('follows the CREATE2 formula of the deterministic deployer', () => {
     const p = predictTuple(INPUTS);
     const salt = tupleSalt(INPUTS, 'operationExecutor');

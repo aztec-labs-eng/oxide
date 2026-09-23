@@ -2,22 +2,21 @@
 
 L2 operations in Oxide are sponsored: a Fee Paying Contract (FPC) pays the fee juice, so a user who holds only portal tokens can transact. The FPC therefore needs a continuous supply of fee juice, and no operator must have to top it up by hand.
 
-The portal funds it from the value that already moves through it. Each deposit and each withdrawal pays a small flat cut on L1. The cut collects in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
+The FPC is funded from the value that moves through ZK money. Each SIPA sweep and each plain withdrawal pays a small flat cut on L1. The cut collects in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
 
 [Requirements discussed here.](https://app.notion.com/p/Funding-FPC-by-skimming-deposits-and-withdrawals-3b5a1f6b0e35807badaee5bb5fb6c9a9?pvs=21)
 
 ## The cut
 
-The cut is a flat amount in the underlying token. It is fixed when the portal is deployed and cannot change afterwards.
+The cut is a flat amount in the underlying token. It is paid on L1 to a beneficiary, which is the latest `FPCFunder`. The beneficiary can change, so a new funder can target a new FPC. In exchange, the cut is not enforced on chain: the party that builds a deposit or a withdrawal chooses the beneficiary, and a zero beneficiary means no cut.
 
-On a deposit, the portal takes the cut out of the deposited amount and credits the remainder on L2 to the recipient. The net amount is the deposit for all purposes after that: the L2 message, the deposit event, and the portal's rate limits all use it. A deposit that is not larger than the cut is rejected.
+On a deposit, the SIPA takes the cut when it is swept and bridges the remainder through the portal. The amount is fixed in the SIPA implementation. The beneficiary is part of the SIPA intent, so it is fixed when the payer funds the SIPA. Registrations pay the cut in the same way.
 
-On a withdrawal, the portal takes the cut from the amount that is left after the processor tip and the prover tip. Two rules apply:
+For the SIPAs that the resolver derives, the beneficiary comes from the resolver operator entry in the `AccountMetadataRegistry`. The operator updates the entry to move to a new funder. The update only affects new resolutions, because each SIPA address commits to the beneficiary it was resolved with.
 
-- The cut is capped at that net amount. The L2→L1 message is already fixed when it arrives on L1, so a revert would strand the withdrawal forever. A withdrawal smaller than the cut therefore cuts for fee juice what it holds, and the recipient gets nothing.
-- The cut is waived while the portal is frozen. A frozen portal has no live L2 to sponsor.
+On a withdrawal, the plain withdrawal executor takes the cut after the relayer tip and sends the remainder to the recipient. The amount and the beneficiary are in the user payload, so the L2→L1 message commits to them. A withdrawal that started before a freeze still pays its cut, because the FPC already paid for its L2 transaction.
 
-The refund flows never pay the cut, because they are only reachable when the portal is frozen.
+The refund flows never pay the cut. They build their payload at refund time with a zero cut.
 
 ## The funder contract
 

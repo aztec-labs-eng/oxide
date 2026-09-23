@@ -24,6 +24,7 @@ export type ResolutionRecord = {
   recipientL2Address: Hex;
   rollupVersion: bigint;
   portal: EthAddress;
+  fpcBeneficiary: EthAddress;
   sipa: EthAddress;
   day: number;
   nonce: number;

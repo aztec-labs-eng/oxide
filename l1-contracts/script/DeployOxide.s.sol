@@ -85,7 +85,7 @@ contract DeployOxide is Script {
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
-    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
+    i.fpcFundingCut = vm.envUint("OXIDE_FPC_FUNDING_CUT");
   }
 
   struct Deployment {
@@ -118,7 +118,6 @@ contract DeployOxide is Script {
     d.portal = address(
       new OxidePortal(
         i.owner,
-        OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.certManager,
         i.nitroValidator,
         i.token,
@@ -135,9 +134,12 @@ contract DeployOxide is Script {
     );
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal));
     {
-      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
-      d.registrationSIPAImplementation =
-        address(new RegistrationSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE));
+      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE, i.fpcFundingCut));
+      d.registrationSIPAImplementation = address(
+        new RegistrationSIPA(
+          IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE, i.fpcFundingCut
+        )
+      );
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));

@@ -16,6 +16,9 @@ export interface DecodedMessage {
   userPayloadHash: Fr;
   recipient: EthAddress;
   relayerTip: bigint;
+  /** Who receives the FPC cut the executor pays out of the withdrawal. */
+  fpcBeneficiary: EthAddress;
+  fpcCut: bigint;
   proverTip: bigint;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.

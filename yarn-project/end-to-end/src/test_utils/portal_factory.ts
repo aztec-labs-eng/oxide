@@ -165,8 +165,10 @@ export interface DeployedPortalL1Contracts {
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-  /** Receives the portal's FPC funding cut. */
+  /** The FPC beneficiary the harness names in its withdrawal payloads. A plain EOA stands in for the funder. */
   fpcFunderAddress: EthAddress;
+  /** The flat FPC cut the harness's plain withdrawals pay to `fpcFunderAddress`. */
+  fpcCut: bigint;
 }
 
 /**
@@ -218,7 +220,7 @@ export class PortalFactory {
     signer: existingSigner,
     subsidyPricing,
     subsidyBudget = 0n,
-    fpcFundingCut = 0n,
+    fpcCut = 0n,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -246,8 +248,8 @@ export class PortalFactory {
     subsidyPricing?: SubsidyPricing;
     /** Underlying tokens minted to the withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
-    /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
-    fpcFundingCut?: bigint;
+    /** Flat FPC cut every plain withdrawal of this harness pays, out of its user payload, to `fpcFunderAddress`. */
+    fpcCut?: bigint;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
@@ -303,8 +305,6 @@ export class PortalFactory {
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      fpcFunder: fpcFunderAddress,
-      fpcFundingCut,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),
@@ -399,6 +399,7 @@ export class PortalFactory {
       plainWithdrawalExecutorAddress,
       token,
       fpcFunderAddress,
+      fpcCut,
     };
     const portalInstance = new Portal(
       this.rollupSetup,

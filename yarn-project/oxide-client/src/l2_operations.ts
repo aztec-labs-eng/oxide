@@ -172,8 +172,6 @@ export async function submit(
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
     plainWithdrawalExecutor?: EthAddress;
-    fpcFundingCut?: bigint;
-    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -187,8 +185,6 @@ export async function submit(
     collectStats,
     wait,
     plainWithdrawalExecutor,
-    fpcFundingCut,
-    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
@@ -197,16 +193,7 @@ export async function submit(
     if (op.kind !== 'withdraw' || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
       continue;
     }
-    if (fpcFundingCut === undefined) {
-      throw new Error('Plain withdrawals require the current Portal funding cut.');
-    }
-    assertPlainWithdrawalTip(
-      op.amount,
-      op.proverTip,
-      decodePlainWithdrawalPayload(op.userPayload).relayerTip,
-      fpcFundingCut,
-      portalFrozen,
-    );
+    assertPlainWithdrawalTip(op.amount, op.proverTip, decodePlainWithdrawalPayload(op.userPayload));
   }
   const { wallet, chain } = ctx;
 
@@ -409,12 +396,7 @@ async function buildPlainExecutorUserPayloadCapsules(
         return Promise.resolve(undefined);
       }
       const payload = decodePlainWithdrawalPayload(op.userPayload);
-      return buildPlainExecutorUserPayloadCapsule(
-        contractAddress,
-        withdrawal,
-        payload.recipient.toField(),
-        payload.relayerTip,
-      );
+      return buildPlainExecutorUserPayloadCapsule(contractAddress, withdrawal, payload);
     }),
   );
   return capsules.filter((capsule): capsule is Capsule => capsule !== undefined);

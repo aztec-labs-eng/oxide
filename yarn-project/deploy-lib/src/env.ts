@@ -44,6 +44,11 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
+/** L1 FPCFunder of the version. Collects the FPC cut and swaps it into fee juice for the L2 beneficiary. */
+export function fpcFunderAddress(): Hex {
+  return requireEnv('FPC_FUNDER_ADDRESS') as Hex;
+}
+
 /** L1 NameRegistry — the deployment-env-shared `shared.nameRegistry` root; the metadata registry is read through it. */
 export function nameRegistryAddress(): Hex {
   return requireEnv('NAME_REGISTRY_ADDRESS') as Hex;

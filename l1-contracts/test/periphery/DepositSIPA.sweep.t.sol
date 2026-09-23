@@ -101,7 +101,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee - 1, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowFees.selector, fee - 1, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
@@ -109,7 +109,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowFees.selector, fee, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
@@ -126,15 +126,15 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
   function test_anImplementationRefusesAZeroFee() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, 0);
 
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0);
+    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0, 0);
   }
 
   function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
     vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee);
+    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee, 0);
   }
 
   function test_aStrayTokenNeitherBridgesNorTouchesTheUnderlying() external {
@@ -158,7 +158,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
-    return abi.encode(RECIPIENT_HASH);
+    return abi.encode(RECIPIENT_HASH, address(0));
   }
 
   function _sipa() internal returns (DepositSIPA) {
@@ -166,6 +166,88 @@ contract DepositSIPASweepTest is OxidePortalBase {
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
         keccak256(_depositIntent()),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
+      )
+    );
+  }
+}
+
+contract DepositSIPAFpcCutTest is OxidePortalBase {
+  address internal relayer = makeAddr("relayer");
+  bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
+  uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
+  uint256 internal constant CUT = 10e16;
+
+  function setUp() public override {
+    fpcCut = CUT;
+    super.setUp();
+    _initialize();
+  }
+
+  function test_theCloneReportsItsImplementationsCut() external {
+    DepositSIPA sipa = _sipa(FPC_FUNDER);
+    assertEq(ISIPA(address(sipa)).fpcCut(), CUT);
+    assertEq(depositSIPAImplementation.FPC_CUT(), CUT);
+  }
+
+  function test_sweepPaysTheCutToTheBeneficiaryTheIntentNames() external {
+    DepositSIPA sipa = _sipa(FPC_FUNDER);
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    inbox.primeNext(bytes32(uint256(0x1234)), 42);
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit Deposit(RECIPIENT_HASH, DEPOSIT_AMOUNT - DEPOSIT_FEE - CUT, bytes32(uint256(0x1234)), 42);
+    sipa.sweep(address(underlying), relayer, _depositIntent(FPC_FUNDER), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - DEPOSIT_FEE - CUT);
+    assertEq(underlying.balanceOf(relayer), DEPOSIT_FEE);
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
+  }
+
+  function test_aZeroBeneficiaryWaivesTheCut() external {
+    DepositSIPA sipa = _sipa(address(0));
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(address(0)), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - DEPOSIT_FEE);
+    assertEq(underlying.balanceOf(relayer), DEPOSIT_FEE);
+    assertEq(underlying.balanceOf(FPC_FUNDER), 0);
+  }
+
+  function test_revertsWhenBalanceDoesNotExceedFeeAndCut() external {
+    DepositSIPA sipa = _sipa(FPC_FUNDER);
+    underlying.mint(address(sipa), DEPOSIT_FEE + CUT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowFees.selector, DEPOSIT_FEE + CUT, DEPOSIT_FEE + CUT));
+    sipa.sweep(address(underlying), relayer, _depositIntent(FPC_FUNDER), "");
+  }
+
+  function test_aBalanceOneWeiAboveFeeAndCutBridgesOneWei() external {
+    DepositSIPA sipa = _sipa(FPC_FUNDER);
+    underlying.mint(address(sipa), DEPOSIT_FEE + CUT + 1);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(FPC_FUNDER), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, 1);
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
+  }
+
+  function _depositIntent(address _beneficiary) internal pure returns (bytes memory) {
+    return abi.encode(RECIPIENT_HASH, _beneficiary);
+  }
+
+  function _sipa(address _beneficiary) internal returns (DepositSIPA) {
+    return DepositSIPA(
+      sipaFactory.deploySIPA(
+        address(depositSIPAImplementation),
+        keccak256(_depositIntent(_beneficiary)),
         _recoveryCommitment("recovery"),
         ROLLUP_VERSION,
         true

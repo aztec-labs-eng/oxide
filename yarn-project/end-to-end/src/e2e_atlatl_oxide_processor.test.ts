@@ -101,7 +101,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     // Tip test: an unconfigured withdrawal subsidy (quotes no subsidy), so a processor's reward is exactly
     // the tip.
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, fpcFundingCut: FPC_FUNDING_CUT });
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, fpcCut: FPC_FUNDING_CUT });
 
     // Two independent processors, each with its own funded L1 reward address.
     const l1Signers = PROCESSOR_ADDRESS_INDICES.map(addressIndex =>
@@ -125,7 +125,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     logger.info('Alice deposits into the portal');
     const sharedSecretSalt = Fr.random();
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
-    // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
+    // A direct portal deposit pays no FPC cut: the event amount is the sent amount.
     const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
     await portal.storeDeposit(alice, creditedAmount, sharedSecretSalt, messageLeafIndex);
@@ -235,8 +235,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       expect(balanceIncrements2).toContain(processorTip0);
       expect(balanceIncrements2).toContain(processorTip1 + processorTip2);
 
-      // The FPC funder accrued one cut for the deposit and one per finalized withdrawal.
-      expect(await portal.getPublicTokenBalance(portal.fpcFunderAddress)).toBe(4n * FPC_FUNDING_CUT);
+      // The FPC funder accrued one cut per finalized withdrawal, paid by the executor out of each payload.
+      expect(await portal.getPublicTokenBalance(portal.fpcFunderAddress)).toBe(3n * FPC_FUNDING_CUT);
     },
     TIMEOUT,
   );

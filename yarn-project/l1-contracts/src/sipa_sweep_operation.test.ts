@@ -22,7 +22,10 @@ const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const TOKEN = '0x5555555555555555555555555555555555555555' as Address;
 const IMPLEMENTATION = '0x6666666666666666666666666666666666666666' as Address;
 const RECOVERY = `0x00${'77'.repeat(31)}` as Hex;
-const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
+const INTENT_DATA = encodeDepositIntentData({
+  recipientCommitment: `0x${'ab'.repeat(32)}`,
+  fpcBeneficiary: '0x0000000000000000000000000000000000000000',
+});
 const INTENT_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
 const DEPLOY_ARGS = {

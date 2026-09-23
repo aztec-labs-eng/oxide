@@ -26,6 +26,7 @@ type ResolutionRow = {
   recipient_l2_address: string;
   rollup_version: string;
   portal: string;
+  fpc_beneficiary: string;
   day: number;
   nonce: number;
   sipa_state: string;
@@ -40,6 +41,7 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
     portal: EthAddress.fromString(row.portal),
+    fpcBeneficiary: EthAddress.fromString(row.fpc_beneficiary),
     sipa: EthAddress.fromString(row.sipa),
     day: row.day,
     nonce: row.nonce,
@@ -130,11 +132,15 @@ export class PgResolverStore implements ResolverStore {
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
         portal TEXT NOT NULL,
+        fpc_beneficiary TEXT NOT NULL,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
         broadcast_tx_hash TEXT
       );
+      -- Databases already in service predate the FPC beneficiary in the deposit intent; their SIPAs committed to none.
+      ALTER TABLE ${this.#table('resolutions')}
+        ADD COLUMN IF NOT EXISTS fpc_beneficiary TEXT NOT NULL DEFAULT '${EthAddress.ZERO.toString()}';
       -- Databases already in service carry a NOT NULL deposit_fee_store, which nothing supplies any more.
       ALTER TABLE ${this.#table('resolutions')} DROP COLUMN IF EXISTS deposit_fee_store;
       -- Databases already in service named the column recovery_address. An old value is a 20-byte address; abi.encode
@@ -187,8 +193,8 @@ export class PgResolverStore implements ResolverStore {
     await this.pool.query({
       text: `
         INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
-          rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
+          rollup_version, portal, fpc_beneficiary, day, nonce, sipa_state, broadcast_tx_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
           shared_secret_salt = EXCLUDED.shared_secret_salt,
@@ -196,6 +202,7 @@ export class PgResolverStore implements ResolverStore {
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
           portal = EXCLUDED.portal,
+          fpc_beneficiary = EXCLUDED.fpc_beneficiary,
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
@@ -209,6 +216,7 @@ export class PgResolverStore implements ResolverStore {
         record.recipientL2Address,
         record.rollupVersion.toString(),
         record.portal.toString(),
+        record.fpcBeneficiary.toString(),
         record.day,
         record.nonce,
       ],

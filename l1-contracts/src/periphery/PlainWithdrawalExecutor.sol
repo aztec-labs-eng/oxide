@@ -11,7 +11,7 @@ import {Errors} from "@periphery/Errors.sol";
 contract PlainWithdrawalExecutor is IExecutor {
   using SafeERC20 for IERC20;
 
-  uint256 internal constant USER_PAYLOAD_BYTES = 2 * 32;
+  uint256 internal constant USER_PAYLOAD_BYTES = 4 * 32;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 2 * 32;
 
   address public immutable PORTAL;
@@ -32,17 +32,22 @@ contract PlainWithdrawalExecutor is IExecutor {
     require(_userPayload.length == USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
     require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
 
-    (address recipient, uint256 relayerTip) = _decodeUserPayload(_userPayload);
+    (address recipient, uint256 relayerTip, address fpcBeneficiary, uint256 fpcCut) = _decodeUserPayload(_userPayload);
     (address tipRecipient, address withdrawalSubsidy) = _decodeRelayerPayload(_relayerPayload);
     require(recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
     require(relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
+    require(fpcCut <= _amount - relayerTip, Errors.PlainWithdrawalExecutor__FpcCutExceedsAmount());
+    require(!(fpcCut > 0 && fpcBeneficiary == address(0)), Errors.PlainWithdrawalExecutor__ZeroFpcBeneficiary());
     // solhint-disable-next-line oxide/no-comments
     // Assert that non-zero tip is sent to non-zero address.
     require(!(relayerTip > 0 && tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient());
 
-    ASSET.safeTransfer(recipient, _amount - relayerTip);
+    ASSET.safeTransfer(recipient, _amount - relayerTip - fpcCut);
     if (relayerTip > 0) {
       ASSET.safeTransfer(tipRecipient, relayerTip);
+    }
+    if (fpcCut > 0) {
+      ASSET.safeTransfer(fpcBeneficiary, fpcCut);
     }
 
     // solhint-disable oxide/no-comments
@@ -55,14 +60,25 @@ contract PlainWithdrawalExecutor is IExecutor {
     }
   }
 
-  function _decodeUserPayload(bytes calldata _payload) private pure returns (address recipient, uint256 relayerTip) {
+  function _decodeUserPayload(bytes calldata _payload)
+    private
+    pure
+    returns (address recipient, uint256 relayerTip, address fpcBeneficiary, uint256 fpcCut)
+  {
     uint256 recipientWord;
+    uint256 fpcBeneficiaryWord;
     assembly {
       recipientWord := calldataload(_payload.offset)
       relayerTip := calldataload(add(_payload.offset, 32))
+      fpcBeneficiaryWord := calldataload(add(_payload.offset, 64))
+      fpcCut := calldataload(add(_payload.offset, 96))
     }
-    require(recipientWord == uint160(recipientWord), Errors.PlainWithdrawalExecutor__InvalidUserPayload());
+    require(
+      recipientWord == uint160(recipientWord) && fpcBeneficiaryWord == uint160(fpcBeneficiaryWord),
+      Errors.PlainWithdrawalExecutor__InvalidUserPayload()
+    );
     recipient = address(uint160(recipientWord));
+    fpcBeneficiary = address(uint160(fpcBeneficiaryWord));
   }
 
   function _decodeRelayerPayload(bytes calldata _payload)

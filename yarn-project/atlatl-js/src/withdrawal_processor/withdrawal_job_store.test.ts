@@ -26,6 +26,8 @@ describe('InMemoryWithdrawalJobStore', () => {
     userPayloadHash: Fr.random(),
     recipient: EthAddress.random(),
     relayerTip: 100n,
+    fpcBeneficiary: EthAddress.ZERO,
+    fpcCut: 0n,
     proverTip: 10n,
     withdrawalIndex,
     messageHash: Fr.random(),

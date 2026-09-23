@@ -29,6 +29,10 @@ export async function deployDepositPeriphery(
     sipaFactory: EthAddress;
     portal: EthAddress;
     resolverUrl: string;
+    /** The flat FPC cut both implementations pin. Zero by default, so a sweep bridges everything after the fee. */
+    fpcCut?: bigint;
+    /** The FPC beneficiary the operator entry names. Zero by default, which waives the cut. */
+    fpcBeneficiary?: EthAddress;
   },
 ): Promise<DepositPeriphery> {
   // The portal reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
@@ -40,6 +44,7 @@ export async function deployDepositPeriphery(
       sipaFactory: args.sipaFactory.toString() as Address,
       portal: args.portal.toString() as Address,
       nameRegistry: args.nameRegistry.toString() as Address,
+      fpcCut: args.fpcCut ?? 0n,
     },
   );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
@@ -61,6 +66,7 @@ export async function deployDepositPeriphery(
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
           oxidePortal: args.portal.toString() as Address,
+          fpcBeneficiary: (args.fpcBeneficiary ?? EthAddress.ZERO).toString() as Address,
         },
       ],
     }),

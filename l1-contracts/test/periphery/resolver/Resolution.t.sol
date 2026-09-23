@@ -72,7 +72,7 @@ contract ResolutionTest is RegistriesTestBase {
   function _sipaWith(uint256 rollupVersion) internal view returns (address) {
     return sipaFactory.predictSIPA(
       address(depositSIPAImplementation),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
       fixtureRecoveryCommitment,
       rollupVersion,
       true
@@ -169,7 +169,7 @@ contract ResolutionTest is RegistriesTestBase {
     assertEq(
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
-        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
         fixtureRecoveryCommitment,
         ROLLUP_VERSION,
         true
@@ -292,7 +292,7 @@ contract ResolutionTest is RegistriesTestBase {
     assertNotEq(ownerBound, fixtureRecoveryCommitment);
     address expected = sipaFactory.predictSIPA(
       address(depositSIPAImplementation),
-      keccak256(abi.encode(resolution.recipientCommitment)),
+      keccak256(abi.encode(resolution.recipientCommitment, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
       ownerBound,
       ROLLUP_VERSION,
       true
@@ -310,7 +310,7 @@ contract ResolutionTest is RegistriesTestBase {
     assertEq(funded, before, "the first resolution's address is the one a payer funds");
 
     MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, 0);
     vm.prank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
 
@@ -321,7 +321,7 @@ contract ResolutionTest is RegistriesTestBase {
 
     address next = sipaFactory.predictSIPA(
       address(nextDeposit),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
       fixtureRecoveryCommitment,
       ROLLUP_VERSION,
       true
@@ -340,9 +340,9 @@ contract ResolutionTest is RegistriesTestBase {
     bytes memory response = _response(resolution);
 
     MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, 0);
     RegistrationSIPA nextRegistration = new RegistrationSIPA(
-      IOxidePortal(address(nextPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+      IOxidePortal(address(nextPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, 0
     );
     vm.startPrank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
@@ -359,7 +359,7 @@ contract ResolutionTest is RegistriesTestBase {
     address live = SIPAFactory(sipaFactory)
       .predictSIPA(
         address(nextDeposit),
-        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
         fixtureRecoveryCommitment,
         ROLLUP_VERSION + 1,
         true
@@ -368,6 +368,30 @@ contract ResolutionTest is RegistriesTestBase {
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
 
     assertTrue(sipaFactory.isBlessed(_sipaDeployed(ROLLUP_VERSION)), "an older implementation must stay blessed");
+  }
+
+  function test_resolveWithProof_followsTheOperatorsFpcBeneficiary() public {
+    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    address before = _sipaWith(ROLLUP_VERSION);
+    bytes memory staleResponse = _response(resolution, before);
+
+    address newBeneficiary = makeAddr("newFunder");
+    AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
+    updated.fpcBeneficiary = newBeneficiary;
+    vm.prank(resolverOperatorAddr);
+    metadataRegistry.setResolverOperator(updated);
+
+    address next = sipaFactory.predictSIPA(
+      address(depositSIPAImplementation),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, newBeneficiary)),
+      fixtureRecoveryCommitment,
+      ROLLUP_VERSION,
+      true
+    );
+    assertNotEq(next, before);
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, before, next));
+    resolver.resolveWithProof(staleResponse, abi.encode(NAME_HASH));
+    assertEq(abi.decode(resolver.resolveWithProof(_response(resolution, next), abi.encode(NAME_HASH)), (address)), next);
   }
 
   function test_resolveWithProof_revertsWhenNoImplementationServesThePool() public {
@@ -387,7 +411,7 @@ contract ResolutionTest is RegistriesTestBase {
   function _sipaDeployed(uint256 rollupVersion) internal returns (address) {
     return sipaFactory.deploySIPA(
       address(depositSIPAImplementation),
-      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT, RESOLVER_OPERATOR_FPC_BENEFICIARY)),
       fixtureRecoveryCommitment,
       rollupVersion,
       true

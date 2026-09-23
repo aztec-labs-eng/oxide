@@ -12,6 +12,7 @@ export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {
     recipientL2Address: '0x',
     rollupVersion: 1n,
     portal: EthAddress.ZERO,
+    fpcBeneficiary: EthAddress.ZERO,
     sipa,
     day: 1,
     nonce: 0,

@@ -76,19 +76,19 @@ unconstrained fn load_withdrawal_signature(contract_address: AztecAddress, conte
 global OXIDE_TOKEN_PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::PLAIN_EXECUTOR_USER_PAYLOAD".as_bytes());
 
-unconstrained fn load_plain_executor_user_payload(contract_address: AztecAddress, content_hash: Field) -> [Field; 2] {
+unconstrained fn load_plain_executor_user_payload(contract_address: AztecAddress, content_hash: Field) -> [Field; 4] {
     let plain_executor_user_payload_capsule_slot = poseidon2_hash([
         OXIDE_TOKEN_PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT,
         content_hash,
     ]);
 
-    let plain_executor_user_payload: Option<[Field; 2]> = capsules::load::<[Field; 2]>(
+    let plain_executor_user_payload: Option<[Field; 4]> = capsules::load::<[Field; 4]>(
         contract_address,
         plain_executor_user_payload_capsule_slot,
         AztecAddress::zero(),
     );
 
-    plain_executor_user_payload.unwrap_or([0, 0])
+    plain_executor_user_payload.unwrap_or([0, 0, 0, 0])
 }
 
 // ---------------------------------------------------------------------------------------------

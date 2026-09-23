@@ -8,7 +8,6 @@ import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import {
   SipaIntent,
-  encodeDepositIntentData,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
@@ -19,10 +18,9 @@ import {
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
-import { type Hex, createPublicClient, http, keccak256 } from 'viem';
+import { type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
@@ -32,8 +30,8 @@ import { deriveBootstrapKey } from './account_keys.js';
  *
  *   1. Read the account's AccountMetadataRegistry record (keyed by its L1 account) to learn its resolver.
  *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
- *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt` and
- *      the SIPA's `resweepable` flag.
+ *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt`, the
+ *      SIPA's `resweepable` flag and its intent hash.
  *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
  *   5. Record each swept-but-unspent deposit via the token's `store_deposit` utility.
  *
@@ -79,9 +77,9 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
-  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
-  // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
-  // because a pool's pointer is written once.
+  // The note carries the intent hash the SIPA address commits to, so the FPC beneficiary in force at resolution
+  // time needs no recomputation. The implementation is the one the operator's pool is pointed at — the same one the
+  // resolution derived against, because a pool's pointer is written once.
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
@@ -90,15 +88,13 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   );
   let recorded = 0;
   for (const note of notes) {
-    const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
     // The recovery commitment binds the salt and the locally derived `l1Account`, not registry state.
     const recoveryCommitment = deriveRecoveryCommitment(note.sharedSecretSalt, EthAddress.fromString(l1Account));
-    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
       sipaFactory,
       implementation,
-      intentHash,
+      note.intentHash,
       recoveryCommitment.toString() as Hex,
       rollupVersion,
       note.resweepable,

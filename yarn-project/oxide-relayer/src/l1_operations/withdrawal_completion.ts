@@ -105,10 +105,12 @@ export class WithdrawalCompletion {
     if (!withdrawal.executor.equals(this.plainWithdrawalExecutor)) {
       throw new PermanentError(`Tx ${txHash} withdraws through unknown executor ${withdrawal.executor}`);
     }
-    // The published recipient and relayer tip are not constrained against the committed payload hash.
+    // The published payload fields are not constrained against the committed payload hash.
     const userPayload = encodePlainWithdrawalPayload({
       recipient: withdrawal.recipient,
       relayerTip: withdrawal.relayerTip,
+      fpcBeneficiary: withdrawal.fpcBeneficiary,
+      fpcCut: withdrawal.fpcCut,
     });
     if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
       throw new PermanentError(`Tx ${txHash} published a user payload that does not match its user payload hash`);

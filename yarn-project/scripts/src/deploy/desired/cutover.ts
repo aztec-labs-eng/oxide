@@ -26,17 +26,20 @@ export async function addCutover(
   ).toCoordinates();
   const registry = context.contracts.accountMetadataRegistry.address as Address;
   const nameRegistry = context.contracts.nameRegistry.address as Address;
+  // The SIPAs this operator resolves commit to the funder as their FPC beneficiary; the sweep pays the cut there.
   const target = {
     publicKey,
     oxidePortal: label.predicted.addresses.portal,
     l2Address: l2.accounts.get('resolver')!.address.toString() as Hex,
     url: ccipGatewayUrl(context.spec.manifest.resolverGatewayUrl),
+    fpcBeneficiary: label.predicted.addresses.fpcFunder,
   };
   const empty = {
     publicKey: { x: 0n, y: 0n },
     oxidePortal: zeroAddress,
     l2Address: `0x${'00'.repeat(32)}` as Hex,
     url: '',
+    fpcBeneficiary: zeroAddress,
   };
   const publicRecord = (record: typeof target) =>
     json({ ...record, publicKey: { x: String(record.publicKey.x), y: String(record.publicKey.y) } });

@@ -162,7 +162,12 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
     });
 
     it('round-trips a resolution record through the state flips', async () => {
-      const rec = record(SIPA_A, { day: 42, nonce: 7, rollupVersion: 3n });
+      const rec = record(SIPA_A, {
+        day: 42,
+        nonce: 7,
+        rollupVersion: 3n,
+        fpcBeneficiary: EthAddress.fromString('0x0000000000000000000000000000000000000f9c'),
+      });
       await store.putResolution(rec);
       expect(await store.getResolution(SIPA_A)).toEqual(rec);
       expect((await store.getUnfundedSIPAs()).map(s => s.toString())).toEqual([SIPA_A.toString()]);

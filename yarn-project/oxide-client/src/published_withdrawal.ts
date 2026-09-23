@@ -23,6 +23,8 @@ export interface PublishedWithdrawal {
   randomness: Fr;
   recipient: EthAddress;
   relayerTip: bigint;
+  fpcBeneficiary: EthAddress;
+  fpcCut: bigint;
   signature: K1NoteSignature;
 }
 
@@ -52,6 +54,8 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
         randomness: reader.readField(),
         recipient: reader.readObject(EthAddress),
         relayerTip: reader.readField().toBigInt(),
+        fpcBeneficiary: reader.readObject(EthAddress),
+        fpcCut: reader.readField().toBigInt(),
         signature: {
           sLo: reader.readField(),
           sHi: reader.readField(),

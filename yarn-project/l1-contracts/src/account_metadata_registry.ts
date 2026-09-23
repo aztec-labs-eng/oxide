@@ -15,6 +15,8 @@ export type ResolverOperatorArg = {
   l2Address: Hex;
   url: string;
   oxidePortal: Address;
+  /** Who receives the FPC cut of the SIPAs this operator resolves. Zero waives the cut. */
+  fpcBeneficiary: Address;
 };
 
 // Calldata builders for the user-or-controller-gated record functions. A user calls them from their 4337 account, so
@@ -79,13 +81,13 @@ export async function readResolverOperator(
   registry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, l2Address, url, oxidePortal] = (await publicClient.readContract({
+  const [publicKey, l2Address, url, oxidePortal, fpcBeneficiary] = (await publicClient.readContract({
     address: registry,
     abi: AccountMetadataRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
-  } as any)) as [K1PointArg, Hex, string, Address];
-  return { publicKey, l2Address, url, oxidePortal };
+  } as any)) as [K1PointArg, Hex, string, Address, Address];
+  return { publicKey, l2Address, url, oxidePortal, fpcBeneficiary };
 }
 
 /// Write `user`'s record; `walletClient` must sign as `user` or as the blessed registration controller.

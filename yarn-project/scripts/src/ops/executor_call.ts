@@ -5,7 +5,8 @@ import { type PlainExecutorCall, buildPlainExecutorCall } from '@oxide/oxide-lib
 
 /**
  * Executor call for a refund through the canonical plain withdrawal executor, which pays `--relayer-tip` to
- * `--tip-recipient` and the remainder to `recipient`. `--executor` names the executor deployment.
+ * `--tip-recipient` and the remainder to `recipient`. `--executor` names the executor deployment. A refund pays no
+ * FPC cut.
  */
 export function parseExecutorCall(argv: readonly string[], recipient: EthAddress): PlainExecutorCall {
   const executor = parseStringFlag(argv, 'executor');

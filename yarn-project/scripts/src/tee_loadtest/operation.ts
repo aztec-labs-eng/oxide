@@ -91,7 +91,12 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
     randomness,
   }));
   const withdrawals = variant.withdrawalRandomness.map((randomness, i) => {
-    const userPayload = encodePlainWithdrawalPayload({ recipient: variant.l1Recipient, relayerTip: 0n });
+    const userPayload = encodePlainWithdrawalPayload({
+      recipient: variant.l1Recipient,
+      relayerTip: 0n,
+      fpcBeneficiary: EthAddress.ZERO,
+      fpcCut: 0n,
+    });
     return {
       executor: EthAddress.random(),
       userPayloadHash: getUserPayloadHash(userPayload),

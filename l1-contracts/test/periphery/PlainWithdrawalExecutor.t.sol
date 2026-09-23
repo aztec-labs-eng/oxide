@@ -15,6 +15,7 @@ contract PlainWithdrawalExecutorTest is Test {
   address internal constant PORTAL = address(0xA11CE);
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant TIP_RECIPIENT = address(0xCAFE);
+  address internal constant FPC_BENEFICIARY = address(0xF9C);
 
   IExecutor.Flow internal constant WITHDRAWAL = IExecutor.Flow.Withdrawal;
 
@@ -27,15 +28,60 @@ contract PlainWithdrawalExecutorTest is Test {
   function testExecutesCanonicalPayload() external {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 3 ether), abi.encode(TIP_RECIPIENT, address(0)));
+    executor.execute(
+      WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 3 ether, address(0), 0), abi.encode(TIP_RECIPIENT, address(0))
+    );
     assertEq(asset.balanceOf(RECIPIENT), 7 ether);
     assertEq(asset.balanceOf(TIP_RECIPIENT), 3 ether);
+  }
+
+  function testPaysTheFpcCutToItsBeneficiary() external {
+    asset.mint(address(executor), 10 ether);
+    vm.prank(PORTAL);
+    executor.execute(
+      WITHDRAWAL,
+      10 ether,
+      abi.encode(RECIPIENT, 3 ether, FPC_BENEFICIARY, 1 ether),
+      abi.encode(TIP_RECIPIENT, address(0))
+    );
+    assertEq(asset.balanceOf(RECIPIENT), 6 ether);
+    assertEq(asset.balanceOf(TIP_RECIPIENT), 3 ether);
+    assertEq(asset.balanceOf(FPC_BENEFICIARY), 1 ether);
+  }
+
+  function testRejectsAFpcCutTheAmountCannotCover() external {
+    asset.mint(address(executor), 10 ether);
+    vm.prank(PORTAL);
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__FpcCutExceedsAmount.selector);
+    executor.execute(
+      WITHDRAWAL,
+      10 ether,
+      abi.encode(RECIPIENT, 3 ether, FPC_BENEFICIARY, 7 ether + 1),
+      abi.encode(TIP_RECIPIENT, address(0))
+    );
+  }
+
+  function testRejectsAFpcCutWithoutABeneficiary() external {
+    asset.mint(address(executor), 10 ether);
+    vm.prank(PORTAL);
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__ZeroFpcBeneficiary.selector);
+    executor.execute(
+      WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0, address(0), 1 ether), abi.encode(address(0), address(0))
+    );
+  }
+
+  function testRejectsDirtyFpcBeneficiaryPadding() external {
+    bytes memory userPayload =
+      abi.encode(RECIPIENT, uint256(0), bytes32(uint256(uint160(FPC_BENEFICIARY)) | (uint256(1) << 160)), uint256(0));
+    vm.prank(PORTAL);
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector);
+    executor.execute(WITHDRAWAL, 0, userPayload, abi.encode(address(0), address(0)));
   }
 
   function testPreservesDonation() external {
     asset.mint(address(executor), 12 ether);
     vm.prank(PORTAL);
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0), abi.encode(address(0), address(0)));
+    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0, address(0), 0), abi.encode(address(0), address(0)));
     assertEq(asset.balanceOf(address(executor)), 2 ether);
   }
 
@@ -46,7 +92,8 @@ contract PlainWithdrawalExecutorTest is Test {
   }
 
   function testRejectsDirtyAddressPadding() external {
-    bytes memory userPayload = abi.encode(bytes32(uint256(uint160(RECIPIENT)) | (uint256(1) << 160)), uint256(0));
+    bytes memory userPayload =
+      abi.encode(bytes32(uint256(uint160(RECIPIENT)) | (uint256(1) << 160)), uint256(0), address(0), uint256(0));
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector);
     executor.execute(WITHDRAWAL, 0, userPayload, abi.encode(address(0), address(0)));
@@ -56,7 +103,9 @@ contract PlainWithdrawalExecutorTest is Test {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
     vm.expectRevert();
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encode(TIP_RECIPIENT, PORTAL));
+    executor.execute(
+      WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether, address(0), 0), abi.encode(TIP_RECIPIENT, PORTAL)
+    );
     assertEq(asset.balanceOf(address(executor)), 10 ether);
     assertEq(asset.balanceOf(RECIPIENT), 0);
     assertEq(asset.balanceOf(TIP_RECIPIENT), 0);
@@ -66,21 +115,25 @@ contract PlainWithdrawalExecutorTest is Test {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__ZeroTipRecipient.selector);
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encode(address(0), address(0)));
+    executor.execute(
+      WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether, address(0), 0), abi.encode(address(0), address(0))
+    );
   }
 
   function testForwardsZeroTipRecipientToTheWithdrawalSubsidy() external {
     RecordingSubsidy subsidy = new RecordingSubsidy();
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0), abi.encode(address(0), address(subsidy)));
+    executor.execute(
+      WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0, address(0), 0), abi.encode(address(0), address(subsidy))
+    );
     assertEq(asset.balanceOf(RECIPIENT), 10 ether);
     assertEq(subsidy.lastTipRecipient(), address(0));
   }
 
   function testRejectsNonPortalCaller() external {
     vm.expectRevert(Errors.PlainWithdrawalExecutor__UnauthorizedCaller.selector);
-    executor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encode(address(0), address(0)));
+    executor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0, address(0), 0), abi.encode(address(0), address(0)));
   }
 
   function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
@@ -90,7 +143,7 @@ contract PlainWithdrawalExecutorTest is Test {
     executor.execute(
       IExecutor.Flow.FrozenNotesRefund,
       10 ether,
-      abi.encode(RECIPIENT, 1 ether),
+      abi.encode(RECIPIENT, 1 ether, address(0), 0),
       abi.encode(TIP_RECIPIENT, address(subsidy))
     );
     assertEq(uint256(subsidy.lastFlow()), uint256(IExecutor.Flow.FrozenNotesRefund));

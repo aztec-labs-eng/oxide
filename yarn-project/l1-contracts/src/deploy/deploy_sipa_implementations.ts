@@ -27,15 +27,17 @@ export interface SIPAImplementations {
   registrationSIPAImplementation: Address;
 }
 
-/** The deposit-intent implementation for one rollup version. `portal` is that version's Portal; the portal and the
- *  fee both become implementation immutables, so every clone settles into the one and charges the other. */
+/** The deposit-intent implementation for one rollup version. `portal` is that version's Portal; the portal, the
+ *  fee and the FPC cut all become implementation immutables, so every clone settles into the one and charges the
+ *  others. */
 export function deployDepositSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
   portal: Address,
+  fpcCut: bigint,
   fee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
+  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee, fpcCut]);
 }
 
 /** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on
@@ -46,12 +48,14 @@ export function deployRegistrationSIPA(
   publicClient: PublicClient,
   portal: Address,
   nameRegistry: Address,
+  fpcCut: bigint,
   fee: bigint = REGISTRATION_SWEEP_FEE,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [
     portal,
     nameRegistry,
     fee,
+    fpcCut,
   ]);
 }
 
@@ -94,6 +98,9 @@ export async function deploySIPAImplementations(
     sipaFactory: Address;
     portal: Address;
     nameRegistry: Address;
+    /** The flat FPC cut both implementations take from a sweep whose intent names a beneficiary. Required, with no
+     *  default: a forgotten value must fail to compile, not deploy implementations that never pay the cut. */
+    fpcCut: bigint;
     depositFee?: bigint;
     registrationFee?: bigint;
   },
@@ -102,6 +109,7 @@ export async function deploySIPAImplementations(
     walletClient,
     publicClient,
     args.portal,
+    args.fpcCut,
     args.depositFee ?? DEPOSIT_SWEEP_FEE,
   );
   const registrationSIPAImplementation = await deployRegistrationSIPA(
@@ -109,6 +117,7 @@ export async function deploySIPAImplementations(
     publicClient,
     args.portal,
     args.nameRegistry,
+    args.fpcCut,
     args.registrationFee ?? REGISTRATION_SWEEP_FEE,
   );
 

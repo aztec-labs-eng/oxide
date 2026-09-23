@@ -15,10 +15,19 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
+    assertEq(stored.fpcBeneficiary, RESOLVER_OPERATOR_FPC_BENEFICIARY);
 
     address other = makeAddr("other");
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__ResolverOperatorNotFound.selector, other));
     metadataRegistry.getResolverOperator(other);
+  }
+
+  function test_acceptsAZeroFpcBeneficiary() public {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.fpcBeneficiary = address(0);
+    vm.prank(resolverOperatorAddr);
+    metadataRegistry.setResolverOperator(entry);
+    assertEq(metadataRegistry.getResolverOperator(resolverOperatorAddr).fpcBeneficiary, address(0));
   }
 
   function test_emitsSnapshotEvent() public {

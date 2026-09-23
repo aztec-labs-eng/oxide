@@ -29,6 +29,7 @@ contract AccountMetadataRegistry {
     bytes32 l2Address;
     string url;
     address oxidePortal;
+    address fpcBeneficiary;
   }
 
   INameRegistry public immutable NAME_REGISTRY;

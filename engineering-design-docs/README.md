@@ -7,7 +7,7 @@ This index lists the canonical design documents. Read only the document that you
 | [oxide.md](./oxide.md) | Core system: TEE co-signed token portal, setup, deposits, transfers, withdrawals, forced migration, and refunds | 54KB, read sections |
 | [l1_user_account_management.md](./l1_user_account_management.md) | L1 user accounts: NameRegistry, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal | 9KB |
 | [withdraw_and_execute.md](./withdraw_and_execute.md) | Withdrawals and refunds that commit to an L1 action run by an executor contract | 12KB |
-| [fpc_funding.md](./fpc_funding.md) | FPC fee-juice funding from flat cuts on deposits and withdrawals | 5KB |
+| [fpc_funding.md](./fpc_funding.md) | FPC fee-juice funding from flat cuts on deposits and withdrawals | 6KB |
 | [relayer.md](./relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them | 8KB |
 | [multi_token_enclave.md](./multi_token_enclave.md) | **NOT IMPLEMENTED.** One enclave image and one TEE registry for every Oxide token | 16KB |
 | [trust_model.md](./trust_model.md) | The trust boundary between attacker-controlled and trusted execution | 2KB |

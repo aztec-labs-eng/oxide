@@ -218,12 +218,17 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
             i.token,
           ]);
     case 'depositSIPAImplementation':
-      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('portal'), DEPOSIT_SWEEP_FEE]);
+      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [
+        need('portal'),
+        DEPOSIT_SWEEP_FEE,
+        i.fpcFundingCut,
+      ]);
     case 'registrationSIPAImplementation':
       return deployData(RegistrationSIPAAbi as Abi, RegistrationSIPABytecode, [
         need('portal'),
         i.nameRegistry,
         REGISTRATION_SWEEP_FEE,
+        i.fpcFundingCut,
       ]);
     case 'firstProverProofSubmitter':
       return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
@@ -233,7 +238,6 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
     case 'portal':
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
         i.owner,
-        { funder: need('fpcFunder'), cut: i.fpcFundingCut },
         i.certManager,
         i.nitroValidator,
         i.token,

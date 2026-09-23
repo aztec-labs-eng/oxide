@@ -83,7 +83,6 @@ contract FirstProverProofSubmitterPinTest is OxidePortalBase {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(_proofRollup)));
     return new OxidePortal(
       OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: 0}),
       certManager,
       nitroValidator,
       IERC20(address(underlying)),

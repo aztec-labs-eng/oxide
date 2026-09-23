@@ -35,6 +35,10 @@ export interface SwapOnWithdrawArgs {
   recoveryAddress: EthAddress;
   /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deployAndExecute`. */
   relayerTip: bigint;
+  /** Who receives the FPC cut the executor pays out of the withdrawal. Zero with a zero cut means no cut. */
+  fpcBeneficiary: EthAddress;
+  /** The FPC cut the executor pays before it funds the escrow. Required, so a caller states the cut it pays. */
+  fpcCut: bigint;
 }
 
 export interface SwapOnWithdraw {
@@ -68,16 +72,18 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     l1Recipient,
     recoveryAddress,
     relayerTip,
+    fpcBeneficiary,
+    fpcCut,
   } = args;
 
-  // The escrow receives at most `amount - withdrawalRelayerTip - proverTip`; the factory only executes once that
-  // balance covers the tip and buys the swap something, so a tip at or above the funding would leave the operation
-  // deferring forever.
-  const escrowFunding = amount - withdrawalRelayerTip - proverTip;
+  // The escrow receives at most `amount - withdrawalRelayerTip - proverTip - fpcCut`; the factory only executes once
+  // that balance covers the tip and buys the swap something, so a tip at or above the funding would leave the
+  // operation deferring forever.
+  const escrowFunding = amount - withdrawalRelayerTip - proverTip - fpcCut;
   if (relayerTip >= escrowFunding) {
     throw new Error(
       `buildSwapOnWithdraw: relayerTip (${relayerTip}) must be below the escrow funding of ` +
-        `amount - withdrawalRelayerTip - proverTip (${escrowFunding})`,
+        `amount - withdrawalRelayerTip - proverTip - fpcCut (${escrowFunding})`,
     );
   }
 
@@ -95,7 +101,12 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     kind: 'withdraw',
     from,
     executor: plainWithdrawalExecutor,
-    userPayload: encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: withdrawalRelayerTip }),
+    userPayload: encodePlainWithdrawalPayload({
+      recipient: escrow,
+      relayerTip: withdrawalRelayerTip,
+      fpcBeneficiary,
+      fpcCut,
+    }),
     amount,
     proverTip,
   };

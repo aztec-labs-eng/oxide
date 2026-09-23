@@ -34,9 +34,9 @@ contract RoguePortal {
     SINK = _sink;
   }
 
-  function deposit(bytes32, uint256 amount) external returns (bytes32, uint256, uint256) {
+  function deposit(bytes32, uint256 amount) external returns (bytes32, uint256) {
     UNDERLYING.transferFrom(msg.sender, SINK, amount);
-    return (bytes32(0), 0, amount);
+    return (bytes32(0), 0);
   }
 }
 
@@ -201,7 +201,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     underlying.mint(address(sipa), 100 ether);
 
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 1);
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
+    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, 0));
     address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
     vm.startPrank(OWNER);
     sipaFactory.bless(nextDeposit);
@@ -218,7 +218,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
     assertEq(nextPortal.ROLLUP_VERSION(), portal.ROLLUP_VERSION(), "a generation roll keeps the rollup version");
 
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
+    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, 0));
     address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
     vm.startPrank(OWNER);
     sipaFactory.bless(nextDeposit);
@@ -238,7 +238,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenAPointedPortal_WhenBlessingASecondImplementation_ThenReverts() external {
-    address secondDeposit = address(new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE + 1));
+    address secondDeposit = address(new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE + 1, 0));
 
     vm.prank(OWNER);
     vm.expectRevert(
@@ -259,7 +259,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAPortalPointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
     MockPortal freshPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    address deposit = address(new DepositSIPA(IOxidePortal(address(freshPortal)), DEPOSIT_FEE));
+    address deposit = address(new DepositSIPA(IOxidePortal(address(freshPortal)), DEPOSIT_FEE, 0));
     address registration = address(_registrationImplementationFor(address(freshPortal)));
 
     vm.startPrank(OWNER);
@@ -290,7 +290,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAZeroFeeImplementation_ThenItCannotBeBuilt() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, 0);
   }
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
@@ -307,7 +307,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _growBlessedSetTo(uint256 target) internal {
     while (blessedCount < target) {
       address portalFor = address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 100 + blessedCount));
-      address deposit = address(new DepositSIPA(IOxidePortal(portalFor), DEPOSIT_FEE));
+      address deposit = address(new DepositSIPA(IOxidePortal(portalFor), DEPOSIT_FEE, 0));
       address registration = address(_registrationImplementationFor(portalFor));
       vm.startPrank(OWNER);
       sipaFactory.bless(deposit);
@@ -320,11 +320,11 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   uint256 internal blessedCount = 1;
 
   function _registrationImplementationFor(address _portal) internal returns (RegistrationSIPA) {
-    return new RegistrationSIPA(IOxidePortal(_portal), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    return new RegistrationSIPA(IOxidePortal(_portal), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, 0);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_salt);
+    return abi.encode(_salt, address(0));
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {

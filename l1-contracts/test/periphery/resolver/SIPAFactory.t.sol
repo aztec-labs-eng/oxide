@@ -54,7 +54,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
   }
 
   function test_unblessedImplementationCloneFailsIsSIPA() public {
-    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE));
+    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE, 0));
     address clone = sipaFactory.deploySIPA(
       rogue,
       keccak256("intent"),

@@ -241,6 +241,8 @@ describe('e2e_swap_on_withdraw', () => {
           l1Recipient: BOB_L1_RECIPIENT,
           recoveryAddress: RECOVERY_ADDRESS,
           relayerTip: SWAP_TIP,
+          fpcBeneficiary: portal.fpcFunderAddress,
+          fpcCut: portal.fpcCut,
         });
 
         // The RPC-free prediction must match the factory's CREATE2 rule exactly.

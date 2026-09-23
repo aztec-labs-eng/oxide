@@ -104,8 +104,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   const operator = accounts[alias];
   const tokenAddr = tuple.token as `0x${string}`;
-  // Size the send on top of the portal's FPC funding cut so DEFAULT_AMOUNT lands on L2 whatever the cut is.
-  const amount = DEFAULT_AMOUNT + (await portal.getFpcFundingCut());
+  // A direct portal deposit pays no FPC cut, so DEFAULT_AMOUNT is what lands on L2.
+  const amount = DEFAULT_AMOUNT;
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 2: deposit → transfer → balance
@@ -160,7 +160,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
-  // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
+  // The event amount is the L2-credited amount, which is the sent amount.
   const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = depositEvent;
 
   console.log('  Waiting for L1→L2 message to become consumable...');

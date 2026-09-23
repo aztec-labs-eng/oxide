@@ -93,8 +93,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
 
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
-    (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient) =
-      abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
+    (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient,) =
+      abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32, address));
 
     _register(
       RegisterArgs({

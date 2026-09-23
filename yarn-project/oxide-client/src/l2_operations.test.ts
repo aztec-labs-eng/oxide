@@ -11,7 +11,7 @@ describe('submit plain withdrawal validation', () => {
     const executor = EthAddress.random();
     const signer = { signTokenOperation: jest.fn() } as any;
     const wallet = { simulateTx: jest.fn() } as any;
-    const zeroRecipientPayload = Buffer.alloc(64);
+    const zeroRecipientPayload = Buffer.alloc(128);
 
     await expect(
       submit({ wallet, chain: {} as any }, from, {
@@ -28,7 +28,6 @@ describe('submit plain withdrawal validation', () => {
           },
         ],
         plainWithdrawalExecutor: executor,
-        fpcFundingCut: 0n,
       }),
     ).rejects.toThrow(/must not be zero/);
 

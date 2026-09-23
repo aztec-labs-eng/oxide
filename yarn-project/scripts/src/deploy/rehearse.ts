@@ -4,6 +4,7 @@ import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { RehearsalStore } from '@oxide/deploy-lib/rehearsal_store.js';
 import { type AztecDeployment, VersionState } from '@oxide/deploy-lib/state.js';
 import {
+  DepositSIPAAbi,
   DepositSubsidyAbi,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
@@ -471,7 +472,6 @@ async function assertL1Postconditions(
   const portalRead = <F extends string>(functionName: F): Promise<unknown> =>
     client.readContract({ address: portal as Address, abi: OxidePortalAbi, functionName } as never);
   const pins: Array<[string, string | bigint]> = [
-    ['FPC_FUNDER', fpcFunder],
     ['FROZEN_NOTES_REFUND_VERIFIER', recorded.frozenNotesRefundVerifier],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER', recorded.frozenDepositRefundVerifier],
     ['UNPROCESSED_DEPOSIT_REFUND_VERIFIER', recorded.unprocessedDepositRefundVerifier],
@@ -480,12 +480,19 @@ async function assertL1Postconditions(
     ['TEE_NITRO_VALIDATOR', nitroValidator],
     ['REGISTRY', a.aztec.registry],
     ['ROLLUP_VERSION', BigInt(a.aztec.rollupVersion)],
-    ['FPC_FUNDING_CUT', BigInt(profile.fpcFundingCut)],
     ['RATE', TUPLE_DEFAULTS.rate],
     ['GLOBAL_LIMIT', TUPLE_DEFAULTS.globalLimit],
   ];
   for (const [name, expected] of pins) {
     expectSame(`portal ${name}`, (await portalRead(name)) as string | bigint, expected);
+  }
+  for (const implementation of [depositSIPAImplementation, registrationSIPAImplementation]) {
+    const fpcCut = await client.readContract({
+      address: implementation as Address,
+      abi: DepositSIPAAbi,
+      functionName: 'FPC_CUT',
+    } as never);
+    expectSame(`SIPA implementation ${implementation} FPC_CUT`, fpcCut as bigint, BigInt(profile.fpcFundingCut));
   }
 
   const deployer = privateKeyToAccount(deployerKey as Hex).address;
@@ -563,6 +570,7 @@ async function assertL1Postconditions(
     depositSIPAImplementation: depositSIPAImplementation as Address,
     registrationSIPAImplementation: registrationSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
+    fpcCut: BigInt(profile.fpcFundingCut),
   });
   return recorded;
 }
