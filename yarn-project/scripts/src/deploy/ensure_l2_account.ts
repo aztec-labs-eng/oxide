@@ -24,7 +24,7 @@ import type { StepOpts } from './cli_args.js';
 /**
  * Idempotent L2 account provisioning, scoped to one version and one role: `operator` (the account
  * the registrar Lambda sends `consume_signer_registration` from) or `resolver` (the account
- * resolver-service broadcasts SIPA notes from). Exactly one account per version and role —
+ * resolver-service broadcasts SIPA events from). Exactly one account per version and role —
  * minting a fresh one each run would drift the L2-side note-tag index and complicate reconciliation.
  *
  * The keypair lives in two version-scoped SSM parameters, the only place consumers read it from:

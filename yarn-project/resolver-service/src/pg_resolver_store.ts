@@ -25,7 +25,7 @@ type ResolutionRow = {
   recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
-  deposit_pool: string;
+  portal: string;
   day: number;
   nonce: number;
   sipa_state: string;
@@ -39,7 +39,7 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
-    depositPool: EthAddress.fromString(row.deposit_pool),
+    portal: EthAddress.fromString(row.portal),
     sipa: EthAddress.fromString(row.sipa),
     day: row.day,
     nonce: row.nonce,
@@ -129,7 +129,7 @@ export class PgResolverStore implements ResolverStore {
         recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
-        deposit_pool TEXT NOT NULL,
+        portal TEXT NOT NULL,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
@@ -141,6 +141,11 @@ export class PgResolverStore implements ResolverStore {
       -- left-pads it to the same 32 bytes the SIPA was deployed with, so it broadcasts unchanged as a commitment.
       DO $$ BEGIN
         ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN recovery_address TO recovery_commitment;
+      EXCEPTION WHEN undefined_column THEN NULL;
+      END $$;
+      -- Databases already in service named the column deposit_pool, before SIPAs settled straight into the Portal.
+      DO $$ BEGIN
+        ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN deposit_pool TO portal;
       EXCEPTION WHEN undefined_column THEN NULL;
       END $$;
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
@@ -182,7 +187,7 @@ export class PgResolverStore implements ResolverStore {
     await this.pool.query({
       text: `
         INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
-          rollup_version, deposit_pool, day, nonce, sipa_state, broadcast_tx_hash)
+          rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
@@ -190,7 +195,7 @@ export class PgResolverStore implements ResolverStore {
           recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
-          deposit_pool = EXCLUDED.deposit_pool,
+          portal = EXCLUDED.portal,
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
@@ -203,7 +208,7 @@ export class PgResolverStore implements ResolverStore {
         record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),
-        record.depositPool.toString(),
+        record.portal.toString(),
         record.day,
         record.nonce,
       ],

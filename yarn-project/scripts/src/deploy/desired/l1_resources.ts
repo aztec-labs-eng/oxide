@@ -30,13 +30,14 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   unprocessedDeposit: ['unprocessedDepositRelationsLib'],
   operationExecutor: [],
   fpcFunder: [],
-  pool: [],
-  depositSIPAImplementation: ['pool'],
-  registrationSIPAImplementation: ['pool'],
-  firstProverProofSubmitter: ['pool'],
-  portal: ['pool', 'fpcFunder', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
-  depositSubsidyManager: ['portal'],
-  withdrawalSubsidyManager: ['portal'],
+  portal: ['fpcFunder', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
+  depositSIPAImplementation: ['portal'],
+  registrationSIPAImplementation: ['portal'],
+  firstProverProofSubmitter: ['portal'],
+  depositSubsidy: ['portal'],
+  plainWithdrawalExecutor: ['portal'],
+  withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
+  proverSubsidy: ['portal'],
 };
 
 export interface RollupImmutables {
@@ -55,7 +56,6 @@ export function tupleImmutables(
   const a = p.addresses;
   const subsidy = {
     PORTAL: a.portal,
-    POOL: a.pool,
     TOKEN: i.token,
     TOKEN_DECIMALS: String(network.tokenDecimals),
     PRICE_FEED: i.priceFeed,
@@ -74,15 +74,13 @@ export function tupleImmutables(
       L2_BENEFICIARY: i.fpcBeneficiary,
       ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.token }),
     },
-    pool: {
-      ROLLUP: i.rollup,
-      OUTBOX: network.outbox,
-      ROLLUP_VERSION: String(i.rollupVersion),
+    depositSIPAImplementation: { PORTAL: a.portal, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
+    registrationSIPAImplementation: {
+      PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
+      DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE),
     },
-    depositSIPAImplementation: { DEPOSIT_POOL: a.pool, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
-    registrationSIPAImplementation: { DEPOSIT_POOL: a.pool, DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE) },
-    firstProverProofSubmitter: { ROLLUP: i.rollup, POOL: a.pool },
+    firstProverProofSubmitter: { ROLLUP: i.rollup, PORTAL: a.portal },
     portal: {
       UNDERLYING: i.token,
       INBOX: network.inbox,
@@ -95,14 +93,20 @@ export function tupleImmutables(
       TEE_CERT_MANAGER: i.certManager,
       TEE_NITRO_VALIDATOR: i.nitroValidator,
       ROLLUP_VERSION: String(i.rollupVersion),
-      POOL: a.pool,
       FPC_FUNDER: a.fpcFunder,
       FPC_FUNDING_CUT: String(i.fpcFundingCut),
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
     },
-    depositSubsidyManager: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
-    withdrawalSubsidyManager: subsidy,
+    depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
+    plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
+    withdrawalSubsidy: {
+      EXECUTOR: a.plainWithdrawalExecutor,
+      TOKEN: i.token,
+      TOKEN_DECIMALS: String(network.tokenDecimals),
+      PRICE_FEED: i.priceFeed,
+    },
+    proverSubsidy: { PORTAL: a.portal, TOKEN: i.token },
   };
 }
 

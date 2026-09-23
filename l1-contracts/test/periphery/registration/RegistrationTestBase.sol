@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";

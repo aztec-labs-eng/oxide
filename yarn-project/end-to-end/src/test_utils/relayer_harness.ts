@@ -12,23 +12,25 @@ import path from 'node:path';
 import type { Hex } from 'viem';
 
 import { type AztecNodeRpcServer, startAztecNodeRpcServer, stopAztecNodeRpcServer } from './aztec_node_rpc.js';
+import type { Portal } from './portal.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
+  /** The Portal the deployment settles into; the key its SIPA implementations are blessed under. */
   portal: string;
-  /** Atlatl Pool the deployment settles through; the key its SIPA implementations are blessed under. */
-  pool: string;
   l2Token: string;
   rollupVersion: bigint;
   nameRegistry: string;
   accountMetadataRegistry: string;
   sipaFactory: string;
-  sipaBroadcaster: string;
+  broadcaster: string;
   enclaveUrl: string;
-  depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  depositSubsidy: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
 }
@@ -75,7 +77,7 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        sipaBroadcaster: args.deployment.sipaBroadcaster,
+        broadcaster: args.deployment.broadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
@@ -155,18 +157,47 @@ type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
   label: 'local',
-  pool: EthAddress.ZERO.toString(),
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
   sipaFactory: EthAddress.ZERO.toString(),
-  sipaBroadcaster: AztecAddress.ZERO.toString(),
+  broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
-  depositSubsidyManager: EthAddress.ZERO.toString(),
-  withdrawalSubsidyManager: EthAddress.ZERO.toString(),
+  depositSubsidy: EthAddress.ZERO.toString(),
+  withdrawalSubsidy: EthAddress.ZERO.toString(),
+  proverSubsidy: EthAddress.ZERO.toString(),
+  plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
 };
+
+/**
+ * Build the deployment entry for a portal under test. The portal and the rollup setup give every address that
+ * the suite does not deploy itself, so a caller names only its own contracts, such as the broadcaster or the
+ * operation executor. An address that stays unnamed keeps the zero-address filler, which stops the relayer from
+ * reaching a component that the suite does not exercise.
+ */
+export function relayerDeploymentFor(
+  portal: Portal,
+  rollupSetup: RollupSetup,
+  overrides: Partial<RelayerHarnessDeployment> = {},
+): RelayerHarnessDeployment {
+  const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
+  return {
+    ...RELAYER_MANIFEST_FILLER,
+    chainId: BigInt(l1Client.chain.id),
+    portal: portal.portal.address.toString(),
+    l2Token: portal.contract.address.toString(),
+    rollupVersion: BigInt(rollupVersion),
+    nameRegistry: rollupSetup.nameRegistry.toString(),
+    sipaFactory: rollupSetup.sipaFactory.toString(),
+    withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+    proverSubsidy: portal.proverSubsidyAddress.toString(),
+    plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+    fpcFunder: portal.fpcFunderAddress.toString(),
+    ...overrides,
+  };
+}
 
 /** Write a one-entry v4 manifest for a local relayer run. Unset fields take the filler values. */
 export async function writeRelayerDeploymentEnvManifest(
@@ -182,18 +213,18 @@ export async function writeRelayerDeploymentEnvManifest(
         deployments: [
           {
             label: deployment.label,
-            deployedAt: '2026-09-01T00:00:00Z',
             portal: deployment.portal,
-            pool: deployment.pool,
             l2Token: deployment.l2Token,
             rollupVersion: String(deployment.rollupVersion),
             enclaveUrl: deployment.enclaveUrl,
             nameRegistry: deployment.nameRegistry,
             accountMetadataRegistry: deployment.accountMetadataRegistry,
             sipaFactory: deployment.sipaFactory,
-            l2SipaBroadcaster: deployment.sipaBroadcaster,
-            depositSubsidyManager: deployment.depositSubsidyManager,
-            withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+            l2Broadcaster: deployment.broadcaster,
+            depositSubsidy: deployment.depositSubsidy,
+            withdrawalSubsidy: deployment.withdrawalSubsidy,
+            proverSubsidy: deployment.proverSubsidy,
+            plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
             operationExecutor: deployment.operationExecutor,
             fpcFunder: deployment.fpcFunder,
           },

@@ -22,7 +22,10 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
-  Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  PlainWithdrawalExecutor: {
+    root: FOUNDRY_OUT,
+    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
@@ -30,11 +33,9 @@ const TARGETS = {
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
-  WithdrawalSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'WithdrawalSubsidyManager.sol/WithdrawalSubsidyManager.json',
-  },
+  DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
+  WithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'WithdrawalSubsidy.sol/WithdrawalSubsidy.json' },
+  ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
@@ -71,7 +72,7 @@ const TARGETS = {
   CertManager: { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
   NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
-  // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
+  // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockPortal comes from
   // the registry test fixtures.
   NameRegistry: { root: FOUNDRY_OUT, rel: 'NameRegistry.sol/NameRegistry.json' },
   AccountMetadataRegistry: { root: FOUNDRY_OUT, rel: 'AccountMetadataRegistry.sol/AccountMetadataRegistry.json' },
@@ -83,7 +84,7 @@ const TARGETS = {
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
-  // The two intent implementations. One pair per rollup version, deployed against that version's Pool and then
+  // The two intent implementations. One pair per rollup version, deployed against that version's Portal and then
   // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
@@ -115,9 +116,12 @@ const TARGETS = {
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
   ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
-  MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
+  MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
+  // Stands in for the retired deposit Pool: the legacy SIPA fixture in sipa_recovery.test.ts pins its rollup
+  // version through the old `rollupVersion()` getter.
+  MockLegacyDepositPool: { root: FOUNDRY_OUT, rel: 'MockLegacyDepositPool.sol/MockLegacyDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
-  // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
+  // Chainlink feed stub — the subsidy contracts require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
 };
 

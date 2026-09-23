@@ -10,7 +10,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH } from '../steps/l1_tuple.js';
-import { addFunderBinding } from './allowlist.js';
 import { applyResources } from './apply.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
@@ -57,7 +56,7 @@ function generation(name: string) {
       registrationMin: '100',
       registrationFee: '10',
     },
-    registrationOwner: { kind: 'secret', signer: { address: deployer.address, key: input.l1.deployer.key } },
+    registrationOwner: { address: deployer.address },
     labels: { v10: { ...input.labels.v10, owner: deployer.address.toLowerCase() } },
     activeLabel: 'v10',
   });
@@ -151,22 +150,6 @@ describe('managed environment generation on Anvil', () => {
     const next = await graph('transition-target', spec);
     await applyResources(next.plan, next.resources, next.identity, () => {});
     const registry = old.context.contracts.nameRegistry.address as Address;
-    const funder = next.context.contracts.accountFactory.address;
-    const label = {
-      version: 'v10',
-      inputs: { nameRegistry: registry },
-      predicted: { addresses: { fpcFunder: funder } },
-    } as unknown as ResolvedLabel;
-    const allowlist = await addFunderBinding(
-      next.resources,
-      next.context,
-      label,
-      'environment/contracts/accountFactory',
-      next.environmentBindings,
-    );
-    expect((await next.resources.byId.get(allowlist)!.observe()).complete).toBe(false);
-    await next.resources.byId.get(allowlist)!.apply!();
-    expect((await next.resources.byId.get(allowlist)!.observe()).complete).toBe(true);
     expect(
       (
         await client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'registrationController' })
@@ -261,7 +244,7 @@ describe('managed environment generation on Anvil', () => {
     await expect(applyResources(fresh.plan, fresh.resources, fresh.identity, () => {})).rejects.toThrow('blocked');
     expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
   }, 120000);
-  test('plans an absent registry, then allowlists its funder and publishes its first resolver record', async () => {
+  test('plans an absent registry, then publishes its first resolver record', async () => {
     const fresh = await graph('bindings-test');
     fresh.context.secret = ref =>
       Promise.resolve(
@@ -274,19 +257,12 @@ describe('managed environment generation on Anvil', () => {
     const label = {
       version: 'v10',
       inputs: { nameRegistry: fresh.context.contracts.nameRegistry.address },
-      predicted: { addresses: { fpcFunder: funder, pool: funder } },
+      predicted: { addresses: { fpcFunder: funder, portal: funder } },
     } as unknown as ResolvedLabel;
-    const allowlist = await addFunderBinding(
-      fresh.resources,
-      fresh.context,
-      label,
-      'environment/contracts/accountFactory',
-      fresh.environmentBindings,
-    );
     const l2 = {
       accounts: new Map([['resolver', { address: { toString: () => `0x${'00'.repeat(31)}01` } }]]),
     } as unknown as Awaited<ReturnType<typeof addL2Resources>>;
-    const cutover = await addCutover(fresh.resources, fresh.context, label, l2, [allowlist]);
+    const cutover = await addCutover(fresh.resources, fresh.context, label, l2, []);
     const plan = savePlan({
       ...fresh.identity,
       phase: 'converge',
@@ -294,7 +270,6 @@ describe('managed environment generation on Anvil', () => {
       nodes: await fresh.resources.observe(),
     });
     await applyResources(plan, fresh.resources, fresh.identity, () => {});
-    expect((await fresh.resources.byId.get(allowlist)!.observe()).complete).toBe(true);
     expect((await fresh.resources.byId.get(cutover)!.observe()).complete).toBe(false);
     const cutoverPlan = savePlan({
       ...fresh.identity,

@@ -21,7 +21,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
    - CCIP-read gateway HTTP endpoint (behind API Gateway), rate limited fleet-wide and throttled at the edge
    - The resolver record in `AccountRegistry` managed with the record-owner key
-   - `broadcast_sipa` L2 transactions sent from the resolver's L2 account: the recipient's note plus the sweep as an L1 operation for relayers
+   - Broadcast L2 transactions sent from the resolver's L2 account: the recipient's note on the L2 token plus the sweep as an L1 operation for relayers
 
 2. **Indirect:**
    - Resolution proofs verified on L1 by `resolveWithProof` against the pinned verifier

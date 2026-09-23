@@ -9,11 +9,12 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import { type L1OperationBroadcaster, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import type { Hex } from 'viem';
 
-import { broadcastL1Operation } from './broadcaster_calls.js';
+import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster_calls.js';
 import type { Operation } from './l2_operations.js';
 
 export interface SwapOnWithdrawArgs {
@@ -22,8 +23,11 @@ export interface SwapOnWithdrawArgs {
   /** The withdrawn L1 token — the escrow's swap input and the relayer's payout token. */
   dai: EthAddress;
   from: AztecAddress;
+  /** PlainWithdrawalExecutor the withdrawal settles into; it pays the tip and forwards the rest to the escrow. */
+  plainWithdrawalExecutor: EthAddress;
   amount: bigint;
-  processorTip: bigint;
+  /** DAI the executor pays the relayer that finalizes the withdrawal on L1. */
+  withdrawalRelayerTip: bigint;
   proverTip: bigint;
   route: SwapRoute;
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
@@ -56,8 +60,9 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     swapEscrowFactory,
     dai,
     from,
+    plainWithdrawalExecutor,
     amount,
-    processorTip,
+    withdrawalRelayerTip,
     proverTip,
     route,
     l1Recipient,
@@ -65,14 +70,14 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     relayerTip,
   } = args;
 
-  // The escrow receives `amount - processorTip - proverTip`; the factory only executes once that balance covers
-  // the tip and buys the swap something, so a tip at or above the funding would leave the operation deferring
-  // forever.
-  const escrowFunding = amount - processorTip - proverTip;
+  // The escrow receives at most `amount - withdrawalRelayerTip - proverTip`; the factory only executes once that
+  // balance covers the tip and buys the swap something, so a tip at or above the funding would leave the operation
+  // deferring forever.
+  const escrowFunding = amount - withdrawalRelayerTip - proverTip;
   if (relayerTip >= escrowFunding) {
     throw new Error(
       `buildSwapOnWithdraw: relayerTip (${relayerTip}) must be below the escrow funding of ` +
-        `amount - processorTip - proverTip (${escrowFunding})`,
+        `amount - withdrawalRelayerTip - proverTip (${escrowFunding})`,
     );
   }
 
@@ -86,7 +91,14 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
   };
   const escrow = EthAddress.fromString(predictSwapEscrowAddressLocally(swapEscrowFactory.toString(), escrowArgs));
 
-  const operation: Operation = { kind: 'withdraw', from, l1Recipient: escrow, amount, processorTip, proverTip };
+  const operation: Operation = {
+    kind: 'withdraw',
+    from,
+    executor: plainWithdrawalExecutor,
+    userPayload: encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: withdrawalRelayerTip }),
+    amount,
+    proverTip,
+  };
   const broadcast = broadcastL1Operation(broadcaster, {
     target: swapEscrowFactory,
     payoutToken: dai,

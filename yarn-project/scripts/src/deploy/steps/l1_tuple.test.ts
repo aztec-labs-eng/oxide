@@ -68,10 +68,10 @@ describe('predictTuple', () => {
       expect(v10[node]).toBe(v9[node]);
     }
     for (const node of [
-      'pool',
       'portal',
-      'depositSubsidyManager',
-      'withdrawalSubsidyManager',
+      'depositSubsidy',
+      'withdrawalSubsidy',
+      'proverSubsidy',
       'depositSIPAImplementation',
     ] as const) {
       expect(v10[node]).not.toBe(v9[node]);
@@ -85,7 +85,7 @@ describe('predictTuple', () => {
     );
     const otherFeed = predictTuple({ ...INPUTS, priceFeed: A(0x9999) }).addresses;
     expect(otherFeed.fpcFunder).toBe(base.fpcFunder);
-    expect(otherFeed.depositSubsidyManager).not.toBe(base.depositSubsidyManager);
+    expect(otherFeed.depositSubsidy).not.toBe(base.depositSubsidy);
     expect(otherFeed.portal).toBe(base.portal);
     const otherToken = predictTuple({ ...INPUTS, token: A(0x1111) }).addresses;
     expect(otherToken.fpcFunder).not.toBe(base.fpcFunder);

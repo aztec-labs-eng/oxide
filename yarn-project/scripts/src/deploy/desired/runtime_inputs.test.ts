@@ -29,13 +29,14 @@ const inputsFor = (withRelayer: boolean) => {
       addresses: Object.fromEntries(
         [
           'portal',
-          'pool',
           'operationExecutor',
           'firstProverProofSubmitter',
           'depositSIPAImplementation',
           'registrationSIPAImplementation',
-          'depositSubsidyManager',
-          'withdrawalSubsidyManager',
+          'depositSubsidy',
+          'withdrawalSubsidy',
+          'proverSubsidy',
+          'plainWithdrawalExecutor',
           'fpcFunder',
           'frozenNotes',
           'frozenDeposit',

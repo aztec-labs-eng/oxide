@@ -6,28 +6,30 @@ import { describe, expect, it } from '@jest/globals';
 import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const URL = 'https://manifest.example/prod.v4.json';
-const DEPLOYED_AT = '2026-09-01T00:00:00Z';
 const PORTAL = '0x0000000000000000000000000000000000000001';
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
-const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
+const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
+const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
-const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
+const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000005';
+const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     label: 'v4',
-    deployedAt: DEPLOYED_AT,
     withdrawalProtocol: 'l1-operation',
     portal: PORTAL,
     l2Token: L2_TOKEN,
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
-    l2SipaBroadcaster: SIPA_BROADCASTER,
-    withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
+    l2Broadcaster: BROADCASTER,
+    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+    proverSubsidy: PROVER_SUBSIDY,
+    plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
     fpcFunder: FPC_FUNDER,
     ...overrides,
@@ -53,25 +55,27 @@ describe('resolveDeploymentEnvManifest', () => {
     const { publicConfig } = current;
 
     expect(current.label).toBe('v4');
-    expect(current.deployedAt).toBe(Date.parse(DEPLOYED_AT));
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
-    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER);
-    expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
+    expect(publicConfig.withdrawalSubsidy.toString()).toBe(WITHDRAWAL_SUBSIDY);
+    expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
+    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });
 
-  it.each([undefined, '', 'not-a-date'])('rejects invalid deployment timestamp %s', async deployedAt => {
-    await expect(resolve(document(entry({ deployedAt })))).rejects.toThrow(/deployedAt/);
+  it('throws when the withdrawal subsidy is absent', async () => {
+    const { withdrawalSubsidy: _dropped, ...noWithdrawal } = entry();
+    await expect(resolve(document(noWithdrawal))).rejects.toThrow(/\(v4\): withdrawalSubsidy missing/);
   });
 
-  it('throws when the withdrawal subsidy manager is absent', async () => {
-    const { withdrawalSubsidyManager: _dropped, ...noWithdrawal } = entry();
-    await expect(resolve(document(noWithdrawal))).rejects.toThrow(/\(v4\): withdrawalSubsidyManager missing/);
+  it('throws when the prover subsidy is absent', async () => {
+    const { proverSubsidy: _dropped, ...noProver } = entry();
+    await expect(resolve(document(noProver))).rejects.toThrow(/\(v4\): proverSubsidy missing/);
   });
 
   it('throws when the pinned portal is absent, listing the available deployments', async () => {
@@ -134,7 +138,7 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry(), noExecutor))).rejects.toThrow(
       `deployment env manifest ${URL}: deployment ${THIRD_PORTAL} (v9): operationExecutor missing`,
     );
-    await expect(resolve(document(entry(), { label: 'v10', deployedAt: DEPLOYED_AT }))).rejects.toThrow(
+    await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
       /deployment \(no portal\) \(v10\): portal missing/,
     );
   });

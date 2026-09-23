@@ -6,7 +6,8 @@ import { OxidePortalAbi } from '@oxide/l1-contracts';
 
 import { getAbiItem } from 'viem';
 
-const WITHDRAW_FROM_AZTEC_EVENT = getAbiItem({ abi: OxidePortalAbi, name: 'WithdrawFromAztec' });
+const WITHDRAWAL_OR_REFUND_EVENT = getAbiItem({ abi: OxidePortalAbi, name: 'WithdrawalOrRefund' });
+const WITHDRAWAL_FLOW = 0;
 
 /**
  * Captures the actual L1 gas of a refund tx that ran the REAL refund Honk verifier.
@@ -18,13 +19,14 @@ export async function logRefundGas(
   label: string,
   logger: Logger,
 ): Promise<bigint | undefined> {
-  const logs = await l1Client.getLogs({
+  const exitLogs = await l1Client.getLogs({
     address: portalAddress.toString(),
-    event: WITHDRAW_FROM_AZTEC_EVENT,
+    event: WITHDRAWAL_OR_REFUND_EVENT,
     fromBlock,
   });
+  const logs = exitLogs.filter(log => log.args.flow !== WITHDRAWAL_FLOW);
   if (logs.length === 0) {
-    logger.warn(`[refund-gas] ${label}: no WithdrawFromAztec log found since block ${fromBlock}`);
+    logger.warn(`[refund-gas] ${label}: no refund WithdrawalOrRefund log found since block ${fromBlock}`);
     return undefined;
   }
   const txHash = logs[logs.length - 1].transactionHash!;

@@ -1,3 +1,4 @@
+import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
@@ -23,7 +24,7 @@ import {
   buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  deployDepositSubsidyManager,
+  deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
@@ -44,8 +45,9 @@ import {
   readUserAddress,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { broadcastL1Operation, broadcastSipa, fetchSipaNotes } from '@oxide/oxide-client/broadcaster_calls.js';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -78,7 +80,7 @@ import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
@@ -133,7 +135,7 @@ describe('e2e_registration_relayer_submission', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let publicClient: PublicClient;
-  let broadcaster: SIPABroadcasterContract;
+  let broadcaster: BroadcasterContract;
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
@@ -142,7 +144,7 @@ describe('e2e_registration_relayer_submission', () => {
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
   let registrationImplementation: EthAddress;
-  let depositSubsidyManager: EthAddress;
+  let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
   let recoveryCommitment: Fr;
@@ -167,25 +169,25 @@ describe('e2e_registration_relayer_submission', () => {
     await deployCanonicalEntryPoint(l1Client, publicClient);
 
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
-    broadcaster = (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is deployed against this suite's pool and fee store and blessed on the
-    // factory here; a SIPA of it only sweeps once it is.
+    // The registration implementation is deployed against this suite's portal and blessed on the factory here;
+    // a SIPA of it only sweeps once it is.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       sipaFactory: rollupSetup.sipaFactory,
-      depositPool: portal.pool.address,
+      portal: portal.portal.address,
       resolverUrl: RESOLVER_URL,
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
-    // same pool a plain deposit does.
+    // same portal a plain deposit does.
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     // The controller binds a name portal immutably, so one exists even though no registration here asks to be
     // relayed to L2.
@@ -209,7 +211,7 @@ describe('e2e_registration_relayer_submission', () => {
     );
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
-    depositSubsidyManager = await deployDepositSubsidyManager(
+    depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(l1Client.account.address),
       portal.portal.address,
@@ -223,23 +225,12 @@ describe('e2e_registration_relayer_submission', () => {
       tempDirPrefix: 'oxide-registration-e2e-',
       relayerPrivateKey,
       teeSigner: portal.signer,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        pool: portal.pool.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion,
-        nameRegistry,
+      deployment: relayerDeploymentFor(portal, rollupSetup, {
         accountMetadataRegistry,
-        sipaFactory,
-        sipaBroadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
-        depositSubsidyManager: depositSubsidyManager.toString(),
-        withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+        broadcaster: broadcaster.address.toString(),
+        depositSubsidy: depositSubsidy.toString(),
         operationExecutor: operationExecutor.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl,
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -368,7 +359,7 @@ describe('e2e_registration_relayer_submission', () => {
         resweepable: false,
       },
       sweepArgs: { token: portal.token.address, relayer: operationExecutor.toString() as Address, intentData, proofs },
-      depositSubsidyManager: depositSubsidyManager.toString() as Address,
+      depositSubsidy: depositSubsidy.toString() as Address,
       payoutToken: portal.token.address,
       condition: L1OperationCondition.immediate(),
     });
@@ -388,17 +379,15 @@ describe('e2e_registration_relayer_submission', () => {
   };
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
-    const { accounts } = rollupSetup.context;
-    await broadcastSipa(
-      broadcaster,
-      {
-        recipient: accounts[1],
+    const { accounts, wallet } = rollupSetup.context;
+    await new BatchCall(wallet, [
+      notifySipaRecipient(portal.contract, accounts[1], {
         sharedSecretSalt: fixture.sharedSecretSalt,
         resweepable: false,
         intentHash: fixture.intentHash,
-      },
-      fixture.operation,
-    ).send({ from: accounts[1] });
+      }),
+      broadcastL1Operation(broadcaster, fixture.operation),
+    ]).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
     const discovered = await retryUntil(
       async () => {
@@ -455,13 +444,17 @@ describe('e2e_registration_relayer_submission', () => {
         ),
       };
       await broadcast(fixture);
-      const notes = await fetchSipaNotes(broadcaster, rollupSetup.context.accounts[1]);
+      const events = await fetchSipaEvents(
+        rollupSetup.context.wallet,
+        portal.contract.address,
+        rollupSetup.context.accounts[1],
+      );
       expect(
-        notes.some(
-          note =>
-            note.sharedSecretSalt.equals(fixture.sharedSecretSalt) &&
-            note.intentHash === fixture.intentHash &&
-            !note.resweepable,
+        events.some(
+          event =>
+            event.sharedSecretSalt.equals(fixture.sharedSecretSalt) &&
+            event.intentHash === fixture.intentHash &&
+            !event.resweepable,
         ),
       ).toBe(true);
 
@@ -583,7 +576,7 @@ describe('e2e_registration_relayer_submission', () => {
           intentData: fixture.intentData,
           proofs: fixture.proofs,
         },
-        depositSubsidyManager: depositSubsidyManager.toString() as Address,
+        depositSubsidy: depositSubsidy.toString() as Address,
         payoutToken: portal.token.address,
         condition: L1OperationCondition.immediate(),
       });

@@ -53,7 +53,11 @@ describe('updateEventStats', () => {
       finalizedBlock: 105n,
       events: {
         Deposit: [{ args: { amount: 10n } }, { args: { amount: 20n } }],
-        WithdrawFromAztec: [{ args: { amount: 5n } }],
+        WithdrawalOrRefund: [
+          { args: { flow: 0, executionAmount: 5n } },
+          { args: { flow: 0, executionAmount: 6n } },
+          { args: { flow: 2, executionAmount: 7n } },
+        ],
         TipReleased: [{ args: { amount: 2n } }],
         RegistrationControllerUpdated: [{ args: { oldController: CONTROLLER_A, newController: CONTROLLER_B } }],
         TermsApplied: [{ args: { fee: 3n } }, { args: { fee: 4n } }],
@@ -71,8 +75,10 @@ describe('updateEventStats', () => {
       lastFinalizedBlock: 105n,
       depositCount: 2n,
       depositVolume: 30n,
-      withdrawalCount: 1n,
-      withdrawalVolume: 5n,
+      withdrawalCount: 2n,
+      withdrawalVolume: 11n,
+      refundCount: 1n,
+      refundVolume: 7n,
       registrationCount: 2n,
       registrationFees: 7n,
       tipReleasedCount: 1n,
@@ -87,7 +93,7 @@ describe('updateEventStats', () => {
         toBlock: 105n,
       },
       { address: [PORTAL_A, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
-      { address: [PORTAL_A, PORTAL_B], eventName: 'WithdrawFromAztec', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL_A, PORTAL_B], eventName: 'WithdrawalOrRefund', fromBlock: 101n, toBlock: 105n },
       { address: [PORTAL_A, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
@@ -123,7 +129,7 @@ describe('updateEventStats', () => {
     expect(client.logRequests.map(request => request.eventName)).toEqual([
       'RegistrationControllerUpdated',
       'Deposit',
-      'WithdrawFromAztec',
+      'WithdrawalOrRefund',
       'TipReleased',
     ]);
   });
@@ -285,6 +291,8 @@ function emptyState(): L1EventStats {
     depositVolume: 0n,
     withdrawalCount: 0n,
     withdrawalVolume: 0n,
+    refundCount: 0n,
+    refundVolume: 0n,
     registrationCount: 0n,
     registrationFees: 0n,
     tipReleasedCount: 0n,
@@ -314,8 +322,9 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     sipaFactory: '0x0000000000000000000000000000000000000006',
     accountFactory: '0x0000000000000000000000000000000000000007',
     nameRegistry: NAME_REGISTRY_A,
-    depositSubsidyManager: '0x0000000000000000000000000000000000000008',
-    withdrawalSubsidyManager: '0x0000000000000000000000000000000000000009',
+    depositSubsidy: '0x0000000000000000000000000000000000000008',
+    withdrawalSubsidy: '0x0000000000000000000000000000000000000009',
+    proverSubsidy: '0x000000000000000000000000000000000000000c',
     fpcFunder: '0x000000000000000000000000000000000000000a',
     ...overrides,
   };

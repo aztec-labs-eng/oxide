@@ -6,9 +6,9 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
-import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
+import { ChainlinkPriceOracle } from '@oxide/oxide-relayer/price_oracle/chainlink_price_oracle.js';
+import { ProfitablePartialEpochProofStarter } from '@oxide/oxide-relayer/prover/prover_claim/profitable_partial_epoch_proof_starter.js';
 
-import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -28,7 +28,7 @@ const PROCESSOR_TIP = 0n;
 // ~$1.28 at 1 gwei / $2000. The tip clears that by ~10x, so the epoch stays profitable even if the chain's
 // price climbs — this suite is about discovery → early submission, not about the margin.
 const PROVER_TIP = 15n * 10n ** 18n;
-// The manager is configured and funded but the per-claim prover subsidy is zero, so the quoted subsidy is
+// The prover subsidy is configured and funded but its per-claim subsidy is zero, so the quoted subsidy is
 // identically zero and the reward is the prover tip alone. The starter still exercises the quoting path.
 const SUBSIDY_PRICING = {
   withdrawalSubsidyStartPriceWei: 1_000n * 10n ** 9n,
@@ -54,7 +54,7 @@ describe('e2e_prover_early_submit', () => {
 
   beforeAll(async () => {
     // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
-    // proof atomically captures first-prover status in the Pool.
+    // proof atomically captures first-prover status in the Portal.
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
@@ -105,9 +105,8 @@ describe('e2e_prover_early_submit', () => {
     starter = await ProfitablePartialEpochProofStarter.create({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
-      poolAddress: portal.pool.address,
-      portalAddresses: [portal.portal.address],
-      subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
+      portalAddress: portal.portal.address,
+      proverSubsidyAddress: portal.proverSubsidyAddress,
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Starter error: ${error}`),
@@ -142,12 +141,12 @@ describe('e2e_prover_early_submit', () => {
         2,
       );
 
-      // The proof went through the FirstProverProofSubmitter, so the Pool must have captured the
+      // The proof went through the FirstProverProofSubmitter, so the Portal must have captured the
       // prover node as first prover of the newly proven checkpoint.
-      logger.info('Verifying the Pool captured first-prover status for the proven checkpoint');
+      logger.info('Verifying the Portal captured first-prover status for the proven checkpoint');
       const proverId = rollupSetup.context.proverNode!.getProverNode()!.getProverId();
       const provenAfter = await rollupSetup.rollup.getProvenCheckpointNumber();
-      const captures = await portal.pool.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
+      const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
       expect(captures).toHaveLength(1);
       expect(captures[0].prover.toString()).toBe(proverId.toString());
     },

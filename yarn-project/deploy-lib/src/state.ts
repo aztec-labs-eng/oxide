@@ -129,10 +129,18 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  // Retired keys of versions deployed before the deposit gateway was purged, before the withdrawal
+  // subsidy manager split in two and before the deposit subsidy manager was renamed; cleared so a stale
+  // address cannot resolve on a later deploy of the same version.
+  'deposit-gateway',
   'pool',
-  'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
+  'deposit-subsidy-manager',
+  'deposit-subsidy',
+  'withdrawal-subsidy',
+  'prover-subsidy',
   'operation-executor',
+  'plain-withdrawal-executor',
   'first-prover-proof-submitter',
   'deposit-sipa-implementation',
   'registration-sipa-implementation',
@@ -143,7 +151,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'aztec-deployment',
   'l2-token',
   'l2-instantiation',
-  'l2-sipa-broadcaster',
+  'l2-broadcaster',
 ] as const;
 
 /**
@@ -203,7 +211,7 @@ export interface FpcBeneficiaryBurn {
 export const FPC_BENEFICIARY_BURNS_KEY = 'fpc-beneficiary-burns';
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
- *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
+ *  account resolver-service broadcasts new SIPA from. Each gets its own version-scoped SSM pair. */
 export type L2AccountRole = 'operator' | 'resolver';
 
 /** A version's L2 account keypair, pinned so every run of that version reuses one account per role. */
@@ -219,11 +227,11 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are read from the env's SSM scope and written into the same entry. */
 export interface VersionDeployment {
   portal: string;
-  pool: string;
-  depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  depositSubsidy: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
+  l2Broadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -236,11 +244,12 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  plainWithdrawalExecutor?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
-   *  status in the Pool. Absent on versions that predate it. */
+   *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
-  /** The version's deposit-intent SIPA implementation. New resolutions against this version's Pool are predicted
-   *  against it, and it fixes which Pool those SIPAs settle through and the sweep fee they pay. Absent on versions
+  /** The version's deposit-intent SIPA implementation. New resolutions against this version's Portal are predicted
+   *  against it, and it fixes which portal those SIPAs settle into and the sweep fee they pay. Absent on versions
    *  deployed before the implementations were recorded. */
   depositSIPAImplementation?: string;
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
@@ -437,7 +446,7 @@ export class VersionState {
     }
     return value;
   }
-  /** The network's Chainlink ETH/USD feed the subsidy managers are bound to. */
+  /** The network's Chainlink ETH/USD feed the subsidy contracts are bound to. */
   async priceFeed(): Promise<string> {
     const value = await this.getOptional(this.l1Param('price-feed'));
     if (!value) {
@@ -448,12 +457,13 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs, and the owner
+  /** The deployment-env-level SIPAFactory that acts as the sole issuer of depositing SIPAs, and the owner
    *  of the blessed set this version's implementations are added to. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level NameRegistry whose `resolver` authenticates the Pool's SIPA callers. */
+  /** The deployment-env-level NameRegistry whose `resolver` authenticates the SIPA callers, and which each
+   *  registration-intent implementation pins. */
   nameRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('name-registry'));
   }
@@ -871,26 +881,26 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
-  getPool(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('pool'));
+  /** The DepositSubsidy — the relayer's deposit sweeps read its gas-priced top-up. */
+  getDepositSubsidy(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-subsidy'));
   }
-  setPool(address: string): Promise<void> {
-    return this.put(this.versionParam('pool'), address);
+  setDepositSubsidy(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-subsidy'), address);
   }
-  /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
-  getDepositSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('deposit-subsidy-manager'));
+  /** The WithdrawalSubsidy — pays the gas-priced profit on withdrawal and refund flows. */
+  getWithdrawalSubsidy(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('withdrawal-subsidy'));
   }
-  setDepositSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('deposit-subsidy-manager'), address);
+  setWithdrawalSubsidy(address: string): Promise<void> {
+    return this.put(this.versionParam('withdrawal-subsidy'), address);
   }
-  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
-  getWithdrawalSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('withdrawal-subsidy-manager'));
+  /** The ProverSubsidy — pays the fixed profit on prover claim batches, from its own reserve. */
+  getProverSubsidy(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('prover-subsidy'));
   }
-  setWithdrawalSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('withdrawal-subsidy-manager'), address);
+  setProverSubsidy(address: string): Promise<void> {
+    return this.put(this.versionParam('prover-subsidy'), address);
   }
   /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
   getOperationExecutor(): Promise<string | undefined> {
@@ -899,8 +909,14 @@ export class VersionState {
   setOperationExecutor(address: string): Promise<void> {
     return this.put(this.versionParam('operation-executor'), address);
   }
+  getPlainWithdrawalExecutor(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('plain-withdrawal-executor'));
+  }
+  setPlainWithdrawalExecutor(address: string): Promise<void> {
+    return this.put(this.versionParam('plain-withdrawal-executor'), address);
+  }
   /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
-   * so a proof captures first-prover status in the Pool atomically with its submission. */
+   * so a proof captures first-prover status in the Portal atomically with its submission. */
   getFirstProverProofSubmitter(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('first-prover-proof-submitter'));
   }
@@ -908,7 +924,7 @@ export class VersionState {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
   /** This version's deposit-intent SIPA implementation: the one new resolutions of this rollup version predict
-   *  against, carrying this version's Pool and its sweep fee as immutables. */
+   *  against, carrying this version's Portal and its sweep fee as immutables. */
   getDepositSIPAImplementation(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-sipa-implementation'));
   }
@@ -936,12 +952,12 @@ export class VersionState {
   setSwapEscrowFactory(address: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
   }
-  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
-  getL2SipaBroadcaster(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
+  /** The version's L2 Broadcaster (AztecAddress) — resolver-service enqueues L1 operations through it. */
+  getL2Broadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-broadcaster'));
   }
-  setL2SipaBroadcaster(address: string): Promise<void> {
-    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
+  setL2Broadcaster(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-broadcaster'), address);
   }
 
   getPcr0(): Promise<string | undefined> {
@@ -1026,22 +1042,22 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
-      pool,
-      depositSubsidyManager,
-      withdrawalSubsidyManager,
+      depositSubsidy,
+      withdrawalSubsidy,
+      proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       verifiers,
       pcr0,
       enclaveUrl,
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('pool')),
-      this.getRequired(this.versionParam('deposit-subsidy-manager')),
-      this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
+      this.getRequired(this.versionParam('deposit-subsidy')),
+      this.getRequired(this.versionParam('withdrawal-subsidy')),
+      this.getRequired(this.versionParam('prover-subsidy')),
       this.getRequired(this.versionParam('l2-token')),
-      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
+      this.getRequired(this.versionParam('l2-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
       this.getRequired(this.versionParam('pcr0')),
       this.getRequired(this.versionParam('enclave-url')),
@@ -1055,6 +1071,7 @@ export class VersionState {
       );
     }
     const operationExecutor = await this.getOperationExecutor();
+    const plainWithdrawalExecutor = await this.getPlainWithdrawalExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const depositSIPAImplementation = await this.getDepositSIPAImplementation();
     const registrationSIPAImplementation = await this.getRegistrationSIPAImplementation();
@@ -1066,11 +1083,11 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
-      pool,
-      depositSubsidyManager,
-      withdrawalSubsidyManager,
+      depositSubsidy,
+      withdrawalSubsidy,
+      proverSubsidy,
       l2Token,
-      l2SipaBroadcaster,
+      l2Broadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,
@@ -1079,6 +1096,7 @@ export class VersionState {
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
+      ...(plainWithdrawalExecutor ? { plainWithdrawalExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(depositSIPAImplementation ? { depositSIPAImplementation } : {}),
       ...(registrationSIPAImplementation ? { registrationSIPAImplementation } : {}),

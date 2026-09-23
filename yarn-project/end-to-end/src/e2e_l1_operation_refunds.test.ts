@@ -5,13 +5,12 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec/foundation/retry';
 
-import { OperationExecutorAbi, PoolAbi, deployOperationExecutor } from '@oxide/l1-contracts';
-import { type ProcessWithdrawalRequest, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { OperationExecutorAbi, deployOperationExecutor } from '@oxide/l1-contracts';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
-  buildProcessRefundFrozenDepositRequest,
-  buildProcessRefundFrozenNotesRequest,
-  buildProcessRefundUnprocessedDepositRequest,
+  buildRefundFrozenDepositPortalCalldata,
+  buildRefundFrozenNotesPortalCalldata,
+  buildRefundUnprocessedDepositPortalCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
@@ -23,16 +22,16 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, encodeFunctionData, http } from 'viem';
+import { type Address, type Hex, createTestClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import { buildInboxSiblingPath } from './test_utils/inbox_sibling_path.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
+import { Portal, plainExecutorCall } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -52,30 +51,35 @@ interface BroadcastRefund {
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false },
+  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
-  { funding: 'subsidy-dependent', refundTip: 10n ** 17n, subsidyRequired: true },
-  // Under the current subsidy policy, this fixture cannot cover the relayer's gas budget without a tip.
-  { funding: 'zero-tip', refundTip: 0n, subsidyRequired: true },
-])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired }) => {
+  {
+    funding: 'subsidy-dependent',
+    refundTip: 10n ** 17n,
+    subsidyRequired: true,
+    budget: SUBSIDY_BUDGET,
+    executes: true,
+  },
+  // `WithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
+  // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
+  { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },
+])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired, budget, executes }) => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let relayer: RelayerHarness | undefined;
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const logger = getLogger();
-  const previousPriorityFeeBump = process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
   const previousGasPriceMax = defaultL1TxUtilsConfig.maxGwei;
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 4 });
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -84,7 +88,7 @@ describe.each([
         refundSubsidyStartPriceWei: 0n,
         maxSubsidyPerRefund: MAX_SUBSIDY_PER_REFUND,
       },
-      subsidyBudget: SUBSIDY_BUDGET,
+      subsidyBudget: budget,
     });
     logger.info('Portal deployment complete');
 
@@ -131,25 +135,31 @@ describe.each([
 
     const carolRefundRecipient = await rollupSetup.refundRecipient(carol);
     const daveRefundRecipient = await rollupSetup.refundRecipient(dave);
-    const requests: Array<{ kind: RefundKind; recipient: EthAddress; request: ProcessWithdrawalRequest }> = [
+    const executor = await deployOperationExecutor(l1Client);
+    // The OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
+    const executorCallFor = (recipient: EthAddress) =>
+      plainExecutorCall(portal, recipient, {
+        relayerTip: refundTip,
+        tipRecipient: executor,
+        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
+      });
+    const requests: Array<{ kind: RefundKind; recipient: EthAddress; calldata: Hex }> = [
       {
         kind: 'frozen notes',
         recipient: frozenNotesRecipient,
-        request: await buildProcessRefundFrozenNotesRequest(l1Context, {
-          l1Recipient: frozenNotesRecipient,
+        calldata: await buildRefundFrozenNotesPortalCalldata(l1Context, {
+          executorCall: executorCallFor(frozenNotesRecipient),
           notesToRefund,
           owner: rollupSetup.passkeyAccount(bob),
-          processorTip: refundTip,
           resolveSpendMetadata: portal.resolveSpendMetadata,
         }),
       },
       {
         kind: 'frozen deposit',
         recipient: frozenDepositRecipient,
-        request: await buildProcessRefundFrozenDepositRequest(l1Context, {
-          l1Recipient: frozenDepositRecipient,
+        calldata: await buildRefundFrozenDepositPortalCalldata(l1Context, {
+          executorCall: executorCallFor(frozenDepositRecipient),
           amount: REFUND_AMOUNT,
-          processorTip: refundTip,
           sharedSecretSalt: frozenDepositSecret,
           ...carolRefundRecipient,
           messageKey: frozenDeposit.event!.messageKey,
@@ -159,10 +169,9 @@ describe.each([
       {
         kind: 'unprocessed deposit',
         recipient: unprocessedDepositRecipient,
-        request: await buildProcessRefundUnprocessedDepositRequest(l1Context, {
-          l1Recipient: unprocessedDepositRecipient,
+        calldata: await buildRefundUnprocessedDepositPortalCalldata(l1Context, {
+          executorCall: executorCallFor(unprocessedDepositRecipient),
           amount: REFUND_AMOUNT,
-          processorTip: refundTip,
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
@@ -175,8 +184,7 @@ describe.each([
     ];
     logger.info('Three refund proofs complete');
 
-    const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: alice });
-    const executor = await deployOperationExecutor(l1Client);
+    const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: alice });
     const relayerPrivateKey = getL1PrivateKey(9);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
@@ -191,23 +199,10 @@ describe.each([
       tempDirPrefix: 'oxide-l1-operation-refunds-',
       relayerPrivateKey,
       teeSigner: portal.signer,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        pool: portal.pool.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion: BigInt(rollupVersion),
-        nameRegistry: rollupSetup.nameRegistry.toString(),
-        accountMetadataRegistry: EthAddress.ZERO.toString(),
-        sipaFactory: rollupSetup.sipaFactory.toString(),
-        sipaBroadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
-        depositSubsidyManager: EthAddress.ZERO.toString(),
-        withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+      deployment: relayerDeploymentFor(portal, rollupSetup, {
+        broadcaster: broadcaster.address.toString(),
         operationExecutor: executor.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -225,19 +220,10 @@ describe.each([
     logger.info('Relayer started');
 
     for (const item of requests) {
-      const poolCalldata = encodeFunctionData({
-        abi: PoolAbi,
-        functionName: 'processWithdrawals',
-        args: [
-          portal.portal.address.toString(),
-          portal.withdrawalSubsidyManagerAddress.toString(),
-          [{ processData: item.request.processData, subsidyContext: toRewardContextArgs(item.request.subsidyContext) }],
-        ],
-      });
       const operation: BroadcastL1Operation = {
-        target: portal.pool.address,
+        target: portal.portal.address,
         payoutToken: EthAddress.fromString(portal.token.address),
-        calldata: Buffer.from(poolCalldata.slice(2), 'hex'),
+        calldata: Buffer.from(item.calldata.slice(2), 'hex'),
         condition: L1OperationCondition.immediate(),
       };
       const operationId = computeL1OperationId(operation);
@@ -249,7 +235,7 @@ describe.each([
                 to: executor.toString(),
                 abi: OperationExecutorAbi,
                 functionName: 'execute',
-                args: [operation.target.toString(), poolCalldata, operation.payoutToken.toString(), 0n],
+                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n],
                 from: relayerAddress,
                 gasPrice: GAS_PRICE_WEI,
               },
@@ -266,16 +252,17 @@ describe.each([
         payout: quote.result.toString(),
         gasUsed: quote.gasUsed.toString(),
       });
-      expect(quote.result).toBeGreaterThan(refundTip);
       const executionCost = (quote.gasUsed * GAS_PRICE_WEI * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
       if (subsidyRequired) {
         expect(refundTip).toBeLessThan(executionCost);
       } else {
         expect(refundTip).toBeGreaterThan(executionCost);
       }
-      if (refundTip > 0n) {
+      if (executes) {
+        expect(quote.result).toBeGreaterThan(refundTip);
         expect(quote.result).toBeGreaterThan(executionCost);
       } else {
+        expect(quote.result).toBe(refundTip);
         expect(quote.result).toBeLessThan(executionCost);
       }
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
@@ -291,11 +278,6 @@ describe.each([
       try {
         await rollupSetup?.teardown();
       } finally {
-        if (previousPriorityFeeBump === undefined) {
-          delete process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
-        } else {
-          process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = previousPriorityFeeBump;
-        }
         defaultL1TxUtilsConfig.maxGwei = previousGasPriceMax;
       }
     }
@@ -312,12 +294,12 @@ describe.each([
           if (operation?.status === 'dropped' || operation?.status === 'blocked') {
             throw new Error(`${kind} refund reached terminal status ${operation.status}`);
           }
-          if (refundTip === 0n) {
+          if (!executes) {
             return operation?.status === 'pending' && operation.lastReason === 'unprofitable' ? true : undefined;
           }
           return operation?.status === 'executed' ? true : undefined;
         },
-        `${kind} L1 operation ${refundTip === 0n ? 'profitability deferral' : 'execution'}`,
+        `${kind} L1 operation ${executes ? 'execution' : 'profitability deferral'}`,
         60,
         1,
       ).catch(async (error: unknown) => {
@@ -328,15 +310,23 @@ describe.each([
           { cause: error },
         );
       });
-      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(
-        refundTip === 0n ? 0n : REFUND_AMOUNT - refundTip,
-      );
+      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(executes ? REFUND_AMOUNT - refundTip : 0n);
     },
     TIMEOUT,
   );
 
+  // The executor hands the tip recipient to WithdrawalSubsidy.paySubsidy, which refuses the zero address. There is no
+  // sensible payee to guess, so the helper refuses the call instead of the chain refusing it.
+  it('refuses a subsidy without a tip recipient', () => {
+    expect(() =>
+      plainExecutorCall(portal, EthAddress.fromString(relayerAddress), {
+        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
+      }),
+    ).toThrow(/non-zero tip recipient/);
+  });
+
   it('accounts for relayer refund funding', async () => {
-    if (refundTip === 0n) {
+    if (!executes) {
       for (const refund of refunds.values()) {
         expect(await relayer!.store.getPendingL1Operation(refund.operationId)).toMatchObject({
           status: 'pending',
@@ -345,9 +335,7 @@ describe.each([
         });
       }
       expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
-      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyManagerAddress.toString()])).toBe(
-        SUBSIDY_BUDGET,
-      );
+      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(budget);
       expect(await portal.getPortalBalance()).toBe(TOTAL_PORTAL_BALANCE);
       return;
     }
@@ -356,8 +344,8 @@ describe.each([
     }
     const payout = await portal.token.read.balanceOf([relayerAddress]);
     expect(payout).toBeGreaterThan(3n * refundTip);
-    expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyManagerAddress.toString()])).toBe(
-      SUBSIDY_BUDGET - (payout - 3n * refundTip),
+    expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(
+      budget - (payout - 3n * refundTip),
     );
     expect(await portal.getPortalBalance()).toBe(0n);
   });

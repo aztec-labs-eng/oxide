@@ -16,16 +16,14 @@ use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
 use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
 
-/// The message the recipient authorizes. It commits to the deposit message, `l1_recipient` and `processor_tip`,
-/// so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged
-/// with an inflated tip. Mirrored by `computeUnprocessedDepositRefundAuthMessage` in `yarn-project/oxide-lib`.
+// Mirrored by `computeUnprocessedDepositRefundAuthMessage` in `yarn-project/oxide-lib`.
 pub fn compute_unprocessed_deposit_refund_auth_message(
     message_hash: Field,
-    l1_recipient: EthAddress,
-    processor_tip: u128,
+    executor: EthAddress,
+    user_payload_hash: Field,
 ) -> Field {
     poseidon2_hash_with_separator(
-        [message_hash, l1_recipient.to_field(), processor_tip as Field],
+        [message_hash, executor.to_field(), user_payload_hash],
         DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
     )
 }
@@ -37,10 +35,11 @@ fn main(
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
-    processor_tip: pub u128,
-    // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
-    l1_recipient: pub EthAddress,
+    // Executor the L1 portal hands `amount` to and calls. Public so that an attacker cannot replay the proof
+    // against a different executor.
+    executor: pub EthAddress,
+    // `sha256_to_field` of the payload the executor runs. Public for the same reason.
+    user_payload_hash: pub Field,
     message_hash: pub Field,
     message_leaf_index: pub Field,
     // ===== Private inputs =====
@@ -57,8 +56,7 @@ fn main(
     // The recipient's authorization of the refund auth message.
     auth: RefundAuthorization,
 ) -> pub Field {
-    assert(processor_tip <= amount, "processor_tip exceeds refund amount");
-    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
+    assert(executor != EthAddress::zero(), "executor must be non-zero");
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
@@ -91,7 +89,10 @@ fn main(
     assert(recomputed_message_hash == message_hash, "recomputed message hash does not match public input");
 
     // 2.2 Verify the L2 recipient authorized this refund.
-    let auth_message = compute_unprocessed_deposit_refund_auth_message(message_hash, l1_recipient, processor_tip);
+    let auth_message = poseidon2_hash_with_separator(
+        [message_hash, executor.to_field(), user_payload_hash],
+        DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
+    );
     assert_refund_authorized(
         l2_recipient,
         l2_recipient_public_keys,

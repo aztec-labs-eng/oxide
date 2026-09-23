@@ -278,7 +278,7 @@ deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-r
 It launches the service host and associates its EIP. The deployer key
 must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
 chain. The resolver-service starts only at the first per-version deploy (it needs
-that version's L2 SIPABroadcaster config). See the header of
+that version's L2 Broadcaster config). See the header of
 [`../../deploy/deploy-deployment-env`](../../deploy/deploy-deployment-env).
 
 ## Adding a new deployment env (staging / prod)

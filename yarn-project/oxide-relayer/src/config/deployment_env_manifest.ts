@@ -10,12 +10,16 @@ import { readFile } from 'node:fs/promises';
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
+  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
+   *  blessed under. */
   portal: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
-  sipaBroadcaster: AztecAddress;
-  withdrawalSubsidyManager: EthAddress;
+  broadcaster: AztecAddress;
+  withdrawalSubsidy: EthAddress;
+  proverSubsidy: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -23,7 +27,6 @@ export interface DeploymentEnvManifestPublicConfig {
 /** One manifest deployment and the label that names it. */
 export interface ResolvedManifestDeployment {
   label: string;
-  deployedAt: number;
   publicConfig: DeploymentEnvManifestPublicConfig;
 }
 
@@ -43,12 +46,13 @@ interface RawDeployment {
   withdrawalProtocol?: unknown;
   portal?: unknown;
   label?: unknown;
-  deployedAt?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
   enclaveUrl?: unknown;
-  l2SipaBroadcaster?: unknown;
-  withdrawalSubsidyManager?: unknown;
+  l2Broadcaster?: unknown;
+  withdrawalSubsidy?: unknown;
+  proverSubsidy?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -93,20 +97,15 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
   try {
     return {
       label,
-      deployedAt: field(entry, 'deployedAt', value => {
-        const timestamp = Date.parse(value);
-        if (!Number.isFinite(timestamp)) {
-          throw new Error('not a valid timestamp');
-        }
-        return timestamp;
-      }),
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
-        sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
+        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
+        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },

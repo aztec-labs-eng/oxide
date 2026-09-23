@@ -13,11 +13,20 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
-import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import type {
+  OutboxWithdrawal,
+  SignTokenOperationOutput,
+  SpentDeposit,
+  TeeSigner,
+  TokenOperation,
+} from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
   buildNoteSignatureCapsule,
+  buildPlainExecutorUserPayloadCapsule,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -64,9 +73,9 @@ export type Operation =
   | {
       kind: 'withdraw';
       from: AztecAddress;
-      l1Recipient: EthAddress;
+      executor: EthAddress;
+      userPayload: Buffer;
       amount: bigint;
-      processorTip: bigint;
       proverTip: bigint;
       /** `withdraw`'s passthrough blob, delivered back to `from` as the `Withdraw` event. Zero-filled when absent. */
       meta?: Fr[];
@@ -127,9 +136,9 @@ function buildOperationCall(
       return contract.methods
         .withdraw(
           op.from,
-          op.l1Recipient,
+          op.executor,
+          getUserPayloadHash(op.userPayload),
           op.amount,
-          op.processorTip,
           op.proverTip,
           op.meta ?? Array(getWithdrawMetaLen(contract.artifact)).fill(Fr.ZERO),
           authwitNonce,
@@ -162,6 +171,9 @@ export async function submit(
     collectStats?: boolean;
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
+    plainWithdrawalExecutor?: EthAddress;
+    fpcFundingCut?: bigint;
+    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -174,9 +186,27 @@ export async function submit(
     onPhase,
     collectStats,
     wait,
+    plainWithdrawalExecutor,
+    fpcFundingCut,
+    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
+  }
+  for (const op of operations) {
+    if (op.kind !== 'withdraw' || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
+      continue;
+    }
+    if (fpcFundingCut === undefined) {
+      throw new Error('Plain withdrawals require the current Portal funding cut.');
+    }
+    assertPlainWithdrawalTip(
+      op.amount,
+      op.proverTip,
+      decodePlainWithdrawalPayload(op.userPayload).relayerTip,
+      fpcFundingCut,
+      portalFrozen,
+    );
   }
   const { wallet, chain } = ctx;
 
@@ -301,6 +331,13 @@ export async function submit(
       buildWithdrawalSignatureCapsule(contract.address, withdrawal, signOutput.withdrawalSignatures[k]),
     ),
   );
+  // TEMPORARY: see the block at the bottom of this file.
+  const plainExecutorUserPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
+    contract.address,
+    operations,
+    tokenOperation.withdrawals,
+    plainWithdrawalExecutor,
+  );
 
   const realCallCapsules = [
     seedCapsule,
@@ -308,6 +345,7 @@ export async function submit(
     ...sigCapsules,
     ...dummyCapsules,
     ...withdrawalSigCapsules,
+    ...plainExecutorUserPayloadCapsules,
   ];
 
   const realBatchCalls: ContractFunctionInteraction[] = [];
@@ -337,5 +375,49 @@ export async function submit(
     wait,
   });
 
-  return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
+  return {
+    receipt,
+    tokenOperation,
+    signOutput,
+    simulationStats: simResult.stats,
+  };
 }
+
+// ---------------------------------------------------------------------------------------------
+// TEMPORARY: plain-executor user payload recovery
+//
+// Remove this block with:
+// https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability
+// ---------------------------------------------------------------------------------------------
+
+async function buildPlainExecutorUserPayloadCapsules(
+  contractAddress: AztecAddress,
+  operations: Operation[],
+  withdrawals: OutboxWithdrawal[],
+  plainWithdrawalExecutor: EthAddress | undefined,
+): Promise<Capsule[]> {
+  if (!plainWithdrawalExecutor) {
+    return [];
+  }
+  const withdrawOps = operations.filter(
+    (candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw',
+  );
+  const capsules = await Promise.all(
+    withdrawals.map((withdrawal, k) => {
+      const op = withdrawOps[k];
+      if (!op || !op.executor.equals(plainWithdrawalExecutor)) {
+        return Promise.resolve(undefined);
+      }
+      const payload = decodePlainWithdrawalPayload(op.userPayload);
+      return buildPlainExecutorUserPayloadCapsule(
+        contractAddress,
+        withdrawal,
+        payload.recipient.toField(),
+        payload.relayerTip,
+      );
+    }),
+  );
+  return capsules.filter((capsule): capsule is Capsule => capsule !== undefined);
+}
+
+// ----------------------------------- end TEMPORARY -------------------------------------------

@@ -9,16 +9,16 @@ import type { Hex } from 'viem';
 
 import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
-type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'depositPool'> & {
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'portal'> & {
   sipa: string;
-  depositPool: string;
+  portal: string;
 };
 
 function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
   return {
     ...stored,
     sipa: EthAddress.fromString(stored.sipa),
-    depositPool: EthAddress.fromString(stored.depositPool),
+    portal: EthAddress.fromString(stored.portal),
   };
 }
 
@@ -26,7 +26,7 @@ function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
   return {
     ...record,
     sipa: record.sipa.toString(),
-    depositPool: record.depositPool.toString(),
+    portal: record.portal.toString(),
   };
 }
 

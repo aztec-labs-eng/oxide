@@ -30,17 +30,19 @@ export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNi
 export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
-export { PoolAbi, PoolBytecode } from './abis/Pool.js';
+export { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from './abis/PlainWithdrawalExecutor.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
-export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
+export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
-export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
+export { WithdrawalSubsidyAbi, WithdrawalSubsidyBytecode } from './abis/WithdrawalSubsidy.js';
+export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
-export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
+export { MockPortalAbi, MockPortalBytecode } from './abis/MockPortal.js';
+export { MockLegacyDepositPoolAbi, MockLegacyDepositPoolBytecode } from './abis/MockLegacyDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
 export { NameRegistryAbi, NameRegistryBytecode } from './abis/NameRegistry.js';
@@ -54,7 +56,6 @@ export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
-export { MockPortalAbi, MockPortalBytecode } from './abis/MockPortal.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';

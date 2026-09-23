@@ -29,9 +29,7 @@
           "gitSha",
           "rollupVersion",
           "chainId",
-          "pool",
           "l2Token",
-          "l2SipaBroadcaster",
           "enclaveUrl",
           "pcr0",
           "frozenNotesRefundVerifier",
@@ -40,8 +38,6 @@
           "frozenNotesRefundVkSha256",
           "frozenDepositRefundVkSha256",
           "unprocessedDepositRefundVkSha256",
-          "depositSubsidyManager",
-          "withdrawalSubsidyManager",
           "operationExecutor",
           "fpcFunder",
           "fpcBeneficiary",
@@ -100,8 +96,8 @@
             "type": "string",
             "pattern": "^[0-9]+$"
           },
-          "pool": {
-            "description": "L1 Atlatl Pool the resolver record is re-pointed at for this version.",
+          "depositGateway": {
+            "description": "RETIRED. L1 DepositGateway a pre-purge deployment routed its SIPA sweeps through. The writer no longer produces it and a new entry never gains one; a stored entry keeps its value through a republish. A SIPA now settles straight into `portal`.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -110,8 +106,13 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{64}$"
           },
+          "l2Broadcaster": {
+            "description": "L2 Broadcaster AztecAddress (32 bytes) resolver-service enqueues L1 operations through. Not required, so entries published before the rename from `l2SipaBroadcaster` stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
           "l2SipaBroadcaster": {
-            "description": "L2 SIPABroadcaster AztecAddress (32 bytes) resolver-service broadcasts funded SIPAs through.",
+            "description": "RETIRED. L2 SIPABroadcaster AztecAddress (32 bytes) an entry published before the contract was renamed `Broadcaster` carries. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{64}$"
           },
@@ -155,13 +156,28 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
-          "depositSubsidyManager": {
-            "description": "L1 Atlatl DepositSubsidyManager paired with this version's SIPA deposits \u2014 the subsidy budget the relayer's deposit sweeps top up from.",
+          "depositSubsidy": {
+            "description": "L1 Atlatl DepositSubsidy paired with this version's SIPA deposits — the subsidy budget the relayer's deposit sweeps top up from. Not required, so entries published before the rename from `depositSubsidyManager` stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
-          "withdrawalSubsidyManager": {
-            "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's Pool \u2014 the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
+          "depositSubsidyManager": {
+            "description": "RETIRED. L1 DepositSubsidyManager an entry published before the contract was renamed `DepositSubsidy` carries. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "withdrawalSubsidy": {
+            "description": "WithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "proverSubsidy": {
+            "description": "ProverSubsidy paired with this version's portal — the fixed-profit budget consulted while processing early prover tip claims. It pays from its own reserve, separate from the withdrawal subsidy. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "plainWithdrawalExecutor": {
+            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it. Not required, so entries that predate the withdrawal executor stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -176,17 +192,17 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "firstProverProofSubmitter": {
-            "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the Pool. Not required, so entries that predate it stay valid; every new publish carries it.",
+            "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the portal. Not required, so entries that predate it stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "depositSIPAImplementation": {
-            "description": "L1 DepositSIPA implementation serving this deployment's `pool`. A deposit SIPA address commits to it, and it fixes which Pool that SIPA settles through and the sweep fee it pays. Recorded per deployment because each deployment brings its own Pool; blessed on the entry's `sipaFactory`, which files it under that Pool, write-once, and never unblesses it \u2014 so an earlier deployment's implementation stays sweepable. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "description": "L1 DepositSIPA implementation serving this deployment's `portal`. A deposit SIPA address commits to it, and it fixes which Portal that SIPA settles into and the sweep fee it pays. Recorded per deployment because each deployment brings its own Portal; blessed on the entry's `sipaFactory`, which files it under that portal, write-once, and never unblesses it — so an earlier deployment's implementation stays sweepable. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "registrationSIPAImplementation": {
-            "description": "L1 RegistrationSIPA implementation serving this deployment's `pool` \u2014 the deposit implementation's sibling, cloned by a registration-by-deposit SIPA. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "description": "L1 RegistrationSIPA implementation serving this deployment's `portal` — the deposit implementation's sibling, cloned by a registration-by-deposit SIPA. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -211,12 +227,12 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "nameRegistry": {
-            "description": "L1 NameRegistry \u2014 permanent name store and pointer root.",
+            "description": "L1 NameRegistry — permanent name store and pointer root.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "accountMetadataRegistry": {
-            "description": "L1 AccountMetadataRegistry \u2014 replaceable per-user metadata and resolver-operator store the NameRegistry points at.",
+            "description": "L1 AccountMetadataRegistry — replaceable per-user metadata and resolver-operator store the NameRegistry points at.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -226,17 +242,22 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "sipaFactory": {
-            "description": "L1 SIPAFactory \u2014 permanent CREATE2 deployer every SIPA address commits to, and the register of blessed intent implementations. Env-level: it constructs no implementation, so it predates every rollup version and each version's deploy adds its own `depositSIPAImplementation` / `registrationSIPAImplementation` pair to the set.",
+            "description": "L1 SIPAFactory — permanent CREATE2 deployer every SIPA address commits to, and the register of blessed intent implementations. Env-level: it constructs no implementation, so it predates every rollup version and each version's deploy adds its own `depositSIPAImplementation` / `registrationSIPAImplementation` pair to the set.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "sipaResolver": {
-            "description": "L1 Resolver \u2014 the latest CCIP resolution module (`NameRegistry.resolver`).",
+            "description": "L1 Resolver — the latest CCIP resolution module (`NameRegistry.resolver`).",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "namePortal": {
-            "description": "L1 NamePortal \u2014 relays a registered name to an L2 recipient (`RegistrationController.NAME_PORTAL`). The zero address until the env deploys one; frozen once set.",
+            "description": "L1 NamePortal — relays a registered name to an L2 recipient (`RegistrationController.NAME_PORTAL`). The zero address until the env deploys one; frozen once set.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "pool": {
+            "description": "RETIRED. The first name of the contract deposits routed through before a SIPA settled straight into `portal`, later renamed `depositGateway`. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -246,7 +267,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "token": {
-            "description": "Shared L1 portal underlying (TestERC20) \u2014 the default SIPA deposit asset.",
+            "description": "Shared L1 portal underlying (TestERC20) — the default SIPA deposit asset.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -299,7 +320,7 @@
             "type": "string"
           },
           "accountServiceUrl": {
-            "description": "Public account-service base URL (EIP-fronted, plain HTTP \u2014 testnet posture). Empty until provisioned.",
+            "description": "Public account-service base URL (EIP-fronted, plain HTTP — testnet posture). Empty until provisioned.",
             "type": "string"
           },
           "sipaRecoveryProtocol": {

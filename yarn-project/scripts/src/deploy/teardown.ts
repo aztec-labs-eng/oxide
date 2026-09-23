@@ -40,7 +40,7 @@ const DEFAULT_REGION = 'us-east-1';
  * they're host-independent. `--complete` additionally clears them, for a from-scratch redeploy of
  * the whole version.
  *
- * A routed or advertised version is refused: one whose pool the deployment env's resolver record names, or whose
+ * A routed or advertised version is refused: one whose Portal the deployment env's resolver record names, or whose
  * portal or label the published manifest lists. The exits are the cutover to another version and the manifest
  * removal. This guard reads routing and publication; it does not show that the version's deposits have settled.
  */
@@ -54,13 +54,13 @@ export async function teardown(args: readonly string[]): Promise<void> {
   });
 
   // What routes to the version and what advertises it is read from the chain and the published manifest, never from
-  // a marker: the resolver record routes registrations and resolution to a pool, and the manifest tells wallets which
+  // a marker: the resolver record routes registrations and resolution to a Portal, and the manifest tells wallets which
   // portals exist. Neither read shows that the version's deposits have settled.
   const envState = DeploymentEnvState.forDeploymentEnv(state.deploymentEnv);
   const assertNotLive = async (): Promise<void> => {
-    const [pool, portal] = await Promise.all([state.getPool(), state.getPortal()]);
+    const portal = await state.getPortal();
     const liveness = await readVersionLiveness(envState, { manifestKey: `${state.deploymentEnv}.v4.json` });
-    const blockers = teardownBlockers(liveness, { version: a.version, pool, portal });
+    const blockers = teardownBlockers(liveness, { version: a.version, portal });
     if (blockers.length > 0) {
       throw new Error(
         `'${a.version}' is live on ${state.deploymentEnv}: ${blockers.join(' Also, ')} Nothing was destroyed.`,

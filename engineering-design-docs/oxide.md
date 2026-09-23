@@ -1,5 +1,32 @@
 # Oxide v2: Stateless TEE Training Wheels Token Portal for Aztec
 
+## Contents
+
+- [Problem](#problem)
+- [Assumptions](#assumptions)
+- [Known limitations](#known-limitations)
+- [Actors](#actors)
+- [Core idea](#core-idea)
+  - [The big caveat](#the-big-caveat)
+- [Setup](#setup)
+  - [L1](#l1)
+  - [L2](#l2)
+  - [Enclave](#enclave)
+  - [Sealed RPC channel](#sealed-rpc-channel)
+  - [TEE registration](#tee-registration)
+  - [TEE signature verification on L1](#tee-signature-verification-on-l1)
+- [Deposit](#deposit)
+- [Transfer](#transfer)
+  - [Signature domain separation](#signature-domain-separation)
+- [Withdrawal](#withdrawal)
+  - [Step 1: L2 withdrawal](#step-1-l2-withdrawal)
+  - [Step 2: L1 co-signature](#step-2-l1-co-signature)
+  - [L1 portal verification](#l1-portal-verification)
+- [FPC funding cut](#fpc-funding-cut)
+- [Forced Rollup Migration](#forced-rollup-migration)
+  - [Recovering stuck funds](#recovering-stuck-funds)
+  - [Reading the frozen chain](#reading-the-frozen-chain)
+
 ## Problem
 
 Aztec's ZK circuits may contain soundness bugs during alpha. A single exploit could let someone fabricate invalid state transitions: inflating balances, creating value from nothing, or double-spending. Since the L1 portal pools all depositor funds, one exploit drains everyone.
@@ -45,7 +72,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.                 |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext (and message sizes) on requests and a single plaintext "fetch attestation" RPC.                                                     |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                    |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to drain accrued prover tips from the portal's escrow.                    |
 | **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that receives the cut the portal skims from deposits and withdrawals, and converts it into fee juice for the L2 FPC ([fpc_funding.md](./fpc_funding.md)).   |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                      |
@@ -182,7 +209,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
@@ -288,21 +315,19 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Each deployment has its own worker and persistent state. The portal address identifies a deployment. The relayer refreshes the manifest every 60 seconds and uses each deployment's own contracts and enclave. It keeps existing L1-operation workers and starts workers for new compatible portals. Epoch-proof and FPC-funding services move to the compatible deployment with the newest `deployedAt` timestamp. Failed refreshes or replacement starts leave existing services active.
+The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 60 seconds and starts workers for new compatible portals. It keeps existing workers and uses each deployment's own contracts and enclave. A failed refresh leaves existing workers active. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 
-Clients use `@oxide/oxide-lib/hash.js` to compute the withdrawal message hash from the withdrawal fields, L2 token, L1 portal, rollup version and L1 chain ID. The finalization request supplies that hash to the signer.
-
 ### Step 1: L2 withdrawal
 
-This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(l1Recipient, amount, processorTip, proverTip)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
+This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(executor, userPayloadHash, amount, proverTip)`. The `executor` is the L1 contract the portal hands the funds to, and `userPayloadHash` commits to the payload it runs. See [withdraw_and_execute.md](./withdraw_and_execute.md). An operation may emit up to one L2→L1 message per protocol-allowed slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `processorTip` and `proverTip` are user-funded amounts the L1 portal deducts from `amount` at settlement to pay the parties that move the withdrawal forward; they live inside `amount`, so value conservation is checked against the gross figure.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `proverTip` is a user-funded amount the L1 portal deducts from `amount` at settlement to pay the prover; it lives inside `amount`, so value conservation is checked against the gross figure. The portal does not read the relayer's fee: that fee lives in the user payload, and the executor pays it.
 
-For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount, processorTip, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(l1Recipient, amount, processorTip, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
+For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(executor, userPayloadHash, amount, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(executor, userPayloadHash, amount, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
 It then produces one standard NOTE-domain signature per change note, and one WITHDRAWAL-domain signature per withdrawal, each of which includes:
 
@@ -335,7 +360,7 @@ The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per
 - A `withdrawalId` that uniquely names this (operation, withdrawal) pair
 - The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
 
-The user submits each signature to L1 in a separate `withdraw` call, carrying the matching `(amount, processorTip, proverTip, randomness)` in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The user submits each signature to L1 in a separate `withdraw` call, carrying the matching `(executor, userPayloadHash, amount, proverTip, randomness)` in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. The call also carries the user payload itself, which the portal hashes and checks against `userPayloadHash`, and a relayer payload the submitter chooses. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
 ### L1 portal verification
 
@@ -346,7 +371,9 @@ When processing a withdrawal, the L1 portal performs four checks:
 3. **Archive root.** The portal re-derives the archive root from the caller-named checkpoint, which must be proven, so callers cannot name an unrecorded or unproven root. Enclaves sign over block hashes chaining to prior ones, so the anchor inherently ties the withdrawal to the whole history of funds that led to it. The withdrawal's backing comes from the outbox check above.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
-All must pass. The portal then transfers `amount - processorTip - proverTip - FPC_FUNDING_CUT` to the destination address. The two tip amounts stay in the portal's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable. The FPC funding cut goes directly to the FPC funder contract. It's capped at the post-tip net amount (a small withdrawal transfers zero to the user) and is waived if the portal is frozen.
+All must pass. The portal then transfers `amount - proverTip - FPC_FUNDING_CUT` to the `executor` and calls it with both payloads. The `proverTip` stays in the portal's escrow for the prover whose proof first made the message consumable. The FPC funding cut goes directly to the FPC funder contract. It's capped at the post-tip net amount (a small withdrawal transfers zero to the user) and is waived if the portal is frozen.
+
+The portal pays no recipient and no relayer fee itself. The executor does both, from the amount it receives, as the user payload tells it to. For the payload layout the plain executor uses, see [withdraw_and_execute.md](./withdraw_and_execute.md).
 
 ## FPC funding cut
 
@@ -385,7 +412,7 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-Each refund requires a second authorization factor on top of the proof of stuck funds. The authorization is over a authorization message that commits to the funds, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+Each refund requires a second authorization factor on top of the proof of stuck funds. The authorization is over a authorization message that commits to the funds, the `executor`, and the `userPayloadHash`. This binds the executor and its payload into the signed payload which allows for the relayer to not be trusted.
 
 There are two authorization modes, and the owner's address indicates which one applies. The circuit recomputes the address from the mode's `immutablesHash`, so an account cannot use the mode its address does not pin:
 
@@ -415,7 +442,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
-Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 
 The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -428,7 +455,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
    ║    frozenArchiveRoot, inboxRoot, l1Portal,     ║
-   ║    l2Token, amount, processorTip, l1Recipient, ║
+   ║    l2Token, amount, executor, userPayloadHash, ║
    ║    chainId, rollupVersion, messageLeafIndex    ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
@@ -482,14 +509,14 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
                           │  verifies
                           ▼
                  WebAuthn assertion over
-                 H(messageHash, l1Recipient°, processorTip°)
+                 H(messageHash, executor°, userPayloadHash°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
+The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `executor` and `userPayloadHash` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
 
 #### 2. Frozen Deposit Refund
 
@@ -505,13 +532,13 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to the key of the authorization mode and verify the authorization over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to the key of the authorization mode and verify the authorization over $(\texttt{messageHash}, \texttt{executor}, \texttt{userPayloadHash})$.
    A leak of the full deposit message preimage is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 
 The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -524,7 +551,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
    ║    frozenArchiveRoot, l1Portal, l2Token,       ║
-   ║    amount, processorTip, l1Recipient, chainId, ║
+   ║    amount, executor, userPayloadHash, chainId, ║
    ║    rollupVersion, messageLeafIndex             ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
@@ -575,7 +602,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                               │  verifies
                               ▼
                      WebAuthn assertion over
-                     H(messageHash, l1Recipient°, processorTip°)
+                     H(messageHash, executor°, userPayloadHash°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
@@ -599,12 +626,12 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to the key of the authorization mode and verify one authorization over $(\texttt{l1Recipient}, \texttt{processorTip}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
-   One assertion covers the whole batch, so one biometric confirmation authorizes every note and one tip across the whole refund. A leak of the note material is not enough to steal the funds.
+4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to the key of the authorization mode and verify one authorization over $(\texttt{executor}, \texttt{userPayloadHash}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
+   One assertion covers the whole batch, so one biometric confirmation authorizes every note and one payout across the whole refund. A leak of the note material is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 The portal records each consumed per-note nullifier so the same note cannot be refunded twice.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -615,7 +642,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
    ╔══════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):       ║
    ║    frozenArchiveRoot, l1Portal, l2Token,     ║
-   ║    amount, processorTip, l1Recipient,        ║
+   ║    amount, executor, userPayloadHash,        ║
    ║    chainId, rollupVersion                    ║
    ║                                              ║
    ║  Public output:  siloedNullifier[i]          ║
@@ -662,7 +689,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                               │  verifies
                               ▼
                      WebAuthn assertion over
-                     H(l1Recipient°, processorTip°, uniqueNoteHash[0..n])
+                     H(executor°, userPayloadHash°, uniqueNoteHash[0..n])
 
    owner, publicKeys, partialAddress, npkMHash, NHK, immutablesHash and passkey
    are one input each for the whole proof. Only the part of the left chain above
@@ -673,7 +700,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `l1Recipient` and `processorTip` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `executor` and `userPayloadHash` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
 
 ### Reading the frozen chain
 

@@ -27,35 +27,41 @@ export interface SIPAImplementations {
   registrationSIPAImplementation: Address;
 }
 
-/** The deposit-intent implementation for one rollup version. `pool` is that version's Pool; the pool and the fee
- *  both become implementation immutables, so every clone settles through the one and charges the other. */
+/** The deposit-intent implementation for one rollup version. `portal` is that version's Portal; the portal and the
+ *  fee both become implementation immutables, so every clone settles into the one and charges the other. */
 export function deployDepositSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  pool: Address,
+  portal: Address,
   fee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [pool, fee]);
+  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
 }
 
-/** The registration-intent implementation for one rollup version; the deposit one's sibling over the same pool, on
- *  its own fee. */
+/** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on
+ *  its own fee. It also pins the environment's NameRegistry, which it reads the registration controller off at sweep
+ *  time. */
 export function deployRegistrationSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  pool: Address,
+  portal: Address,
+  nameRegistry: Address,
   fee: bigint = REGISTRATION_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [pool, fee]);
+  return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [
+    portal,
+    nameRegistry,
+    fee,
+  ]);
 }
 
 /**
- * Add one implementation to the factory's blessed set, and point new resolutions against its `(pool, intent)` pair
+ * Add one implementation to the factory's blessed set, and point new resolutions against its `(portal, intent)` pair
  * at it.
  *
  * Add-only, so this never takes an earlier version's implementation out of the set and never strands a SIPA already
  * funded against one. `walletClient` must sign as the factory's owner. Neither key is passed: the factory reads the
- * pool and the intent off the implementation itself.
+ * portal and the intent off the implementation itself.
  */
 export async function blessSIPAImplementation(
   walletClient: WalletClient,
@@ -78,24 +84,31 @@ export async function blessSIPAImplementation(
 /**
  * Deploy both intent implementations serving one rollup version and bless them on the permanent factory.
  *
- * Each pins that version's deposit pool and its own sweep fee, which is what makes the pair version-scoped while
- * the factory stays environment-level: the factory constructs neither, so it can predate both.
+ * Each pins that version's Portal and its own sweep fee, which is what makes the pair version-scoped while the
+ * factory stays environment-level: the factory constructs neither, so it can predate both.
  */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  args: { sipaFactory: Address; depositPool: Address; depositFee?: bigint; registrationFee?: bigint },
+  args: {
+    sipaFactory: Address;
+    portal: Address;
+    nameRegistry: Address;
+    depositFee?: bigint;
+    registrationFee?: bigint;
+  },
 ): Promise<SIPAImplementations> {
   const depositSIPAImplementation = await deployDepositSIPA(
     walletClient,
     publicClient,
-    args.depositPool,
+    args.portal,
     args.depositFee ?? DEPOSIT_SWEEP_FEE,
   );
   const registrationSIPAImplementation = await deployRegistrationSIPA(
     walletClient,
     publicClient,
-    args.depositPool,
+    args.portal,
+    args.nameRegistry,
     args.registrationFee ?? REGISTRATION_SWEEP_FEE,
   );
 

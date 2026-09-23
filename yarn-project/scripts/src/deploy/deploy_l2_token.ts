@@ -75,7 +75,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.token(),
     state.getVersionParam('l2-instantiation'),
     state.getL2Token(),
-    state.getL2SipaBroadcaster(),
+    state.getL2Broadcaster(),
   ]);
   if (!portalAddress) {
     throw new Error(`No L1 portal for '${version}'. Deploy the L1 tuple before planning this L2 step.`);
@@ -214,7 +214,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     });
   }
   await state.setL2Token(tuple.token.instance.address);
-  await state.setL2SipaBroadcaster(tuple.broadcaster.instance.address);
+  await state.setL2Broadcaster(tuple.broadcaster.instance.address);
 }
 
 runAsScript(import.meta.url, run);

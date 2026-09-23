@@ -25,8 +25,7 @@ function fixture() {
   const l2 = Object.fromEntries(
     [
       ['token', 'l2Token'],
-      ['broadcaster', 'l2SipaBroadcaster'],
-      ['claimFpc', 'fpcBeneficiary'],
+      ['broadcaster', 'l2Broadcaster'],
     ].map(([name, key]) => [
       name,
       {
@@ -43,14 +42,13 @@ function fixture() {
     snapshotSha256: createHash('sha256').update(bytes).digest('hex'),
     aztecNodeUrl: 'https://node.example',
     rollup: '0x' + '11'.repeat(20),
-    capabilities: { sipaRecovery: 'legacy-eoa', withdrawal: 'legacy' },
     l1,
     l2,
   });
   return { directory, entry, config };
 }
 
-test('adoption retains historical addresses and capabilities without predicting replacements', () => {
+test('adoption retains historical addresses without predicting replacements', () => {
   const { directory, entry, config } = fixture();
   expect(adoptedEntry(directory, 'v9', config)).toEqual(entry);
 });
@@ -63,16 +61,25 @@ test('adoption rejects missing or substituted contract identities', () => {
   expect(() => adoptedEntry(directory, 'v9', config)).toThrow('portal');
 });
 
-test('adoption cannot upgrade the recorded protocol or substitute an L2 instance', () => {
+test('adoption cannot substitute an L2 instance', () => {
   const { directory, config } = fixture();
-  config.capabilities.sipaRecovery = 'account';
-  expect(() => adoptedEntry(directory, 'v9', config)).toThrow('capabilities');
-  config.capabilities.sipaRecovery = 'legacy-eoa';
   config.l2.token.address = field(999);
   expect(() => adoptedEntry(directory, 'v9', config)).toThrow('token address');
 });
 
-test('snapshot and artifact bytes must match the reviewed checksum', () => {
+test('adoption reads the Broadcaster of an entry recorded before its rename', () => {
+  const { directory, entry, config } = fixture();
+  const { l2Broadcaster, ...rest } = entry;
+  const recorded = { ...rest, l2SipaBroadcaster: l2Broadcaster };
+  const bytes = JSON.stringify(recorded);
+  writeFileSync(path.join(directory, 'snapshot.json'), bytes);
+  config.snapshotSha256 = createHash('sha256').update(bytes).digest('hex');
+  expect(adoptedEntry(directory, 'v9', config)).toEqual(recorded);
+  config.l2.broadcaster.address = field(999);
+  expect(() => adoptedEntry(directory, 'v9', config)).toThrow('broadcaster address');
+});
+
+test('snapshot bytes must match the reviewed checksum', () => {
   const { directory, config } = fixture();
   writeFileSync(path.join(directory, 'snapshot.json'), '{}');
   expect(() => adoptedEntry(directory, 'v9', config)).toThrow('changed');

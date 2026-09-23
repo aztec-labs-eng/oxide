@@ -2,6 +2,7 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import { type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { readRegistrationController } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,7 +26,6 @@ import {
 } from '../lib/deployment_env_manifest.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { type StepOpts, rejectUnknownFlags } from './cli_args.js';
-import { assertFunderAllowlisted } from './fpc_funder_allowlist.js';
 import { chainGuard } from './guards.js';
 
 /**
@@ -89,8 +89,10 @@ const REQUIRED_TUPLE_FIELDS: readonly [keyof VersionDeployment, string][] = [
   ['fpcFunder', 'fpc-funder'],
   ['fpcBeneficiary', 'fpc-beneficiary'],
   ['fpcBeneficiarySalt', 'fpc-beneficiary-salt'],
-  ['depositSubsidyManager', 'deposit-subsidy-manager'],
-  ['withdrawalSubsidyManager', 'withdrawal-subsidy-manager'],
+  ['depositSubsidy', 'deposit-subsidy'],
+  ['withdrawalSubsidy', 'withdrawal-subsidy'],
+  ['proverSubsidy', 'prover-subsidy'],
+  ['plainWithdrawalExecutor', 'plain-withdrawal-executor'],
 ];
 
 export function composeDeployment(input: {
@@ -121,9 +123,8 @@ export function composeDeployment(input: {
     updatedAt: input.now,
     gitSha: input.gitSha,
     rollupVersion: tuple.rollupVersion,
-    pool: tuple.pool,
     l2Token: tuple.l2Token,
-    l2SipaBroadcaster: tuple.l2SipaBroadcaster,
+    l2Broadcaster: tuple.l2Broadcaster,
     enclaveUrl: tuple.enclaveUrl,
     pcr0: tuple.pcr0,
     frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,
@@ -132,8 +133,10 @@ export function composeDeployment(input: {
     frozenNotesRefundVkSha256: input.frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256: input.frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256: input.unprocessedDepositRefundVkSha256,
-    depositSubsidyManager: tuple.depositSubsidyManager,
-    withdrawalSubsidyManager: tuple.withdrawalSubsidyManager,
+    depositSubsidy: tuple.depositSubsidy,
+    withdrawalSubsidy: tuple.withdrawalSubsidy,
+    proverSubsidy: tuple.proverSubsidy,
+    plainWithdrawalExecutor: tuple.plainWithdrawalExecutor!,
     operationExecutor: tuple.operationExecutor!,
     fpcFunder: tuple.fpcFunder!,
     fpcBeneficiary: tuple.fpcBeneficiary!,
@@ -195,11 +198,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   const shared = await readSharedConfig(envState);
   const [l1RpcUrl, nameRegistry] = await Promise.all([state.l1RpcUrl(), state.nameRegistry()]);
   await chainGuard(state, l1RpcUrl);
-  const { controller } = await assertFunderAllowlisted(createPublicClient({ transport: http(l1RpcUrl) }), {
-    nameRegistry: nameRegistry as Address,
-    fpcFunder: requireFunder(tuple, deploymentEnv, version),
-    version,
-  });
+  const controller = await readRegistrationController(
+    createPublicClient({ transport: http(l1RpcUrl) }),
+    nameRegistry as Address,
+  );
   const deployment = composeDeployment({
     tuple,
     shared,
@@ -218,15 +220,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!plan) {
     console.log(`\nPublished s3://${bucket}/${key} (${await envState.deploymentEnvManifestUrl()}).`);
   }
-}
-
-function requireFunder(tuple: VersionDeployment, deploymentEnv: string, label: string): Address {
-  if (!tuple.fpcFunder || tuple.fpcFunder === ZERO_ADDRESS) {
-    throw new Error(
-      `no fpcFunder for '${label}': /oxide/${deploymentEnv}/versions/${label}/fpc-funder is unset; run 01-l1 before 05-manifest.`,
-    );
-  }
-  return tuple.fpcFunder as Address;
 }
 
 function requireFlag(name: string): string {

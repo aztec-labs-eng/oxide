@@ -223,11 +223,11 @@ export async function resolveChainResources(context: DesiredContext) {
       TupleNode,
       string[]
     >;
-    dependencies.pool = [rollupId, external.nameRegistry, ...environmentBindings];
+    dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
     dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
     dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
-    dependencies.depositSubsidyManager = [external.priceFeed, external.sipaFactory];
-    dependencies.withdrawalSubsidyManager = [external.priceFeed];
+    dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
+    dependencies.withdrawalSubsidy = [external.priceFeed];
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
       predicted: label.predicted,

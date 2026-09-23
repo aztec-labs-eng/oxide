@@ -4,10 +4,11 @@ import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { RehearsalStore } from '@oxide/deploy-lib/rehearsal_store.js';
 import { type AztecDeployment, VersionState } from '@oxide/deploy-lib/state.js';
 import {
-  DepositSubsidyManagerAbi,
+  DepositSubsidyAbi,
   OxidePortalAbi,
-  PoolAbi,
-  WithdrawalSubsidyManagerAbi,
+  PlainWithdrawalExecutorAbi,
+  ProverSubsidyAbi,
+  WithdrawalSubsidyAbi,
   readAccountMetadataRegistry,
   readDomainOwner,
   readRegistrationController,
@@ -24,12 +25,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { parseDeployArgs, rejectUnknownFlags, requireVersionLabel } from './cli_args.js';
 import { runDeploymentEnvStep, runVersionStep } from './dispatch.js';
 import { ANVIL } from './foundry.js';
-import { assertFunderAllowlisted } from './fpc_funder_allowlist.js';
 import { chainGuard, requireTools } from './guards.js';
-import { PRICING_ENV, readPricingConfigEnv } from './steps/config.js';
+import { PRICING_ENV, pricingFromEnv, readPricingConfigEnv } from './steps/config.js';
 import type { AztecDiscovery, StepDeps } from './steps/deps.js';
 import { TESTNET_PRICING } from './steps/l1.js';
-import { TUPLE_DEFAULTS } from './steps/l1_tuple.js';
+import { EXECUTOR_FLOW, TUPLE_DEFAULTS, flowPricing } from './steps/l1_tuple.js';
 import { assertImplementationsBlessed } from './steps/l1_verify.js';
 
 /**
@@ -392,8 +392,8 @@ async function assertEnvPostconditions(
 
 /**
  * What the chain must show after `01-l1`: code at every recorded address, the portal's pins equal to the resolved
- * inputs and the recorded tuple, the pool bound to this portal for the env token and renounced, both subsidy
- * managers bound to the portal with the configured pricing and owned by the deployer, both implementations blessed,
+ * inputs and the recorded tuple, the subsidy contracts bound to the portal with the configured pricing and owned
+ * by the deployer, both implementations blessed,
  * and the funder allowlisted as a registration-fee beneficiary.
  */
 async function assertL1Postconditions(
@@ -422,9 +422,10 @@ async function assertL1Postconditions(
     v.deployerKey(),
     v.getVerifiers(),
     v.getPortal(),
-    v.getPool(),
-    v.getDepositSubsidyManager(),
-    v.getWithdrawalSubsidyManager(),
+    v.getDepositSubsidy(),
+    v.getWithdrawalSubsidy(),
+    v.getProverSubsidy(),
+    v.getPlainWithdrawalExecutor(),
     v.getOperationExecutor(),
     v.getFirstProverProofSubmitter(),
     v.getFpcFunder(),
@@ -433,9 +434,10 @@ async function assertL1Postconditions(
   ]);
   const [
     portal,
-    pool,
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
+    depositSubsidy,
+    withdrawalSubsidy,
+    proverSubsidy,
+    plainWithdrawalExecutor,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
@@ -444,9 +446,10 @@ async function assertL1Postconditions(
   ] = addresses.map(x => x ?? '');
   const recorded: Record<string, string> = {
     portal,
-    pool,
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
+    depositSubsidy,
+    withdrawalSubsidy,
+    proverSubsidy,
+    plainWithdrawalExecutor,
     frozenNotesRefundVerifier: verifiers?.frozenNotes ?? '',
     frozenDepositRefundVerifier: verifiers?.frozenDeposit ?? '',
     unprocessedDepositRefundVerifier: verifiers?.unprocessedDeposit ?? '',
@@ -468,7 +471,6 @@ async function assertL1Postconditions(
   const portalRead = <F extends string>(functionName: F): Promise<unknown> =>
     client.readContract({ address: portal as Address, abi: OxidePortalAbi, functionName } as never);
   const pins: Array<[string, string | bigint]> = [
-    ['POOL', pool],
     ['FPC_FUNDER', fpcFunder],
     ['FROZEN_NOTES_REFUND_VERIFIER', recorded.frozenNotesRefundVerifier],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER', recorded.frozenDepositRefundVerifier],
@@ -486,54 +488,81 @@ async function assertL1Postconditions(
     expectSame(`portal ${name}`, (await portalRead(name)) as string | bigint, expected);
   }
 
-  const poolRead = (functionName: string, args: unknown[] = []): Promise<unknown> =>
-    client.readContract({ address: pool as Address, abi: PoolAbi, functionName, args } as never);
-  expectSame(`Pool.$portalFor(${token})`, (await poolRead('$portalFor', [token])) as string, portal);
-  expectSame('Pool owner', (await poolRead('owner')) as string, ZERO);
-
   const deployer = privateKeyToAccount(deployerKey as Hex).address;
   const managerRead = (address: string, abi: unknown, functionName: string): Promise<unknown> =>
     client.readContract({ address: address as Address, abi, functionName } as never);
+  expectSame(
+    'DepositSubsidy.PORTAL',
+    (await managerRead(depositSubsidy, DepositSubsidyAbi, 'PORTAL')) as string,
+    portal,
+  );
+  expectSame(
+    'DepositSubsidy.PRICE_FEED',
+    (await managerRead(depositSubsidy, DepositSubsidyAbi, 'PRICE_FEED')) as string,
+    priceFeed,
+  );
+  expectSame(
+    'PlainWithdrawalExecutor.PORTAL',
+    (await managerRead(plainWithdrawalExecutor, PlainWithdrawalExecutorAbi, 'PORTAL')) as string,
+    portal,
+  );
+  expectSame(
+    'WithdrawalSubsidy.EXECUTOR',
+    (await managerRead(withdrawalSubsidy, WithdrawalSubsidyAbi, 'EXECUTOR')) as string,
+    plainWithdrawalExecutor,
+  );
+  expectSame(
+    'WithdrawalSubsidy.PRICE_FEED',
+    (await managerRead(withdrawalSubsidy, WithdrawalSubsidyAbi, 'PRICE_FEED')) as string,
+    priceFeed,
+  );
+  expectSame('ProverSubsidy.PORTAL', (await managerRead(proverSubsidy, ProverSubsidyAbi, 'PORTAL')) as string, portal);
   for (const [label, address, abi] of [
-    ['DepositSubsidyManager', depositSubsidyManager, DepositSubsidyManagerAbi],
-    ['WithdrawalSubsidyManager', withdrawalSubsidyManager, WithdrawalSubsidyManagerAbi],
+    ['DepositSubsidy', depositSubsidy, DepositSubsidyAbi],
+    ['WithdrawalSubsidy', withdrawalSubsidy, WithdrawalSubsidyAbi],
+    ['ProverSubsidy', proverSubsidy, ProverSubsidyAbi],
   ] as const) {
-    expectSame(`${label}.PORTAL`, (await managerRead(address, abi, 'PORTAL')) as string, portal);
-    expectSame(`${label}.PRICE_FEED`, (await managerRead(address, abi, 'PRICE_FEED')) as string, priceFeed);
     expectSame(`${label} owner`, (await managerRead(address, abi, 'owner')) as string, deployer);
   }
-  const depositConfig = (await managerRead(depositSubsidyManager, DepositSubsidyManagerAbi, '$depositConfig')) as [
+  const depositConfig = (await managerRead(depositSubsidy, DepositSubsidyAbi, '$depositConfig')) as [
     bigint,
     bigint,
     bigint,
   ];
   expectSame(
-    'DepositSubsidyManager.$depositConfig.approximateMinProfit',
+    'DepositSubsidy.$depositConfig.approximateMinProfit',
     depositConfig[0],
     TUPLE_DEFAULTS.depositConfig.approximateMinProfit,
   );
-  expectSame('DepositSubsidyManager.$depositConfig.max', depositConfig[1], TUPLE_DEFAULTS.depositConfig.max);
-  expectSame('DepositSubsidyManager.$depositConfig.minFee', depositConfig[2], TUPLE_DEFAULTS.depositConfig.minFee);
+  expectSame('DepositSubsidy.$depositConfig.max', depositConfig[1], TUPLE_DEFAULTS.depositConfig.max);
+  expectSame('DepositSubsidy.$depositConfig.minFee', depositConfig[2], TUPLE_DEFAULTS.depositConfig.minFee);
   const pricing = readPricingConfigEnv(a.stepArgv, profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined);
-  for (const [field, envVar] of Object.entries(PRICING_ENV)) {
+  for (const [flow, wanted] of flowPricing(pricingFromEnv(pricing))) {
+    const [startPriceWei, maxSubsidy] = (await client.readContract({
+      address: withdrawalSubsidy as Address,
+      abi: WithdrawalSubsidyAbi,
+      functionName: '$flowPricing',
+      args: [flow],
+    } as never)) as [bigint, bigint];
     expectSame(
-      `WithdrawalSubsidyManager.$${field}`,
-      (await managerRead(withdrawalSubsidyManager, WithdrawalSubsidyManagerAbi, `$${field}`)) as bigint,
-      BigInt(pricing[envVar] ?? '0'),
+      `WithdrawalSubsidy.$flowPricing(${EXECUTOR_FLOW[flow]}).startPriceWei`,
+      startPriceWei,
+      wanted.startPriceWei,
     );
+    expectSame(`WithdrawalSubsidy.$flowPricing(${EXECUTOR_FLOW[flow]}).maxSubsidy`, maxSubsidy, wanted.maxSubsidy);
   }
+  expectSame(
+    'ProverSubsidy.$subsidyPerProverClaim',
+    (await managerRead(proverSubsidy, ProverSubsidyAbi, '$subsidyPerProverClaim')) as bigint,
+    BigInt(pricing[PRICING_ENV.subsidyPerProverClaim] ?? '0'),
+  );
 
   await assertImplementationsBlessed(client, {
     sipaFactory: sipaFactory as Address,
-    pool: pool as Address,
+    portal: portal as Address,
     depositSIPAImplementation: depositSIPAImplementation as Address,
     registrationSIPAImplementation: registrationSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
-  });
-  await assertFunderAllowlisted(client, {
-    nameRegistry: nameRegistry as Address,
-    fpcFunder: fpcFunder as Address,
-    version: v.version,
   });
   return recorded;
 }

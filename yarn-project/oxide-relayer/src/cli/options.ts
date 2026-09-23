@@ -12,6 +12,7 @@ import {
 } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
+import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
@@ -31,10 +32,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_AZTEC_NODE_URL',
   'AZTEC_NODE_API_KEY',
   'OXIDE_AZTEC_NODE_API_KEY',
-  'OXIDE_RELAYER_PROVER_NODE_URL',
-  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
-  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
-  'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
+  ...PROVER_ENV_VARS,
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
   'OXIDE_RELAYER_PRIVATE_KEY_ENV',
@@ -78,11 +76,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'deployment env manifest URL',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  {
-    flags: '--portal <address>',
-    description: 'initial portal; newer compatible deployments are selected automatically',
-    env: 'OXIDE_PORTAL',
-  },
+  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
@@ -109,29 +103,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'AZTEC_NODE_URL',
     fallback: ['OXIDE_AZTEC_NODE_URL'],
   },
-  {
-    flags: '--prover-node-url <url>',
-    description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
-    env: 'OXIDE_RELAYER_PROVER_NODE_URL',
-  },
-  {
-    flags: '--early-proof-min-profit <amount>',
-    description: "minimum partial-epoch proof profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit'),
-  },
-  {
-    flags: '--early-proof-min-profit-margin-bps <bps>',
-    description: 'minimum partial-epoch proof profit margin in basis points of the reward value',
-    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit margin'),
-  },
-  {
-    flags: '--early-proof-proving-cost-per-checkpoint <amount>',
-    description: "off-chain proving cost per checkpoint in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof proving cost per checkpoint'),
-  },
+  ...PROVER_RUN_OPTIONS,
   {
     flags: '--modes <list>',
     description: 'comma-separated modes',
@@ -170,7 +142,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--state <path>',
-    description: "state path; {portal} expands to each deployment's portal",
+    description: "state path; {portal} expands to the pinned deployment's portal",
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
   },
@@ -318,24 +290,6 @@ function parsePositiveGwei(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive decimal gwei amount of at least one wei.`);
   }
   return gwei;
-}
-
-/** Validate a non-negative integer and return it as a string (bigint defaults crash Commander help). */
-function parseNonNegativeIntString(value: string | boolean, label: string): string {
-  if (typeof value === 'boolean') {
-    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
-  }
-  const trimmed = value.trim();
-  let parsed: bigint;
-  try {
-    parsed = BigInt(trimmed);
-  } catch {
-    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
-  }
-  if (parsed < 0n) {
-    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
-  }
-  return parsed.toString();
 }
 
 function parseEnum<const T extends readonly string[]>(

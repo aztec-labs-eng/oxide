@@ -1,8 +1,6 @@
 # @oxide/resolver-service
 
-The SIPA Resolver. It resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment
-Address) and broadcasts funded SIPAs to L2 so the recipient receives a `SIPANote` and an unencrypted log is
-emitted for relayers.
+The SIPA resolver resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment Address). It broadcasts funded SIPAs on L2.
 
 Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
@@ -10,9 +8,7 @@ Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting
   allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`, generates
   the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
   `resolveWithProof` consumes to yield the SIPA.
-- **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
-  them to L2 via a `SipaBroadcaster`: the recipient's `SIPANote` plus, for relayers, the sweep as an ordinary L1
-  operation `(target, payoutToken, calldata)`.
+- **SIPA Watcher** — watches resolved SIPAs and broadcasts them on L2 when funded.
 
 | mode      | runs               | store                                             | rate limiter          |
 | --------- | ------------------ | ------------------------------------------------- | --------------------- |
@@ -64,11 +60,11 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes               | L1 RPC                                                                                                                                                                                          |
 | `OXIDE_RESOLVER_DATA_DIR`                               | except gateway    | data directory (LMDB store plus the ingested-transfers SQLite file)                                                                                                                             |
 | `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | except gateway    | Aztec node the watcher broadcasts SIPAs through                                                                                                                                                 |
-| `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | except gateway    | L2 `SIPABroadcaster` contract address (32-byte hex)                                                                                                                                             |
+| `OXIDE_RESOLVER_BROADCASTER_ADDRESS`                    | except gateway    | L2 `Broadcaster` contract address (32-byte hex)                                                                                                                                             |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | except gateway    | L2 broadcasting account secret (32-byte hex)                                                                                                                                                    |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | except gateway    | L2 broadcasting account salt (32-byte hex)                                                                                                                                                      |
 | `OXIDE_RESOLVER_OPERATION_EXECUTOR`                     | except gateway    | `OperationExecutor` every broadcast sweep names as its paid relayer; the manifest's `operationExecutor` for the version                                                                        |
-| `OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER`                | no                | `DepositSubsidyManager` the broadcast sweeps run through, so relayers earn the subsidy; must serve the SIPAs' pool. Unset → sweeps earn the fee alone                                          |
+| `OXIDE_RESOLVER_DEPOSIT_SUBSIDY`                | no                | `DepositSubsidy` the broadcast sweeps run through, so relayers earn the subsidy; must serve the SIPAs' portal. Unset → sweeps earn the fee alone                                          |
 | `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes               | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup                                                                                                        |
 | `OXIDE_RESOLVER_DB_URL`                                 | gateway + watcher | shared SQL store (`postgres://…`); absent in `all` mode → LMDB under the data dir                                                                                                               |
 | `OXIDE_RESOLVER_DB_CA_PATH`                             | no                | CA bundle the SQL store's TLS certificate is verified against; the image defaults it to a baked AWS bundle. Unset → no TLS (local Postgres)                                                     |

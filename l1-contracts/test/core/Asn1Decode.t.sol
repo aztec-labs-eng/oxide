@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.15;
-
 import {Test} from "forge-std/Test.sol";
 
 import {Asn1Decode, Asn1Ptr} from "@core/lib/Asn1Decode.sol";

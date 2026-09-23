@@ -29,6 +29,13 @@ describe('schema', () => {
     expect(validate(manifest(noRegistry as Deployment))).toBe(false);
   });
 
+  it('keeps an entry that predates the withdrawal executor and the subsidy split valid', () => {
+    const { plainWithdrawalExecutor: _executor, ...noExecutor } = deployment('v1', 0x1000);
+    expect(validate(manifest(noExecutor as Deployment))).toBe(true);
+    const { withdrawalSubsidy: _withdrawal, proverSubsidy: _prover, ...noSubsidies } = deployment('v1', 0x1000);
+    expect(validate(manifest(noSubsidies as Deployment))).toBe(true);
+  });
+
   it('rejects any envelope but "4" and ignores a schemaVersion on an entry', () => {
     expect(validate({ schemaVersion: '3', deployments: [] })).toBe(false);
     expect(validate(manifest({ ...deployment('v1', 0x1000), schemaVersion: '1' } as unknown as Deployment))).toBe(true);
@@ -48,7 +55,7 @@ describe('schema', () => {
 describe('validateDeployment / validateManifest', () => {
   it('validates one entry against the deployment schema', () => {
     expect(() => validateDeployment(deployment('v1', 0x1000))).not.toThrow();
-    expect(() => validateDeployment({ ...deployment('v1', 0x1000), pool: 'nope' })).toThrow(/pool/);
+    expect(() => validateDeployment({ ...deployment('v1', 0x1000), depositSubsidy: 'nope' })).toThrow(/depositSubsidy/);
   });
 
   it('rejects two entries with one portal (any case) or one label', () => {
@@ -102,12 +109,11 @@ describe('upsertDeployment', () => {
 
   it('refuses a change to any frozen field of a known portal', () => {
     for (const [key, value] of [
-      ['pool', addr(0x77)],
       ['l2Token', field(0x77)],
-      ['l2SipaBroadcaster', field(0x77)],
+      ['l2Broadcaster', field(0x77)],
       ['rollupVersion', '9'],
       ['chainId', '1'],
-      ['depositSubsidyManager', addr(0x77)],
+      ['depositSubsidy', addr(0x77)],
       ['operationExecutor', addr(0x77)],
       ['fpcBeneficiary', field(0x77)],
       ['fpcBeneficiarySalt', field(0x77)],
@@ -135,12 +141,18 @@ describe('upsertDeployment', () => {
   });
 
   it('carries a retired field through a republish and never adds one to a new entry', () => {
-    const stored = { ...v1, depositFeeStore: addr(0x106) } as Deployment;
-    const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
-    expect(after.deployments[0]).toMatchObject({ depositFeeStore: addr(0x106), updatedAt: LATER });
-    expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(
+    for (const retired of [
       'depositFeeStore',
-    );
+      'pool',
+      'depositGateway',
+      'l2SipaBroadcaster',
+      'depositSubsidyManager',
+    ] as const) {
+      const stored = { ...v1, [retired]: addr(0x106) } as Deployment;
+      const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
+      expect(after.deployments[0]).toMatchObject({ [retired]: addr(0x106), updatedAt: LATER });
+      expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(retired);
+    }
   });
 
   it('lets a frozen optional handle appear on a republish and freezes it after', () => {
@@ -181,7 +193,7 @@ describe('upsertDeployment', () => {
   });
 
   it('keeps a zero chain handle frozen when it is not a late field', () => {
-    for (const key of ['pool', 'token', 'nameRegistry', 'sipaFactory', 'depositSubsidyManager'] as const) {
+    for (const key of ['token', 'nameRegistry', 'sipaFactory', 'depositSubsidy'] as const) {
       const zero = deployment('v1', 0x1000, { [key]: addr(0) });
       expect(() => upsertDeployment(manifest(zero), deployment('v1', 0x1000), LATER)).toThrow(
         new RegExp(`${key} changed for portal`),
@@ -190,7 +202,9 @@ describe('upsertDeployment', () => {
   });
 
   it('accepts a frozen address that differs only in case', () => {
-    const same = deployment('v1', 0x1000, { pool: v1.pool.toUpperCase().replace('0X', '0x') });
+    const same = deployment('v1', 0x1000, {
+      depositSubsidy: v1.depositSubsidy.toUpperCase().replace('0X', '0x'),
+    });
     expect(() => upsertDeployment(manifest(v1), same, LATER)).not.toThrow();
   });
 

@@ -101,9 +101,8 @@ export type Deployment = SharedConfig & {
   updatedAt: string;
   gitSha: string;
   rollupVersion: string;
-  pool: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
+  l2Broadcaster: string;
   enclaveUrl: string;
   pcr0: string;
   frozenNotesRefundVerifier: string;
@@ -112,8 +111,10 @@ export type Deployment = SharedConfig & {
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
+  depositSubsidy: string;
+  withdrawalSubsidy: string;
+  proverSubsidy: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
   fpcBeneficiary: string;
@@ -157,8 +158,19 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
- *  frozen, not mutable — and a new entry never gains one. */
-const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore']);
+ *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
+ *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
+ *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`.
+ *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`, and `depositSubsidyManager`
+ *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set([
+  'depositFeeStore',
+  'pool',
+  'depositGateway',
+  'withdrawalSubsidyManager',
+  'l2SipaBroadcaster',
+  'depositSubsidyManager',
+]);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;

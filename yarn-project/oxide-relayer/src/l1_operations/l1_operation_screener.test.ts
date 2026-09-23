@@ -21,7 +21,7 @@ const APPROVAL = toEventSelector('Approval(address,address,uint256)');
 
 const OPERATION: PendingL1Operation = {
   operationId: `0x${'ab'.repeat(32)}`,
-  sipaBroadcaster: AztecAddress.fromBigIntUnsafe(7n),
+  broadcaster: AztecAddress.fromBigIntUnsafe(7n),
   l2TxHash: '0xl2tx',
   l2BlockNumber: 5n,
   target: TARGET,

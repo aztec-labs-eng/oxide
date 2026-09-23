@@ -5,13 +5,14 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { Address } from 'viem';
@@ -24,7 +25,11 @@ import {
 } from './test_utils/aztec_node_rpc.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
+import {
+  sdnFixtureUrl,
+  startSdnFixtureServer,
+  writeRelayerDeploymentEnvManifest,
+} from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -61,14 +66,14 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
 
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const dai = EthAddress.fromString(portal.token.address);
-      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+      const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
       const primaryPortal = mode === 'current' ? portal : await new PortalFactory(rollupSetup).deployPortal();
       const primaryBroadcaster =
         mode === 'current'
           ? broadcaster
-          : (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+          : (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-withdrawal-l1-op-e2e-'));
       const stateTemplate = path.join(dir, 'state-{portal}.sqlite');
       const statePath = stateTemplate.replace('{portal}', portal.portal.address.toString().toLowerCase());
@@ -78,22 +83,28 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         portal: portal.portal.address.toString() as Address,
         l2Token: portal.contract.address.toString(),
         rollupVersion: BigInt(rollupVersion),
-        sipaBroadcaster: broadcaster.address.toString(),
+        broadcaster: broadcaster.address.toString(),
       });
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
       let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let sdnServer: Server | undefined;
       let relayerError: unknown;
       let relayerPromise: Promise<void> | undefined;
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        sdnServer = await startSdnFixtureServer();
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           portal: primaryPortal.portal.address.toString(),
           l2Token: primaryPortal.contract.address.toString(),
           rollupVersion: BigInt(rollupVersion),
-          sipaBroadcaster: primaryBroadcaster.address.toString(),
+          broadcaster: primaryBroadcaster.address.toString(),
           operationExecutor: executor,
+          // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
+          plainWithdrawalExecutor: primaryPortal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidy: primaryPortal.withdrawalSubsidyAddress.toString(),
+          proverSubsidy: primaryPortal.proverSubsidyAddress.toString(),
         });
 
         if (mode !== 'current') {
@@ -104,8 +115,10 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
             withdrawalProtocol: 'l1-operation',
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
-            l2SipaBroadcaster: broadcaster.address.toString(),
-            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+            l2Broadcaster: broadcaster.address.toString(),
+            plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+            withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
+            proverSubsidy: portal.proverSubsidyAddress.toString(),
           });
           await writeFile(deploymentEnvManifestPath, JSON.stringify(manifest));
         }
@@ -121,6 +134,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           state: { backend: 'sqlite', sqlitePath: stateTemplate },
           workerId: 'e2e-withdrawal-l1-operation-relayer',
           leaseTtlMs: 30_000,
+          sdnUrl: sdnFixtureUrl(sdnServer),
           disableSubmission: false,
           // The production profit policy: the processor tip has to cover the relayer's own gas.
           allowUnprofitable: false,
@@ -144,14 +158,11 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         logger.info('Alice submits the burn + broadcast as one L2 tx');
-        // The broadcast carries no withdrawal fields: only the portal, the subsidy manager, and an empty batch
-        // the relayer fills in.
-        const broadcastCalldata = Buffer.from(
-          encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
-          'hex',
-        );
+        // The broadcast carries no withdrawal fields: it pins the Portal and the `withdraw` selector, and the
+        // relayer rebuilds the call in full once the burn's message is consumable.
+        const broadcastCalldata = Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex');
         const operation = {
-          target: portal.pool.address,
+          target: portal.portal.address,
           payoutToken: dai,
           calldata: broadcastCalldata,
           condition: L1OperationCondition.messageInOutbox(),
@@ -170,7 +181,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           120,
           1,
         );
-        expect(discovered.target.equals(portal.pool.address)).toBe(true);
+        expect(discovered.target.equals(portal.portal.address)).toBe(true);
         expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
         expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
 
@@ -215,6 +226,7 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         if (nodeHttpServer) {
           await stopAztecNodeRpcServer(nodeHttpServer);
         }
+        sdnServer?.close();
         await store.close();
         await rm(dir, { recursive: true, force: true });
       }

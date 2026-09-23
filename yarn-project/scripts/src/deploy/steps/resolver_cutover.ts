@@ -43,21 +43,21 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [nameRegistry, pool, l2SipaBroadcaster, operationExecutor, depositSubsidyManager] = await Promise.all([
+  const [nameRegistry, portal, l2Broadcaster, operationExecutor, depositSubsidy] = await Promise.all([
     deploymentEnvState.getNameRegistry(),
-    versionState.getPool(),
-    versionState.getL2SipaBroadcaster(),
+    versionState.getPortal(),
+    versionState.getL2Broadcaster(),
     versionState.getOperationExecutor(),
-    versionState.getDepositSubsidyManager(),
+    versionState.getDepositSubsidy(),
   ]);
   if (!nameRegistry) {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
   }
-  if (!pool) {
-    throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
+  if (!portal) {
+    throw new Error(`no Portal for '${version}' — run the 01-l1 step first.`);
   }
-  if (!l2SipaBroadcaster) {
-    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
+  if (!l2Broadcaster) {
+    throw new Error(`no L2 Broadcaster for '${version}' — run the 02-l2 step first.`);
   }
   if (!operationExecutor) {
     throw new Error(`no OperationExecutor for '${version}' — run the 01-l1 step first.`);
@@ -65,9 +65,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would provision the resolver L2 account, re-point the resolver record (pool ${pool} + ` +
+      `--plan: would provision the resolver L2 account, re-point the resolver record (Portal ${portal} + ` +
         `resolver L2 publishing address + CCIP URL) and (re)start the resolver watcher + elastic gateway fleet ` +
-        `against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
+        `against version '${version}' (Broadcaster ${l2Broadcaster}). No txs, no service changes.`,
     );
     return;
   }
@@ -75,11 +75,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Every fact the cutover acts on is checked before the first side effect: the RPC is the deployment env's chain,
   // the version's recorded tuple is bound on chain and its implementations are blessed, and the published manifest
   // lists its portal. The account provisioning below is the first side effect.
-  const [chainId, l1RpcUrl, recordOwnerKey, token, sipaFactory, manifestBucket] = await Promise.all([
+  const [chainId, l1RpcUrl, recordOwnerKey, sipaFactory, manifestBucket] = await Promise.all([
     deploymentEnvState.chainId(),
     versionState.l1RpcUrl(),
     deploymentEnvState.resolverRecordOwnerKey(),
-    versionState.token(),
     versionState.sipaFactory(),
     deploymentEnvState.getDeploymentEnvManifestBucket(),
   ]);
@@ -90,13 +89,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!tuple) {
     throw new Error(`no L1 tuple recorded for '${version}' — run the 01-l1 step first.`);
   }
-  if (tuple.pool.toLowerCase() !== pool.toLowerCase()) {
-    throw new Error(`'${version}' records pool ${pool} and tuple pool ${tuple.pool}; the record is inconsistent.`);
+  if (tuple.portal.toLowerCase() !== portal.toLowerCase()) {
+    throw new Error(
+      `'${version}' records Portal ${portal} and tuple Portal ${tuple.portal}; the record is inconsistent.`,
+    );
   }
-  await assertTupleBindings(publicClient, tuple, token as Address);
+  await assertTupleBindings(publicClient, tuple);
   await assertImplementationsBlessed(publicClient, {
     sipaFactory: sipaFactory as Address,
-    pool: tuple.pool as Address,
+    portal: tuple.portal as Address,
     depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
     registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
@@ -122,43 +123,41 @@ export async function run(opts?: StepOpts): Promise<void> {
   // resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ deploymentEnv, version, role: 'resolver' });
 
-  // 1. The watcher and the gateway come up against this version before the record can route anything to it. The
-  // svc host keeps only the deposit watcher/broadcaster (on the shared SQL store); the elastic gateway fleet serves
-  // CCIP. The watcher broadcasts SIPA notes from `l2Account`, whose address the record write below publishes.
+  // 1. The watcher and the gateway come up against this version before the record can route anything to it.
   const [aztecNodeUrl, aztecNodeApiKey] = await Promise.all([
     versionState.aztecNodeUrl(),
     deploymentEnvState.aztecNodeApiKey(),
   ]);
   console.error(
-    `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl} ` +
-      `executor=${operationExecutor} subsidyManager=${depositSubsidyManager ?? '(none)'}`,
+    `Starting resolver watcher for '${version}': broadcaster=${l2Broadcaster} node=${aztecNodeUrl} ` +
+      `executor=${operationExecutor} depositSubsidy=${depositSubsidy ?? '(none)'}`,
   );
   await stageServices(deploymentEnvState, {
     force,
     resolver: {
       aztecNodeUrl,
       aztecNodeApiKey,
-      sipaBroadcasterAddress: l2SipaBroadcaster,
+      broadcasterAddress: l2Broadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       operationExecutor,
-      depositSubsidyManager,
+      depositSubsidy,
       dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
       version,
     },
   });
   await stageResolverGateway(deploymentEnvState, { force, serviceVersion: version });
 
-  // 2. One record write moves the pool, the L2 publishing address and the URL together, so no reader sees a record
-  // that names the new pool with the old URL or the old L2 address.
+  // 2. One record write moves the Portal, the L2 publishing address and the URL together, so no reader sees a record
+  // that names the new Portal with the old URL or the old L2 address.
   const url = ccipGatewayUrl(await deploymentEnvState.resolverServiceUrl());
   const update = resolverRecordUpdate(record, {
-    oxidePortal: pool as Address,
+    oxidePortal: portal as Address,
     l2Address: l2Account.address as Hex,
     url,
   });
   if (update.changed.length === 0) {
-    console.error(`Resolver record already points at pool ${pool}, L2 address ${l2Account.address} and ${url}.`);
+    console.error(`Resolver record already points at Portal ${portal}, L2 address ${l2Account.address} and ${url}.`);
   } else {
     console.error(
       `Re-pointing resolver ${owner.address}: ${update.changed.map(c => `${c.field} ${c.from} -> ${c.to}`).join(', ')}`,

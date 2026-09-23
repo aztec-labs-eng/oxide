@@ -2,8 +2,8 @@ import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
-  DepositSubsidyManagerAbi,
-  DepositSubsidyManagerBytecode,
+  DepositSubsidyAbi,
+  DepositSubsidyBytecode,
   FPCFunderDAIAbi,
   FPCFunderDAIBytecode,
   FPCFunderTestnetAbi,
@@ -24,8 +24,10 @@ import {
   OperationExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
-  PoolAbi,
-  PoolBytecode,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
+  ProverSubsidyAbi,
+  ProverSubsidyBytecode,
   RegistrationSIPAAbi,
   RegistrationSIPABytecode,
   SIPAFactoryAbi,
@@ -34,8 +36,8 @@ import {
   UnprocessedDepositRefundVerifierLinkReferences,
   UnprocessedDepositRelationsLibAbi,
   UnprocessedDepositRelationsLibBytecode,
-  WithdrawalSubsidyManagerAbi,
-  WithdrawalSubsidyManagerBytecode,
+  WithdrawalSubsidyAbi,
+  WithdrawalSubsidyBytecode,
 } from '@oxide/l1-contracts/artifacts.js';
 import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 
@@ -98,6 +100,21 @@ export interface TupleInputs {
   pricing: WithdrawalPricing;
 }
 
+/** `IExecutor.Flow` as the ABI orders it; the withdrawal subsidy prices each flow separately. */
+export const EXECUTOR_FLOW = ['Withdrawal', 'FrozenNotesRefund', 'FrozenDepositRefund', 'UnprocessedDepositRefund'];
+
+/** The pricing each flow is configured with: the withdrawal flow, then the three refund flows. */
+export function flowPricing(p: WithdrawalPricing): Array<[number, { startPriceWei: bigint; maxSubsidy: bigint }]> {
+  const withdrawal = { startPriceWei: p.withdrawalSubsidyStartPriceWei, maxSubsidy: p.maxSubsidyPerWithdrawal };
+  const refund = { startPriceWei: p.refundSubsidyStartPriceWei, maxSubsidy: p.maxSubsidyPerRefund };
+  return [
+    [0, withdrawal],
+    [1, refund],
+    [2, refund],
+    [3, refund],
+  ];
+}
+
 export const TUPLE_NODES = [
   'frozenNotesRelationsLib',
   'frozenDepositRelationsLib',
@@ -107,13 +124,14 @@ export const TUPLE_NODES = [
   'unprocessedDeposit',
   'operationExecutor',
   'fpcFunder',
-  'pool',
+  'portal',
+  'plainWithdrawalExecutor',
   'depositSIPAImplementation',
   'registrationSIPAImplementation',
   'firstProverProofSubmitter',
-  'portal',
-  'depositSubsidyManager',
-  'withdrawalSubsidyManager',
+  'depositSubsidy',
+  'withdrawalSubsidy',
+  'proverSubsidy',
 ] as const;
 export type TupleNode = (typeof TUPLE_NODES)[number];
 export type TupleAddresses = Record<TupleNode, Address>;
@@ -199,21 +217,22 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
             i.fpcBeneficiary,
             i.token,
           ]);
-    case 'pool':
-      return deployData(PoolAbi as Abi, PoolBytecode, [i.rollup, i.owner, i.nameRegistry]);
     case 'depositSIPAImplementation':
-      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('pool'), DEPOSIT_SWEEP_FEE]);
+      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('portal'), DEPOSIT_SWEEP_FEE]);
     case 'registrationSIPAImplementation':
-      return deployData(RegistrationSIPAAbi as Abi, RegistrationSIPABytecode, [need('pool'), REGISTRATION_SWEEP_FEE]);
+      return deployData(RegistrationSIPAAbi as Abi, RegistrationSIPABytecode, [
+        need('portal'),
+        i.nameRegistry,
+        REGISTRATION_SWEEP_FEE,
+      ]);
     case 'firstProverProofSubmitter':
       return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
         i.rollup,
-        need('pool'),
+        need('portal'),
       ]);
     case 'portal':
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
         i.owner,
-        need('pool'),
         { funder: need('fpcFunder'), cut: i.fpcFundingCut },
         i.certManager,
         i.nitroValidator,
@@ -228,19 +247,24 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         i.rate,
         i.globalLimit,
       ]);
-    case 'depositSubsidyManager':
-      return deployData(DepositSubsidyManagerAbi as Abi, DepositSubsidyManagerBytecode, [
+    case 'plainWithdrawalExecutor':
+      return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [need('portal')]);
+    case 'depositSubsidy':
+      return deployData(DepositSubsidyAbi as Abi, DepositSubsidyBytecode, [
         i.owner,
         need('portal'),
         i.priceFeed,
         i.sipaFactory,
       ]);
-    case 'withdrawalSubsidyManager':
-      return deployData(WithdrawalSubsidyManagerAbi as Abi, WithdrawalSubsidyManagerBytecode, [
+    case 'withdrawalSubsidy':
+      return deployData(WithdrawalSubsidyAbi as Abi, WithdrawalSubsidyBytecode, [
         i.owner,
         need('portal'),
+        need('plainWithdrawalExecutor'),
         i.priceFeed,
       ]);
+    case 'proverSubsidy':
+      return deployData(ProverSubsidyAbi as Abi, ProverSubsidyBytecode, [i.owner, need('portal')]);
   }
 }
 
@@ -321,12 +345,12 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     await Promise.all(
       (
         [
-          'pool',
           'depositSIPAImplementation',
           'registrationSIPAImplementation',
           'portal',
-          'depositSubsidyManager',
-          'withdrawalSubsidyManager',
+          'depositSubsidy',
+          'withdrawalSubsidy',
+          'proverSubsidy',
         ] as const
       ).map(async n => [n, await hasCode(client, a[n])] as const),
     ),
@@ -340,8 +364,11 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     ['registrationSIPAImplementation', SipaIntent.Registration],
   ] as const) {
     const blessed =
-      codes.pool && factoryExists
-        ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [a.pool, intent])) as Address)
+      codes.portal && factoryExists
+        ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [
+            a.portal,
+            intent,
+          ])) as Address)
         : ZERO;
     const status: BindingStatus = {
       name: `bless ${impl}`,
@@ -349,7 +376,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
       observed: blessed.toLowerCase(),
     };
     if (!status.done && !same(blessed, ZERO)) {
-      status.blocked = `SIPAFactory already names ${blessed} for the pool's ${impl}.`;
+      status.blocked = `SIPAFactory already names ${blessed} for the Portal's ${impl}.`;
     }
     if (!status.done && !status.blocked && (!factoryOwner || !same(factoryOwner, i.owner))) {
       status.blocked = factoryOwner
@@ -358,85 +385,68 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     }
     out.push(status);
   }
-  const poolOwner = codes.pool ? ((await read(client, a.pool, PoolAbi as Abi, 'owner')) as Address) : i.owner;
-  const portalFor = codes.pool
-    ? ((await read(client, a.pool, PoolAbi as Abi, '$portalFor', [i.token])) as Address)
-    : ZERO;
-  const register: BindingStatus = {
-    name: 'pool.registerPortal',
-    done: same(portalFor, a.portal),
-    observed: portalFor.toLowerCase(),
-  };
-  if (!register.done && !same(portalFor, ZERO)) {
-    register.blocked = `the pool already admits portal ${portalFor} for the token.`;
-  } else if (!register.done && codes.pool && !same(poolOwner, i.owner)) {
-    register.blocked = `the pool is owned by ${poolOwner}, not the deployer.`;
-  }
-  out.push(register);
-  out.push({
-    name: 'pool.renounceOwnership',
-    done: codes.pool && same(poolOwner, ZERO),
-    observed: codes.pool ? poolOwner.toLowerCase() : null,
-    ...(codes.pool && !same(poolOwner, ZERO) && !same(poolOwner, i.owner)
-      ? { blocked: `The pool owner ${poolOwner} cannot be changed by the configured signer.` }
-      : {}),
-  });
-  if (codes.depositSubsidyManager) {
+  if (codes.depositSubsidy) {
     const [minProfit, max, minFee] = (await read(
       client,
-      a.depositSubsidyManager,
-      DepositSubsidyManagerAbi as Abi,
+      a.depositSubsidy,
+      DepositSubsidyAbi as Abi,
       '$depositConfig',
     )) as [bigint, bigint, bigint];
     const c = i.depositConfig;
     out.push({
-      name: 'depositSubsidyManager.setDepositConfig',
+      name: 'depositSubsidy.setDepositConfig',
       done: minProfit === c.approximateMinProfit && max === c.max && minFee === c.minFee,
       observed: [minProfit, max, minFee].map(String),
     });
   } else {
-    out.push({ name: 'depositSubsidyManager.setDepositConfig', done: false, observed: null });
+    out.push({ name: 'depositSubsidy.setDepositConfig', done: false, observed: null });
   }
-  if (codes.withdrawalSubsidyManager) {
-    const p = i.pricing;
-    const values = await Promise.all(
-      (Object.keys(p) as (keyof WithdrawalPricing)[]).map(
-        async k =>
-          [
-            k,
-            (await read(client, a.withdrawalSubsidyManager, WithdrawalSubsidyManagerAbi as Abi, `$${k}`)) as bigint,
-          ] as const,
-      ),
-    );
+  for (const [flow, wanted] of flowPricing(i.pricing)) {
+    const name = `withdrawalSubsidy.setFlowPricing(${EXECUTOR_FLOW[flow]})`;
+    if (!codes.withdrawalSubsidy) {
+      out.push({ name, done: false, observed: null });
+      continue;
+    }
+    const [startPriceWei, maxSubsidy] = (await read(
+      client,
+      a.withdrawalSubsidy,
+      WithdrawalSubsidyAbi as Abi,
+      '$flowPricing',
+      [flow],
+    )) as [bigint, bigint];
     out.push({
-      name: 'withdrawalSubsidyManager.setPricing',
-      done: values.every(([k, v]) => v === p[k]),
-      observed: values.map(([k, v]) => `${k}=${v}`),
+      name,
+      done: startPriceWei === wanted.startPriceWei && maxSubsidy === wanted.maxSubsidy,
+      observed: [`startPriceWei=${startPriceWei}`, `maxSubsidy=${maxSubsidy}`],
+    });
+  }
+  if (codes.proverSubsidy) {
+    const perClaim = (await read(client, a.proverSubsidy, ProverSubsidyAbi as Abi, '$subsidyPerProverClaim')) as bigint;
+    out.push({
+      name: 'proverSubsidy.setSubsidy',
+      done: perClaim === i.pricing.subsidyPerProverClaim,
+      observed: String(perClaim),
     });
   } else {
-    out.push({ name: 'withdrawalSubsidyManager.setPricing', done: false, observed: null });
+    out.push({ name: 'proverSubsidy.setSubsidy', done: false, observed: null });
   }
-  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidyManager'] as const) {
+  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
     const wanted = i.postDeployOwner ?? i.owner;
-    const owner = codes[manager]
-      ? ((await read(client, a[manager], DepositSubsidyManagerAbi as Abi, 'owner')) as Address)
+    const owner = codes[subsidy]
+      ? ((await read(client, a[subsidy], DepositSubsidyAbi as Abi, 'owner')) as Address)
       : i.owner;
-    const config = out.find(
-      b =>
-        b.name ===
-        (manager === 'depositSubsidyManager'
-          ? 'depositSubsidyManager.setDepositConfig'
-          : 'withdrawalSubsidyManager.setPricing'),
-    )!;
-    if (codes[manager] && !config.done && !same(owner, i.owner)) {
-      config.blocked = `${manager} is owned by ${owner}; the configured signer cannot change its settings.`;
+    const settings = out.filter(b => b.name.startsWith(`${subsidy}.`) && !b.name.includes('.owner'));
+    for (const setting of settings) {
+      if (codes[subsidy] && !setting.done && !same(owner, i.owner)) {
+        setting.blocked = `${subsidy} is owned by ${owner}; the configured signer cannot change its settings.`;
+      }
     }
     out.push({
-      name: `${manager}.owner = ${wanted}`,
-      done: codes[manager] && same(owner, wanted),
-      observed: codes[manager] ? owner.toLowerCase() : null,
-      ...(codes[manager] && !same(owner, wanted) && !same(owner, i.owner)
-        ? { blocked: `${manager} is owned by ${owner}; the configured signer cannot transfer ownership.` }
+      name: `${subsidy}.owner = ${wanted}`,
+      done: codes[subsidy] && same(owner, wanted),
+      observed: codes[subsidy] ? owner.toLowerCase() : null,
+      ...(codes[subsidy] && !same(owner, wanted) && !same(owner, i.owner)
+        ? { blocked: `${subsidy} is owned by ${owner}; the configured signer cannot transfer ownership.` }
         : {}),
     });
   }
@@ -482,40 +492,44 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     calls.push({ name, address, abi, functionName, args, dependencies, after });
   };
   for (const impl of ['depositSIPAImplementation', 'registrationSIPAImplementation'] as const) {
-    add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['pool', impl]);
+    add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['portal', impl]);
   }
-  add('pool.registerPortal', a.pool, PoolAbi as Abi, 'registerPortal', [a.portal], ['pool', 'portal']);
-  add('pool.renounceOwnership', a.pool, PoolAbi as Abi, 'renounceOwnership', [], ['pool'], ['pool.registerPortal']);
   add(
-    'depositSubsidyManager.setDepositConfig',
-    a.depositSubsidyManager,
-    DepositSubsidyManagerAbi as Abi,
+    'depositSubsidy.setDepositConfig',
+    a.depositSubsidy,
+    DepositSubsidyAbi as Abi,
     'setDepositConfig',
     [i.depositConfig.approximateMinProfit, i.depositConfig.max, i.depositConfig.minFee],
-    ['depositSubsidyManager'],
+    ['depositSubsidy'],
   );
+  for (const [flow, pricing] of flowPricing(i.pricing)) {
+    add(
+      `withdrawalSubsidy.setFlowPricing(${EXECUTOR_FLOW[flow]})`,
+      a.withdrawalSubsidy,
+      WithdrawalSubsidyAbi as Abi,
+      'setFlowPricing',
+      [flow, pricing],
+      ['withdrawalSubsidy'],
+    );
+  }
   add(
-    'withdrawalSubsidyManager.setPricing',
-    a.withdrawalSubsidyManager,
-    WithdrawalSubsidyManagerAbi as Abi,
-    'setPricing',
-    [i.pricing],
-    ['withdrawalSubsidyManager'],
+    'proverSubsidy.setSubsidy',
+    a.proverSubsidy,
+    ProverSubsidyAbi as Abi,
+    'setSubsidy',
+    [i.pricing.subsidyPerProverClaim],
+    ['proverSubsidy'],
   );
-  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidyManager'] as const) {
+  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
     const wanted = i.postDeployOwner ?? i.owner;
     add(
-      `${manager}.owner = ${wanted}`,
-      a[manager],
-      DepositSubsidyManagerAbi as Abi,
+      `${subsidy}.owner = ${wanted}`,
+      a[subsidy],
+      DepositSubsidyAbi as Abi,
       'transferOwnership',
       [wanted],
-      [manager],
-      [
-        manager === 'depositSubsidyManager'
-          ? 'depositSubsidyManager.setDepositConfig'
-          : 'withdrawalSubsidyManager.setPricing',
-      ],
+      [subsidy],
+      calls.filter(c => c.name.startsWith(`${subsidy}.`)).map(c => c.name),
     );
   }
   return calls;
@@ -622,8 +636,8 @@ export async function applyTuple(
   }
   const predicted = predictTuple(i, existing);
   const a = predicted.addresses;
-  // Conflicts are refused before anything is deployed: a pool that admits another portal, or a factory entry that
-  // names another implementation, is a state no write repairs and a new version label is the exit.
+  // Conflicts are refused before anything is deployed: a factory entry that names another implementation is a
+  // state no write repairs, and a new version label is the exit.
   const before = await readBindings(c.publicClient, i, a);
   const conflicts = before.filter(b => b.blocked);
   if (conflicts.length > 0) {

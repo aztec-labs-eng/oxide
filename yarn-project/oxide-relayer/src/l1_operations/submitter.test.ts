@@ -5,7 +5,6 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -21,6 +20,9 @@ import {
 } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
@@ -56,7 +58,7 @@ type SimulatedCall =
 
 const OPERATION: PendingL1Operation = {
   operationId: OPERATION_ID,
-  sipaBroadcaster: AztecAddress.fromBigIntUnsafe(7n),
+  broadcaster: AztecAddress.fromBigIntUnsafe(7n),
   l2TxHash: '0xl2tx',
   l2BlockNumber: 5n,
   target: TARGET,

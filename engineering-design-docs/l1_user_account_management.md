@@ -80,30 +80,24 @@ The name portal sends an L1 -> L2 message that reports the name a user holds. `n
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
 
+## Metadata updates
+
+An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+
+After the metadata registry is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new registry.
+
+The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
+
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
+
+The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy manager and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
+Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
 
-That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. A Pool of an earlier generation reads the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave that Pool's funded SIPAs unable to settle. The pointer stays where the earlier Pool needs it.
+That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
 Every reader outside the chain takes the resolver address from the recorded deployment env state, which names the module clients must reach: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts.
-
-## SIPA client derivation
-
-A SIPA recovery commitment binds the shared secret to the user's L1 account. Clients use `@oxide/oxide-lib/sipa_recovery.js` to derive the commitment without the resolver's native curve module. The resolver re-exports the same function. The factory requires a 248-bit commitment, which fits the broadcaster's Field input.
-
-Clients can predict an address without an RPC call through `@oxide/oxide-lib/sipa_address.js`. The input pins the factory, implementation, intent hash, recovery commitment, rollup version and sweep mode. An address prediction does not prove that the implementation is approved by the factory. The local chain test compares the prediction with a deployed factory for both sweep modes and checks the commitment limit.
-
-For current SIPAs, `@oxide/l1-contracts/sipa_recovery.js` builds the recovery digest and call data. The account signer wraps the digest with `accountPersonalSignHash`. The client must select a key that the account currently accepts. A bootstrap key is valid only before passkey installation.
-
-Historical SIPAs that bind an EOA use `@oxide/l1-contracts/legacy_sipa.js` and `@oxide/oxide-lib/legacy_sipa_address.js`. Their recovery signature and factory selectors differ from the current protocol. A client must retain the original protocol and deployment identity for each funded address. The public broadcaster note reader returns the intent hash so a client can distinguish registration deposits from plain deposits during discovery.
-
-The SIPA broadcaster sends the recipient note and a generic L1 operation in one L2 call. It uses the 4 KiB tier, which holds 133 packed fields of call data. This capacity includes the atomic SIPA deployment and registration sweep, with consent, domain authorization and passkey installation proofs. The relayer executes the operation through the operation executor.
-
-## Separate resolver storage for a registry generation
-
-A resolver generation can select its own PostgreSQL schema with `OXIDE_RESOLVER_DB_SCHEMA`. The gateway and watcher must use the same schema. Every table reference includes that schema, and schema creation and migration use a transaction lock. The service also uses the schema name as its Redis key prefix. A service without this setting keeps its existing database table names and Redis keys. Each generation requires a separate watcher data directory because the transfer cache uses SQLite.
-
-A new generation does not migrate the tables of an older generation. Tests cover concurrent startup, reconnect, independent nonces, scan cursors, resolution records, watcher heartbeats and Redis buckets. A legacy table with the old recovery-address and fee-store columns remains unchanged when the new schema opens.

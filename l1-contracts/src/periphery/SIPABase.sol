@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -15,7 +15,8 @@ abstract contract SIPABase {
   enum Intent {
     None,
     Deposit,
-    Registration
+    Registration,
+    UpdateMetadata
   }
 
   function INTENT() external pure virtual returns (Intent);
@@ -36,14 +37,19 @@ abstract contract SIPABase {
 
   address private immutable IMPLEMENTATION = address(this);
 
-  IDepositPool public immutable DEPOSIT_POOL;
+  IOxidePortal public immutable PORTAL;
+  IERC20 public immutable UNDERLYING;
   uint256 public immutable DEPOSIT_FEE;
 
-  constructor(IDepositPool pool, uint256 fee) {
-    require(address(pool) != address(0), Errors.SIPA__ZeroDepositPool());
+  uint256 private immutable PORTAL_ROLLUP_VERSION;
+
+  constructor(IOxidePortal portal_, uint256 fee) {
+    require(address(portal_) != address(0), Errors.SIPA__ZeroPortal());
     require(fee > 0, Errors.SIPA__ZeroDepositFee());
-    DEPOSIT_POOL = pool;
+    PORTAL = portal_;
+    UNDERLYING = IERC20(address(portal_.UNDERLYING()));
     DEPOSIT_FEE = fee;
+    PORTAL_ROLLUP_VERSION = portal_.ROLLUP_VERSION();
   }
 
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -66,8 +72,8 @@ abstract contract SIPABase {
     return _args().rollupVersion;
   }
 
-  function depositPool() external view returns (IDepositPool) {
-    return DEPOSIT_POOL;
+  function portal() external view returns (IOxidePortal) {
+    return PORTAL;
   }
 
   function depositFee() external view returns (uint256) {
@@ -81,7 +87,7 @@ abstract contract SIPABase {
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     Args memory args = _args();
 
-    require(DEPOSIT_POOL.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    require(PORTAL_ROLLUP_VERSION == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     if (!args.resweepable) {
       require(!swept, Errors.SIPA__AlreadySwept());
       swept = true;
@@ -95,6 +101,8 @@ abstract contract SIPABase {
 
   function _route(address relayer, Routing memory routing) private {
     IERC20 token = IERC20(routing.token);
+    require(token == UNDERLYING, Errors.SIPA__TokenNotPortalUnderlying(address(token)));
+
     uint256 balance = token.balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
@@ -107,9 +115,12 @@ abstract contract SIPABase {
       }
     }
 
-    token.forceApprove(address(DEPOSIT_POOL), balance);
-    (, uint256 index, uint256 creditedAmount) =
-      DEPOSIT_POOL.relayedDeposit(address(token), relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);
+    require(balance > DEPOSIT_FEE, Errors.SIPA__SweepBelowDepositFee(balance, DEPOSIT_FEE));
+    uint256 bridged = balance - DEPOSIT_FEE;
+
+    token.safeTransfer(relayer, DEPOSIT_FEE);
+    token.forceApprove(address(PORTAL), bridged);
+    (, uint256 index, uint256 creditedAmount) = PORTAL.deposit(routing.remainderRecipient, bridged);
 
     emit Sweep(index, creditedAmount);
   }
