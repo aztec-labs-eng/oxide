@@ -4,6 +4,8 @@ import { resolverRecordUpdate } from './resolver_cutover.js';
 
 const RECORD = {
   publicKey: { x: 1n, y: 2n },
+  bn254KeyG1: { x: 3n, y: 4n },
+  bn254KeyG2: { xIm: 5n, xRe: 6n, yIm: 7n, yRe: 8n },
   l2Address: '0x00000000000000000000000000000000000000000000000000000000000000AA' as `0x${string}`,
   url: 'https://gateway.example/{sender}/{data}',
   oxidePortal: '0x00000000000000000000000000000000000000A1' as `0x${string}`,

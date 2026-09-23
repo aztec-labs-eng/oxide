@@ -452,6 +452,10 @@ export class DeploymentEnvState {
   resolverCircuitKey(): Promise<string> {
     return this.requireHexKey('resolver-circuit-key');
   }
+  /** BN254 scalar behind the operator's registry key pair (A1, A2). Registered at signup. */
+  resolverBn254Key(): Promise<string> {
+    return this.requireHexKey('resolver-bn254-key');
+  }
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');
   }

@@ -47,6 +47,34 @@ abstract contract RegistriesTestBase is Test {
   bytes32 internal constant RESOLVER_OPERATOR_L2_ADDRESS = keccak256("resolverOperator-l2-address");
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
+  uint256 internal constant BN254_P =
+    21_888_242_871_839_275_222_246_405_745_257_275_088_696_311_157_297_823_662_689_037_894_645_226_208_583;
+
+  uint256 internal constant BN254_FR =
+    21_888_242_871_839_275_222_246_405_745_257_275_088_548_364_400_416_034_343_698_204_186_575_808_495_617;
+
+  uint256 internal constant BN254_G2_X_IM = 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2;
+  uint256 internal constant BN254_G2_X_RE = 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed;
+  uint256 internal constant BN254_G2_Y_IM = 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b;
+  uint256 internal constant BN254_G2_Y_RE = 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa;
+
+  uint256 internal constant USER_BN254_KEY_X_IM = 0x2903ba015a9abde26a5d081e84551e63be0fd4516e46ee6d593edeba46362455;
+  uint256 internal constant USER_BN254_KEY_X_RE = 0x224bdc5d4327fcf8ed702e01de1c2f1657a253ba75e32a89c390142aaa28b308;
+  uint256 internal constant USER_BN254_KEY_Y_IM = 0x03c8b7cda6b2dedb7aeeaf5fda464ad17036bea1c4e6f7adbaed1ebe0335e0d8;
+  uint256 internal constant USER_BN254_KEY_Y_RE = 0x1d92fff52a265017eeccb372e37d7a7bd431800eca28dfd82e21e8054114233f;
+
+  uint256 internal constant OPERATOR_BN254_G1_X = 0x0988f35db6971fd77c8f9afdae27f7fb355577586de4c517537d17882f9b3f34;
+  uint256 internal constant OPERATOR_BN254_G1_Y = 0x23baffa63fafc8c67007390a6e6dd52860b4a8ae95f49905d52cdb2c3b4cb203;
+  uint256 internal constant OPERATOR_BN254_G2_X_IM = 0x12740934ba9615b77b6a49b06fcce83ce90d67b1d0e2a530069e3a7306569a91;
+  uint256 internal constant OPERATOR_BN254_G2_X_RE = 0x116da8c89a0d090f3d8644ada33a5f1c8013ba7204aeca62d66d931b99afe6e7;
+  uint256 internal constant OPERATOR_BN254_G2_Y_IM = 0x25222d9816e5f86b4a7dedd00d04acc5c979c18bd22b834ea8c6d07c0ba441db;
+  uint256 internal constant OPERATOR_BN254_G2_Y_RE = 0x076441042e77b6309644b56251f059cf14befc72ac8a6157d30924e58dc4c172;
+
+  uint256 internal constant WRONG_SUBGROUP_X_IM = 0;
+  uint256 internal constant WRONG_SUBGROUP_X_RE = 1;
+  uint256 internal constant WRONG_SUBGROUP_Y_IM = 0x2351dcdda257b62181cbd745dfee16d5fdf4eb185bbcf33c20a0fe6eaa9cb4a3;
+  uint256 internal constant WRONG_SUBGROUP_Y_RE = 0x07fb3d558dafafb6bf6dd326a5fefe0beca3f9ac3bd999a390d504fad34b0b8c;
+
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
   SIPAFactory internal sipaFactory;
@@ -141,10 +169,22 @@ abstract contract RegistriesTestBase is Test {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 
+  function _userBn254Key() internal pure returns (AccountMetadataRegistry.G2Point memory) {
+    return
+      AccountMetadataRegistry.G2Point(
+        USER_BN254_KEY_X_IM, USER_BN254_KEY_X_RE, USER_BN254_KEY_Y_IM, USER_BN254_KEY_Y_RE
+      );
+  }
+
+  function _g2Generator() internal pure returns (AccountMetadataRegistry.G2Point memory) {
+    return AccountMetadataRegistry.G2Point(BN254_G2_X_IM, BN254_G2_X_RE, BN254_G2_Y_IM, BN254_G2_Y_RE);
+  }
+
   function _recordFixture() internal view returns (AccountMetadataRegistry.UserRecord memory record) {
     record.l2Address = USER_L2_ADDRESS;
     record.rollupVersion = ROLLUP_VERSION;
     record.publicKey = AccountMetadataRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    record.bn254Key = _userBn254Key();
     record.resolverOperator = resolverOperatorAddr;
   }
 
@@ -180,6 +220,10 @@ abstract contract RegistriesTestBase is Test {
   {
     resolverOperator.publicKey =
       AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    resolverOperator.bn254KeyG1 = AccountMetadataRegistry.G1Point(OPERATOR_BN254_G1_X, OPERATOR_BN254_G1_Y);
+    resolverOperator.bn254KeyG2 = AccountMetadataRegistry.G2Point(
+      OPERATOR_BN254_G2_X_IM, OPERATOR_BN254_G2_X_RE, OPERATOR_BN254_G2_Y_IM, OPERATOR_BN254_G2_Y_RE
+    );
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
     resolverOperator.oxidePortal = address(mockPortal);

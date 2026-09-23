@@ -36,22 +36,31 @@ Contract that stores, keyed by user address, everything we know about a user tha
 
 - `l2Address` and `rollupVersion`, updated in tandem.
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
+- `bn254Key`, the BN254 G2 key (`B2`) the SIPA v2 derivation pairs with. It carries the same update semantics as `publicKey`: a SIPA commits to the key it was resolved under.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+It also stores the `ResolverOperator` entries (operator public key, the BN254 pair `A1`/`A2`, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
 
 Write methods for users:
 
 - `setUserRecord(user, record)`, which writes the whole record.
-- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, ...), for partial updates.
+- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, `updateBn254Key(user, ...)`, ...), for partial updates.
 
 They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
 
 Write methods for resolver operators:
 
 - `setResolverOperator(entry)`, which writes the caller's whole operator entry, keyed by `msg.sender`.
+
+### Key validation
+
+The registry validates every key write.
+
+- A BN254 keys must not be the point at infinity, non-canonical coordinate, a point off the twist, and a point outside the prime-order subgroup.
+- The registry checks that the for the resolver keypair `e(A1, g2) == e(g1, A2)` (checks that A1 and A2 are produced by the same scalar).
+- The `l2Address` must be in BN254 scalar field.
 
 
 ## Resolver
