@@ -1,18 +1,23 @@
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Tuple } from '@aztec/foundation/serialize';
-import { MembershipWitness } from '@aztec/foundation/trees';
+import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, deriveKeys, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
-import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, StateReference, TxEffect } from '@aztec/stdlib/tx';
+import {
+  AppendOnlyTreeSnapshot,
+  NullifierLeaf,
+  NullifierLeafPreimage,
+  NullifierMembershipWitness,
+} from '@aztec/stdlib/trees';
+import { BlockHeader, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import {
   type AccountInstancePreimage,
@@ -36,7 +41,10 @@ import {
   WEBAUTHN_FLAG_USER_PRESENT,
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
+import {
+  computeFrozenDepositRefundAuthMessage,
+  computeUnprocessedDepositRefundAuthMessage,
+} from '@oxide/oxide-lib/refund_auth_message.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import type {
   FrozenDepositRefundFinalizationInput,
@@ -559,6 +567,29 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     ).rejects.toThrow(/Master nullifier hiding key does not hash/);
   });
 
+  it('rejects a message the frozen tip already absorbed', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(account);
+    // The frozen tip's L1-to-L2 tree holds leaves up to index 5, so the message there is processed.
+    const processed = await frozenTipFixture(
+      new StateReference(new AppendOnlyTreeSnapshot(Fr.random(), 6), PartialStateReference.empty()),
+    );
+
+    await expect(signer.signUnprocessedDepositRefundFinalization({ ...input, ...processed })).rejects.toThrow(
+      /attempting to spend a processed message/,
+    );
+  });
+
+  it('rejects a frozen tip that is not the latest block of the frozen archive', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(account);
+
+    // The zero leaf names the check that the archive holds no block after the tip.
+    await expect(
+      signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await olderBlockFixture()) }),
+    ).rejects.toThrow(`Membership witness verification failed for block hash ${Fr.ZERO}`);
+  });
+
   // A fallback-key owner - an address that commits to no passkey, such as a shared-secret escrow - authorizes with
   // its master fallback key instead.
   it('signs a refund the recipient master fallback key authorized', async () => {
@@ -586,6 +617,128 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
         auth: await fallbackKeyAuthorization(account.masterFallbackSecretKey, authMessage),
       }),
     ).rejects.toThrow(/authorization does not verify/);
+  });
+});
+
+describe('LocalTeeSigner frozen-deposit refund', () => {
+  const signer = LocalTeeSigner.random(portalContext);
+  const executor = EthAddress.fromField(new Fr(0xbeef));
+  const amount = 10n;
+  const userPayloadHash = new Fr(1);
+  const sharedSecretSalt = new Fr(42);
+  const messageLeafIndex = 3;
+
+  /**
+   * A frozen-deposit refund of a deposit at `messageLeafIndex`, frozen in a tip whose L1-to-L2 tree holds `inTree`.
+   * When `spent`, the tip's nullifier tree also holds the deposit nullifier after its low leaf.
+   */
+  async function refundInput(
+    account: RefundAccountFixture,
+    opts: { inTree: 'message' | 'another message'; spent: boolean },
+  ): Promise<FrozenDepositRefundFinalizationInput> {
+    const messageHash = await computeDepositMessageHash(portalContext, {
+      sharedSecretSalt,
+      recipient: account.address,
+      amount,
+      messageLeafIndex: new Fr(messageLeafIndex),
+    });
+    const leaves = Array.from({ length: messageLeafIndex + 1 }, () => Fr.random());
+    leaves[messageLeafIndex] = opts.inTree === 'message' ? messageHash : Fr.random();
+    const messageTree = await SparseTree.build(L1_TO_L2_MSG_TREE_HEIGHT, leaves, DomainSeparator.MERKLE_HASH);
+
+    const siloedNullifier = await computeSiloedDepositMessageNullifier(
+      portalContext.l2Portal,
+      messageHash,
+      account.masterNullifierHidingKey,
+    );
+    // The honest low leaf for the deposit nullifier: once the nullifier is in the tree, it points at it.
+    const low = siloedNullifier.sub(new Fr(1));
+    const lowLeaf = opts.spent
+      ? new NullifierLeafPreimage(new NullifierLeaf(low), siloedNullifier, 1n)
+      : new NullifierLeafPreimage(new NullifierLeaf(low), Fr.ZERO, 0n);
+    const nullifierLeaves = [
+      lowLeaf,
+      ...(opts.spent ? [new NullifierLeafPreimage(new NullifierLeaf(siloedNullifier), Fr.ZERO, 0n)] : []),
+    ];
+    const nullifierTree = await SparseTree.build(
+      NULLIFIER_TREE_HEIGHT,
+      await Promise.all(nullifierLeaves.map(leaf => poseidon2Hash(leaf.toHashInputs()))),
+      DomainSeparator.NULLIFIER_MERKLE,
+    );
+
+    const empty = PartialStateReference.empty();
+    const frozen = await frozenTipFixture(
+      new StateReference(
+        new AppendOnlyTreeSnapshot(messageTree.root, leaves.length),
+        new PartialStateReference(
+          empty.noteHashTree,
+          new AppendOnlyTreeSnapshot(nullifierTree.root, nullifierLeaves.length),
+          empty.publicDataTree,
+        ),
+      ),
+    );
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, executor, userPayloadHash);
+    return {
+      ...frozen,
+      amount,
+      executor,
+      userPayloadHash,
+      sharedSecretSalt,
+      l2Recipient: account.address,
+      l2RecipientPublicKeys: account.publicKeys,
+      l2RecipientInstance: account.instance,
+      l2RecipientNhkM: account.masterNullifierHidingKey,
+      messageMembershipWitness: new MembershipWitness(
+        L1_TO_L2_MSG_TREE_HEIGHT,
+        BigInt(messageLeafIndex),
+        messageTree.siblingPath<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
+      ),
+      lowNullifierMembershipWitness: new NullifierMembershipWitness(
+        0n,
+        lowLeaf,
+        new SiblingPath(
+          NULLIFIER_TREE_HEIGHT,
+          nullifierTree.siblingPath<typeof NULLIFIER_TREE_HEIGHT>(0).map(node => node.toBuffer()),
+        ),
+      ),
+      auth: await account.authorize(authMessage),
+    };
+  }
+
+  it('signs a refund of a deposit that is in the frozen tree and unspent', async () => {
+    const account = await makePasskeyAccount();
+
+    const output = await signer.signFrozenDepositRefundFinalization(
+      await refundInput(account, { inTree: 'message', spent: false }),
+    );
+
+    const messageHash = await computeDepositMessageHash(portalContext, {
+      sharedSecretSalt,
+      recipient: account.address,
+      amount,
+      messageLeafIndex: new Fr(messageLeafIndex),
+    });
+    expect(output.siloedNullifier).toEqual(
+      await computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, account.masterNullifierHidingKey),
+    );
+  });
+
+  it('rejects a deposit message the frozen L1-to-L2 tree does not hold', async () => {
+    const account = await makePasskeyAccount();
+
+    await expect(
+      signer.signFrozenDepositRefundFinalization(
+        await refundInput(account, { inTree: 'another message', spent: false }),
+      ),
+    ).rejects.toThrow(/Membership witness verification failed for L1->L2 message/);
+  });
+
+  it('rejects a deposit whose nullifier the frozen tip already holds', async () => {
+    const account = await makePasskeyAccount();
+
+    await expect(
+      signer.signFrozenDepositRefundFinalization(await refundInput(account, { inTree: 'message', spent: true })),
+    ).rejects.toThrow(/does not skip over it/);
   });
 });
 
@@ -823,11 +976,31 @@ async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
 }
 
 // A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture() {
+async function frozenTipFixture(state?: StateReference) {
+  const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
+  const frozenTip = BlockHeader.empty({
+    lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
+    ...(state ? { state } : {}),
+  });
+  const blockHash = new Fr((await frozenTip.hash()).toBuffer());
+  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
+  return {
+    frozenArchiveRoot: archive.root,
+    frozenTip,
+    frozenTipMembershipWitness: new MembershipWitness(
+      ARCHIVE_HEIGHT,
+      0n,
+      archive.siblingPath<typeof ARCHIVE_HEIGHT>(0),
+    ),
+  };
+}
+
+// Block 0 of a two-block archive: a real member of the frozen archive, but a later block follows it.
+async function olderBlockFixture() {
   const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
   const frozenTip = BlockHeader.empty({ lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0) });
   const blockHash = new Fr((await frozenTip.hash()).toBuffer());
-  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
+  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash, Fr.random()], DomainSeparator.MERKLE_HASH);
   return {
     frozenArchiveRoot: archive.root,
     frozenTip,
