@@ -150,6 +150,7 @@ describe('e2e_update_metadata_sipa', () => {
       numberOfAccounts: 8,
       setupOptions: {
         l1RpcUrls: [getL1RpcUrl(sourceSetup)],
+        // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.
         sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
         aztecProofSubmissionEpochs: 16,
       },
