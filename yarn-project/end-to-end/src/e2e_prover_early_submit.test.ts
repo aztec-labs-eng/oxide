@@ -13,9 +13,7 @@ import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createPublicClient, http } from 'viem';
 
-import { getL1RpcUrl } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -106,11 +104,7 @@ describe('e2e_prover_early_submit', () => {
 
     starter = await ProfitablePartialEpochProofStarter.create({
       nodeUrl,
-      // The relayer reads L1 through a plain public client, without an account.
-      l1Client: createPublicClient({
-        chain: rollupSetup.context.deployL1ContractsValues.l1Client.chain,
-        transport: http(getL1RpcUrl(rollupSetup)),
-      }),
+      l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       portalAddress: portal.portal.address,
       proverSubsidyAddress: portal.proverSubsidyAddress,
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),

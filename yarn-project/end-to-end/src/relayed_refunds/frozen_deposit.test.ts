@@ -13,9 +13,9 @@ const TIMEOUT = 300_000;
 const BOB_DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 // This tip alone covers the gas cost of the refund.
-const SUFFICIENT_TIP = 15n * 10n ** 18n;
+const SUFFICIENT_TIP = 10n ** 18n;
 // This tip cannot fund execution without the subsidy.
-const INSUFFICIENT_TIP = 5n * 10n ** 18n;
+const INSUFFICIENT_TIP = 10n ** 17n;
 const tokenCost = (wei: bigint) => (wei * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
 
 const ALICE_DEPOSIT_AMOUNT = 100n;

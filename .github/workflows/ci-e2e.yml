@@ -172,7 +172,9 @@ jobs:
           - account
           - e2e_deposit_l1_operation_relayer
           - e2e_l1_operation_relayer_submission
-          - e2e_l1_operation_refunds
+          - relayed_refunds/frozen_deposit
+          - relayed_refunds/frozen_notes
+          - relayed_refunds/unprocessed_deposit
           - e2e_registration_relayer_submission
           - e2e_fpc_funding
           - e2e_deploy_l2

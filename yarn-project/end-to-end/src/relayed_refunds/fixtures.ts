@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import { deployOperationExecutor } from '@oxide/l1-contracts';
@@ -40,6 +41,10 @@ export async function startRefundRelayer(rollupSetup: RollupSetup, portal: Porta
   const address = privateKeyToAccount(relayerPrivateKey).address;
   const recipient = EthAddress.random();
   const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
+  // The relayer bids the priority fee that anvil suggests, but the subsidy pays at most 0.1 gwei above the base fee.
+  // Keep the relayer fee ceiling within the subsidy's priority-fee cap. Do not bypass the profitability check.
+  const previousMaxGwei = defaultL1TxUtilsConfig.maxGwei;
+  defaultL1TxUtilsConfig.maxGwei = 0.1;
   const relayer = await RelayerHarness.start({
     rollupSetup,
     tempDirPrefix: 'oxide-relayed-refunds-',
@@ -75,6 +80,9 @@ export async function startRefundRelayer(rollupSetup: RollupSetup, portal: Porta
       l1OperationsPollIntervalMs: 1_000,
       l1OperationsSubmission: { retryBackoffMs: 1, maxRetries: 10 },
     },
+  }).catch((err: unknown) => {
+    defaultL1TxUtilsConfig.maxGwei = previousMaxGwei;
+    throw err;
   });
 
   async function getOperation(operationId: Hex) {
@@ -89,7 +97,13 @@ export async function startRefundRelayer(rollupSetup: RollupSetup, portal: Porta
   return {
     address,
     recipient,
-    stop: () => relayer.stop(),
+    async stop() {
+      try {
+        await relayer.stop();
+      } finally {
+        defaultL1TxUtilsConfig.maxGwei = previousMaxGwei;
+      }
+    },
     executorCall: (refundTip: bigint) =>
       buildPlainExecutorCall({
         executor: portal.plainWithdrawalExecutorAddress,
@@ -110,9 +124,8 @@ export async function startRefundRelayer(rollupSetup: RollupSetup, portal: Porta
         calldata: Buffer.from(calldata.slice(2), 'hex'),
         condition: L1OperationCondition.immediate(),
       };
-      // Clear setup transactions from fee history, then start each refund at the same base fee.
-      await anvil.mine({ blocks: 5 });
-      await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 700_000_000n });
+      // Start each refund at a zero base fee, so that the capped relayer fee ceiling can pay for inclusion.
+      await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
       await anvil.mine({ blocks: 1 });
       const ethBefore = await l1Client.getBalance({ address });
       await broadcastL1Operation(broadcaster, operation).send({ from: accounts[0] });
