@@ -53,6 +53,8 @@ export interface RelayerHarnessStartArgs {
   historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
   teeSigner?: TeeSigner;
+  /** Serve the suite's prover node next to the Aztec node and point the relayer's `proverNodeUrl` at it. */
+  serveProverNode?: boolean;
 }
 
 const SDN_FIXTURE = readFileSync(new URL('../../../watcher-lib/src/sanctions/fixtures/sdn.xml', import.meta.url));
@@ -101,7 +103,7 @@ export class RelayerHarness {
         );
       }
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment, historical);
-      nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
+      nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup, { serveProverNode: args.serveProverNode });
       sdnServer = await startSdnFixtureServer();
       process.env[envVar] = args.relayerPrivateKey;
 
@@ -112,6 +114,7 @@ export class RelayerHarness {
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
         aztecNodeUrl: nodeHttpServer.url,
+        ...(args.serveProverNode ? { proverNodeUrl: nodeHttpServer.url } : {}),
         state: { backend: 'sqlite', sqlitePath: stateTemplate },
         sdnUrl: sdnFixtureUrl(sdnServer),
       };

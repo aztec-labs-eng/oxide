@@ -91,6 +91,11 @@ export interface RollupSetupCreateOptions {
   setupOptions?: SetupOptions;
   /** Defaults to `'automine'`. */
   mode?: SequencerMode;
+  /**
+   * The prover id `mode: 'prover'` proves under, so the Portal records it as the first prover. Defaults to the prover
+   * node's publisher. A relayer that collects the prover tips must be this address, since the Portal pays only it.
+   */
+  proverId?: EthAddress;
 }
 
 export class RollupSetup {
@@ -119,6 +124,7 @@ export class RollupSetup {
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
     private readonly proverMode: boolean,
+    private readonly proverId?: EthAddress,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -214,6 +220,7 @@ export class RollupSetup {
       sipaFactory,
       priceFeed,
       mode === 'prover',
+      opts.proverId,
     );
     return rollupSetup;
   }
@@ -578,6 +585,7 @@ export class RollupSetup {
     const configOverrides = {
       dataDirectory: path.join(directoryToCleanup, 'prover-node'),
       proofSubmissionTargetAddress: submitter,
+      ...(this.proverId ? { proverId: this.proverId } : {}),
     };
     ({ proverNode: this.proverNode } = await createAndSyncProverNode(
       `0x${proverNodePrivateKey.toString('hex')}`,
