@@ -70,7 +70,7 @@ export async function run(): Promise<void> {
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
-    throw new Error('no account-service URL recorded — run the deployment-env 04-services step first.');
+    throw new Error('no account-service URL recorded — deploy the environment first.');
   }
   const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
 

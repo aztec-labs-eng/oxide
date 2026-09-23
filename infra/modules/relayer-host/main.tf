@@ -16,9 +16,8 @@ terraform {
 #   - the security group (SSH + egress only — the relayer has no inbound listener),
 #   - a launch template (Docker, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-version relayer step (deploy/relayer-stage.sh) calls
-# `ec2:RunInstances` against this template, so the deploy role needs only `RunInstances` + a scoped
-# `iam:PassRole` on the instance profile.
+# It does NOT run an instance. Each version's `infra/version` root (relayer.tf) launches its relayer
+# instance from this template.
 
 # ---------- VPC + AMI lookups ----------
 

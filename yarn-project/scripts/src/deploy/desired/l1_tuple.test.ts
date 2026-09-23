@@ -1,14 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { type Hex, concatHex, keccak256 } from 'viem';
 
-import {
-  CREATE2_DEPLOYER,
-  TUPLE_DEFAULTS,
-  TUPLE_NODES,
-  type TupleInputs,
-  predictTuple,
-  tupleSalt,
-} from './l1_tuple.js';
+import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
 
 const A = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, '0')}`;
 const INPUTS: TupleInputs = {
@@ -27,9 +20,9 @@ const INPUTS: TupleInputs = {
   sipaFactory: A(0x8888),
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
   fpcFundingCut: 10n ** 17n,
-  rate: TUPLE_DEFAULTS.rate,
-  globalLimit: TUPLE_DEFAULTS.globalLimit,
-  depositConfig: TUPLE_DEFAULTS.depositConfig,
+  rate: (50_000n * 10n ** 18n) / 86_400n,
+  globalLimit: 50_000n * 10n ** 18n,
+  depositConfig: { approximateMinProfit: 10n ** 17n, max: 12n * 10n ** 18n, minFee: 25n * 10n ** 16n },
   pricing: {
     withdrawalSubsidyStartPriceWei: 1n,
     refundSubsidyStartPriceWei: 2n,

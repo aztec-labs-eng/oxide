@@ -18,8 +18,7 @@
 #      imports the generated verifiers, so codegen must precede the forge build.
 #   5. @oxide/l1-contracts ABI codegen (gen_abis) — reads foundry out/, so it runs
 #      after the forge build.
-#   6. @oxide/scripts (+ its workspace deps) — the TS the L2 / register / smoke
-#      steps run.
+#   6. @oxide/scripts (+ its workspace deps) — the TS the desired deploy runs.
 #
 # Idempotent: every delegated bootstrap short-circuits warm runs, so re-running
 # only rebuilds what changed.
@@ -53,4 +52,4 @@ echo "== 6/6  Build @oxide/scripts + its workspace deps =="
 (cd yarn-project && yarn workspaces foreach -Rt --from '@oxide/scripts' run build)
 
 echo
-echo "Build complete. Artifacts ready for: deploy/deploy (01-l1 … 09-smoke) and service image builds."
+echo "Build complete. Artifacts ready for: deploy/deploy and service image builds."

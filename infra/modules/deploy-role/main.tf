@@ -84,7 +84,7 @@ data "aws_iam_policy_document" "boundary" {
       # service-linked roles on first use, and the inline grant below pins the exact services.
       "autoscaling:*",
       "elasticloadbalancing:*",
-      # Per-version fleet alarms (infra/version/alarms.tf, 04-register). The inline grant below pins
+      # Per-version fleet alarms (infra/version/alarms.tf, the approve-pcr0 phase). The inline grant below pins
       # the oxide-tee-* alarm names.
       "cloudwatch:*",
       # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach

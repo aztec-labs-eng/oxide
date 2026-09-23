@@ -95,14 +95,16 @@ describe('addEnsBinding', () => {
     const id = addEnsBinding(resources, contextFor({ named: MODULE, ensRegistry: '' }), [])!;
     const observation = await resources.byId.get(id)!.observe();
     expect(observation.complete).toBe(false);
-    expect(observation.blocked).toMatch(/has no manifest\.ensRegistry.*ens-registry/s);
+    expect(observation.blocked).toMatch(/has no manifest\.ensRegistry.*deployments\/prod\.json/s);
   });
 
   // Defaulting to v1 would read the wrong storage on a v2 per-name registry and report the record as correct.
   it('blocks a named domain whose ENS version is unknown', async () => {
     const resources = new Resources();
     const id = addEnsBinding(resources, contextFor({ named: MODULE, ensVersion: '' }), [])!;
-    expect((await resources.byId.get(id)!.observe()).blocked).toMatch(/has no manifest\.ensVersion.*ens-version/s);
+    expect((await resources.byId.get(id)!.observe()).blocked).toMatch(
+      /has no manifest\.ensVersion.*deployments\/prod\.json/s,
+    );
   });
 
   it('names both fields when neither is configured', async () => {
