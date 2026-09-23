@@ -28,7 +28,7 @@ A new label needs its own relayer key and L2 account secrets. Create them before
 deploy/deploy seed-label --env staging --label v12
 ```
 
-The command creates each missing secret as a SecureString under `/oxide/<env>/versions/<label>/` and never overwrites one that exists. It prints the `relayer`, `operator` and `resolver` references to put in the label. Fund the relayer address on L1.
+The command reads the region and the account from `deployments/<env>.json` and refuses credentials for another account. It creates each missing secret as a SecureString under `/oxide/<env>/versions/<label>/` and never overwrites one that exists. It prints the `relayer`, `operator` and `resolver` references to put in the label. Fund the relayer address on L1.
 
 ## Limits
 

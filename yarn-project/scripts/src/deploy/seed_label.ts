@@ -1,11 +1,14 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
-import { requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+
+import { readDesiredEnvironment } from './desired/spec.js';
 
 /** The SSM surface `seedLabel` uses; a test passes an in-memory stand-in. */
 export type SeedSsm = Pick<SSMClient, 'send'>;
@@ -56,7 +59,10 @@ export async function seedLabel(ssm: SeedSsm, env: string, label: string): Promi
   };
 }
 
-/** `deploy/deploy seed-label --env <env> --label <label> [--profile <aws profile>] [--region <region>]` */
+/**
+ * `deploy/deploy seed-label --env <env> --label <label> [--file <desired.json>] [--profile <aws profile>]`. The region
+ * and the account come from the deployment spec, and the command refuses credentials for another account.
+ */
 export async function seedLabelCommand(argv: string[]): Promise<void> {
   const { values } = parseArgs({
     args: argv,
@@ -64,20 +70,28 @@ export async function seedLabelCommand(argv: string[]): Promise<void> {
     options: {
       env: { type: 'string' },
       label: { type: 'string' },
+      file: { type: 'string' },
       profile: { type: 'string' },
-      region: { type: 'string' },
     },
   });
   if (!values.env || !values.label) {
-    throw new Error('Usage: deploy/deploy seed-label --env <env> --label <label> [--profile <p>] [--region <r>]');
+    throw new Error('Usage: deploy/deploy seed-label --env <env> --label <label> [--file <f>] [--profile <p>]');
   }
-  const env = requireDeploymentEnv(values.env);
-  const ssm = new SSMClient({
-    region: values.region ?? 'us-east-1',
-    credentials: cliCredentialProvider(values.profile),
-  });
+  const { spec } = readDesiredEnvironment(values.file ?? path.resolve('deployments', `${values.env}.json`));
+  if (spec.environment !== values.env) {
+    throw new Error('The desired-state file selects another environment.');
+  }
+  const config = { region: spec.aws.region, credentials: cliCredentialProvider(values.profile) };
+  const sts = new STSClient(config);
+  const identity = await sts.send(new GetCallerIdentityCommand({})).finally(() => sts.destroy());
+  if (identity.Account !== spec.aws.accountId) {
+    throw new Error(
+      `AWS credentials select account ${identity.Account}, but desired state selects ${spec.aws.accountId}.`,
+    );
+  }
+  const ssm = new SSMClient(config);
   try {
-    const seeded = await seedLabel(ssm, env, values.label);
+    const seeded = await seedLabel(ssm, spec.environment, values.label);
     for (const secret of [seeded.relayer, seeded.operator, seeded.resolver]) {
       console.error(`${secret.created ? 'created' : 'kept'} ${secret.name} (version ${secret.version})`);
     }
