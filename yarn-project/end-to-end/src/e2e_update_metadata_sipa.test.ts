@@ -142,12 +142,9 @@ describe('e2e_update_metadata_sipa', () => {
   let accountFactory: Address;
   let broadcaster: BroadcasterContract;
   let notification: NameNotificationTestContract;
-  const previousFeeBump = process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // Deployment helpers read this setting separately from the node configuration.
-    process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
     sourceSetup = await RollupSetup.create({ numberOfAccounts: 8, setupOptions: { aztecProofSubmissionEpochs: 16 } });
     setup = await RollupSetup.create({
       numberOfAccounts: 8,
@@ -178,17 +175,9 @@ describe('e2e_update_metadata_sipa', () => {
 
   afterAll(async () => {
     try {
-      try {
-        await setup?.teardown();
-      } finally {
-        await sourceSetup?.teardown();
-      }
+      await setup?.teardown();
     } finally {
-      if (previousFeeBump === undefined) {
-        delete process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE;
-      } else {
-        process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = previousFeeBump;
-      }
+      await sourceSetup?.teardown();
     }
   });
 
