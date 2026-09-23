@@ -253,7 +253,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // Prover tips and subsidies are paid in the pinned portal's underlying.
       await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
-        await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
+        await startEpochProofs(config, manifest.current, {
+          l1TxUtils,
+          l1SubmissionBatcher,
+          priceOracle,
+          teeSigner: opts.teeSigner,
+        }),
       );
     }
 
