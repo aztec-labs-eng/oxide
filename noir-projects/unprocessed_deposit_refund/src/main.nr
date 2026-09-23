@@ -115,3 +115,86 @@ fn main(
     let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }
+
+mod tests {
+    use super::main;
+    use aztec::protocol::{
+        abis::block_header::BlockHeader,
+        address::{AztecAddress, EthAddress},
+        constants::ARCHIVE_HEIGHT,
+        contract_class_id::ContractClassId,
+        merkle_tree::root::root_from_sibling_path,
+        public_keys::{IvpkM, PublicKeys},
+        traits::{Empty, FromField, Hash},
+    };
+    use oxide_lib::account_address::{AccountInstancePreimage, PasskeyPublicKey};
+    use oxide_lib::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
+    use oxide_lib::webauthn::WebAuthnAuth;
+    use refund_lib::RefundAuthorization;
+    use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
+
+    global MESSAGE_LEAF_INDEX: Field = 5;
+
+    // The checks this test targets run before the recipient's keys and authorization are read, so those are zero.
+    fn unread_authorization() -> RefundAuthorization {
+        RefundAuthorization {
+            use_passkey: true,
+            passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
+            webauthn: WebAuthnAuth {
+                authenticator_data: [0; 37],
+                client_data_json: [0; WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN],
+                client_data_json_len: 0,
+                signature: [0; 64],
+            },
+            fbpk_m: EmbeddedCurvePoint { x: 0, y: 0 },
+            fallback_signature: (EmbeddedCurveScalar::new(0, 0), EmbeddedCurveScalar::new(0, 0)),
+        }
+    }
+
+    fn unread_public_keys() -> PublicKeys {
+        PublicKeys {
+            npk_m_hash: 0,
+            ivpk_m: IvpkM { inner: EmbeddedCurvePoint::generator() },
+            ovpk_m_hash: 0,
+            tpk_m_hash: 0,
+            mspk_m_hash: 0,
+            fbpk_m_hash: 0,
+        }
+    }
+
+    #[test(should_fail_with = "attempting to spend a processed message via the unprocessed deposit refund")]
+    fn rejects_a_message_the_frozen_tip_already_absorbed() {
+        // Block 0 is the whole frozen archive, so it is the tip. Its L1-to-L2 tree holds leaves up to the message.
+        let sibling_path = [0; ARCHIVE_HEIGHT];
+        let mut frozen_tip = BlockHeader::empty();
+        frozen_tip.last_archive.root = root_from_sibling_path(0, 0, sibling_path);
+        frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index = MESSAGE_LEAF_INDEX + 1;
+        let frozen_archive_root = root_from_sibling_path(frozen_tip.hash(), 0, sibling_path);
+
+        let _ = main(
+            1,
+            1,
+            EthAddress::from_field(0xa),
+            frozen_archive_root,
+            10,
+            EthAddress::from_field(0xbeef),
+            1,
+            0,
+            MESSAGE_LEAF_INDEX,
+            AztecAddress::from_field(1),
+            frozen_tip,
+            sibling_path,
+            42,
+            AztecAddress::from_field(2),
+            unread_public_keys(),
+            AccountInstancePreimage {
+                contract_class_id: ContractClassId::from_field(0),
+                salt: 0,
+                initialization_hash: 0,
+                deployer: AztecAddress::from_field(0),
+            },
+            EmbeddedCurveScalar::new(0, 0),
+            unread_authorization(),
+        );
+    }
+}

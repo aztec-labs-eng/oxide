@@ -132,3 +132,164 @@ fn main(
 
     siloed_nullifier
 }
+
+mod tests {
+    use super::main;
+    use aztec::protocol::{
+        abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
+        address::{AztecAddress, EthAddress},
+        constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
+        contract_class_id::ContractClassId,
+        hash::{compute_app_siloed_secret_key, compute_siloed_nullifier},
+        merkle_tree::{
+            MembershipWitness,
+            nullifier_merkle_hash,
+            root::{root_from_sibling_path, root_from_sibling_path_with_hasher},
+        },
+        public_keys::{hash_public_key, IvpkM, PublicKeys},
+        traits::{Empty, FromField, Hash},
+    };
+    use oxide_lib::account_address::{AccountInstancePreimage, PasskeyPublicKey};
+    use oxide_lib::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
+    use oxide_lib::webauthn::WebAuthnAuth;
+    use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+    use refund_lib::RefundAuthorization;
+    use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul};
+
+    global CHAIN_ID: Field = 1;
+    global ROLLUP_VERSION: Field = 1;
+    global AMOUNT: u128 = 10;
+    global SHARED_SECRET_SALT: Field = 42;
+    global MESSAGE_LEAF_INDEX: Field = 3;
+
+    fn l1_portal() -> EthAddress {
+        EthAddress::from_field(0xa)
+    }
+
+    fn l2_token() -> AztecAddress {
+        AztecAddress::from_field(1)
+    }
+
+    fn l2_recipient() -> AztecAddress {
+        AztecAddress::from_field(2)
+    }
+
+    fn nhk_m() -> EmbeddedCurveScalar {
+        EmbeddedCurveScalar::new(5, 0)
+    }
+
+    // The keys commit to `nhk_m`; the checks these tests target run before anything else in them is read.
+    fn recipient_public_keys() -> PublicKeys {
+        PublicKeys {
+            npk_m_hash: hash_public_key(fixed_base_scalar_mul(nhk_m())),
+            ivpk_m: IvpkM { inner: EmbeddedCurvePoint::generator() },
+            ovpk_m_hash: 0,
+            tpk_m_hash: 0,
+            mspk_m_hash: 0,
+            fbpk_m_hash: 0,
+        }
+    }
+
+    fn unread_authorization() -> RefundAuthorization {
+        RefundAuthorization {
+            use_passkey: true,
+            passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
+            webauthn: WebAuthnAuth {
+                authenticator_data: [0; 37],
+                client_data_json: [0; WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN],
+                client_data_json_len: 0,
+                signature: [0; 64],
+            },
+            fbpk_m: EmbeddedCurvePoint { x: 0, y: 0 },
+            fallback_signature: (EmbeddedCurveScalar::new(0, 0), EmbeddedCurveScalar::new(0, 0)),
+        }
+    }
+
+    fn message_hash() -> Field {
+        compute_deposit_message_hash(
+            l1_portal(),
+            CHAIN_ID,
+            l2_token(),
+            ROLLUP_VERSION,
+            SHARED_SECRET_SALT,
+            l2_recipient(),
+            AMOUNT,
+            MESSAGE_LEAF_INDEX,
+        )
+    }
+
+    fn deposit_nullifier() -> Field {
+        let nhk_app = compute_app_siloed_secret_key(nhk_m(), l2_token(), DOM_SEP__NHK_M as Field);
+        compute_siloed_nullifier(
+            l2_token(),
+            compute_deposit_message_nullifier(message_hash(), nhk_app),
+        )
+    }
+
+    /// Runs the circuit against a frozen tip whose L1-to-L2 tree holds `inbox_leaf` at the message index and whose
+    /// nullifier tree holds `low_leaf` at index 0, the low leaf the claim supplies for the deposit nullifier, and
+    /// `next_leaf` at index 1.
+    fn refund(inbox_leaf: Field, low_leaf: NullifierLeafPreimage, next_leaf: Field) {
+        let message_path = [0; L1_TO_L2_MSG_TREE_HEIGHT];
+        let mut nullifier_path = [0; NULLIFIER_TREE_HEIGHT];
+        nullifier_path[0] = next_leaf;
+        let archive_path = [0; ARCHIVE_HEIGHT];
+
+        let mut frozen_tip = BlockHeader::empty();
+        frozen_tip.last_archive.root = root_from_sibling_path(0, 0, archive_path);
+        frozen_tip.state.l1_to_l2_message_tree.root =
+            root_from_sibling_path(inbox_leaf, MESSAGE_LEAF_INDEX, message_path);
+        frozen_tip.state.partial.nullifier_tree.root =
+            root_from_sibling_path_with_hasher(low_leaf.hash(), 0, nullifier_path, nullifier_merkle_hash);
+        let frozen_archive_root = root_from_sibling_path(frozen_tip.hash(), 0, archive_path);
+
+        let _ = main(
+            CHAIN_ID,
+            ROLLUP_VERSION,
+            l1_portal(),
+            frozen_archive_root,
+            AMOUNT,
+            EthAddress::from_field(0xbeef),
+            1,
+            l2_token(),
+            frozen_tip,
+            archive_path,
+            SHARED_SECRET_SALT,
+            l2_recipient(),
+            recipient_public_keys(),
+            AccountInstancePreimage {
+                contract_class_id: ContractClassId::from_field(0),
+                salt: 0,
+                initialization_hash: 0,
+                deployer: AztecAddress::from_field(0),
+            },
+            nhk_m(),
+            MESSAGE_LEAF_INDEX,
+            message_path,
+            low_leaf,
+            MembershipWitness { leaf_index: 0, sibling_path: nullifier_path },
+            unread_authorization(),
+        );
+    }
+
+    #[test(should_fail_with = "deposit message not in l1_to_l2_message_tree at archive")]
+    fn rejects_a_deposit_message_the_frozen_tree_does_not_hold() {
+        let nullifier = deposit_nullifier();
+        refund(
+            message_hash() + 1,
+            NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: 0, next_index: 0 },
+            0,
+        );
+    }
+
+    #[test(should_fail_with = "deposit has already been spent (nullifier exists in nullifier tree)")]
+    fn rejects_a_deposit_whose_nullifier_the_frozen_tip_holds() {
+        // Once the deposit nullifier is in the tree, its honest low leaf points at it and no longer skips over it.
+        let nullifier = deposit_nullifier();
+        refund(
+            message_hash(),
+            NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: nullifier, next_index: 1 },
+            NullifierLeafPreimage { nullifier, next_nullifier: 0, next_index: 0 }.hash(),
+        );
+    }
+}
