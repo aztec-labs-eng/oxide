@@ -59,7 +59,7 @@ import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotif
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
+import { fetchSipaEvents, findNotifiedSipaSweeps, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -821,7 +821,23 @@ describe('e2e_update_metadata_sipa', () => {
       logger.info('Consuming the name notification');
       await consume().send({ from: recipient });
       await expect(consume().simulate({ from: recipient })).rejects.toThrow(/L1-to-L2 message is already nullified/);
-      await destination.storeDeposit(recipient, amount, sharedSecretSalt, deposit.args.index!);
+      logger.info('Finding the destination deposit from the SIPA notification');
+      const events = await fetchSipaEvents(wallet, destination.contract.address, recipient);
+      const sweeps = await findNotifiedSipaSweeps(publicClient, events, {
+        sipaFactory,
+        implementation: implementations.updateMetadataSIPAImplementation,
+        owner,
+        rollupVersion,
+      });
+      expect(sweeps).toHaveLength(1);
+      const [sweep] = sweeps;
+      expect(sweep.sipa).toBe(sipa);
+      expect(sweep.index).toBe(deposit.args.index);
+      expect(sweep.amount).toBe(amount);
+      expect(sweep.event.sharedSecretSalt.equals(sharedSecretSalt)).toBe(true);
+      expect(sweep.event.intentHash).toBe(intentHash);
+      expect(sweep.event.resweepable).toBe(false);
+      await destination.storeDeposit(recipient, sweep.amount, sweep.event.sharedSecretSalt, sweep.index);
       logger.info('Spending the destination deposit');
       await destination.transfer(recipient, accounts[0], 1n);
       expect(await destination.getPrivateBalance(recipient)).toBe(amount - 1n);
