@@ -48,7 +48,8 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
-const REWARD = 10n ** 18n;
+// Clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
+const REWARD = 100n * 10n ** 18n;
 /** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
@@ -123,8 +124,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       state: { backend: 'sqlite', sqlitePath: statePath },
       sdnUrl: sdnFixtureUrl(sdnServer),
       disableSubmission: false,
-      // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
-      allowUnprofitable: true,
+      allowUnprofitable: false,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
       l1OperationsSubmission: {
