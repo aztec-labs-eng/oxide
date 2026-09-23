@@ -21,6 +21,9 @@ paths = [
   # generic-api-key rule otherwise flags every 32-byte hex constant.
   '''^l1-contracts/src/core/lib/''',
   '''^l1-contracts/test/fixtures/''',
+  # Published cryptographic test vectors (NIST FF1 / ACVP, RFC 9380, gnark-crypto). The vectors
+  # carry `key` and `dayKey` fields beside high-entropy hex, so generic-api-key flags every one.
+  '''^yarn-project/resolver-lib/src/fixtures/''',
   # Compiled Noir circuits (also .gitignore'd, but allow-list in case someone
   # checks one in by accident; the hex constants inside are the circuit's own
   # verification keys, not secrets).
