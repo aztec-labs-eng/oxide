@@ -20,6 +20,7 @@ import { namehash } from 'viem/ens';
 
 import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { liveDeployment } from '../lib/live_deployment.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { getJson, sponsorSignAndBundle } from '../lib/user_op.js';
 
@@ -36,7 +37,10 @@ import { getJson, sponsorSignAndBundle } from '../lib/user_op.js';
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
  * if the name already resolves to this account).
  *
- *   ops:register-name --deployment-env dev --alias alice
+ * The contracts and endpoints come from the published manifest entry the ENS record selects; `--label` picks an entry
+ * instead.
+ *
+ *   ops:register-name --deployment-env staging --alias alice [--label v11]
  */
 export async function run(): Promise<void> {
   const deploymentEnv = parseDeploymentEnvFlag(process.argv);
@@ -48,22 +52,15 @@ export async function run(): Promise<void> {
 
   const stored = accountStore.load(alias);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
-
-  const contracts = await state.getContracts();
-  if (!contracts) {
-    throw new Error('no deployment-env contracts recorded — run the deployment-env deploy first.');
-  }
-  const nameRegistry = getAddress(contracts.nameRegistry);
-  const factory = getAddress(contracts.accountFactory);
-  const accountServiceUrl = await state.accountServiceUrl();
-  if (!accountServiceUrl) {
-    throw new Error('no account-service URL recorded — deploy the environment first.');
-  }
-  const [ensDomain, chainId, l1RpcUrl] = await Promise.all([state.ensDomain(), state.chainId(), state.l1RpcUrl()]);
-
+  const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const base = accountServiceUrl.replace(/\/$/, '');
+
+  const live = await liveDeployment(deploymentEnv, publicClient, parseStringFlag(process.argv, 'label'));
+  const nameRegistry = getAddress(live.nameRegistry);
+  const factory = getAddress(live.accountFactory);
+  const ensDomain = live.ensDomain;
+  const base = live.accountServiceUrl.replace(/\/$/, '');
 
   // 1. Derive the account's keys from its master secret.
   const bootstrap = deriveBootstrapKey(stored.secret);

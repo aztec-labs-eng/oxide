@@ -1,5 +1,4 @@
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { writeFileSync } from 'node:fs';
@@ -7,16 +6,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../lib/entrypoint.js';
+import { byLabel, readPublishedManifest } from '../lib/live_deployment.js';
 
 /**
  * Regenerate the gitignored `yarn-project/scripts/.env` that the `ops:*` runners read, from the
- * `/oxide/<deployment-env>/versions/<version>/*`, `/oxide/<deployment-env>/l1/*` and
- * `/oxide/<deployment-env>/shared/*` handles a deploy wrote. The ops runners read pure dotenv, not SSM, so
- * this is what points them at a deployed version without hand-editing a file.
- *
- * Reads through the deploy's own `VersionState` / `DeploymentEnvState` — the same typed SSM surface the deploy
- * steps write — so the file mirrors exactly what was deployed. AWS creds resolve via the standard
- * chain (`AWS_PROFILE`), identically to `deploy/deploy`.
+ * version's runtime values in SSM (`VersionState`) and the version's published manifest entry, which carries the
+ * environment contracts. The ops runners read pure dotenv, not SSM, so this is what points them at a deployed
+ * version without hand-editing a file. AWS creds resolve via the standard chain (`AWS_PROFILE`), identically to
+ * `deploy/deploy`.
  *
  * `RESOLVER_L2_ADDRESS` is deliberately not written: the ops scripts that want it fall back to the
  * AccountMetadataRegistry record (`sync_deposits.ts`, the swept-deposit refunds), which is correct for the
@@ -34,7 +31,7 @@ export async function run(): Promise<void> {
   }
 
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
-  const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const entry = byLabel((await readPublishedManifest(deploymentEnv)).doc, version);
   const [
     l1RpcUrl,
     chainId,
@@ -49,7 +46,6 @@ export async function run(): Promise<void> {
     l2Broadcaster,
     enclaveUrl,
     verifiers,
-    deploymentEnvContracts,
   ] = await Promise.all([
     st.l1RpcUrl(),
     st.chainId(),
@@ -64,7 +60,6 @@ export async function run(): Promise<void> {
     st.getL2Broadcaster(),
     st.getEnclaveUrl(),
     st.getVerifiers(),
-    deploymentEnvState.getContracts(),
   ]);
 
   const lines: [string, string | undefined][] = [
@@ -79,9 +74,9 @@ export async function run(): Promise<void> {
     ['PORTAL_ADDRESS', portal],
     ['L2_TOKEN_ADDRESS', l2Token],
     ['L2_BROADCASTER_ADDRESS', l2Broadcaster],
-    ['NAME_REGISTRY_ADDRESS', deploymentEnvContracts?.nameRegistry],
-    ['SIPA_FACTORY_ADDRESS', deploymentEnvContracts?.sipaFactory],
-    ['ACCOUNT_FACTORY_ADDRESS', deploymentEnvContracts?.accountFactory],
+    ['NAME_REGISTRY_ADDRESS', entry.nameRegistry],
+    ['SIPA_FACTORY_ADDRESS', entry.sipaFactory],
+    ['ACCOUNT_FACTORY_ADDRESS', entry.accountFactory],
     ['FROZEN_NOTES_REFUND_VERIFIER_ADDRESS', verifiers?.frozenNotes],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS', verifiers?.frozenDeposit],
     ['UNPROCESSED_DEPOSIT_REFUND_VERIFIER_ADDRESS', verifiers?.unprocessedDeposit],
