@@ -466,18 +466,27 @@ export class Portal {
 
 /**
  * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
- * `tipRecipient` (the submitting L1 account by default) and the remainder to `l1Recipient`.
+ * `tipRecipient` and the remainder to `l1Recipient`. Give `withdrawalSubsidy` to let the executor
+ * also collect from that subsidy. A `tipRecipient` that the caller does not give defaults to the
+ * submitting L1 account when there is a tip to pay. A subsidy also pays out to the tip recipient,
+ * and `WithdrawalSubsidy.paySubsidy` refuses the zero address, so the caller must name the tip
+ * recipient when it gives a subsidy.
  */
 export function plainExecutorCall(
   portal: Portal,
   l1Recipient: EthAddress,
-  opts: { relayerTip?: bigint; tipRecipient?: EthAddress } = {},
+  opts: { relayerTip?: bigint; tipRecipient?: EthAddress; withdrawalSubsidy?: EthAddress } = {},
 ): PlainExecutorCall {
   const relayerTip = opts.relayerTip ?? 0n;
+  const tipRecipient = opts.tipRecipient ?? (relayerTip > 0n ? portal.l1Account() : EthAddress.ZERO);
+  if (opts.withdrawalSubsidy !== undefined && tipRecipient.isZero()) {
+    throw new Error('plainExecutorCall: a withdrawal subsidy needs a non-zero tip recipient to pay out to');
+  }
   return buildPlainExecutorCall({
     executor: portal.plainWithdrawalExecutorAddress,
     recipient: l1Recipient,
     relayerTip,
-    tipRecipient: relayerTip > 0n ? (opts.tipRecipient ?? portal.l1Account()) : EthAddress.ZERO,
+    tipRecipient,
+    withdrawalSubsidy: opts.withdrawalSubsidy,
   });
 }

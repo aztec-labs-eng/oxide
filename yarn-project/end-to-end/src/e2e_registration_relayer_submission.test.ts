@@ -80,7 +80,7 @@ import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
@@ -225,24 +225,12 @@ describe('e2e_registration_relayer_submission', () => {
       tempDirPrefix: 'oxide-registration-e2e-',
       relayerPrivateKey,
       teeSigner: portal.signer,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion,
-        nameRegistry,
+      deployment: relayerDeploymentFor(portal, rollupSetup, {
         accountMetadataRegistry,
-        sipaFactory,
         broadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
         depositSubsidy: depositSubsidy.toString(),
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: portal.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: operationExecutor.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl,
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
