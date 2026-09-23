@@ -115,15 +115,58 @@ interface MigrationScenario {
   sourceDeposit: boolean;
   accountIndex: number;
   checkResolverResponse: boolean;
+  forgeNotifications: boolean;
 }
 
 const CASES = [
-  { schema: 'current', funding: 'external', sourceDeposit: false, accountIndex: 1, checkResolverResponse: false },
-  { schema: 'current', funding: 'external', sourceDeposit: true, accountIndex: 2, checkResolverResponse: false },
-  { schema: 'current', funding: 'refund', sourceDeposit: true, accountIndex: 3, checkResolverResponse: false },
-  { schema: 'v2', funding: 'external', sourceDeposit: false, accountIndex: 4, checkResolverResponse: false },
-  { schema: 'v2', funding: 'external', sourceDeposit: true, accountIndex: 5, checkResolverResponse: false },
-  { schema: 'v2', funding: 'refund', sourceDeposit: true, accountIndex: 6, checkResolverResponse: true },
+  {
+    schema: 'current',
+    funding: 'external',
+    sourceDeposit: false,
+    accountIndex: 1,
+    checkResolverResponse: false,
+    forgeNotifications: true,
+  },
+  {
+    schema: 'current',
+    funding: 'external',
+    sourceDeposit: true,
+    accountIndex: 2,
+    checkResolverResponse: false,
+    forgeNotifications: false,
+  },
+  {
+    schema: 'current',
+    funding: 'refund',
+    sourceDeposit: true,
+    accountIndex: 3,
+    checkResolverResponse: false,
+    forgeNotifications: false,
+  },
+  {
+    schema: 'v2',
+    funding: 'external',
+    sourceDeposit: false,
+    accountIndex: 4,
+    checkResolverResponse: false,
+    forgeNotifications: false,
+  },
+  {
+    schema: 'v2',
+    funding: 'external',
+    sourceDeposit: true,
+    accountIndex: 5,
+    checkResolverResponse: false,
+    forgeNotifications: false,
+  },
+  {
+    schema: 'v2',
+    funding: 'refund',
+    sourceDeposit: true,
+    accountIndex: 6,
+    checkResolverResponse: true,
+    forgeNotifications: false,
+  },
 ] as const satisfies readonly MigrationScenario[];
 
 function encodeV2(record: UserRecordArg, tag: Hex): Hex {
@@ -469,6 +512,7 @@ describe('e2e_update_metadata_sipa', () => {
         sourceDeposit: false,
         accountIndex: 7,
         checkResolverResponse: false,
+        forgeNotifications: false,
       });
       const {
         logger,
@@ -712,6 +756,8 @@ describe('e2e_update_metadata_sipa', () => {
 
     const sourceBlockAtFreeze = await sourceSetup.context.aztecNode.getBlockNumber();
 
+    const forgedSalt = Fr.random();
+    const forgedIntentHash = bytesToHex(Fr.random().toBuffer());
     let relayer: RelayerHarness | undefined;
     try {
       relayer = await startRelayer(fixture);
@@ -730,6 +776,21 @@ describe('e2e_update_metadata_sipa', () => {
           180,
           1,
         );
+      if (scenario.forgeNotifications) {
+        logger.info('Sending forged SIPA notifications to the recipient');
+        await new BatchCall(wallet, [
+          notifySipaRecipient(destination.contract, recipient, {
+            sharedSecretSalt: forgedSalt,
+            resweepable: false,
+            intentHash,
+          }),
+          notifySipaRecipient(destination.contract, recipient, {
+            sharedSecretSalt,
+            resweepable: false,
+            intentHash: forgedIntentHash,
+          }),
+        ]).send({ from: accounts[0] });
+      }
       logger.info('Broadcasting migration intent');
       const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
       const migrationOperation = await awaitExecuted(metadataOperationId, 'Metadata operation');
@@ -829,6 +890,7 @@ describe('e2e_update_metadata_sipa', () => {
         owner,
         rollupVersion,
       });
+      expect(events).toHaveLength(scenario.forgeNotifications ? 3 : 1);
       expect(sweeps).toHaveLength(1);
       const [sweep] = sweeps;
       expect(sweep.sipa).toBe(sipa);
@@ -837,6 +899,11 @@ describe('e2e_update_metadata_sipa', () => {
       expect(sweep.event.sharedSecretSalt.equals(sharedSecretSalt)).toBe(true);
       expect(sweep.event.intentHash).toBe(intentHash);
       expect(sweep.event.resweepable).toBe(false);
+      if (scenario.forgeNotifications) {
+        await expect(destination.storeDeposit(recipient, amount, forgedSalt, deposit.args.index!)).rejects.toThrow(
+          /No L1 to L2 message found/,
+        );
+      }
       await destination.storeDeposit(recipient, sweep.amount, sweep.event.sharedSecretSalt, sweep.index);
       logger.info('Spending the destination deposit');
       await destination.transfer(recipient, accounts[0], 1n);
