@@ -106,6 +106,8 @@ The two main user flows are:
 
 External funding with an existing source deposit is also possible. A user can update their metadata now and recover their old funds separately later. This is an edge case, not a third primary flow. Metadata migration does not require a source refund and does not require the source balance to be zero.
 
+The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
+
 Later deposits do not require another metadata update.
 
 When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
