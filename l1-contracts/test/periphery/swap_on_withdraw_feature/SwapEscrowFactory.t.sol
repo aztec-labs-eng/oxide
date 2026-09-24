@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
+import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
@@ -217,16 +218,16 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
   function test_ExecuteRevertsForNonFactoryCaller() external {
     address escrow = _fundAndDeploy(_args(0), AMOUNT);
 
-    vm.expectRevert(SwapEscrow.SwapEscrow__NotFactory.selector);
+    vm.expectRevert(EscrowBase.EscrowBase__NotFactory.selector);
     SwapEscrow(escrow).execute(address(this));
   }
 
   function test_ImplementationRevertsAsNotClone() external {
-    vm.expectRevert(SwapEscrow.SwapEscrow__NotClone.selector);
+    vm.expectRevert(EscrowBase.EscrowBase__NotClone.selector);
     implementation.route();
 
     vm.prank(address(factory));
-    vm.expectRevert(SwapEscrow.SwapEscrow__NotClone.selector);
+    vm.expectRevert(EscrowBase.EscrowBase__NotClone.selector);
     implementation.execute(address(this));
   }
 
