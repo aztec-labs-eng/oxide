@@ -13,6 +13,7 @@ useDefault = true
 
 [allowlist]
 description = "Known-public oxide protocol constants and well-known test values."
+regexTarget = "match"
 paths = [
   # Vendored / submodule code — we trust upstream review there.
   '''^l1-contracts/lib/''',
@@ -33,13 +34,14 @@ paths = [
 ]
 
 regexes = [
+  # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
+  '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
 
   # Public token contract addresses retained in the staging deployment snapshots.
   '''0x0ae52caf03c6781b649286ea438790c11bde9b85326482fd670dbf1e62b4f15f''',
   '''0x1ec5f444408db914e9e452b7319ee33c802ed774c19c18d632aaf822c62decc0''',
   '''0x289a041020122d8ddfa32dca4300bc6597494dd77bb5f94261e9c0493331d031''',
   '''0x28fabd1452cbaf0524784a6f4a76d8acd457c8f3da2af59e42c34999dc3eff21''',
-  '''0x250a5704250134fd8bc2894ea474b09493610439a2e59413fdd7cc6af1bb6a0e''',
   '''0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334''',
   # PORTAL_CONSTANT_SECRET_HASH — the public deposit-secret hash. Mirrored across
   # yarn-project/tee/src/types.ts, l1-contracts/src/core/OxidePortal.sol, and
