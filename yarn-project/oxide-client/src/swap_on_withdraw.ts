@@ -9,7 +9,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -40,20 +40,38 @@ export interface SwapOnWithdrawArgs {
   recoveryAccount: EthAddress;
   /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deployAndExecute`. */
   relayerTip: bigint;
+  /**
+   * Escrow nonce. Give it when you derive other values from the nonce before the build, for example `recoverySalt`.
+   * If you do not give it, the build uses fresh randomness. Do not use one nonce for two withdrawals.
+   */
+  nonce?: Hex;
+  /**
+   * Secret that hides `recoveryAccount` in the escrow address. Give it when the wallet derives it from its own secret
+   * and `nonce`, so that a wallet restored from its seed can recover the escrow, as it recovers a SIPA from its shared
+   * secret. If you do not give it, the build uses fresh randomness. Do not use one salt for two withdrawals.
+   */
+  recoverySalt?: Fr;
 }
 
 export interface SwapOnWithdraw {
   /** The counterfactual escrow the withdrawal pays into. */
   escrow: EthAddress;
-  /** Fresh wallet randomness that makes the escrow address unique and unlinkable per withdrawal. */
+  /** The values the escrow address commits to. They rebuild the factory call if the broadcast must be sent again. */
+  escrowArgs: SwapEscrowArgs;
+  /** The nonce that makes the escrow address unique and unlinkable per withdrawal. */
   nonce: Hex;
   /**
-   * Fresh wallet secret that blinds `recoveryAccount` in the escrow address. Keep it with `nonce`: recovery needs it,
-   * and nothing on chain reveals it.
+   * The secret that hides `recoveryAccount` in the escrow address. Recovery needs it, and nothing on chain reveals it:
+   * keep it with `nonce`, or derive it again from the wallet secret.
    */
   recoverySalt: Fr;
   /** Pass in `submit`'s `operations`: the withdrawal, addressed to the escrow. */
   operation: Operation;
+  /**
+   * The L1 operation that completes the swap. Use it to broadcast the swap in one pair with the withdrawal's own L1
+   * operation (`broadcastL1OperationPair`).
+   */
+  l1Operation: BroadcastL1Operation;
   /** Pass in `submit`'s `teeUnsignedInteractions`: the L1 operation broadcast completing the swap. */
   broadcast: ContractFunctionInteraction;
 }
@@ -78,6 +96,8 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     l1Recipient,
     recoveryAccount,
     relayerTip,
+    nonce = Fr.random().toString(),
+    recoverySalt = Fr.random(),
   } = args;
 
   // The escrow receives at most `amount - withdrawalRelayerTip - proverTip`; the factory only executes once that
@@ -91,8 +111,6 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     );
   }
 
-  const nonce = Fr.random().toString();
-  const recoverySalt = Fr.random();
   const escrowArgs: SwapEscrowArgs = {
     route,
     recipient: l1Recipient.toString(),
@@ -110,12 +128,13 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     amount,
     proverTip,
   };
-  const broadcast = broadcastL1Operation(broadcaster, {
+  const l1Operation: BroadcastL1Operation = {
     target: swapEscrowFactory,
     payoutToken: dai,
     calldata: Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
     condition: L1OperationCondition.balance(dai, escrow),
-  });
+  };
+  const broadcast = broadcastL1Operation(broadcaster, l1Operation);
 
-  return { escrow, nonce, recoverySalt, operation, broadcast };
+  return { escrow, escrowArgs, nonce, recoverySalt, operation, l1Operation, broadcast };
 }
