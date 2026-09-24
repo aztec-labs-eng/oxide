@@ -106,7 +106,7 @@ import {
 } from './name_resolution.js';
 import type { Portal } from './portal.js';
 import { PortalFactory } from './portal_factory.js';
-import { RelayerHarness } from './relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import { RollupSetup } from './rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
@@ -420,24 +420,15 @@ export class MetadataMigrationHarness {
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
       teeSigner: destination.signer,
-      deployment: {
-        chainId: this.chainId,
-        label: 'local',
-        portal: destination.portal.address.toString(),
-        l2Token: destination.contract.address.toString(),
-        rollupVersion: this.rollupVersion,
+      // The NameRegistry and the SIPAFactory come from the source setup, not from the destination setup.
+      deployment: relayerDeploymentFor(destination, this.setup, {
         nameRegistry: this.nameRegistry,
-        accountMetadataRegistry: destinationRegistry,
         sipaFactory: this.sipaFactory,
+        accountMetadataRegistry: destinationRegistry,
         broadcaster: this.broadcaster.address.toString(),
-        enclaveUrl: '',
         depositSubsidy: depositSubsidy.toString(),
-        withdrawalSubsidy: destination.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: destination.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: destination.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: executor.toString(),
-        fpcFunder: destination.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl: getL1RpcUrl(this.setup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
