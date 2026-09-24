@@ -1078,7 +1078,6 @@ module "deploy_role" {
   # create/update it and PassRole its bootstrap-minted execution role.
   resolver_gateway_execution_role_arn    = module.resolver_gateway.execution_role_arn
   generation_gateway_execution_role_arns = [for gateway in module.generation_gateway : gateway.execution_role_arn]
-  l1_observer_execution_role_arn         = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
   cloudfront_distribution_arns = [

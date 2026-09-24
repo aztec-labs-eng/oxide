@@ -175,9 +175,6 @@ export class DeploymentEnvState {
   ecrRelayerUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
   }
-  ecrL1ObserverUri(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('ecr/oxide-l1-observer-uri'));
-  }
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
   }
@@ -207,20 +204,6 @@ export class DeploymentEnvState {
   /** Optional read of the env's OTel collector OTLP metrics URL — empty until the bootstrap deploys the collector. */
   getOtelCollectorEndpoint(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('otel/collector-endpoint'));
-  }
-  async l1ObserverConfig(): Promise<{
-    functionName: string;
-    executionRoleArn: string;
-    securityGroupId: string;
-    subnetIds: string;
-  }> {
-    const [functionName, executionRoleArn, securityGroupId, subnetIds] = await Promise.all([
-      this.getRequiredShared(this.sharedParam('l1-observer/function-name')),
-      this.getRequiredShared(this.sharedParam('l1-observer/execution-role-arn')),
-      this.getRequiredShared(this.sharedParam('l1-observer/security-group-id')),
-      this.getRequiredShared(this.sharedParam('l1-observer/subnet-ids')),
-    ]);
-    return { functionName, executionRoleArn, securityGroupId, subnetIds };
   }
   /** Public base URL of the elastic resolver gateway — the URL the on-chain resolver record points at. */
   resolverServiceUrl(): Promise<string> {

@@ -16,9 +16,9 @@ import { accountGuard, requireTools } from './guards.js';
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *
- * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 06-l1-observer. The deployment
- * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
- * naming a skipped step errors. The observer reads the manifest URL from SSM.
+ * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services. The deployment env profile
+ * (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly naming a skipped
+ * step errors. `deploy/observer` deploys the L1 observer.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
  * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the
@@ -26,7 +26,7 @@ import { accountGuard, requireTools } from './guards.js';
  * version-owned (its own host per version) and never touches the deployment env deploy.
  */
 
-/** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, and 06-l1-observer run everywhere. */
+/** The deployment env steps a profile runs. 01-contracts and 03-resolver-signup run everywhere. */
 function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep[] {
   return DEPLOYMENT_ENV_STEPS.filter(s => {
     if (s === '02-ens') {
