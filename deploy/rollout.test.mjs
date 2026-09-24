@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertBootstrapPlan, generationTargets, phases, readyTargets, remaining } from "./rollout.mjs";
+import { anchorSnapshots, assertBootstrapPlan, generationTargets, phases, readyTargets, remaining } from "./rollout.mjs";
 
 const node = (id, phase, dependencies = [], complete = false, operation = "converge", blocked) => ({
   resource: { id, phase, dependencies, operation },
@@ -58,4 +58,11 @@ test("bootstrap refuses removals and creations outside the generation", () => {
     "module.otel_collector.service",
   ]);
   assert.equal(generationTargets("fresh").length, 5);
+});
+
+test("the resolved copy reads label snapshots from the desired file directory", () => {
+  const spec = { labels: { v1: { mode: "external", snapshot: "snapshots/v1.json" }, v2: { mode: "managed" } } };
+  anchorSnapshots(spec, "/repo/deployments/staging.json");
+  assert.equal(spec.labels.v1.snapshot, "/repo/deployments/snapshots/v1.json");
+  assert.equal(spec.labels.v2.snapshot, undefined);
 });

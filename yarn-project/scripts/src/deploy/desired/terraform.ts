@@ -61,7 +61,6 @@ export type TerraformPlan = z.infer<typeof TerraformPlanSchema>;
 interface TerraformDocument {
   terraform_version: string;
   prior_state?: { values?: TerraformValues };
-  planned_values?: TerraformValues;
   resource_changes?: { address: string; mode: string; change: { actions: string[] } }[];
 }
 interface TerraformValues {
@@ -307,7 +306,7 @@ export async function applyTerraformPlan(
     `-out=${refresh}`,
   ]);
   const observed = JSON.parse(await run(['show', '-json', refresh])) as TerraformDocument;
-  if (managedDigest(observed.planned_values) !== plan.priorManagedDigest) {
+  if (managedDigest(observed.prior_state?.values) !== plan.priorManagedDigest) {
     throw new Error('AWS resources changed after planning. Save a new plan before applying.');
   }
   await run(['apply', '-input=false', plan.binary]);

@@ -319,6 +319,7 @@ export async function addEnvironmentCloud(
         'aws_instance.services',
         'aws_eip_association.services',
         'aws_lambda_function.gateway',
+        'aws_lambda_alias.gateway_live',
         'aws_lambda_permission.gateway_api',
       ],
       foreign,

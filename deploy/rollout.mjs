@@ -44,6 +44,13 @@ export function assertBootstrapPlan(plan, generation) {
   return updates;
 }
 
+/** Makes label snapshot paths absolute, because the resolved copy is read from another directory. */
+export function anchorSnapshots(spec, file) {
+  for (const label of Object.values(spec.labels))
+    if (label.snapshot) label.snapshot = path.resolve(path.dirname(file), label.snapshot);
+  return spec;
+}
+
 export function readyTargets(nodes, phase) {
   const byId = new Map(nodes.map((node) => [node.resource.id, node]));
   const eligible = (id, visited = new Set()) => {
@@ -214,7 +221,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const resolved = path.join(workDir, `${environment}-resolved.json`);
   if (!generation) {
-    writeFileSync(resolved, readFileSync(file), { mode: 0o600 });
+    writeFileSync(resolved, JSON.stringify(anchorSnapshots(read(file), file), null, 2), { mode: 0o600 });
     session.bootstrapComplete = true;
     session.resolvedChecksum = hash(readFileSync(resolved));
     saveSession();
@@ -269,7 +276,7 @@ export async function main(argv = process.argv.slice(2)) {
       tf(["apply", "-input=false", tfplan]);
       delete session.pendingBootstrap;
     }
-    const spec = read(file);
+    const spec = anchorSnapshots(read(file), file);
     for (const [key, parameter] of [
       ["resolverGatewayUrl", "resolver-gateway/public-url"],
       ["accountServiceUrl", "account-service-url"],

@@ -3,8 +3,7 @@ import * as fs from 'node:fs';
 
 import { DesiredEnvironmentSchema } from './spec.js';
 
-const repo = new URL('../../../../../', import.meta.url);
-const staging = JSON.parse(fs.readFileSync(new URL('deployments/staging.json', repo), 'utf8')) as {
+const staging = JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')) as {
   labels: Record<string, { mode: string; relayer?: unknown }>;
 };
 

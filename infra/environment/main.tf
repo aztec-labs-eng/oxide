@@ -76,6 +76,7 @@ resource "aws_lambda_function" "gateway" {
   kms_key_arn                    = var.kms_key_arn
   reserved_concurrent_executions = var.gateway_concurrency
   architectures                  = ["x86_64"]
+  publish                        = true
   vpc_config {
     subnet_ids         = split(",", local.gateway["subnet-ids"])
     security_group_ids = [local.gateway["security-group-id"]]
@@ -83,10 +84,18 @@ resource "aws_lambda_function" "gateway" {
   environment { variables = var.gateway_environment }
 }
 
+# The API integration targets this alias.
+resource "aws_lambda_alias" "gateway_live" {
+  name             = "live"
+  function_name    = aws_lambda_function.gateway.function_name
+  function_version = aws_lambda_function.gateway.version
+}
+
 resource "aws_lambda_permission" "gateway_api" {
-  statement_id  = "apigateway-invoke"
+  statement_id  = "apigateway-invoke-live"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.gateway.function_name
+  qualifier     = aws_lambda_alias.gateway_live.name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${local.gateway["api-execution-arn"]}/*/*"
 }
