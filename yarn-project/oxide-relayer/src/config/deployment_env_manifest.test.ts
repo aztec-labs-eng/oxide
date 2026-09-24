@@ -140,7 +140,7 @@ describe('resolveDeploymentEnvManifest', () => {
 
 describe('historical L1-operation deployment selection', () => {
   it.each([undefined, 'legacy', 'unknown'])(
-    'skips historical protocol %s while retaining modern entries',
+    'ignores historical protocol %s while retaining modern entries',
     async withdrawalProtocol => {
       const result = await resolve(
         document(
@@ -172,7 +172,7 @@ describe('manifest entries from other relayer versions', () => {
     const result = await resolve(document(entry(), older, entry({ label: 'other', portal: THIRD_PORTAL })));
     expect(result.current.label).toBe('v4');
     expect(result.historical.map(d => d.label)).toEqual(['other']);
-    expect(result.skipped).toEqual([
+    expect(result.unreadable).toEqual([
       `deployment env manifest ${URL}: deployment ${OTHER_PORTAL} (older): ${field} missing`,
     ]);
   });
@@ -186,13 +186,13 @@ describe('manifest entries from other relayer versions', () => {
     const result = await resolve(document(entry(), unwatched));
     expect(result.current.label).toBe('v4');
     expect(result.historical).toEqual([]);
-    expect(result.skipped).toEqual([]);
+    expect(result.unreadable).toEqual([]);
   });
 
   it('watches a newer entry that has fields the relayer does not read', async () => {
     const newer = entry({ label: 'newer', portal: OTHER_PORTAL, futureContract: '0x' + '0c'.repeat(20) });
     const result = await resolve(document(entry(), newer));
     expect(result.historical.map(d => d.label)).toEqual(['newer']);
-    expect(result.skipped).toEqual([]);
+    expect(result.unreadable).toEqual([]);
   });
 });

@@ -34,8 +34,8 @@ export interface ResolvedManifestDeployment {
 export interface ResolvedDeploymentEnvManifest {
   current: ResolvedManifestDeployment;
   historical: ResolvedManifestDeployment[];
-  /** Why each historical entry that this relayer cannot read is not watched. */
-  skipped: string[];
+  /** Why this relayer cannot read each historical entry that it would watch. */
+  unreadable: string[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -85,7 +85,7 @@ export async function resolveDeploymentEnvManifest(
   }
   const current = parseDeployment(url, pinned);
   const historical: ResolvedManifestDeployment[] = [];
-  const skipped: string[] = [];
+  const unreadable: string[] = [];
   for (const entry of entries) {
     if (
       entry === pinned ||
@@ -97,10 +97,10 @@ export async function resolveDeploymentEnvManifest(
     try {
       historical.push(parseDeployment(url, entry));
     } catch (err: unknown) {
-      skipped.push(message(err));
+      unreadable.push(message(err));
     }
   }
-  return { current, historical, skipped };
+  return { current, historical, unreadable };
 }
 
 function nameOf(entry: RawDeployment): string {
