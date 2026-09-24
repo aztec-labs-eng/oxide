@@ -16,7 +16,7 @@ variable "image" {
   }
 }
 variable "adopt_existing" {
-  description = "Import the live observer that a deploy created outside this state. Terraform skips an import whose target is already in state."
+  description = "True when the function oxide-l1-observer-<env> is in the account. The import blocks then import the function, its schedule, the schedule target and the invoke permission. Terraform skips an import whose target is already in state."
   type        = bool
   default     = false
 }
