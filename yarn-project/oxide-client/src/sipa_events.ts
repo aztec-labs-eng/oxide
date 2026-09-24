@@ -1,12 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { PrivateEventFilter, Wallet } from '@aztec/aztec.js/wallet';
-import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type SweepEvent, getSipaSweeps, predictSIPA } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
-
-import type { Address, Hex, PublicClient } from 'viem';
 
 import { type SipaEvent, type SipaNotifier, readSipaEvents } from './sipa_event_calls.js';
 
@@ -25,41 +20,4 @@ export async function fetchSipaEvents(
   filter: Pick<PrivateEventFilter, 'fromBlock' | 'toBlock' | 'txHash'> = {},
 ): Promise<SipaEvent[]> {
   return await readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter);
-}
-
-export interface NotifiedSipaSweep extends Omit<SweepEvent, 'blockNumber'> {
-  event: SipaEvent;
-  sipa: Address;
-}
-
-/**
- * Find the sweeps of the notified SIPAs of `opts.implementation`. A notification of another intent kind, or with a
- * wrong salt or intent hash, finds nothing and does not throw. Repeated notifications of one SIPA return each sweep
- * once. Claim each sweep with `store_deposit(index, amount, recipient, event.sharedSecretSalt)`.
- */
-export async function findNotifiedSipaSweeps(
-  publicClient: PublicClient,
-  events: SipaEvent[],
-  opts: { sipaFactory: Address; implementation: Address; owner: Address; rollupVersion: bigint },
-): Promise<NotifiedSipaSweep[]> {
-  const owner = EthAddress.fromString(opts.owner);
-  const unique = new Map(
-    events.map(event => [`${event.intentHash}:${event.sharedSecretSalt}:${event.resweepable}`, event]),
-  );
-  const found = await Promise.all(
-    [...unique.values()].map(async event => {
-      const sipa = await predictSIPA(
-        publicClient,
-        opts.sipaFactory,
-        opts.implementation,
-        event.intentHash,
-        deriveRecoveryCommitment(event.sharedSecretSalt, owner).toString() as Hex,
-        opts.rollupVersion,
-        event.resweepable,
-      );
-      const sweeps = await getSipaSweeps(publicClient, sipa);
-      return sweeps.map(({ index, amount }) => ({ event, sipa, index, amount }));
-    }),
-  );
-  return found.flat();
 }

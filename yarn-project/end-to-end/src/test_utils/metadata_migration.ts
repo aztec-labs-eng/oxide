@@ -40,6 +40,7 @@ import {
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
   encodeWithdrawalBroadcast,
+  getSipaSweeps,
   getUserRecord,
   hasUserRecord,
   metadataUpdateDigest,
@@ -66,7 +67,7 @@ import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotif
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
+import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -616,6 +617,20 @@ export class MetadataMigrationHarness {
       abi: OxidePortalAbi,
       client: this.publicClient,
     }).getEvents.Deposit({ recipientCommitment: fixture.recipientCommitment }, { fromBlock: 0n });
+  }
+
+  /** The SIPA that a notification to the fixture's recipient names, and its sweeps. */
+  async notifiedSweeps(fixture: MigrationFixture, event: SipaEvent) {
+    const sipa = await predictSIPA(
+      this.publicClient,
+      this.sipaFactory,
+      fixture.implementations.updateMetadataSIPAImplementation,
+      event.intentHash,
+      deriveRecoveryCommitment(event.sharedSecretSalt, EthAddress.fromString(fixture.owner)).toString() as Hex,
+      this.rollupVersion,
+      event.resweepable,
+    );
+    return { event, sipa, sweeps: await getSipaSweeps(this.publicClient, sipa) };
   }
 
   /** The NamePortal notifications for the fixture's owner. */

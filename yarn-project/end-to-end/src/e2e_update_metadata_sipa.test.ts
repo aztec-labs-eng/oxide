@@ -17,7 +17,7 @@ import {
 import { MetadataV2RegistryAbi } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { encodeSipaRecoverERC20, sipaERC20RecoveryDigest } from '@oxide/l1-contracts/sipa_recovery.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { fetchSipaEvents, findNotifiedSipaSweeps } from '@oxide/oxide-client/sipa_events.js';
+import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -210,7 +210,7 @@ describe('e2e_update_metadata_sipa', () => {
 
   it.each(CASES)('migrates $schema on the $rollup rollup / source deposit $sourceDeposit', async scenario => {
     const { rollup, schema, sourceDeposit, accountIndex } = scenario;
-    const { setup, publicClient, rollupVersion, nameRegistry, sipaFactory, notification } = harness;
+    const { setup, publicClient, rollupVersion, nameRegistry, notification } = harness;
     const fixture = await harness.prepareMigration(scenario);
     const {
       sourceRecipient,
@@ -227,7 +227,6 @@ describe('e2e_update_metadata_sipa', () => {
       destinationRegistry,
       namePortal,
       controller,
-      implementations,
       record,
       tag,
       metadata,
@@ -374,25 +373,24 @@ describe('e2e_update_metadata_sipa', () => {
       await expect(consume().simulate({ from: recipient })).rejects.toThrow(/L1-to-L2 message is already nullified/);
       logger.info('Finding the destination deposit from the SIPA notification');
       const events = await fetchSipaEvents(wallet, destination.contract.address, recipient);
-      const sweeps = await findNotifiedSipaSweeps(publicClient, events, {
-        sipaFactory,
-        implementation: implementations.updateMetadataSIPAImplementation,
-        owner,
-        rollupVersion,
-      });
       expect(events).toHaveLength(3);
+      const notifiedSipas = await Promise.all(events.map(event => harness.notifiedSweeps(fixture, event)));
+      // The forged notifications name SIPAs that nobody swept.
+      const found = notifiedSipas.filter(({ sweeps }) => sweeps.length > 0);
+      expect(found).toHaveLength(1);
+      const [{ event, sipa: notifiedSipa, sweeps }] = found;
+      expect(notifiedSipa).toBe(sipa);
       expect(sweeps).toHaveLength(1);
       const [sweep] = sweeps;
-      expect(sweep.sipa).toBe(sipa);
       expect(sweep.index).toBe(deposit.args.index);
       expect(sweep.amount).toBe(amount);
-      expect(sweep.event.sharedSecretSalt.equals(sharedSecretSalt)).toBe(true);
-      expect(sweep.event.intentHash).toBe(intentHash);
-      expect(sweep.event.resweepable).toBe(false);
+      expect(event.sharedSecretSalt.equals(sharedSecretSalt)).toBe(true);
+      expect(event.intentHash).toBe(intentHash);
+      expect(event.resweepable).toBe(false);
       await expect(destination.storeDeposit(recipient, amount, forgedSalt, deposit.args.index!)).rejects.toThrow(
         /No L1 to L2 message found/,
       );
-      await destination.storeDeposit(recipient, sweep.amount, sweep.event.sharedSecretSalt, sweep.index);
+      await destination.storeDeposit(recipient, sweep.amount, event.sharedSecretSalt, sweep.index);
       logger.info('Spending the destination deposit');
       await destination.transfer(recipient, accounts[0], 1n);
       expect(await destination.getPrivateBalance(recipient)).toBe(amount - 1n);
