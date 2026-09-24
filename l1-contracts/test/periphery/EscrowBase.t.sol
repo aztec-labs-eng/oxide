@@ -8,7 +8,7 @@ import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
-import {EscrowRecoveryTestBase, NonPayableRecipient} from "@test/helpers/EscrowRecoveryTestBase.sol";
+import {EscrowRecoveryTestBase, NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
 
 contract EscrowBaseTest is EscrowRecoveryTestBase {
   uint256 internal constant AMOUNT = 2500e18;

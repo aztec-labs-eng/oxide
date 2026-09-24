@@ -10,7 +10,7 @@ import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
-import {EscrowRecoveryTestBase} from "@test/helpers/EscrowRecoveryTestBase.sol";
+import {EscrowRecoveryTestBase} from "@test/periphery/EscrowRecoveryTestBase.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockUniversalRouter} from "./MockUniversalRouter.sol";

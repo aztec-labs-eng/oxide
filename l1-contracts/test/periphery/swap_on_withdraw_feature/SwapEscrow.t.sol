@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
-import {NonPayableRecipient} from "@test/helpers/EscrowRecoveryTestBase.sol";
+import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
 import {SwapEscrowTestBase} from "./SwapEscrowTestBase.sol";
 
 contract SwapEscrowTest is SwapEscrowTestBase {
