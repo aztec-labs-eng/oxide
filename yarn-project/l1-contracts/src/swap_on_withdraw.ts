@@ -37,8 +37,8 @@ export interface SwapEscrowArgs {
   route: SwapRoute;
   recipient: Address;
   /**
-   * `deriveRecoveryCommitment(recoverySalt, account)`. The Oxide account signs `recoverERC20` / `recoverETH` for funds
-   * the route cannot deliver. The wallet-secret salt keeps the account hidden.
+   * `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recoverERC20` / `recoverETH` for funds the
+   * route cannot deliver. The wallet-secret salt keeps the account hidden.
    */
   recoveryCommitment: Hex;
   relayerTip: bigint;
@@ -98,7 +98,10 @@ export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
 export interface SwapEscrowRecoveryArgs {
   recoverySalt: Hex;
   account: Address;
-  /** The account's ERC-1271 signature over `accountPersonalSignHash` of the recovery digest. */
+  /**
+   * ERC-1271 signature over `accountPersonalSignHash` of the recovery digest if the account has code, else the EOA's
+   * `personal_sign` of the digest.
+   */
   signature: Hex;
   target: Address;
   nonce: Hex;
