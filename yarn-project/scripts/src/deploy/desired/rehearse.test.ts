@@ -8,7 +8,7 @@ import {
   WithdrawalSubsidyAbi,
 } from '@oxide/l1-contracts';
 
-import { describe, expect, jest, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -130,8 +130,15 @@ function context(spec: DesiredEnvironment, url: string, client: PublicClient): D
 describeFork('desired L1 graph on a Sepolia fork', () => {
   jest.setTimeout(15 * 60_000);
 
+  // A running fork stops Jest from exiting. Kill it after each test, also when setup fails or the test times out.
+  let fork: { url: string; child: ChildProcess } | undefined;
+  afterEach(() => {
+    fork?.child.kill();
+    fork = undefined;
+  });
+
   async function rehearse() {
-    const fork = await startFork();
+    fork = await startFork();
     const client = createPublicClient({ chain: sepolia, transport: http(fork.url) }) as PublicClient;
     await client.request({
       method: 'anvil_setBalance' as never,
@@ -166,84 +173,72 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
       await applyResources(plan, resources, identity, () => {});
     };
     const nonce = () => client.getTransactionCount({ address: deployer.address });
-    return { fork, client, spec, label, ctx, graph, apply, nonce };
+    return { client, spec, label, ctx, graph, apply, nonce };
   }
 
   test('deploys the environment and a label tuple, binds them, and a second apply sends nothing', async () => {
-    const { fork, client, label, ctx, graph, apply, nonce } = await rehearse();
-    try {
-      const first = await graph();
-      await apply(first.resources);
+    const { client, label, ctx, graph, apply, nonce } = await rehearse();
+    const first = await graph();
+    await apply(first.resources);
 
-      const second = await graph();
-      for (const node of await second.resources.observe()) {
-        expect(`${node.resource.id}:${node.baseline.complete}:${node.baseline.blocked ?? ''}`).toBe(
-          `${node.resource.id}:true:`,
-        );
-      }
-      const before = await nonce();
-      await apply(second.resources);
-      expect(await nonce()).toBe(before);
-
-      const t = second.labels.get(label)!.predicted.addresses;
-      const read = (address: Address, abi: unknown, functionName: string) =>
-        client.readContract({ address, abi, functionName } as never).then(v => String(v).toLowerCase());
-      expect(await read(t.plainWithdrawalExecutor, PlainWithdrawalExecutorAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
-      expect(await read(t.withdrawalSubsidy, WithdrawalSubsidyAbi, 'EXECUTOR')).toBe(
-        t.plainWithdrawalExecutor.toLowerCase(),
+    const second = await graph();
+    for (const node of await second.resources.observe()) {
+      expect(`${node.resource.id}:${node.baseline.complete}:${node.baseline.blocked ?? ''}`).toBe(
+        `${node.resource.id}:true:`,
       );
-      expect(await read(t.depositSubsidy, DepositSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
-      expect(await read(t.proverSubsidy, ProverSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
-      const nameRegistry = ctx.contracts.nameRegistry.address as Address;
-      for (const pointer of ['accountMetadataRegistry', 'resolver', 'registrationController'] as const) {
-        const expected = {
-          resolver: ctx.contracts.sipaResolver,
-          accountMetadataRegistry: ctx.contracts.accountMetadataRegistry,
-          registrationController: ctx.contracts.registrationController,
-        }[pointer];
-        expect(`${pointer}=${await read(nameRegistry, NameRegistryAbi, pointer)}`).toBe(
-          `${pointer}=${expected.address.toLowerCase()}`,
-        );
-      }
-    } finally {
-      fork.child.kill();
+    }
+    const before = await nonce();
+    await apply(second.resources);
+    expect(await nonce()).toBe(before);
+
+    const t = second.labels.get(label)!.predicted.addresses;
+    const read = (address: Address, abi: unknown, functionName: string) =>
+      client.readContract({ address, abi, functionName } as never).then(v => String(v).toLowerCase());
+    expect(await read(t.plainWithdrawalExecutor, PlainWithdrawalExecutorAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
+    expect(await read(t.withdrawalSubsidy, WithdrawalSubsidyAbi, 'EXECUTOR')).toBe(
+      t.plainWithdrawalExecutor.toLowerCase(),
+    );
+    expect(await read(t.depositSubsidy, DepositSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
+    expect(await read(t.proverSubsidy, ProverSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
+    const nameRegistry = ctx.contracts.nameRegistry.address as Address;
+    for (const pointer of ['accountMetadataRegistry', 'resolver', 'registrationController'] as const) {
+      const expected = {
+        resolver: ctx.contracts.sipaResolver,
+        accountMetadataRegistry: ctx.contracts.accountMetadataRegistry,
+        registrationController: ctx.contracts.registrationController,
+      }[pointer];
+      expect(`${pointer}=${await read(nameRegistry, NameRegistryAbi, pointer)}`).toBe(
+        `${pointer}=${expected.address.toLowerCase()}`,
+      );
     }
   });
 
   test('completes a tuple whose apply stopped partway, and deploys nothing twice', async () => {
-    const { fork, label, graph, apply, nonce } = await rehearse();
-    try {
-      const first = await graph();
-      const stop = first.ids.get(label)!.contracts.withdrawalSubsidy;
-      first.resources.byId.get(stop)!.apply = () => Promise.reject(new Error('rehearsal: injected failure'));
-      await expect(apply(first.resources)).rejects.toThrow('rehearsal: injected failure');
+    const { label, graph, apply, nonce } = await rehearse();
+    const first = await graph();
+    const stop = first.ids.get(label)!.contracts.withdrawalSubsidy;
+    first.resources.byId.get(stop)!.apply = () => Promise.reject(new Error('rehearsal: injected failure'));
+    await expect(apply(first.resources)).rejects.toThrow('rehearsal: injected failure');
 
-      const rerun = await graph();
-      const pending = (await rerun.resources.observe()).filter(
-        node => !node.baseline.complete && node.resource.operation !== 'read',
-      );
-      expect(pending.map(node => node.resource.id)).toContain(stop);
-      await apply(rerun.resources);
+    const rerun = await graph();
+    const pending = (await rerun.resources.observe()).filter(
+      node => !node.baseline.complete && node.resource.operation !== 'read',
+    );
+    expect(pending.map(node => node.resource.id)).toContain(stop);
+    await apply(rerun.resources);
 
-      const done = await graph();
-      expect((await done.resources.observe()).filter(node => !node.baseline.complete)).toEqual([]);
-      const before = await nonce();
-      await apply(done.resources);
-      expect(await nonce()).toBe(before);
-    } finally {
-      fork.child.kill();
-    }
+    const done = await graph();
+    expect((await done.resources.observe()).filter(node => !node.baseline.complete)).toEqual([]);
+    const before = await nonce();
+    await apply(done.resources);
+    expect(await nonce()).toBe(before);
   });
 
   test('refuses an Aztec node on another L1 before any transaction', async () => {
-    const { fork, graph, nonce } = await rehearse();
-    try {
-      nodeInfo.l1ChainId = 1;
-      const before = await nonce();
-      await expect(graph()).rejects.toThrow(/the Aztec node, registry and desired network disagree/);
-      expect(await nonce()).toBe(before);
-    } finally {
-      fork.child.kill();
-    }
+    const { graph, nonce } = await rehearse();
+    nodeInfo.l1ChainId = 1;
+    const before = await nonce();
+    await expect(graph()).rejects.toThrow(/the Aztec node, registry and desired network disagree/);
+    expect(await nonce()).toBe(before);
   });
 });
