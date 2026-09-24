@@ -33,7 +33,7 @@ The command reads the region and the account from `deployments/<env>.json` and r
 ## Limits
 
 - The deploy creates the NameRegistry with `domainOwner` set to `registrationOwner`. To change the domain owner, deploy a new environment generation.
-- The deploy does not retire a version. The step-deployed versions v6–v9 are retired by hand: run `terraform destroy` on their `infra/version` roots, delete by hand the resources of a version that has no Terraform state, and terminate their tagged relayer instances.
+- The deploy does not retire a version.
 
 ## Evidence and resume
 
