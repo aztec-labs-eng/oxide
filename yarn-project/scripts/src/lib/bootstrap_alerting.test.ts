@@ -1,12 +1,19 @@
 import { describe, expect, test } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { fleetAlarmNames } from '../fleet/fleet_infra.js';
 import { emptyManifest } from './deployment_env_manifest.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const ALERTING_TF = readFileSync(path.join(REPO_ROOT, 'infra/bootstrap/alerting.tf'), 'utf8');
+const INFRA_DIRS = ['infra/bootstrap', 'infra/version', ...listModules()];
+
+function listModules(): string[] {
+  const modules = path.join(REPO_ROOT, 'infra/modules');
+  return readdirSync(modules).map(name => `infra/modules/${name}`);
+}
 
 /** The body of one `resource "<type>" "<name>" { ... }` block, up to the first closing brace at column 0. */
 function resourceBlock(type: string, name: string): string {
@@ -38,5 +45,77 @@ describe('deployment env manifest health check', () => {
     const marker = hclString(check, 'search_string');
     expect(published).toContain(marker);
     expect(marker).toBe(`"schemaVersion": "${emptyManifest().schemaVersion}"`);
+  });
+});
+
+/** Terraform interpolations in alarm names, filled with one example deployment env and version. */
+const EXAMPLE_VALUES: Record<string, string> = {
+  'var.deployment_env_name': 'dev',
+  'var.deployment_env': 'dev',
+  'var.env_name': 'dev',
+  'local.alarm_prefix': 'oxide-tee-dev-v1',
+  'local.function_name': 'oxide-resolver-gateway-dev',
+  'local.resolver_gateway_name': 'resolver-gateway-dev',
+};
+
+function fill(template: string): string {
+  return template.replace(/\$\{([^}]+)\}/g, (_match, name: string) => {
+    const value = EXAMPLE_VALUES[name];
+    if (value === undefined) {
+      throw new Error(`no example value for \${${name}} in ${template}`);
+    }
+    return value;
+  });
+}
+
+/** Every alarm name that Terraform or the fleet scripts define, for the example env. */
+function definedAlarmNames(): string[] {
+  const names = INFRA_DIRS.flatMap(dir =>
+    readdirSync(path.join(REPO_ROOT, dir))
+      .filter(file => file.endsWith('.tf'))
+      .flatMap(file => [
+        ...readFileSync(path.join(REPO_ROOT, dir, file), 'utf8').matchAll(/^\s*alarm_name\s*=\s*"([^"]+)"/gm),
+      ])
+      .map(match => fill(match[1])),
+  );
+  return [...names, ...Object.values(fleetAlarmNames('dev', 'v1'))];
+}
+
+function slackPatterns(): RegExp[] {
+  return [...ALERTING_TF.matchAll(/^\s*alarm_name_pattern\s*=\s*"([^"]+)"/gm)].map(
+    match =>
+      new RegExp(
+        `^${fill(match[1])
+          .replace(/[.+?^$()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '.*')}$`,
+      ),
+  );
+}
+
+/** Composite inputs: the composite alarm that combines them posts, so the input alone does not. */
+const COMPOSITE_INPUTS = new Set([
+  'oxide-resolver-watcher-stalled-dev',
+  'oxide-resolver-watcher-telemetry-missing-dev',
+  'oxide-relayer-sdn-screener-down-dev',
+]);
+
+describe('Slack routes', () => {
+  const patterns = slackPatterns();
+
+  test.each(definedAlarmNames().filter(name => !COMPOSITE_INPUTS.has(name)))('alarm %s posts to Slack', name => {
+    const routes = patterns.filter(pattern => pattern.test(name));
+    expect({ name, routes: routes.length }).toEqual({ name, routes: 1 });
+  });
+
+  test('every Slack pattern matches a defined alarm', () => {
+    const names = definedAlarmNames();
+    const unused = patterns.filter(pattern => !names.some(name => pattern.test(name))).map(String);
+    expect(unused).toEqual([]);
+  });
+
+  test('every composite input feeds a composite that posts', () => {
+    for (const name of COMPOSITE_INPUTS) {
+      expect(ALERTING_TF).toContain(name.replace(/-dev$/, '-${var.deployment_env_name}'));
+    }
   });
 });
