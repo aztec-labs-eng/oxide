@@ -5,7 +5,12 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec/foundation/retry';
 
-import { OperationExecutorAbi, deployOperationExecutor } from '@oxide/l1-contracts';
+import {
+  OperationExecutorAbi,
+  OxidePortalAbi,
+  UnprocessedDepositRefundVerifierAbi,
+  deployOperationExecutor,
+} from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   buildRefundFrozenDepositPortalCalldata,
@@ -22,7 +27,7 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, http } from 'viem';
+import { type Address, type Hex, createTestClient, decodeFunctionData, hexToBigInt, http, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -41,6 +46,8 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
 const GAS_PRICE_WEI = 100_000_000n;
+// The verifier's errors decode the refusal of a proof that the portal passes on to it.
+const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
 
@@ -48,6 +55,12 @@ interface BroadcastRefund {
   kind: RefundKind;
   operationId: Hex;
   recipient: EthAddress;
+  calldata: Hex;
+}
+
+/** The same field element under another bytes32: the nullifier plus the BN254 modulus. */
+function aliasedByTheModulus(nullifier: Hex): Hex {
+  return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
 describe.each([
@@ -263,10 +276,52 @@ describe.each([
         expect(quote.result).toBeLessThan(executionCost);
       }
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
-      refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient });
+      refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient, calldata: item.calldata });
       logger.info(`${item.kind} operation broadcast`);
     }
   }, TIMEOUT);
+
+  /** Simulates the refund in `calldata` against the portal, with its first nullifier aliased by the BN254 modulus. */
+  async function simulateAliasedReplay(calldata: Hex): Promise<void> {
+    const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+    const address = portal.portal.address.toString() as Address;
+    const refund = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
+    switch (refund.functionName) {
+      case 'refundFrozenNotes': {
+        const [{ nullifiers, ...args }] = refund.args;
+        const aliased = [aliasedByTheModulus(nullifiers[0]), ...nullifiers.slice(1)];
+        await l1Client.simulateContract({
+          address,
+          abi: REPLAY_ABI,
+          functionName: 'refundFrozenNotes',
+          args: [{ ...args, nullifiers: aliased }],
+        });
+        return;
+      }
+      case 'refundFrozenDeposit': {
+        const [args] = refund.args;
+        await l1Client.simulateContract({
+          address,
+          abi: REPLAY_ABI,
+          functionName: 'refundFrozenDeposit',
+          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
+        });
+        return;
+      }
+      case 'refundUnprocessedDeposit': {
+        const [args] = refund.args;
+        await l1Client.simulateContract({
+          address,
+          abi: REPLAY_ABI,
+          functionName: 'refundUnprocessedDeposit',
+          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
+        });
+        return;
+      }
+      default:
+        throw new Error(`${refund.functionName} is not a refund`);
+    }
+  }
 
   afterAll(async () => {
     try {
@@ -308,6 +363,23 @@ describe.each([
         );
       });
       expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(executes ? REFUND_AMOUNT - refundTip : 0n);
+    },
+    TIMEOUT,
+  );
+
+  // The portal keys a spent refund nullifier by its raw bytes32, so an aliased nullifier gets past the spent set. The
+  // frozen flows then check the enclave signature, which covers only the canonical nullifier. The unprocessed flow
+  // runs the verifier first, and the verifier refuses a public input at or above the modulus.
+  it.each<[RefundKind, RegExp]>([
+    ['frozen notes', /OxidePortal__UnregisteredTEE/],
+    ['frozen deposit', /OxidePortal__UnregisteredTEE/],
+    ['unprocessed deposit', /ValueGeFieldOrder/],
+  ])(
+    'refuses a %s refund replayed under its nullifier plus the field modulus',
+    async (kind, refusal) => {
+      const portalBalance = await portal.getPortalBalance();
+      await expect(simulateAliasedReplay(refunds.get(kind)!.calldata)).rejects.toThrow(refusal);
+      expect(await portal.getPortalBalance()).toBe(portalBalance);
     },
     TIMEOUT,
   );
