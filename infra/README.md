@@ -56,7 +56,8 @@ scripts/
 ```
 
 CI lives at the repo root: `.github/workflows/infra-bootstrap.yml` (plan-only,
-oxide-ci-readonly; apply is hand-run, local). The L1 contracts the shared-l1 deploy
+oxide-ci-readonly; apply is hand-run, local) and `.github/workflows/infra-validate.yml`
+(`terraform fmt` on `infra/` and `terraform validate` on each root, no credentials). The L1 contracts the shared-l1 deploy
 uses are covered by `ci-forge.yml` (aztec-forge test + coverage) and `ci-format.yml`
 (aztec-forge fmt, aztec-nargo fmt, prettier); the deploy itself is hand-run, local.
 

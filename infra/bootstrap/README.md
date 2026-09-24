@@ -184,7 +184,7 @@ The bootstrap creates the substrate of the L1 observer: the execution role, the 
 
 ## Plan-only CI
 
-`.github/workflows/infra-bootstrap.yml` runs `fmt` / `validate` / `plan` on PRs
+`.github/workflows/infra-bootstrap.yml` runs `validate` / `plan` on PRs
 (and on manual dispatch from `main`). It assumes the read-only `oxide-ci-readonly`
 role — it can never apply. The target account id (for the role ARN and the state
 bucket) is read from the selected `deployment-envs/<deployment-env>.tfvars`, so enabling a new deployment env in CI
