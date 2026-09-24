@@ -705,6 +705,8 @@ module "relayer_host" {
   # created with. It is the only topic in this file whose policy grants cloudwatch.amazonaws.com publish
   # rights; the fleet alarms use their own topic.
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+  # Prod runs no Labs relayer (the labs_relayer Slack alert and composite in alerting.tf follow the same rule).
+  alarms_enabled = var.deployment_env_name != "prod"
 
   telemetry_missing_minutes = var.alert_thresholds.labs_relayer_missing_minutes
 
