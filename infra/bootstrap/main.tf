@@ -1316,12 +1316,12 @@ module "shared_config" {
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash."
       value       = module.resolver_gateway.api_endpoint
     }
 
     "shared/resolver-gateway/api-endpoint-url" = {
-      description = "Internal API Gateway HTTPS base URL. The deploy's smoke check hits <this>/health directly rather than going through CloudFront, so it does not have to wait for CDN propagation."
+      description = "Internal API Gateway HTTPS base URL, which does not go through CloudFront."
       value       = module.resolver_gateway.api_origin_endpoint
     }
     "shared/resolver-gateway/api-execution-arn" = {

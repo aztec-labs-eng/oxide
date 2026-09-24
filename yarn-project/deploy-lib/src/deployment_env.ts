@@ -4,7 +4,7 @@ import { type DeploymentEnv, type L2AccountRole, VersionState } from './state.js
  * CLI-flag parsing plus the `process.env` hydration that lets the `env.ts` getters resolve a
  * version's config without threading addresses on argv. The SSM/Secrets state itself lives in
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
- * `process.env` for the steps that read their config that way.
+ * `process.env` for the scripts that read their config that way.
  *
  * Every deployment env pulls its inputs from AWS under its own `/oxide/<deployment-env>/…` scope.
  */
