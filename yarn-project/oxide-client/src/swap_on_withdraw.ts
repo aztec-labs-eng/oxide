@@ -11,6 +11,7 @@ import {
 } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { Hex } from 'viem';
 
@@ -32,7 +33,11 @@ export interface SwapOnWithdrawArgs {
   route: SwapRoute;
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: EthAddress;
-  recoveryAddress: EthAddress;
+  /**
+   * Oxide account that signs the recovery of funds the route cannot deliver: ERC-1271, so a passkey once the account
+   * has an R1 key.
+   */
+  recoveryAccount: EthAddress;
   /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deployAndExecute`. */
   relayerTip: bigint;
 }
@@ -42,6 +47,11 @@ export interface SwapOnWithdraw {
   escrow: EthAddress;
   /** Fresh wallet randomness that makes the escrow address unique and unlinkable per withdrawal. */
   nonce: Hex;
+  /**
+   * Fresh wallet secret that blinds `recoveryAccount` in the escrow address. Keep it with `nonce`: recovery needs it,
+   * and nothing on chain reveals it.
+   */
+  recoverySalt: Fr;
   /** Pass in `submit`'s `operations`: the withdrawal, addressed to the escrow. */
   operation: Operation;
   /** Pass in `submit`'s `teeUnsignedInteractions`: the L1 operation broadcast completing the swap. */
@@ -50,7 +60,7 @@ export interface SwapOnWithdraw {
 
 /**
  * Build the two halves of a swap-on-withdraw so they ride one L2 tx: a withdrawal to the counterfactual
- * `SwapEscrow` address committed to `(route, l1Recipient, recoveryAddress, relayerTip, nonce)`, and an L1 operation
+ * `SwapEscrow` address committed to `(route, l1Recipient, recoveryCommitment, relayerTip, nonce)`, and an L1 operation
  * broadcast telling the permissionless `SwapEscrowFactory` to deploy that escrow and run the swap once the withdrawal
  * lands.
  */
@@ -66,7 +76,7 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     proverTip,
     route,
     l1Recipient,
-    recoveryAddress,
+    recoveryAccount,
     relayerTip,
   } = args;
 
@@ -82,10 +92,11 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
   }
 
   const nonce = Fr.random().toString();
+  const recoverySalt = Fr.random();
   const escrowArgs: SwapEscrowArgs = {
     route,
     recipient: l1Recipient.toString(),
-    recoveryAddress: recoveryAddress.toString(),
+    recoveryCommitment: deriveRecoveryCommitment(recoverySalt, recoveryAccount).toString(),
     relayerTip,
     nonce,
   };
@@ -106,5 +117,5 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     condition: L1OperationCondition.balance(dai, escrow),
   });
 
-  return { escrow, nonce, operation, broadcast };
+  return { escrow, nonce, recoverySalt, operation, broadcast };
 }

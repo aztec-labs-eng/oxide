@@ -4,8 +4,7 @@ pragma solidity >=0.8.27;
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
@@ -13,6 +12,7 @@ import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 
 contract SwapEscrow {
   using SafeERC20 for IERC20;
@@ -20,7 +20,7 @@ contract SwapEscrow {
   struct Args {
     uint8 route;
     address recipient;
-    address recoveryAddress;
+    bytes32 recoveryCommitment;
     uint256 relayerTip;
     bytes32 nonce;
   }
@@ -29,6 +29,7 @@ contract SwapEscrow {
   error SwapEscrow__NotFactory();
   error SwapEscrow__UnknownRoute(uint8 route);
   error SwapEscrow__FeedWithoutCode();
+  error SwapEscrow__RecoveryCommitmentMismatch();
   error SwapEscrow__InvalidSignature();
   error SwapEscrow__NonceAlreadyUsed();
   error SwapEscrow__RecoveryExpired(uint256 deadline);
@@ -94,8 +95,8 @@ contract SwapEscrow {
     return _args().recipient;
   }
 
-  function recoveryAddress() external view returns (address) {
-    return _args().recoveryAddress;
+  function recoveryCommitment() external view returns (bytes32) {
+    return _args().recoveryCommitment;
   }
 
   function relayerTip() external view returns (uint256) {
@@ -117,36 +118,37 @@ contract SwapEscrow {
     DAI.safeTransfer(_tipRecipient, args.relayerTip);
   }
 
-  function recoverERC20(bytes calldata _signature, address _target, address _token, bytes32 _nonce, uint256 _deadline)
-    external
-  {
+  function recoverERC20(
+    bytes32 _recoverySalt,
+    address _account,
+    bytes calldata _signature,
+    address _target,
+    address _token,
+    bytes32 _nonce,
+    uint256 _deadline
+  ) external {
     uint256 balance = IERC20(_token).balanceOf(address(this));
     require(balance > 0, SwapEscrow__EmptyBalance());
-    require(!usedNonces[_nonce], SwapEscrow__NonceAlreadyUsed());
-    require(block.timestamp <= _deadline, SwapEscrow__RecoveryExpired(_deadline));
+    bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _target, _token, _nonce, _deadline));
+    _authorizeRecovery(_recoverySalt, _account, _signature, digest, _nonce, _deadline);
 
-    bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
-      keccak256(abi.encode(address(this), block.chainid, _target, _token, _nonce, _deadline))
-    );
-    require(ECDSA.recover(digest, _signature) == _args().recoveryAddress, SwapEscrow__InvalidSignature());
-
-    usedNonces[_nonce] = true;
     IERC20(_token).safeTransfer(_target, balance);
     emit SwapEscrowRecovered(_token, _target, balance);
   }
 
-  function recoverETH(bytes calldata _signature, address _target, bytes32 _nonce, uint256 _deadline) external {
+  function recoverETH(
+    bytes32 _recoverySalt,
+    address _account,
+    bytes calldata _signature,
+    address _target,
+    bytes32 _nonce,
+    uint256 _deadline
+  ) external {
     uint256 balance = address(this).balance;
     require(balance > 0, SwapEscrow__EmptyBalance());
-    require(!usedNonces[_nonce], SwapEscrow__NonceAlreadyUsed());
-    require(block.timestamp <= _deadline, SwapEscrow__RecoveryExpired(_deadline));
+    bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _target, _nonce, _deadline));
+    _authorizeRecovery(_recoverySalt, _account, _signature, digest, _nonce, _deadline);
 
-    bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
-      keccak256(abi.encode(address(this), block.chainid, _target, _nonce, _deadline))
-    );
-    require(ECDSA.recover(digest, _signature) == _args().recoveryAddress, SwapEscrow__InvalidSignature());
-
-    usedNonces[_nonce] = true;
     (bool success,) = _target.call{value: balance}("");
     require(success, SwapEscrow__EthTransferFailed());
     emit SwapEscrowRecovered(address(0), _target, balance);
@@ -186,6 +188,28 @@ contract SwapEscrow {
 
   function _ethMinOut(uint256 _amountIn) private view returns (uint256) {
     return EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
+  }
+
+  function _authorizeRecovery(
+    bytes32 _recoverySalt,
+    address _account,
+    bytes calldata _signature,
+    bytes32 _digest,
+    bytes32 _nonce,
+    uint256 _deadline
+  ) private {
+    require(!usedNonces[_nonce], SwapEscrow__NonceAlreadyUsed());
+    require(block.timestamp <= _deadline, SwapEscrow__RecoveryExpired(_deadline));
+    require(
+      RecoveryCommitmentLib.deriveRecoveryCommitment(_recoverySalt, _account) == _args().recoveryCommitment,
+      SwapEscrow__RecoveryCommitmentMismatch()
+    );
+    require(
+      IERC1271(_account).isValidSignature(_digest, _signature) == IERC1271.isValidSignature.selector,
+      SwapEscrow__InvalidSignature()
+    );
+
+    usedNonces[_nonce] = true;
   }
 
   function _args() private view returns (Args memory) {
