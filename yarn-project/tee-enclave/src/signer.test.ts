@@ -57,7 +57,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from './digest.js';
 import { verifyEcdsa } from './libsecp256k1_signer.js';
 import { SignatureBudget } from './signature_budget.js';
-import { TeeIdentity, k1NoteSignatureToRS } from './signer.js';
+import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 
 const portalDomain: PortalDomain = {
   l1Portal: EthAddress.fromField(new Fr(0x1101)),
@@ -100,7 +100,7 @@ const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => (
 });
 
 describe('LocalTeeSigner token operations', () => {
-  const signer = TeeIdentity.random().signerFor(portalLink);
+  const signer = LocalTeeSigner.random(portalLink);
 
   it('rejects an operation whose deposited value does not balance outputs', async () => {
     const deposits = await depositFixture([7n]);
@@ -313,7 +313,7 @@ describe('LocalTeeSigner token operations', () => {
 // test there with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation
 // checks.
 describe('LocalTeeSigner creation-effect checks', () => {
-  const signer = TeeIdentity.random().signerFor(portalLink) as unknown as {
+  const signer = LocalTeeSigner.random(portalLink) as unknown as {
     validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void;
     validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void;
     validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void;
@@ -381,7 +381,7 @@ describe('LocalTeeSigner creation-effect checks', () => {
 });
 
 describe('LocalTeeSigner refund executors', () => {
-  const signer = TeeIdentity.random().signerFor(portalLink);
+  const signer = LocalTeeSigner.random(portalLink);
 
   // The zero-executor guard is the first statement in each refund signer, so a minimal input with only
   // `executor` set exercises it without building a full refund witness.
@@ -423,7 +423,7 @@ describe('LocalTeeSigner refund executors', () => {
 });
 
 describe('LocalTeeSigner frozen-notes refund', () => {
-  const signer = TeeIdentity.random().signerFor(portalLink);
+  const signer = LocalTeeSigner.random(portalLink);
   const executor = EthAddress.fromField(new Fr(0xbeef));
 
   it('rejects a note set that mixes owners', async () => {
@@ -456,7 +456,7 @@ describe('LocalTeeSigner frozen-notes refund', () => {
 });
 
 describe('LocalTeeSigner unprocessed-deposit refund', () => {
-  const signer = TeeIdentity.random().signerFor(portalLink);
+  const signer = LocalTeeSigner.random(portalLink);
   const executor = EthAddress.fromField(new Fr(0xbeef));
   const amount = 10n;
   const userPayloadHash = new Fr(1);
@@ -597,7 +597,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
   });
 });
 
-describe('TeeIdentity signature budget', () => {
+describe('LocalTeeSigner signature budget', () => {
   // Zero-amount notes/withdrawals pass the balance invariant (0 == 0) without witnesses, so signing is reached.
   const zeroSumOperation = (notes: number, withdrawals_ = 0) =>
     operation({
@@ -607,7 +607,7 @@ describe('TeeIdentity signature budget', () => {
 
   it('decrements one unit per signature produced', async () => {
     const budget = new SignatureBudget(10);
-    const signer = new TeeIdentity(Buffer32.random(), budget).signerFor(portalLink);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
     const output = await signer.signTokenOperation(zeroSumOperation(2, 1));
     expect(output.signatures).toHaveLength(2);
     expect(output.withdrawalSignatures).toHaveLength(1);
@@ -617,19 +617,20 @@ describe('TeeIdentity signature budget', () => {
   it('rejects mid-operation when the budget runs out', async () => {
     const onExhausted = jest.fn();
     const budget = new SignatureBudget(2, undefined, onExhausted);
-    const signer = new TeeIdentity(Buffer32.random(), budget).signerFor(portalLink);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
     await expect(signer.signTokenOperation(zeroSumOperation(3))).rejects.toThrow(/signature budget exhausted/);
     expect(onExhausted).toHaveBeenCalledTimes(1);
     expect(budget.remaining()).toBe(0);
   });
 
-  it('shares the budget across signers derived from the same identity', async () => {
+  it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
-    const identity = new TeeIdentity(Buffer32.random(), budget);
-    const otherLink = PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token });
-    await identity.signerFor(portalLink).signTokenOperation(zeroSumOperation(1));
-    await identity.signerFor(otherLink).signTokenOperation(zeroSumOperation(1));
-    expect(budget.remaining()).toBe(8);
+    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const clone = signer.withPortalLink(
+      PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token }),
+    );
+    await clone.signTokenOperation(zeroSumOperation(1));
+    expect(budget.remaining()).toBe(9);
   });
 });
 

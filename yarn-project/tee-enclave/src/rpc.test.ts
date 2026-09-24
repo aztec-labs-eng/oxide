@@ -158,7 +158,7 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
   });
 
   it("rejects a disclosed domain whose chain id disagrees with the flow's anchor header", async () => {
-    const { session, material } = await newSession();
+    const { session, material, budget } = await newSession();
     const badChain: PortalDomain = { ...DOMAIN, l1ChainId: DOMAIN.l1ChainId + 1n };
     const { inner } = await dispatch(
       session,
@@ -168,6 +168,7 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
       badChain,
     );
     expect(inner).toEqual({ ok: false, error: expect.stringContaining('disclosed domain names chain id') });
+    expect(budget.remaining()).toBe(10);
   });
 
   it("signs when the disclosed domain agrees with the flow's anchor header", async () => {
@@ -184,7 +185,8 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
 
   async function newSession() {
     const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
-    return { session: new EnclaveSession(material, new SignatureBudget(10)), material };
+    const budget = new SignatureBudget(10);
+    return { session: new EnclaveSession(material, budget), material, budget };
   }
 
   // Run one sealed request through the full dispatch path, returning the outer envelope and the decrypted inner one.

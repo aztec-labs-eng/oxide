@@ -1,3 +1,4 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -20,8 +21,8 @@ import {
   deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { TeeIdentity } from '@oxide/tee-enclave/signer.js';
+import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
@@ -214,7 +215,7 @@ export class PortalFactory {
     globalLimit = this.defaultPortalOpts.globalLimit,
     mintAmount = 0n,
     token: existingToken,
-    identity: existingIdentity,
+    signer: existingSigner,
     subsidyPricing,
     subsidyBudget = 0n,
     fpcFundingCut = 0n,
@@ -232,12 +233,12 @@ export class PortalFactory {
      */
     token?: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
     /**
-     * Optionally reuse an existing TEE identity (e.g. another portal's `portal.identity`). The new portal
+     * Optionally reuse an existing TEE signer (e.g. another portal's `portal.signer`). The new portal
      * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a refund proof's
      * TEE signature is recognised across portals — letting tests isolate proof-verifier rejection
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
-    identity?: TeeIdentity;
+    signer?: TeeSigner;
     /**
      * Pricing to write onto the withdrawal subsidy. Omitted, the withdrawal subsidy is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
@@ -267,7 +268,16 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const identity = existingIdentity ?? TeeIdentity.random();
+    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
+    // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
+    // returns a fresh wrapper around the same key material, so no key churn.
+    const draftPortalDomain: PortalDomain = {
+      l1Portal: EthAddress.ZERO,
+      l1ChainId: BigInt(l1Client.chain.id),
+      l2Token: AztecAddress.ZERO,
+      rollupVersion: BigInt(rollupVersion),
+    };
+    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalDomain);
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -355,7 +365,7 @@ export class PortalFactory {
       l2Token: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const signer = identity.signerFor(portalDomain);
+    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalLink(portalDomain) : draftSigner;
 
     await registerTeeSigner({
       portal,
@@ -396,7 +406,6 @@ export class PortalFactory {
       contract,
       portalDomain,
       signer,
-      identity,
       deployer,
       attestation,
     );

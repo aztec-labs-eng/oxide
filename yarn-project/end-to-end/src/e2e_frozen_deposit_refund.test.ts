@@ -60,7 +60,7 @@ describe('e2e_frozen_deposit_refund', () => {
     // the same TEE signer so the cross-portal attack tests aren't trivially gated by per-portal
     // TEE registration (same shape as `e2e_oxide_escape`).
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT });
-    portalB = await factory.deployPortal({ mintAmount: CAROL_DEPOSIT_AMOUNT, identity: portalA.identity });
+    portalB = await factory.deployPortal({ mintAmount: CAROL_DEPOSIT_AMOUNT, signer: portalA.signer });
     ({ accounts } = rollupSetup.context);
     [alice, bob, carol] = accounts;
 

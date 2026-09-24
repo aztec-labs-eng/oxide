@@ -2,13 +2,13 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import {
   type RpcMethod,
+  type RpcParams,
   decodeRequest,
   encodeEncryptedResponse,
   encodeErrorResponse,
   encodeOkResponse,
   parseParams,
 } from '@oxide/oxide-lib/codec.js';
-import { type Constrained, derive } from '@oxide/oxide-lib/constrained.js';
 import { openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
@@ -16,7 +16,7 @@ import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
 import * as net from 'node:net';
 
 import type { SignatureBudget } from './signature_budget.js';
-import { TeeIdentity } from './signer.js';
+import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
@@ -46,14 +46,10 @@ const PLAINTEXT_METHODS: ReadonlySet<RpcMethod> = new Set(['getAttestation']);
  * Per-worker dispatcher over the shared enclave key material.
  */
 export class EnclaveSession implements EnclaveDispatcher {
-  private readonly identity: TeeIdentity;
-
   constructor(
     private readonly material: EnclaveKeyMaterial,
-    budget: SignatureBudget,
-  ) {
-    this.identity = new TeeIdentity(material.signingKey, budget);
-  }
+    private readonly budget: SignatureBudget,
+  ) {}
 
   isPlaintextAllowed(method: RpcMethod): boolean {
     return PLAINTEXT_METHODS.has(method);
@@ -70,7 +66,7 @@ export class EnclaveSession implements EnclaveDispatcher {
   }
 
   /** @dev `link` is optional only for `getAttestation`. Every other method throws without one.
-   *  A disclosed domain, when present, must match the sealed link and the signing flow's anchor header. */
+   *  A disclosed domain, when present, must match the sealed link and the request's anchor header. */
   async handle(
     method: RpcMethod,
     rawParams: unknown,
@@ -87,10 +83,9 @@ export class EnclaveSession implements EnclaveDispatcher {
       throw new Error('disclosed domain does not name the sealed portal link');
     }
     const params = await parseParams(method, rawParams);
-    const signer = this.identity.signerFor(link);
-    const { anchorBlockHeader, ...result } = await signer[method](params as never);
-    assertDisclosedDomainMatchesAnchor(disclosedDomain, anchorBlockHeader);
-    return result;
+    assertDisclosedDomainMatchesAnchor(disclosedDomain, method, params);
+    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget);
+    return await signer[method](params as never);
   }
 }
 
@@ -235,15 +230,19 @@ export function logEnclaveError(stage: string, err: unknown): void {
   console.error(`[oxide-tee enclave] ${stage} error:`, detail);
 }
 
-/** Rejects a disclosed domain whose chain id or rollup version disagrees with the header the flow anchored on. */
-function assertDisclosedDomainMatchesAnchor(
+/**
+ * Rejects a disclosed domain whose chain id or rollup version disagrees with the block header the request anchors
+ * on.
+ */
+function assertDisclosedDomainMatchesAnchor<M extends SigningMethod>(
   disclosed: PortalDomain | undefined,
-  anchorBlockHeader: Constrained<BlockHeader>,
+  method: M,
+  params: RpcParams<M>,
 ): void {
   if (!disclosed) {
     return;
   }
-  const { chainId, version } = derive(anchorBlockHeader, h => h.globalVariables);
+  const { chainId, version } = ANCHOR_HEADER[method](params).globalVariables;
   if (disclosed.l1ChainId !== chainId.toBigInt() || disclosed.rollupVersion !== version.toBigInt()) {
     throw new Error(
       `disclosed domain names chain id ${disclosed.l1ChainId} and rollup version ` +
@@ -252,3 +251,14 @@ function assertDisclosedDomainMatchesAnchor(
     );
   }
 }
+
+type SigningMethod = Exclude<RpcMethod, 'getAttestation'>;
+
+/** Where each signing request carries the block header its signatures anchor on. */
+const ANCHOR_HEADER: { [M in SigningMethod]: (params: RpcParams<M>) => BlockHeader } = {
+  signTokenOperation: params => params.anchorBlockHeader,
+  signWithdrawalFinalization: params => params.hints.txEffectsHints.txBlockHeader,
+  signFrozenNotesRefundFinalization: params => params.frozenTip,
+  signFrozenDepositRefundFinalization: params => params.frozenTip,
+  signUnprocessedDepositRefundFinalization: params => params.frozenTip,
+};
