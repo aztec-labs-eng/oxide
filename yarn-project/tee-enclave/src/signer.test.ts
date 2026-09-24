@@ -2,10 +2,9 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
@@ -46,6 +45,7 @@ import {
   computeUnprocessedDepositRefundAuthMessage,
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
+import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenNotesRefundFinalizationInput,
@@ -894,51 +894,6 @@ interface DepositFixture {
   anchorBlockHeader: BlockHeader;
   deposits: SpentDeposit[];
   nullifiers: Fr[];
-}
-
-class SparseTree {
-  private constructor(
-    private readonly height: number,
-    private readonly levels: Fr[][],
-    private readonly zeroHashes: Fr[],
-  ) {}
-
-  static async build(height: number, leaves: Fr[], separator: number): Promise<SparseTree> {
-    const hash = (l: Fr, r: Fr) => poseidon2HashWithSeparator([l, r], separator);
-    const zeroHashes: Fr[] = [Fr.ZERO];
-    for (let i = 0; i < height; i++) {
-      zeroHashes.push(await hash(zeroHashes[i]!, zeroHashes[i]!));
-    }
-
-    const levels: Fr[][] = [leaves.slice()];
-    for (let lvl = 0; lvl < height; lvl++) {
-      const cur = levels[lvl]!;
-      const next: Fr[] = [];
-      for (let i = 0; i * 2 < cur.length; i++) {
-        next.push(await hash(cur[i * 2]!, cur[i * 2 + 1] ?? zeroHashes[lvl]!));
-      }
-      levels.push(next);
-    }
-    return new SparseTree(height, levels, zeroHashes);
-  }
-
-  get root(): Fr {
-    return this.levels[this.height]?.[0] ?? this.zeroHashes[this.height]!;
-  }
-
-  siblingPath<N extends number>(leafIndex: number): Tuple<Fr, N> {
-    if (leafIndex < 0 || leafIndex >= this.levels[0]!.length) {
-      throw new Error(`leaf index ${leafIndex} out of range [0, ${this.levels[0]!.length})`);
-    }
-
-    const path: Fr[] = [];
-    let idx = leafIndex;
-    for (let lvl = 0; lvl < this.height; lvl++) {
-      path.push(this.levels[lvl]![idx ^ 1] ?? this.zeroHashes[lvl]!);
-      idx >>= 1;
-    }
-    return path as Tuple<Fr, N>;
-  }
 }
 
 async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
