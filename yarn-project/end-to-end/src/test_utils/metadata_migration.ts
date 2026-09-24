@@ -491,7 +491,7 @@ export class MetadataMigrationHarness {
         depositSubsidy: depositSubsidy.toString(),
         operationExecutor: executor.toString(),
       }),
-      // The relayer of a deployment also settles the withdrawals of the earlier deployments on its rollup.
+      // A worker for the source deployment settles the withdrawal from the source portal.
       historical: sourceBroadcaster
         ? [
             relayerDeploymentFor(source, sourceRollup, {
