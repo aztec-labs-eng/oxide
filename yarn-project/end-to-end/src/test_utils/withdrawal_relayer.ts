@@ -13,7 +13,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { getL1PrivateKey, getL1RpcUrl } from './l1/l1.js';
 import type { Portal } from './portal/portal.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './l1/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
@@ -109,9 +108,4 @@ export async function withdrawWithBroadcast(
     .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip)
     .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
   return { operationId: computeL1OperationId(operation, receipt.txHash), broadcastCalldata, receipt };
-}
-
-/** What `gasUsed` at `gasPrice` is worth in the USD-pegged 18-decimal portal token, at the stubbed feed. */
-export function gasCostInToken(gasUsed: bigint, gasPrice: bigint): bigint {
-  return (gasUsed * gasPrice * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
 }

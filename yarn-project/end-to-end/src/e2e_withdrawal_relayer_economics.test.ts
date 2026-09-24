@@ -13,7 +13,6 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
-  gasCostInToken,
   startWithdrawalRelayer,
   withdrawWithBroadcast,
 } from './test_utils/withdrawal_relayer.js';
@@ -86,8 +85,8 @@ describe('e2e_withdrawal_relayer_economics', () => {
     async () => {
       const { accounts, wallet } = rollupSetup.context;
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // The subsidy prices every wei of the base fee and at most 0.1 gwei of priority fee. Its 100-token cap never
-      // binds, so the payout is the tip plus the modeled gas at that price.
+      // The subsidy prices gas from a zero start price, and its 100-token cap never binds, so the relayer earns a
+      // subsidy on top of its tip.
       const portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: DEPOSIT_AMOUNT,
         subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * 10n ** 18n },
@@ -123,15 +122,9 @@ describe('e2e_withdrawal_relayer_economics', () => {
           client: l1Client,
         });
         const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
-        const maxPriorityFee = await subsidy.read.MAX_PRIORITY_FEE_WEI();
-        const { baseFeePerGas } = await l1Client.getBlock({ blockNumber: settlement.blockNumber });
-        const cappedGasPrice =
-          settlement.effectiveGasPrice < baseFeePerGas! + maxPriorityFee
-            ? settlement.effectiveGasPrice
-            : baseFeePerGas! + maxPriorityFee;
         logger.info(`Relayer received ${received} for a settlement that used ${settlement.gasUsed} gas`);
+        // The forge tests of WithdrawalSubsidy pin the payout formula.
         expect(received).toBeGreaterThan(PROCESSOR_TIP);
-        expect(received).toBe(PROCESSOR_TIP + gasCostInToken(modeledGas, cappedGasPrice));
         // The subsidy pays for no more gas than the settlement used.
         expect(modeledGas).toBeLessThanOrEqual(settlement.gasUsed);
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
