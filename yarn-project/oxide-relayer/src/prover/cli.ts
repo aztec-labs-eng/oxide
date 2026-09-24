@@ -5,6 +5,7 @@ import type { EarlySubmitPolicy } from './profitable_partial_epoch_policy/types.
 /** Environment variables of the epoch-proofs mode. */
 export const PROVER_ENV_VARS = [
   'OXIDE_RELAYER_PROVER_NODE_URL',
+  'OXIDE_RELAYER_PROVER_NODE_API_KEY',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
@@ -56,12 +57,17 @@ export interface ProverCommanderOptions {
 /** Normalized config of the epoch-proofs mode. */
 export interface ProverRunConfig {
   proverNodeUrl?: string;
+  /** API key of the prover node's admin API, sent as `x-api-key`. */
+  proverNodeApiKey?: string;
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
    *  use the defaults in `profitable_partial_epoch_policy/config.ts`. */
   earlyProofPolicy?: Partial<EarlySubmitPolicy>;
 }
 
-/** Validate the epoch-proofs options against the enabled modes, and normalize them. */
+/**
+ * Validate the epoch-proofs options against the enabled modes, and normalize them. The prover node API key comes
+ * from the environment only: a command-line option would put the key in argv, readable by any process.
+ */
 export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly string[]): ProverRunConfig {
   if (modes.includes('epoch-proofs') && !opts.proverNodeUrl) {
     throw new Error(
@@ -72,6 +78,7 @@ export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly 
   const { earlyProofMinProfit, earlyProofMinProfitMarginBps, earlyProofProvingCostPerCheckpoint } = opts;
   return {
     proverNodeUrl: opts.proverNodeUrl,
+    proverNodeApiKey: process.env.OXIDE_RELAYER_PROVER_NODE_API_KEY?.trim() || undefined,
     earlyProofPolicy: {
       minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
       minEpochProfitMarginBps:
