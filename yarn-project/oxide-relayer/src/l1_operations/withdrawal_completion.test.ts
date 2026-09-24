@@ -15,8 +15,12 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { PendingL1Operation } from '../state/types.js';
 
+const publishedWithdrawalModule = await import('@oxide/oxide-client/published_withdrawal.js');
 const fetchPublishedWithdrawals = jest.fn<() => Promise<{ withdrawals: PublishedWithdrawal[] }>>();
-jest.unstable_mockModule('@oxide/oxide-client/published_withdrawal.js', () => ({ fetchPublishedWithdrawals }));
+jest.unstable_mockModule('@oxide/oxide-client/published_withdrawal.js', () => ({
+  ...publishedWithdrawalModule,
+  fetchPublishedWithdrawals,
+}));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
 const PLAIN_EXECUTOR = EthAddress.random();
