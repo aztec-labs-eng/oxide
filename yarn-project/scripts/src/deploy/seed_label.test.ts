@@ -59,4 +59,14 @@ describe('seedLabel', () => {
     expect([again.relayer.created, again.operator.created, again.resolver.created]).toEqual([false, false, false]);
     expect(again.operator.salt).toBe(seeded.operator.salt);
   });
+
+  it('refuses a label that a deployment spec cannot name, before it writes a parameter', async () => {
+    const ssm = new FakeSsm();
+    for (const label of ['V12', 'v12/relayer', '12']) {
+      await expect(seedLabel(ssm as unknown as SeedSsm, 'staging', label)).rejects.toThrow(
+        `${label} is not a label name`,
+      );
+    }
+    expect(ssm.store.size).toBe(0);
+  });
 });

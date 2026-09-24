@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { readDesiredEnvironment } from './desired/spec.js';
+import { NameSchema, readDesiredEnvironment } from './desired/spec.js';
 
 /** The SSM surface `seedLabel` uses; a test passes an in-memory stand-in. */
 export type SeedSsm = Pick<SSMClient, 'send'>;
@@ -32,6 +32,9 @@ export interface SeededLabel {
  * never overwritten, so a rerun is safe and a live key never rotates.
  */
 export async function seedLabel(ssm: SeedSsm, env: string, label: string): Promise<SeededLabel> {
+  if (!NameSchema.safeParse(label).success) {
+    throw new Error(`${label} is not a label name that a deployment spec accepts.`);
+  }
   const prefix = `/oxide/${env}/versions/${label}`;
   const ensure = async (name: string, create: () => string): Promise<SeededSecret & { value: string }> => {
     try {
