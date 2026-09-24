@@ -246,6 +246,7 @@ export async function addLabelServices(
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
+      OXIDE_RESOLVER_MANIFEST_URL: spec.manifest.publicUrl,
     },
     secrets,
   });

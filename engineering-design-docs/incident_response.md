@@ -23,6 +23,7 @@ Nobody is paged. The team watches the channel. Every message names the condition
 | Enclave image approved | A portal allow-listed a new PCR0. After renounce, nobody should be able to do this. | Find the `TEEPcr0Approved` transaction. |
 | Deposit not swept | A funded, broadcast SIPA still holds its deposit after the threshold. | See [Trace a stuck deposit](#trace-a-stuck-deposit). |
 | L1 observer stale | The freeze, drain and balance alerts cannot fire. | Read the observer Lambda log group, then check the L1 RPC. |
+| Withdrawal not executed, Swap not executed | A burned withdrawal, or a swap escrow, has not settled on L1 in time. | See [Trace a stuck withdrawal](#trace-a-stuck-withdrawal) or [Trace a stuck swap](#trace-a-stuck-swap). |
 | No routable TEE, TEE requests failing | Transfers and withdrawals cannot get a signature. | Check the version's router, Auto Scaling group and host boot logs. |
 | Resolver down, failing or slow, watcher stopped, broadcasts failing | Users cannot start a deposit, or funded deposits do not reach L2. | Check the resolver dashboard, then the gateway Lambda or watcher logs. |
 | Telemetry pipeline stopped | Every metric alarm is blind. | Check the collector ECS service and its logs. |
@@ -56,7 +57,8 @@ Record the Aztec contact for a canonical-rollup move here before launch.
 1. Get the L2 burn transaction hash from the user.
 2. Search the TEE router log group for the request. Every router response carries `x-request-id`. The enclave writes no logs that an operator can read in prod.
 3. Check that the rollup proved the burn's checkpoint. A "Rollup proving stalled" alert means every withdrawal waits.
-4. On L1, the portal emits `WithdrawalOrRefund` when the withdrawal executes. Until a monitor for unexecuted operations exists, an operator finds a missing execution only from the user's report.
+4. Search the resolver watcher log group for the L2 tx hash. The L1 operation monitor logs `settled` when the L1 Outbox consumes the withdrawal message. The "Withdrawal not executed" alert names this case.
+5. On L1, the portal emits `WithdrawalOrRefund` when the withdrawal executes.
 
 ## Trace a stuck swap
 
@@ -64,5 +66,5 @@ A swap-on-withdraw withdrawal pays into a swap escrow. A second L1 operation the
 
 1. Get the escrow address from the user's wallet.
 2. Check the escrow's token balance on L1. A balance means the withdrawal executed but the swap did not.
-3. Look for `SwapEscrowExecuted` for the escrow on the swap escrow factory, and `SwapEscrowRecovered` from the escrow.
+3. Look for `SwapEscrowExecuted` for the escrow on the swap escrow factory, and `SwapEscrowRecovered` from the escrow. The "Swap not executed" alert fires when neither happens in time.
 4. If neither exists, the user can recover the funds with their account passkey.

@@ -73,6 +73,7 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH`               | no                | `noir-execute` binary from a noir release that solves the circuit witness natively, faster than the wasm solver noir_js bundles and to the same witness; the image bakes one and points here. Unset → wasm |
 | `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no                | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)                                                                                                               |
 | `OXIDE_RESOLVER_SDN_URL`                                | no                | OFAC SDN list (`SDN.XML`) the watcher screens SIPA funders and recovery addresses against (default: the OFAC Sanctions List Service export)                                                     |
+| `OXIDE_RESOLVER_MANIFEST_URL`                           | no                | deployment-env manifest; when set, the watcher also runs the L1 operation monitor over every `l1-operation` entry (below)                                                                          |
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                                   |
 | `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no                | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                                                                                                                              |
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
@@ -81,6 +82,16 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 `OXIDE_RESOLVER_{PRIVATE_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
 AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
 env config would be readable via `GetFunctionConfiguration`.
+
+## L1 operation monitor
+
+When `OXIDE_RESOLVER_MANIFEST_URL` is set, the watcher process also runs the L1 operation monitor in its own loop, once a minute. It reads `L1Operation` events from the Broadcaster of every manifest entry with `withdrawalProtocol: "l1-operation"`. It decodes each broadcast tx while the node still holds it, and records each withdrawal and swap in `operations.sqlite3` under the data dir. It then checks L1 up to the finalized block:
+
+- A withdrawal settles when the L1 Outbox emits `MessageConsumed` for its L2-to-L1 message hash.
+- A swap settles when the swap escrow factory emits `SwapEscrowExecuted` for its escrow, or the escrow emits `SwapEscrowRecovered`.
+- An operation whose tx the node no longer holds, or whose withdrawal message is ambiguous, is recorded as `unverified` and reported for a day.
+
+It publishes `oxide.resolver.operation.open` and `oxide.resolver.operation.oldest_age` by `oxide.resolver.operation_kind`, and `oxide.resolver.operation_monitor.age`. A failed cycle is logged and retried. It never delays the SIPA watcher. Coverage starts at the proven L2 block when the monitor first runs.
 
 ## Tests
 

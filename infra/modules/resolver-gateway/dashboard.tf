@@ -4,6 +4,7 @@ locals {
   resolver_dims_base      = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   resolver_dims_outcome   = "${local.resolver_dims_base}, \"oxide.resolver.outcome\""
   resolver_dims_broadcast = "${local.resolver_dims_base}, \"oxide.resolver.broadcast_outcome\""
+  resolver_dims_operation = "${local.resolver_dims_base}, \"oxide.resolver.operation_kind\""
   resolver_dims_state     = "${local.resolver_dims_base}, \"oxide.resolver.sipa_state\""
 
   gateway_where = "WHERE \"service.name\" = 'oxide-resolver-gateway' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
@@ -31,6 +32,10 @@ locals {
     sipa_blocked       = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
     fee_juice          = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
     unswept_age        = "SELECT MAX(\"oxide.resolver.unswept.oldest_age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    withdrawal_age     = "SELECT MAX(\"oxide.resolver.operation.oldest_age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_operation}) ${local.watcher_where} AND \"oxide.resolver.operation_kind\" = 'withdrawal'"
+    swap_age           = "SELECT MAX(\"oxide.resolver.operation.oldest_age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_operation}) ${local.watcher_where} AND \"oxide.resolver.operation_kind\" = 'swap'"
+    unverified_ops     = "SELECT MAX(\"oxide.resolver.operation.open\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_operation}) ${local.watcher_where} AND \"oxide.resolver.operation_kind\" = 'unverified'"
+    monitor_age        = "SELECT MAX(\"oxide.resolver.operation_monitor.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
   }
 
   # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.

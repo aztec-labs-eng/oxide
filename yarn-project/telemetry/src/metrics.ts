@@ -10,6 +10,7 @@ import {
   RELAYER_STREAM,
   RELAYER_SUBSYSTEM,
   RESOLVER_BROADCAST_OUTCOME,
+  RESOLVER_OPERATION_KIND,
   RESOLVER_OUTCOME,
   RESOLVER_SIPA_STATE,
   TEE_ROUTER_DISCOVERY_FAILURE_KIND,
@@ -324,6 +325,36 @@ export const RESOLVER_UNSWEPT_OLDEST_AGE = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.resolver.unswept.oldest_age',
   description: 'Seconds since the first funding block of the oldest unswept broadcast SIPA. Zero when none is unswept.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const RESOLVER_OPERATION_OPEN = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.operation.open',
+  description: 'L1 operations published on L2 that the monitor has not yet seen settle on L1.',
+  unit: '{operation}',
+  valueType: 'int',
+  requiredAttributes: [RESOLVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const RESOLVER_OPERATION_OLDEST_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.operation.oldest_age',
+  description: 'Seconds since the monitor first read the oldest open L1 operation of a kind. Zero when none is open.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [RESOLVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const RESOLVER_OPERATION_MONITOR_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.operation_monitor.age',
+  description: 'Seconds since the L1 operation monitor last completed a cycle.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [],
@@ -673,6 +704,9 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_SDN_LIST_AGE,
   RESOLVER_UNSWEPT_COUNT,
   RESOLVER_UNSWEPT_OLDEST_AGE,
+  RESOLVER_OPERATION_OPEN,
+  RESOLVER_OPERATION_OLDEST_AGE,
+  RESOLVER_OPERATION_MONITOR_AGE,
   L1_OBSERVER_PORTAL_ESCROW_BALANCE,
   L1_OBSERVER_SIPA_DEPLOYED,
   L1_OBSERVER_ACCOUNT_DEPLOYED,

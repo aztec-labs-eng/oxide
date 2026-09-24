@@ -77,6 +77,24 @@ variable "unswept_deposit_alarm_minutes" {
   default     = 120
 }
 
+variable "unexecuted_withdrawal_alarm_minutes" {
+  description = "Minutes a broadcast withdrawal may stay unsettled on L1 before its alarm is active. It includes the wait for a proven checkpoint."
+  type        = number
+  default     = 180
+}
+
+variable "unexecuted_swap_alarm_minutes" {
+  description = "Minutes a swap-on-withdraw operation may stay unsettled on L1 before its alarm is active."
+  type        = number
+  default     = 240
+}
+
+variable "operation_monitor_stale_minutes" {
+  description = "Minutes without a completed L1 operation monitor cycle before its alarm is active."
+  type        = number
+  default     = 15
+}
+
 variable "watcher_broadcast_failure_threshold" {
   description = "Watcher broadcast or screening failures in one evaluation window that make the alarm active."
   type        = number

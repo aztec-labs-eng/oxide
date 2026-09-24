@@ -197,6 +197,9 @@ variable "alert_thresholds" {
     l1_observer_proven_stall_minutes          = optional(number, 120)
     l1_observer_fpc_unfunded_hours            = optional(number, 24)
     unswept_deposit_minutes                   = optional(number, 120)
+    unexecuted_withdrawal_minutes             = optional(number, 180)
+    unexecuted_swap_minutes                   = optional(number, 240)
+    operation_monitor_stale_minutes           = optional(number, 15)
   })
   default = {}
 

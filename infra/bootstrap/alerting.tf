@@ -122,6 +122,24 @@ locals {
         dashboard_label    = "resolver dashboard"
         first_step         = "Read the watcher log for 'broadcast finalized but not swept', then check that a relayer is executing L1 operations."
       }
+      withdrawal_unexecuted = {
+        alarm_name_pattern = "oxide-resolver-withdrawal-unexecuted-${var.deployment_env_name}"
+        title              = "Withdrawal not executed"
+        impact             = "A user's withdrawal is burned on L2 but has not settled on L1."
+        condition          = "A broadcast withdrawal has not settled for ${var.alert_thresholds.unexecuted_withdrawal_minutes} minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the proving alarm, then check that a relayer is executing L1 operations."
+      }
+      swap_unexecuted = {
+        alarm_name_pattern = "oxide-resolver-swap-unexecuted-${var.deployment_env_name}"
+        title              = "Swap not executed"
+        impact             = "A swap-on-withdraw escrow may hold a user's funds."
+        condition          = "A swap operation has not settled for ${var.alert_thresholds.unexecuted_swap_minutes} minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the escrow balance on L1 and whether its withdrawal settled."
+      }
       foreign_tee = {
         alarm_name_pattern = "oxide-l1-observer-foreign-tee-${var.deployment_env_name}"
         title              = "Unknown TEE registered"
@@ -274,6 +292,24 @@ locals {
         dashboard_url      = local.observer_dashboard_url
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Check the funder bounty and call swapToFeeJuiceAndDeposit if it is profitable."
+      }
+      operation_unverified = {
+        alarm_name_pattern = "oxide-resolver-operation-unverified-${var.deployment_env_name}"
+        title              = "L1 operation not trackable"
+        impact             = "The monitor recorded an operation it cannot track, so it can be stuck without an alarm."
+        condition          = "The node no longer held the operation's tx, or its withdrawal message was ambiguous."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Read the operation monitor log for the L2 tx hash and check it by hand."
+      }
+      operation_monitor_stale = {
+        alarm_name_pattern = "oxide-resolver-operation-monitor-stale-${var.deployment_env_name}"
+        title              = "L1 operation monitor stale"
+        impact             = "The withdrawal and swap alarms cannot fire."
+        condition          = "No completed monitor cycle for ${var.alert_thresholds.operation_monitor_stale_minutes} minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Read the operation monitor log on the watcher host, then check the Aztec node and the L1 RPC."
       }
       registrar_eth = {
         alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"

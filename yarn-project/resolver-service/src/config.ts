@@ -56,6 +56,8 @@ export type ResolverConfig = {
   logScanWindow: bigint;
   /** URL of the OFAC SDN to use to screen ethereum addresses. */
   sdnUrl: string;
+  /** Deployment-env manifest the L1 operation monitor reads its broadcasters from. Absent disables the monitor. */
+  manifestUrl?: string;
   httpHost: string;
   httpPort: number;
   /**
@@ -188,6 +190,7 @@ export function loadConfig(): ResolverConfig {
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
     sdnUrl: optionalEnv('OXIDE_RESOLVER_SDN_URL') ?? OFAC_SDN_LIST_URL,
+    manifestUrl: optionalEnv('OXIDE_RESOLVER_MANIFEST_URL'),
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
     // Gateway instances always sit behind an ingress. The rest of the postures default to a direct connection, so a

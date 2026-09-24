@@ -3,6 +3,7 @@ import { Attributes, type Counter, type Histogram, type Meter, Metrics, type Tel
 export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_value']>;
 export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
 export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
+export type OperationKind = NonNullable<(typeof Attributes.RESOLVER_OPERATION_KIND)['_value']>;
 
 const FLUSH_TIMEOUT_MS = 500;
 
@@ -20,6 +21,9 @@ export class ResolverTelemetry {
   private lastScanLag?: number;
   /** Unswept broadcast SIPAs and the oldest one's age, from the latest reconcile. */
   private unswept?: { count: number; oldestAgeSeconds: number };
+  /** Open L1 operations by kind, and when the operation monitor last completed a cycle. */
+  private openOperations?: Record<OperationKind, { count: number; oldestAgeSeconds: number }>;
+  private lastMonitorRunAt?: number;
 
   constructor(
     private readonly client: TelemetryClient,
@@ -80,6 +84,32 @@ export class ResolverTelemetry {
 
   watcherPolled(): void {
     this.lastPollAt = this.clock();
+  }
+
+  observeOperationMonitor(): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_OPERATION_OPEN, result => {
+      for (const [kind, open] of Object.entries(this.openOperations ?? {})) {
+        result.observe(open.count, { [Attributes.RESOLVER_OPERATION_KIND.name]: kind as OperationKind });
+      }
+    });
+    this.meter.createObservableGauge(Metrics.RESOLVER_OPERATION_OLDEST_AGE, result => {
+      for (const [kind, open] of Object.entries(this.openOperations ?? {})) {
+        result.observe(open.oldestAgeSeconds, { [Attributes.RESOLVER_OPERATION_KIND.name]: kind as OperationKind });
+      }
+    });
+    this.meter.createObservableGauge(Metrics.RESOLVER_OPERATION_MONITOR_AGE, result => {
+      if (this.lastMonitorRunAt !== undefined) {
+        result.observe((this.clock() - this.lastMonitorRunAt) / 1000);
+      }
+    });
+  }
+
+  openL1Operations(byKind: Record<OperationKind, { count: number; oldestAgeSeconds: number }>): void {
+    this.openOperations = byKind;
+  }
+
+  operationMonitorRan(): void {
+    this.lastMonitorRunAt = this.clock();
   }
 
   unsweptSipas(count: number, oldestAgeSeconds: number): void {

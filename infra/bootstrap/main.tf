@@ -994,6 +994,9 @@ module "resolver_gateway" {
   watcher_stall_threshold_seconds          = var.alert_thresholds.watcher_stall_minutes * 60
   watcher_telemetry_missing_minutes        = var.alert_thresholds.watcher_missing_minutes
   unswept_deposit_alarm_minutes            = var.alert_thresholds.unswept_deposit_minutes
+  unexecuted_withdrawal_alarm_minutes      = var.alert_thresholds.unexecuted_withdrawal_minutes
+  unexecuted_swap_alarm_minutes            = var.alert_thresholds.unexecuted_swap_minutes
+  operation_monitor_stale_minutes          = var.alert_thresholds.operation_monitor_stale_minutes
   watcher_broadcast_failure_threshold      = var.alert_thresholds.watcher_broadcast_failure_count
   watcher_broadcast_failure_window_minutes = var.alert_thresholds.watcher_broadcast_failure_window_minutes
 

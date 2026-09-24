@@ -429,3 +429,91 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_unswept" {
 
   tags = var.tags
 }
+
+resource "aws_cloudwatch_metric_alarm" "operation_withdrawal_stuck" {
+  alarm_name        = "oxide-resolver-withdrawal-unexecuted-${var.deployment_env_name}"
+  alarm_description = "A withdrawal that a user broadcast on L2 has not settled on L1 for ${var.unexecuted_withdrawal_alarm_minutes} minutes: the L1 Outbox has not consumed its message. Either proving is stalled or no relayer executes it. First, check the proving alarm, then read the watcher log for the operation and check that a relayer is executing L1 operations."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.unexecuted_withdrawal_alarm_minutes * 60
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "value"
+    expression  = local.resolver_alarm_mi.withdrawal_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "operation_swap_stuck" {
+  alarm_name        = "oxide-resolver-swap-unexecuted-${var.deployment_env_name}"
+  alarm_description = "A swap-on-withdraw operation has not settled on L1 for ${var.unexecuted_swap_alarm_minutes} minutes: its escrow was neither executed nor recovered. Funds can sit in the escrow. First, check the escrow balance on L1 and whether its withdrawal settled."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.unexecuted_swap_alarm_minutes * 60
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "value"
+    expression  = local.resolver_alarm_mi.swap_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "operation_unverified" {
+  alarm_name        = "oxide-resolver-operation-unverified-${var.deployment_env_name}"
+  alarm_description = "The L1 operation monitor recorded an operation that it cannot track: the node no longer held its tx, or its withdrawal message was ambiguous. The operation can be stuck without an alarm. First, read the operation monitor log for the L2 tx hash and check it by hand."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "value"
+    expression  = local.resolver_alarm_mi.unverified_ops
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "operation_monitor_stale" {
+  alarm_name        = "oxide-resolver-operation-monitor-stale-${var.deployment_env_name}"
+  alarm_description = "The L1 operation monitor has not completed a cycle for ${var.operation_monitor_stale_minutes} minutes, so the withdrawal and swap alarms cannot fire. First, read the operation monitor log on the watcher host, then check the Aztec node and the L1 RPC."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.operation_monitor_stale_minutes * 60
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "value"
+    expression  = local.resolver_alarm_mi.monitor_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}

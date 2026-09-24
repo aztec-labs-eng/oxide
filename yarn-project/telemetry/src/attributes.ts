@@ -141,6 +141,14 @@ export const RESOLVER_SIPA_STATE = defineAttribute({
   privacy: 'A fixed state enum; resolution identifiers are excluded.',
 });
 
+export const RESOLVER_OPERATION_KIND = defineAttribute({
+  name: 'oxide.resolver.operation_kind',
+  description: 'Kind of L1 operation the resolver operation monitor tracks until it settles.',
+  valueType: 'string',
+  allowedValues: ['withdrawal', 'swap', 'unverified'] as const,
+  privacy: 'A fixed operation enum; operation IDs, addresses and amounts are excluded.',
+});
+
 export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
   name: 'oxide.l1_observer.token_symbol',
   description:
@@ -198,6 +206,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,
+  RESOLVER_OPERATION_KIND,
   L1_OBSERVER_TOKEN_SYMBOL,
   L1_OBSERVER_PORTAL_LABEL,
   L1_OBSERVER_EVENT,

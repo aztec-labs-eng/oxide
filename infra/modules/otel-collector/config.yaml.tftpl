@@ -131,6 +131,9 @@ exporters:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.broadcast_outcome]
         metric_name_selectors: ["^oxide\\.resolver\\.broadcast\\.count$"]
       - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.resolver.operation_kind]
+        metric_name_selectors: ["^oxide\\.resolver\\.operation\\.(open|oldest_age)$"]
+      - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
         metric_name_selectors: ["^oxide\\.resolver\\.resolutions$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
