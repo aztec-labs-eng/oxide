@@ -22,6 +22,7 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -75,8 +76,8 @@ const USDT_RATE = 99n * 10n ** 16n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-/** Committed in the escrow address; never exercised here (the swap succeeds), so any nonzero address does. */
-const RECOVERY_ADDRESS = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
+/** Committed in the escrow address; never exercised here (the swap succeeds), so any address does. */
+const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_swap_on_withdraw', () => {
   let rollupSetup: RollupSetup;
@@ -239,7 +240,7 @@ describe('e2e_swap_on_withdraw', () => {
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
-          recoveryAddress: RECOVERY_ADDRESS,
+          recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
         });
 
@@ -247,7 +248,7 @@ describe('e2e_swap_on_withdraw', () => {
         const escrowArgs = {
           route: SwapRoute.USDT,
           recipient: BOB_L1_RECIPIENT.toString(),
-          recoveryAddress: RECOVERY_ADDRESS.toString(),
+          recoveryCommitment: deriveRecoveryCommitment(swap.recoverySalt, RECOVERY_ACCOUNT).toString(),
           relayerTip: SWAP_TIP,
           nonce: swap.nonce,
         };

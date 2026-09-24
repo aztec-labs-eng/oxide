@@ -97,6 +97,7 @@ jobs:
               { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
               { name: 'e2e: sipa_recovery' },
+              { name: 'e2e: swap_escrow_recovery' },
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
               { name: 'deployment-env-wide change guard' },
