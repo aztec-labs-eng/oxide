@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHeader, GlobalVariables } from '@aztec/stdlib/tx';
 
-import { type RpcMethod, encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
+import { type RpcMethod, type RpcParams, encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
 import {
@@ -92,8 +92,8 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
 
   const STUB_INPUT = {} as WithdrawalFinalizationInput;
 
-  // A signable no-op operation whose anchor header names DOMAIN's chain id and rollup version.
-  const EMPTY_OPERATION: TokenOperation = {
+  // Signable under DOMAIN and costs one budget unit to sign.
+  const ONE_NOTE_OPERATION: TokenOperation = {
     anchorBlockHeader: BlockHeader.empty({
       globalVariables: GlobalVariables.empty({
         chainId: new Fr(DOMAIN.l1ChainId),
@@ -101,7 +101,7 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
       }),
     }),
     spentNotes: [],
-    createdNotes: [],
+    createdNotes: [{ amount: 0n, owner: AztecAddress.ZERO, randomness: new Fr(1) }],
     deposits: [],
     withdrawals: [],
   };
@@ -163,7 +163,7 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
     const { inner } = await dispatch(
       session,
       material,
-      { link: LINK, method: 'signTokenOperation', params: EMPTY_OPERATION },
+      { link: LINK, call: { method: 'signTokenOperation', params: ONE_NOTE_OPERATION } },
       { domain: badChain },
       badChain,
     );
@@ -172,15 +172,16 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
   });
 
   it("signs when the disclosed domain agrees with the flow's anchor header", async () => {
-    const { session, material } = await newSession();
+    const { session, material, budget } = await newSession();
     const { inner } = await dispatch(
       session,
       material,
-      { link: LINK, method: 'signTokenOperation', params: EMPTY_OPERATION },
+      { link: LINK, call: { method: 'signTokenOperation', params: ONE_NOTE_OPERATION } },
       { domain: DOMAIN },
       DOMAIN,
     );
-    expect(inner).toEqual({ ok: true, result: expect.objectContaining({ signatures: [] }) });
+    expect(inner).toEqual({ ok: true, result: expect.objectContaining({ signatures: [expect.anything()] }) });
+    expect(budget.remaining()).toBe(9);
   });
 
   async function newSession() {
@@ -193,15 +194,12 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
   async function dispatch(
     session: EnclaveSession,
     material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
-    inner: { link?: PortalLink; method?: RpcMethod; params?: unknown },
+    inner: { link?: PortalLink; call?: RpcCall },
     seal: { domain?: PortalDomain },
     disclosed?: PortalDomain,
   ) {
-    const innerJson = encodeRequest(
-      inner.method ?? 'signWithdrawalFinalization',
-      (inner.params ?? STUB_INPUT) as never,
-      inner.link,
-    );
+    const { method, params } = inner.call ?? { method: 'signWithdrawalFinalization', params: STUB_INPUT };
+    const innerJson = encodeRequest(method, params, inner.link);
     const sealed = await sealRequest(material.encryptionKeypair.publicKey, Buffer.from(innerJson, 'utf8'), seal.domain);
     const body = encodeEncryptedRequest(sealed.wirePayload, disclosed);
     const outer = JSON.parse(await processFrame(session, Buffer.from(body, 'utf8')));
@@ -212,3 +210,5 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
     return { outer, inner: JSON.parse(innerResponse.toString('utf8')) };
   }
 });
+
+type RpcCall = { [M in RpcMethod]: { method: M; params: RpcParams<M> } }[RpcMethod];
