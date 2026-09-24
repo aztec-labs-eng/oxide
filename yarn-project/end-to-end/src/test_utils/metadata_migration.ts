@@ -111,6 +111,8 @@ import { RollupSetup } from './rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
 export const REFUND_TIP = 1000n * 10n ** 18n;
+/** Less than the refund tip alone, so a refund of this deposit cannot fund a migration. */
+export const BELOW_FEES_SOURCE_DEPOSIT = REFUND_TIP / 2n;
 export const FPC_CUT = 10n ** 17n;
 export const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
@@ -122,12 +124,19 @@ const logger = getLogger();
 
 export interface MigrationScenario {
   schema: 'current' | 'v2';
-  funding: 'external' | 'refund';
-  sourceDeposit: boolean;
+  /**
+   * The source note that exists before the freeze. It decides the funding: a refund of a `covers-fees` note funds the
+   * migration. Otherwise an external L1 transfer funds it, and a `below-fees` note stays on the source rollup.
+   */
+  sourceDeposit: 'none' | 'below-fees' | 'covers-fees';
   accountIndex: number;
-  checkResolverResponse: boolean;
-  forgeNotifications: boolean;
 }
+
+const SOURCE_DEPOSIT_AMOUNTS: Record<MigrationScenario['sourceDeposit'], bigint> = {
+  none: 0n,
+  'below-fees': BELOW_FEES_SOURCE_DEPOSIT,
+  'covers-fees': AMOUNT,
+};
 
 /** A name registered in the source layout, with a signed metadata-update SIPA that moves it to the destination. */
 export interface MigrationFixture {
@@ -135,6 +144,8 @@ export interface MigrationFixture {
   bootstrap: PrivateKeyAccount;
   sourceRecipient: AztecAddress;
   recipient: AztecAddress;
+  /** The refund of the source note funds the SIPA. Otherwise an external L1 transfer funds it. */
+  refund: boolean;
   sourceDepositAmount: bigint;
   externalFundingAmount: bigint;
   source: Portal;
@@ -240,6 +251,8 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
  * points at, and a canonical destination rollup. The NameRegistry and the SIPAFactory come from the source setup.
  */
 export class MetadataMigrationHarness {
+  private resolver?: Promise<Address>;
+
   private constructor(
     readonly sourceSetup: RollupSetup,
     readonly setup: RollupSetup,
@@ -347,14 +360,13 @@ export class MetadataMigrationHarness {
    * Registers a name in the source layout, deploys the destination controller stack, and signs a metadata-update
    * SIPA that moves the name's record to the destination rollup.
    */
-  async prepareMigration(
-    scenario: Pick<MigrationScenario, 'schema' | 'funding' | 'sourceDeposit' | 'accountIndex'>,
-  ): Promise<MigrationFixture> {
-    const { schema, funding, sourceDeposit, accountIndex } = scenario;
-    logger.info(`Starting ${schema} metadata migration with ${funding} funding (source deposit: ${sourceDeposit})`);
+  async prepareMigration(scenario: MigrationScenario): Promise<MigrationFixture> {
+    const { schema, sourceDeposit, accountIndex } = scenario;
+    const refund = sourceDeposit === 'covers-fees';
+    logger.info(`Starting ${schema} metadata migration with ${refund ? 'refund' : 'external'} funding`);
     const recipient = this.setup.context.accounts[accountIndex];
-    const sourceDepositAmount = sourceDeposit ? AMOUNT : 0n;
-    const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
+    const sourceDepositAmount = SOURCE_DEPOSIT_AMOUNTS[sourceDeposit];
+    const externalFundingAmount = refund ? 0n : AMOUNT;
     const source = await new PortalFactory(this.sourceSetup).deployPortal({
       mintAmount: sourceDepositAmount + externalFundingAmount,
     });
@@ -390,6 +402,7 @@ export class MetadataMigrationHarness {
     });
     return {
       recipient,
+      refund,
       sourceDepositAmount,
       externalFundingAmount,
       source,
@@ -444,15 +457,15 @@ export class MetadataMigrationHarness {
     });
   }
 
-  /** Deposits `AMOUNT` into the source portal and gives it privately to the source recipient. */
+  /** Deposits `sourceDepositAmount` into the source portal and gives it privately to the source recipient. */
   async depositOnSource(fixture: MigrationFixture): Promise<void> {
-    const { source, sourceRecipient } = fixture;
+    const { source, sourceRecipient, sourceDepositAmount } = fixture;
     const depositSecret = Fr.random();
     const sender = this.sourceSetup.context.accounts[0];
-    const deposit = await source.deposit(sender, AMOUNT, depositSecret);
+    const deposit = await source.deposit(sender, sourceDepositAmount, depositSecret);
     await this.sourceSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-    await source.storeDeposit(sender, AMOUNT, depositSecret, deposit.event!.leafIndex);
-    const materialized = await source.transfer(sender, sourceRecipient, AMOUNT);
+    await source.storeDeposit(sender, sourceDepositAmount, depositSecret, deposit.event!.leafIndex);
+    const materialized = await source.transfer(sender, sourceRecipient, sourceDepositAmount);
     await this.sourceSetup.waitForReceiptProven(materialized);
   }
 
@@ -533,8 +546,14 @@ export class MetadataMigrationHarness {
     }).getEvents.NameNotified({ user: fixture.owner }, { fromBlock: 0n });
   }
 
+  /** The SIPA resolver of the NameRegistry. The first call deploys it. */
+  destinationResolver(): Promise<Address> {
+    this.resolver ??= this.deployDestinationResolver();
+    return this.resolver;
+  }
+
   /** Deploys the SIPA resolver with its verifier and makes it the NameRegistry resolver. */
-  async deployDestinationResolver(): Promise<Address> {
+  private async deployDestinationResolver(): Promise<Address> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, this.publicClient);
     const resolver = await deploySIPAResolver(
@@ -568,10 +587,10 @@ export class MetadataMigrationHarness {
 
   /** The production layout before the migration: an owner account whose name has a record in the source registry. */
   private async deploySourceLayout(
-    scenario: Pick<MigrationScenario, 'schema' | 'funding' | 'accountIndex'>,
+    scenario: Pick<MigrationScenario, 'schema' | 'accountIndex'>,
     source: Portal,
   ): Promise<SourceLayout> {
-    const { schema, funding, accountIndex } = scenario;
+    const { schema, accountIndex } = scenario;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const sourceRecipient = this.sourceSetup.context.accounts[accountIndex];
     const bootstrap = privateKeyToAccount(generatePrivateKey());
@@ -585,7 +604,7 @@ export class MetadataMigrationHarness {
       },
     );
     const sourceRegistry = await deployAccountMetadataRegistry(l1Client, this.publicClient, this.nameRegistry);
-    const nameHash = keccak256(toBytes(`migration-${schema}-${funding}-${accountIndex}.oxide.eth`));
+    const nameHash = keccak256(toBytes(`migration-${schema}-${accountIndex}.oxide.eth`));
     const deadline = (await this.publicClient.getBlock()).timestamp + 3600n;
     const nonce = BigInt(accountIndex);
 

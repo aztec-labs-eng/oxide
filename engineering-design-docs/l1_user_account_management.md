@@ -99,12 +99,12 @@ The metadata update, optional name notification, and deposit form one operation.
 
 Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
 
-The two main user flows are:
+The source deposit decides how the account funds the migration:
 
-- Source deposit exists: recover the funds through the frozen refund and use them to fund the migration.
-- No source deposit: fund the migration with an external L1 transfer.
+- The source deposit covers the fees: recover the funds through the frozen refund and use them to fund the migration.
+- No source deposit, or a source deposit that does not cover the fees: fund the migration with an external L1 transfer.
 
-External funding with an existing source deposit is also possible. A user can update their metadata now and recover their old funds separately later. This is an edge case, not a third primary flow. Metadata migration does not require a source refund and does not require the source balance to be zero.
+A source deposit that does not cover the fees stays on the old rollup. The account can refund it later, separately from the migration. The migration does not read or change the source portal.
 
 The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
 

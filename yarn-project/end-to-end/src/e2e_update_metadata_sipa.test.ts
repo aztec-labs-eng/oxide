@@ -55,55 +55,22 @@ import {
 const TIMEOUT = 600_000;
 const logger = getLogger();
 
+/**
+ * Each schema with each source deposit. The source deposit decides the funding:
+ *
+ * | sourceDeposit | Funding  | Source note after migration |
+ * | ------------- | -------- | --------------------------- |
+ * | none          | external | none                        |
+ * | below-fees    | external | stays on the source rollup  |
+ * | covers-fees   | refund   | refunded to the SIPA        |
+ */
 const CASES = [
-  {
-    schema: 'current',
-    funding: 'external',
-    sourceDeposit: false,
-    accountIndex: 1,
-    checkResolverResponse: false,
-    forgeNotifications: true,
-  },
-  {
-    schema: 'current',
-    funding: 'external',
-    sourceDeposit: true,
-    accountIndex: 2,
-    checkResolverResponse: false,
-    forgeNotifications: false,
-  },
-  {
-    schema: 'current',
-    funding: 'refund',
-    sourceDeposit: true,
-    accountIndex: 3,
-    checkResolverResponse: false,
-    forgeNotifications: false,
-  },
-  {
-    schema: 'v2',
-    funding: 'external',
-    sourceDeposit: false,
-    accountIndex: 4,
-    checkResolverResponse: false,
-    forgeNotifications: false,
-  },
-  {
-    schema: 'v2',
-    funding: 'external',
-    sourceDeposit: true,
-    accountIndex: 5,
-    checkResolverResponse: false,
-    forgeNotifications: false,
-  },
-  {
-    schema: 'v2',
-    funding: 'refund',
-    sourceDeposit: true,
-    accountIndex: 6,
-    checkResolverResponse: true,
-    forgeNotifications: false,
-  },
+  { schema: 'current', sourceDeposit: 'none', accountIndex: 1 },
+  { schema: 'current', sourceDeposit: 'below-fees', accountIndex: 2 },
+  { schema: 'current', sourceDeposit: 'covers-fees', accountIndex: 3 },
+  { schema: 'v2', sourceDeposit: 'none', accountIndex: 4 },
+  { schema: 'v2', sourceDeposit: 'below-fees', accountIndex: 5 },
+  { schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 6 },
 ] as const satisfies readonly MigrationScenario[];
 
 describe('e2e_update_metadata_sipa', () => {
@@ -124,8 +91,7 @@ describe('e2e_update_metadata_sipa', () => {
       const { setup, publicClient, chainId, sipaFactory } = harness;
       const fixture = await harness.prepareMigration({
         schema: 'current',
-        funding: 'external',
-        sourceDeposit: false,
+        sourceDeposit: 'none',
         accountIndex: 7,
       });
       const {
@@ -233,13 +199,14 @@ describe('e2e_update_metadata_sipa', () => {
     TIMEOUT,
   );
 
-  it.each(CASES)('migrates $schema / $funding / source deposit=$sourceDeposit', async scenario => {
-    const { schema, funding, sourceDeposit, accountIndex } = scenario;
+  it.each(CASES)('migrates $schema / source deposit $sourceDeposit', async scenario => {
+    const { schema, sourceDeposit, accountIndex } = scenario;
     const { setup, publicClient, rollupVersion, nameRegistry, sipaFactory, notification } = harness;
     const fixture = await harness.prepareMigration(scenario);
     const {
       sourceRecipient,
       recipient,
+      refund,
       sourceDepositAmount,
       externalFundingAmount,
       source,
@@ -262,21 +229,21 @@ describe('e2e_update_metadata_sipa', () => {
     } = fixture;
     const { accounts, wallet } = setup.context;
     const { l1Client } = setup.context.deployL1ContractsValues;
-    const refundTip = funding === 'refund' ? REFUND_TIP : 0n;
+    const refundTip = refund ? REFUND_TIP : 0n;
     const calls = harness.migrationCalls(fixture);
     let refundOperationId: Hex | undefined;
     const balanceBefore = await source.token.read.balanceOf([DOMAIN_OWNER.address]);
     const relayerBalanceBefore = await source.token.read.balanceOf([RELAYER_ADDRESS]);
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
 
-    if (sourceDeposit) {
+    if (sourceDeposit !== 'none') {
       await harness.depositOnSource(fixture);
     }
     expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
     expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
     await harness.freezeAsNonOwner(source);
 
-    if (funding === 'refund') {
+    if (refund) {
       const refundOperation = await harness.buildRefundOperation(fixture);
       calls.unshift(broadcastL1Operation(harness.broadcaster, refundOperation));
       refundOperationId = computeL1OperationId(refundOperation);
@@ -289,10 +256,8 @@ describe('e2e_update_metadata_sipa', () => {
     const forgedIntentHash = bytesToHex(Fr.random().toBuffer());
     const relayer = await harness.startRelayer(fixture, `migration-${accountIndex}`);
     try {
-      if (scenario.forgeNotifications) {
-        logger.info('Sending forged SIPA notifications to the recipient');
-        await harness.sendForgedNotifications(fixture, forgedSalt, forgedIntentHash);
-      }
+      logger.info('Sending forged SIPA notifications to the recipient');
+      await harness.sendForgedNotifications(fixture, forgedSalt, forgedIntentHash);
       logger.info('Broadcasting migration intent');
       const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
       // The metadata operation waits for the refund to fund the SIPA, so a dropped refund fails here first.
@@ -348,10 +313,10 @@ describe('e2e_update_metadata_sipa', () => {
       const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
       expect(transfers).toHaveLength(1);
       expect(transfers[0].args.from?.toLowerCase()).toBe(
-        (funding === 'refund' ? source.plainWithdrawalExecutorAddress.toString() : DOMAIN_OWNER.address).toLowerCase(),
+        (refund ? source.plainWithdrawalExecutorAddress.toString() : DOMAIN_OWNER.address).toLowerCase(),
       );
       expect(transfers[0].args.value).toBe(AMOUNT - refundTip);
-      if (funding === 'external') {
+      if (!refund) {
         expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
         expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
       }
@@ -377,7 +342,7 @@ describe('e2e_update_metadata_sipa', () => {
         owner,
         rollupVersion,
       });
-      expect(events).toHaveLength(scenario.forgeNotifications ? 3 : 1);
+      expect(events).toHaveLength(3);
       expect(sweeps).toHaveLength(1);
       const [sweep] = sweeps;
       expect(sweep.sipa).toBe(sipa);
@@ -386,11 +351,9 @@ describe('e2e_update_metadata_sipa', () => {
       expect(sweep.event.sharedSecretSalt.equals(sharedSecretSalt)).toBe(true);
       expect(sweep.event.intentHash).toBe(intentHash);
       expect(sweep.event.resweepable).toBe(false);
-      if (scenario.forgeNotifications) {
-        await expect(destination.storeDeposit(recipient, amount, forgedSalt, deposit.args.index!)).rejects.toThrow(
-          /No L1 to L2 message found/,
-        );
-      }
+      await expect(destination.storeDeposit(recipient, amount, forgedSalt, deposit.args.index!)).rejects.toThrow(
+        /No L1 to L2 message found/,
+      );
       await destination.storeDeposit(recipient, sweep.amount, sweep.event.sharedSecretSalt, sweep.index);
       logger.info('Spending the destination deposit');
       await destination.transfer(recipient, accounts[0], 1n);
@@ -403,11 +366,8 @@ describe('e2e_update_metadata_sipa', () => {
       await relayer.stop();
     }
 
-    if (!scenario.checkResolverResponse) {
-      return;
-    }
     logger.info('Generating and verifying the destination resolver response');
-    const resolver = await harness.deployDestinationResolver();
+    const resolver = await harness.destinationResolver();
     const { day, commitment, predicted } = await harness.expectedResolution(fixture, accountIndex);
     const proof = await generateResolutionProof({
       day,
