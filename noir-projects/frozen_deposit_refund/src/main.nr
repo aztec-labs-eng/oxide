@@ -207,18 +207,40 @@ mod tests {
         )
     }
 
+    /// The root of a nullifier tree that holds `low_leaf` at index 0 and `next_leaf` at index 1.
+    fn nullifier_tree_root(low_leaf: NullifierLeafPreimage, next_leaf: Field) -> Field {
+        let mut nullifier_path = [0; NULLIFIER_TREE_HEIGHT];
+        nullifier_path[0] = next_leaf;
+        root_from_sibling_path_with_hasher(low_leaf.hash(), 0, nullifier_path, nullifier_merkle_hash)
+    }
+
     /// Runs the circuit against a frozen tip whose L1-to-L2 tree holds `inbox_leaf` at the message index and whose
     /// nullifier tree holds `low_leaf` at index 0, the low leaf the claim supplies for the deposit nullifier, and
     /// `next_leaf` at index 1.
     fn refund(inbox_leaf: Field, low_leaf: NullifierLeafPreimage, next_leaf: Field) {
+        refund_against(
+            inbox_leaf,
+            nullifier_tree_root(low_leaf, next_leaf),
+            low_leaf,
+            next_leaf,
+        );
+    }
+
+    /// Runs the circuit against a frozen tip whose nullifier tree has the root `frozen_nullifier_root`. The claim
+    /// supplies `low_leaf` at index 0 of a tree that holds `next_leaf` at index 1.
+    fn refund_against(
+        inbox_leaf: Field,
+        frozen_nullifier_root: Field,
+        low_leaf: NullifierLeafPreimage,
+        next_leaf: Field,
+    ) {
         let message_path = [0; L1_TO_L2_MSG_TREE_HEIGHT];
         let mut nullifier_path = [0; NULLIFIER_TREE_HEIGHT];
         nullifier_path[0] = next_leaf;
 
         let mut state = StateReference::empty();
         state.l1_to_l2_message_tree.root = root_from_sibling_path(inbox_leaf, MESSAGE_LEAF_INDEX, message_path);
-        state.partial.nullifier_tree.root =
-            root_from_sibling_path_with_hasher(low_leaf.hash(), 0, nullifier_path, nullifier_merkle_hash);
+        state.partial.nullifier_tree.root = frozen_nullifier_root;
         let frozen = frozen_tip_with(state);
 
         let _ = main(
@@ -263,6 +285,22 @@ mod tests {
             message_hash(),
             NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: nullifier, next_index: 1 },
             NullifierLeafPreimage { nullifier, next_nullifier: 0, next_index: 0 }.hash(),
+        );
+    }
+
+    #[test(should_fail_with = "deposit has already been spent (nullifier exists in nullifier tree)")]
+    fn rejects_a_spent_deposit_behind_a_stale_low_leaf() {
+        // The low leaf from before the insert still skips over the nullifier, so only the frozen root refuses it.
+        let nullifier = deposit_nullifier();
+        let spent_root = nullifier_tree_root(
+            NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: nullifier, next_index: 1 },
+            NullifierLeafPreimage { nullifier, next_nullifier: 0, next_index: 0 }.hash(),
+        );
+        refund_against(
+            message_hash(),
+            spent_root,
+            NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: 0, next_index: 0 },
+            0,
         );
     }
 }
