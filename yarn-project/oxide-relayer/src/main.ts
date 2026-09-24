@@ -1,4 +1,5 @@
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
@@ -9,7 +10,7 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
-import { zeroAddress } from 'viem';
+import { erc20Abi, zeroAddress } from 'viem';
 
 import type { RunConfig } from './cli/config.js';
 import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
@@ -170,6 +171,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
+        const deploymentPayoutToken = await readPayoutToken(publicClient, portal);
         if (!opts.teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
@@ -179,7 +181,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           publicClient,
           store,
           broadcaster: publicConfig.broadcaster,
-          supportedTokens: depositTokensFor(chainId, await portal.getUnderlying()),
+          payoutToken: deploymentPayoutToken,
+          supportedTokens: depositTokensFor(chainId, deploymentPayoutToken),
           l1OperationsSubmission: config.disableSubmission ? undefined : config.l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
@@ -243,6 +246,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('epoch-proofs')) {
+      // Prover tips and subsidies are paid in the pinned portal's underlying.
+      await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
         await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
       );
@@ -290,6 +295,24 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
 function rpcHost(url: string): string {
   return new URL(url).hostname;
+}
+
+/**
+ * Reads the portal underlying, the token that L1-operation and epoch-proof payouts are in. Each profit floor is
+ * `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD stablecoin.
+ */
+export async function readPayoutToken(
+  client: Pick<ViemPublicClient, 'readContract'>,
+  portal: Pick<OxidePortalContract, 'getUnderlying'>,
+): Promise<EthAddress> {
+  const token = await portal.getUnderlying();
+  const decimals = await client.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
+  if (decimals !== 18) {
+    throw new Error(
+      `portal underlying ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
+    );
+  }
+  return token;
 }
 
 /**

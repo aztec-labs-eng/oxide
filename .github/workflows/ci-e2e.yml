@@ -201,6 +201,7 @@ jobs:
           - name_resolution
           - resolver_service
           - sipa_recovery
+          - swap_escrow_recovery
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local

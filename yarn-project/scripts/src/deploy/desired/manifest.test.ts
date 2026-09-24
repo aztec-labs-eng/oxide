@@ -8,7 +8,7 @@ import { assertGenerationIdentity } from './manifest.js';
 import { DesiredEnvironmentSchema } from './spec.js';
 
 const spec = DesiredEnvironmentSchema.parse(
-  JSON.parse(readFileSync(new URL('../../../../../deployments/staging.json', import.meta.url), 'utf8')),
+  JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
 );
 const contracts = predictEnvironment(spec).contracts;
 const context = { spec, contracts } as DesiredContext;

@@ -244,6 +244,11 @@ export const DesiredEnvironmentSchema = z
       resolverGatewayUrl: z.string().url(),
       accountServiceUrl: HttpUrl,
       ensDomain: z.string(),
+      // The registry holding `ensDomain`, and so the contract the deploy converges onto the resolution module. An
+      // environment that names a domain must name its registry: ENS the deploy cannot see is ENS that drifts from
+      // the gateway, and a drifted record fails every resolve with `unexpected sender` while /health stays green.
+      ensRegistry: NonzeroAddress.optional(),
+      ensVersion: z.enum(['v1', 'v2']).optional(),
     }),
     labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
   })
