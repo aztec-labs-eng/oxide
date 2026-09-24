@@ -143,6 +143,7 @@ describe('idle-cycle logging', () => {
         publicClient: fakePublicClient(),
         store,
         broadcaster: BROADCASTER,
+        payoutToken: TOKEN,
         supportedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,

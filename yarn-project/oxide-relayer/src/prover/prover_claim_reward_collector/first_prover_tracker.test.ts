@@ -1,4 +1,4 @@
-import { CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -38,8 +38,7 @@ describe('FirstProverTracker', () => {
   });
 
   // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Portal query. Every event
-  // query's args are pushed to `recordedQueries` so a test can inspect the scan. getBlock maps block -> timestamp
-  // 1:1, so a timestamp floor translates to the same block number.
+  // query's args are pushed to `recordedQueries` so a test can inspect the scan.
   const makePortal = (events: Recorded[], head: bigint) => {
     const recordedQueries: any[] = [];
     let currentHead = head;
@@ -50,7 +49,6 @@ describe('FirstProverTracker', () => {
       },
       client: {
         getBlockNumber: () => Promise.resolve(currentHead),
-        getBlock: ({ blockNumber }: any) => Promise.resolve({ timestamp: blockNumber }),
       },
       getFirstProverRecordedEvents: (args: any) => {
         recordedQueries.push(args);
@@ -71,16 +69,9 @@ describe('FirstProverTracker', () => {
   // Pending tip the overwrite check reads. Tests that exercise an overwritten log override it.
   let pendingCheckpoint = CheckpointNumber(0);
 
-  // The seed-scan floor is the epoch start of the oldest readable checkpoint `pendingCheckpoint - 8`. Here a
-  // checkpoint sits at the slot of its own number, an epoch holds 4 slots, and a slot lasts 10s = 10 blocks.
-
   const rollup = {
     getEpochNumberForCheckpoint: () => Promise.resolve(EpochNumber(0)),
-    getEpochDuration: () => Promise.resolve(4),
     getCheckpointNumber: () => Promise.resolve(pendingCheckpoint),
-    getCheckpoint: (n: CheckpointNumber) => Promise.resolve({ slotNumber: SlotNumber(Number(n)) }),
-    getEpochNumberForSlotNumber: (s: SlotNumber) => Promise.resolve(EpochNumber(Math.floor(s / 4))),
-    getTimestampForSlot: (s: SlotNumber) => Promise.resolve(BigInt(s) * 10n),
   } as any;
 
   // roundaboutSize = epochDuration(4) * (proofSubmissionEpochs(1) + 1) + 1 = 9.
@@ -165,16 +156,7 @@ describe('FirstProverTracker', () => {
     expect(ranges[1].rangeStartCheckpoint).toBe(4);
   });
 
-  it('seeds the boundary from captures below fromBlock', async () => {
-    // The captures in block 100 are below fromBlock, so only the backward seed scan can find the boundary.
-    const events = [capture(3, ours, 100n), capture(5, other, 100n), capture(8, ours, 200n)];
-
-    const range = await firstRange({ events, head: 1000n, fromBlock: 150n });
-
-    expect(range.rangeStartCheckpoint).toBe(6);
-  });
-
-  it('seeds the boundary from a capture by another prover', async () => {
+  it('starts a range above an earlier capture by another prover', async () => {
     const events = [capture(5, other, 100n), capture(8, ours, 200n)];
 
     const range = await firstRange({ events, head: 1000n, fromBlock: 0n });
@@ -206,71 +188,6 @@ describe('FirstProverTracker', () => {
     expect(second.epochCheckpoints.at(-1)!.number).toBe(3);
   });
 
-  it('bounds the fresh-start backward scan to the oldest readable epoch start', async () => {
-    // No captures ever, and fromBlock configured far above genesis. Pending 10_000 puts the oldest readable
-    // checkpoint at 9992, in the epoch starting at slot 9992, so the floor is timestamp 99_920. The backward
-    // seed scan must stop there instead of walking down to block 0.
-    pendingCheckpoint = CheckpointNumber(10_000);
-    const fromBlock = 100_000n;
-    const portalContract = makePortal([], 101_000n);
-    tracker = new FirstProverTracker({
-      proverId: ours,
-      portal: portalContract,
-      rollup,
-      node,
-      fromBlock,
-      confirmations: 0n,
-      maxBlockRange: 50n,
-      pollIntervalMs: 1_000_000,
-      roundaboutSize: ROUNDABOUT_SIZE,
-    });
-    await tracker.start({ onRange: () => Promise.resolve() });
-
-    // Backward chunks are the queries reaching below fromBlock; they must not approach genesis and must be few.
-    const backwardFromBlocks = portalContract.recordedQueries
-      .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
-      .map((q: any) => q.fromBlock);
-    expect(backwardFromBlocks.length).toBeLessThan(10);
-    // The scan may overshoot the floor block 99_920 by at most one chunk.
-    expect(Math.min(...backwardFromBlocks.map(Number))).toBeGreaterThanOrEqual(99_920 - 50);
-
-    await tracker.stop();
-  });
-
-  it('scans back past the wall-clock heuristic floor on a slow chain', async () => {
-    // One checkpoint per 4 slots: with pending 2500 the oldest readable checkpoint 2492 sits at slot 9968, so
-    // the floor is timestamp 99_680. A wall-clock guess from the chain's one-checkpoint-per-slot pace would put
-    // the floor 120 blocks below the cursor 99_999 and stop the scan far too early.
-    pendingCheckpoint = CheckpointNumber(2500);
-    const slowRollup = {
-      ...rollup,
-      getCheckpoint: (n: CheckpointNumber) => Promise.resolve({ slotNumber: SlotNumber(Number(n) * 4) }),
-    };
-    const fromBlock = 100_000n;
-    const portalContract = makePortal([], 101_000n);
-    tracker = new FirstProverTracker({
-      proverId: ours,
-      portal: portalContract,
-      rollup: slowRollup,
-      node,
-      fromBlock,
-      confirmations: 0n,
-      maxBlockRange: 50n,
-      pollIntervalMs: 1_000_000,
-      roundaboutSize: ROUNDABOUT_SIZE,
-    });
-    await tracker.start({ onRange: () => Promise.resolve() });
-
-    const backwardFromBlocks = portalContract.recordedQueries
-      .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
-      .map((q: any) => q.fromBlock)
-      .map(Number);
-    expect(Math.min(...backwardFromBlocks)).toBeLessThan(99_999 - 120 - 50);
-    expect(Math.min(...backwardFromBlocks)).toBeGreaterThanOrEqual(99_680 - 50);
-
-    await tracker.stop();
-  });
-
   it('emits no ranges when an event batch is not strictly ascending', async () => {
     // Out-of-order captures (bad RPC / deep reorg): ours@5 in block 300 then ours@4 in block 301.
     const events = [capture(5, ours, 300n), capture(4, ours, 301n)];
@@ -290,8 +207,8 @@ describe('FirstProverTracker', () => {
 
   it('rescans the unconfirmed startup window once it confirms', async () => {
     // fromBlock 1000 sits within confirmations(15) of head 1010, so the confirmed head is 995. Our capture at
-    // block 997 is inside the reorgable window (995, 1000): the seed must not read it, and the poll must pick it
-    // up once it buries confirmations-deep.
+    // block 997 is inside the reorgable window (995, 1000): no scan may read it before it buries
+    // confirmations-deep, and the poll must pick it up after that.
     const events = [capture(7, ours, 997n)];
     const portalContract = makePortal(events, 1010n);
     tracker = new FirstProverTracker({
@@ -314,7 +231,7 @@ describe('FirstProverTracker', () => {
       },
     });
 
-    // Block 997 is not yet confirmed, so nothing emits and the seed never queried past the confirmed head 995.
+    // Block 997 is not yet confirmed, so nothing emits and no query reached past the confirmed head 995.
     await new Promise(r => setTimeout(r, 50));
     expect(range).toBeUndefined();
     for (const q of portalContract.recordedQueries) {

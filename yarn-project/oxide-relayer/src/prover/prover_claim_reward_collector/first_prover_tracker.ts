@@ -11,7 +11,6 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 import { FirstProverRecordedEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { getFullCheckpoints } from '../node_block_stream_source.js';
-import { oldestRelevantCaptureTimestamp } from './capture_scan_floor.js';
 
 export interface CapturedRange {
   epoch: EpochNumber;
@@ -31,7 +30,10 @@ export interface FirstProverTrackerOptions {
   portal: OxidePortalContract;
   rollup: RollupContract;
   node: AztecNode;
-  /** First L1 block to scan FirstProverRecorded events from. */
+  /**
+   * First L1 block to scan FirstProverRecorded events from. It must be at or below the capture floor (see
+   * `resolveStartBlock`): the tracker does not look below it for the capture that sets a range's start.
+   */
   fromBlock: bigint;
   /** Only act on events buried at least this many L1 blocks, so shallow reorgs never reach us. */
   confirmations: bigint;
@@ -71,10 +73,6 @@ export class FirstProverTracker {
     const head = await this.options.portal.client.getBlockNumber();
     this.cursor = minBigint(this.cursor, maxBigint(head - this.options.confirmations, -1n));
 
-    // A capture (by any prover) before fromBlock may be the boundary for the first range we emit, so seed it
-    // from the blocks below fromBlock rather than assuming none.
-    this.highestCaptured = await this.highestCapturedUpTo(0n, this.cursor, this.highestCaptured);
-
     // Begin emitting ranges. The first poll runs immediately.
     this.queue.start();
     this.runner.start();
@@ -84,34 +82,6 @@ export class FirstProverTracker {
     this.stopped = true;
     await this.runner.stop();
     await this.queue.cancel();
-  }
-
-  private async highestCapturedUpTo(
-    fromBlock: bigint,
-    toBlock: bigint,
-    floor: CheckpointNumber,
-  ): Promise<CheckpointNumber> {
-    if (toBlock < fromBlock) {
-      return floor;
-    }
-    // A capture only sets the boundary if it can share an epoch with one we later emit, and emitRange clamps any
-    // older boundary to the epoch start. No relevant capture predates the floor, so stop the backward scan once a
-    // chunk's top block does. Pinning at `toBlock` (at most the confirmed head) can only lower the floor.
-    const floorTs = await oldestRelevantCaptureTimestamp(this.options.rollup, this.options.roundaboutSize, toBlock);
-
-    for (let to = toBlock; to >= fromBlock; to -= this.options.maxBlockRange) {
-      const toTs = (await this.options.portal.client.getBlock({ blockNumber: to })).timestamp;
-      if (toTs < floorTs) {
-        return floor;
-      }
-      const from = maxBigint(to - this.options.maxBlockRange + 1n, fromBlock);
-      const captures = await this.options.portal.getFirstProverRecordedEvents({ fromBlock: from, toBlock: to });
-      if (captures.length > 0) {
-        const highest = captures[captures.length - 1].checkpointNumber;
-        return highest > floor ? highest : floor;
-      }
-    }
-    return floor;
   }
 
   private async poll(): Promise<void> {

@@ -128,7 +128,9 @@
     "publicUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
     "resolverGatewayUrl": "https://d38hubjejru6ud.cloudfront.net",
     "accountServiceUrl": "http://44.221.140.170:8082",
-    "ensDomain": "oxidestaging.eth"
+    "ensDomain": "oxidestaging.eth",
+    "ensRegistry": "0xbdc85dd5b15d7ecb354cd7cb6f2c50b4f2c4f0e2",
+    "ensVersion": "v2"
   },
   "labels": {
     "v11": {
