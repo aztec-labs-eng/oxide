@@ -4,9 +4,10 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { createPublicClient, formatUnits, http } from 'viem';
 
-import { readManifest } from './deployment_manifest.js';
+import { readManifest, singleAddress } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
+import { type PortalWatchResult, readPortalWatch, watchedPortals } from './portal_watch.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
 const secretsManager = new SecretsManagerClient({});
@@ -20,7 +21,12 @@ export async function handler(): Promise<void> {
     readL1Stats(client, manifest),
     updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
   ]);
-  await publishL1Stats({ stats, events, serviceVersion: config.serviceVersion });
+  const watch = await readPortalWatch({
+    client,
+    token: singleAddress(manifest, 'token'),
+    portals: watchedPortals(manifest, events.knownPortals),
+  });
+  await publishL1Stats({ stats, events, watch, serviceVersion: config.serviceVersion });
 }
 
 interface Config {
@@ -42,13 +48,22 @@ function readConfig(env: NodeJS.ProcessEnv): Config {
 export async function publishL1Stats(args: {
   stats: L1Stats;
   events: L1EventStats;
+  watch: PortalWatchResult;
   serviceVersion: string;
+  nowSeconds?: number;
 }): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
   const meter = telemetry.getMeter(SERVICE_NAME);
   const tokenAttributes = { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: args.stats.tokenSymbol };
   recordSnapshotMetrics(meter, args.stats, tokenAttributes);
   recordEventMetrics(meter, { events: args.events, decimals: args.stats.decimals, tokenAttributes });
+  recordWatchMetrics(meter, {
+    watch: args.watch,
+    events: args.events,
+    decimals: args.stats.decimals,
+    tokenSymbol: args.stats.tokenSymbol,
+    nowSeconds: args.nowSeconds ?? Math.floor(Date.now() / 1000),
+  });
   await telemetry.flush();
 }
 
@@ -109,6 +124,44 @@ function recordEventMetrics(
   meter
     .createGauge(Metrics.L1_OBSERVER_REGISTRATION_FEES)
     .record(formatTokenAmount(args.events.registrationFees, args.decimals), args.tokenAttributes);
+}
+
+function recordWatchMetrics(
+  meter: Meter,
+  args: { watch: PortalWatchResult; events: L1EventStats; decimals: number; tokenSymbol: string; nowSeconds: number },
+): void {
+  const { watch, events, decimals, tokenSymbol, nowSeconds } = args;
+  for (const portal of watch.portals) {
+    const label = { [Attributes.L1_OBSERVER_PORTAL_LABEL.name]: portal.label };
+    const tokenLabel = { ...label, [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: tokenSymbol };
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PORTAL_BALANCE)
+      .record(formatTokenAmount(portal.balance, decimals), tokenLabel);
+    meter.createGauge(Metrics.L1_OBSERVER_PORTAL_IS_FROZEN).record(portal.frozen ? 1 : 0, label);
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PORTAL_NET_OUTFLOW)
+      .record(formatTokenAmount(portal.netOutflow, decimals), tokenLabel);
+    if (portal.depositSubsidyBalance !== undefined) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_PORTAL_DEPOSIT_SUBSIDY_BALANCE)
+        .record(formatTokenAmount(portal.depositSubsidyBalance, decimals), tokenLabel);
+    }
+    if (portal.withdrawalSubsidyBalance !== undefined) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_PORTAL_WITHDRAWAL_SUBSIDY_BALANCE)
+        .record(formatTokenAmount(portal.withdrawalSubsidyBalance, decimals), tokenLabel);
+    }
+  }
+  meter.createGauge(Metrics.L1_OBSERVER_HEAD_BLOCK_AGE).record(Math.max(nowSeconds - Number(watch.blockTimestamp), 0));
+  if (events.finalized) {
+    meter
+      .createGauge(Metrics.L1_OBSERVER_FINALIZED_BLOCK_AGE)
+      .record(Math.max(nowSeconds - Number(events.finalized.timestamp), 0));
+    const cursor = events.lastFinalizedBlock ?? events.finalized.number;
+    meter
+      .createGauge(Metrics.L1_OBSERVER_EVENT_SCAN_LAG)
+      .record(Number(events.finalized.number > cursor ? events.finalized.number - cursor : 0n));
+  }
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {

@@ -221,6 +221,41 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           yAxis = { left = { min = 0, label = "Deployed contracts", showUnits = false } }
         }
       },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 31
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Balance per portal"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = "SELECT MAX(\"oxide.l1_observer.portal.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where} GROUP BY \"oxide.l1_observer.portal_label\"", id = "portal_balance", label = "" }],
+          ]
+          yAxis = { left = { min = 0, label = "Token units", showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 31
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Net outflow per portal, last hour"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = "SELECT MAX(\"oxide.l1_observer.portal.net_outflow\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where} GROUP BY \"oxide.l1_observer.portal_label\"", id = "portal_outflow", label = "" }],
+          ]
+          annotations = { horizontal = [{ label = "Alarm", value = var.net_outflow_alarm_tokens }] }
+          yAxis       = { left = { label = "Token units", showUnits = false } }
+        }
+      },
     ]
   })
 }

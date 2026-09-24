@@ -1045,6 +1045,13 @@ module "l1_observer" {
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
   l1_rpc_secret_arn   = module.l1_rpc_url.arn
+
+  alarm_sns_topic_arn         = aws_sns_topic.resolver_budget.arn
+  net_outflow_alarm_tokens    = var.alert_thresholds.l1_observer_net_outflow_tokens
+  subsidy_low_alarm_tokens    = var.alert_thresholds.l1_observer_subsidy_low_tokens
+  missing_alarm_minutes       = var.alert_thresholds.l1_observer_missing_minutes
+  finalized_age_alarm_minutes = var.alert_thresholds.l1_observer_finalized_age_minutes
+  lambda_error_alarm_count    = var.alert_thresholds.l1_observer_error_count
 }
 
 module "otel_collector" {

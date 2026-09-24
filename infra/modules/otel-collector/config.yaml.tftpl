@@ -99,6 +99,13 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
+      # Per-portal observer metrics carry the manifest label, a bounded set of deployment names.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.portal_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.(balance|net_outflow|(deposit|withdrawal)_subsidy\\.balance)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.portal_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.is_frozen$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]

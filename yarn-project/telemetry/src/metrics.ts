@@ -2,6 +2,7 @@ import {
   ATTRIBUTE_DEFINITIONS,
   HTTP_RESPONSE_STATUS_CODE,
   HTTP_ROUTE,
+  L1_OBSERVER_PORTAL_LABEL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
   RELAYER_OUTCOME,
@@ -497,6 +498,87 @@ export const L1_OBSERVER_REGISTRATION_FEES = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_PORTAL_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.balance',
+  description: 'Token balance of one observed portal, in underlying token units.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_PORTAL_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PORTAL_IS_FROZEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.is_frozen',
+  description: 'One when the observed portal is frozen, zero otherwise.',
+  unit: '{portal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_PORTAL_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PORTAL_NET_OUTFLOW = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.net_outflow',
+  description:
+    'Token transferred out of one observed portal minus token transferred in, over about the last hour of L1 blocks.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_PORTAL_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PORTAL_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.deposit_subsidy.balance',
+  description: 'Token balance of the deposit subsidy contract of one current manifest entry.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_PORTAL_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PORTAL_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.withdrawal_subsidy.balance',
+  description: 'Token balance of the withdrawal subsidy contract of one current manifest entry.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_PORTAL_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_HEAD_BLOCK_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.head_block.age',
+  description: 'Seconds since the timestamp of the latest L1 block the observer read.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_FINALIZED_BLOCK_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.finalized_block.age',
+  description: 'Seconds since the timestamp of the finalized L1 block the observer read.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_EVENT_SCAN_LAG = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.event_scan.lag',
+  description: 'Finalized L1 blocks that the event cursor has not scanned yet.',
+  unit: '{block}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -554,6 +636,14 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_TIP_RELEASED_VOLUME,
   L1_OBSERVER_REGISTRATION_COUNT,
   L1_OBSERVER_REGISTRATION_FEES,
+  L1_OBSERVER_PORTAL_BALANCE,
+  L1_OBSERVER_PORTAL_IS_FROZEN,
+  L1_OBSERVER_PORTAL_NET_OUTFLOW,
+  L1_OBSERVER_PORTAL_DEPOSIT_SUBSIDY_BALANCE,
+  L1_OBSERVER_PORTAL_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_HEAD_BLOCK_AGE,
+  L1_OBSERVER_FINALIZED_BLOCK_AGE,
+  L1_OBSERVER_EVENT_SCAN_LAG,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

@@ -152,6 +152,15 @@ export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
   privacy: 'The value is public ERC-20 contract metadata or a public contract address; it contains no user data.',
 });
 
+export const L1_OBSERVER_PORTAL_LABEL = defineAttribute({
+  name: 'oxide.l1_observer.portal_label',
+  description: 'Deployment-env manifest label of an observed portal, for example v11.',
+  valueType: 'string',
+  validate: value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(value),
+  cardinalityLimit: 32,
+  privacy: 'The value is a public deployment label from the manifest; it contains no user data.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -167,4 +176,5 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,
   L1_OBSERVER_TOKEN_SYMBOL,
+  L1_OBSERVER_PORTAL_LABEL,
 ] as const;

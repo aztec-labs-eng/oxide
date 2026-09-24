@@ -183,6 +183,11 @@ variable "alert_thresholds" {
     resolver_lambda_error_count               = optional(number, 1)
     resolver_lambda_throttle_count            = optional(number, 1)
     resolver_lambda_diagnostic_window_minutes = optional(number, 5)
+    l1_observer_net_outflow_tokens            = optional(number, 5000)
+    l1_observer_subsidy_low_tokens            = optional(number, 100)
+    l1_observer_missing_minutes               = optional(number, 20)
+    l1_observer_finalized_age_minutes         = optional(number, 30)
+    l1_observer_error_count                   = optional(number, 2)
   })
   default = {}
 

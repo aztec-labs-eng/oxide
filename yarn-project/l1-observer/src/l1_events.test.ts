@@ -84,6 +84,11 @@ describe('updateEventStats', () => {
       tipReleasedCount: 1n,
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
+      knownPortals: [
+        { portal: PORTAL_A, label: 'v1' },
+        { portal: PORTAL_B, label: 'v2' },
+      ],
+      finalized: { number: 105n, timestamp: 1_700_000_105n },
     });
     expect(client.logRequests).toEqual([
       {
@@ -136,14 +141,67 @@ describe('updateEventStats', () => {
 
   it('returns the stored state when no new block is finalized', async () => {
     const client = new FakeEventClient({ finalizedBlock: 100n });
-    const stored = { ...emptyState(), lastFinalizedBlock: 100n, depositCount: 7n };
+    const stored = {
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      depositCount: 7n,
+      knownPortals: [{ portal: PORTAL_A, label: 'v1' }],
+    };
     const store = new FakeEventStore(stored);
 
     await expect(
       updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
-    ).resolves.toEqual(stored);
+    ).resolves.toEqual({ ...stored, finalized: { number: 100n, timestamp: 1_700_000_100n } });
     expect(client.logRequests).toEqual([]);
     expect(store.saved).toEqual([]);
+  });
+
+  it('keeps scanning a portal after the manifest drops it', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 105n });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      knownPortals: [
+        { portal: PORTAL_B, label: 'v2' },
+        { portal: PORTAL_A, label: 'v1' },
+      ],
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.knownPortals).toEqual([
+      { portal: PORTAL_B, label: 'v2' },
+      { portal: PORTAL_A, label: 'v1' },
+    ]);
+    const deposit = client.logRequests.find(request => request.eventName === 'Deposit');
+    expect(deposit?.address).toEqual([PORTAL_A, PORTAL_B]);
+    expect(store.saved.at(-1)?.knownPortals).toEqual(result.knownPortals);
+  });
+
+  it('reads remembered portals from stored state, and none from older state', () => {
+    const base = { schemaVersion: 1, depositCount: '0' };
+    expect(
+      parseEventState(JSON.stringify({ ...base, knownPortals: [{ portal: PORTAL_B.toLowerCase(), label: 'v2' }] }))
+        .knownPortals,
+    ).toEqual([{ portal: PORTAL_B, label: 'v2' }]);
+    expect(parseEventState(JSON.stringify(base)).knownPortals).toEqual([]);
+    expect(() => parseEventState(JSON.stringify({ ...base, knownPortals: [{ portal: PORTAL_B }] }))).toThrow(
+      'invalid L1 observer state knownPortals',
+    );
+  });
+
+  it('remembers a new manifest portal even when no new block is finalized', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 100n });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+    await updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store });
+
+    expect(store.saved).toHaveLength(1);
+    expect(store.saved[0].knownPortals).toEqual([{ portal: PORTAL_A, label: 'v1' }]);
   });
 
   it('limits catch-up work to 2000 blocks', async () => {
@@ -261,8 +319,8 @@ class FakeEventClient {
     this.finalizedBlock = options.finalizedBlock;
   }
 
-  getBlock(): Promise<{ number?: bigint }> {
-    return Promise.resolve({ number: this.finalizedBlock });
+  getBlock(): Promise<{ number?: bigint; timestamp: bigint }> {
+    return Promise.resolve({ number: this.finalizedBlock, timestamp: 1_700_000_000n + (this.finalizedBlock ?? 0n) });
   }
 
   readContract(args: { address: Address }): Promise<Address> {
@@ -298,6 +356,7 @@ function emptyState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    knownPortals: [],
   };
 }
 

@@ -1,7 +1,8 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } from 'viem';
 
-import { type DeploymentManifest, distinctAddresses, portalAddresses } from './deployment_manifest.js';
+import { type DeploymentManifest, distinctAddresses } from './deployment_manifest.js';
+import { type WatchedPortal, watchedPortals } from './portal_watch.js';
 
 const STATE_SCHEMA_VERSION = 1;
 const MAX_BLOCKS_PER_RUN = 2_000n;
@@ -36,6 +37,8 @@ export interface L1EventStats {
   tipReleasedCount: bigint;
   tipReleasedVolume: bigint;
   registrationControllers: Address[];
+  knownPortals: WatchedPortal[];
+  finalized?: { number: bigint; timestamp: bigint };
 }
 
 export interface EventStateStore {
@@ -74,12 +77,18 @@ export async function updateEventStats(args: {
   manifest: DeploymentManifest;
   store: EventStateStore;
 }): Promise<L1EventStats> {
-  const [state, finalizedBlock] = await Promise.all([args.store.load(), readFinalizedBlock(args.client)]);
+  const [loaded, finalized] = await Promise.all([args.store.load(), readFinalizedBlock(args.client)]);
+  const finalizedBlock = finalized.number;
+  const knownPortals = rememberPortals(args.manifest, loaded.knownPortals);
+  const state = { ...loaded, knownPortals };
   if (state.lastFinalizedBlock === undefined) {
-    return initializeEventState(args, state, finalizedBlock);
+    return { ...(await initializeEventState(args, state, finalizedBlock)), finalized };
   }
   if (state.lastFinalizedBlock >= finalizedBlock) {
-    return state;
+    if (knownPortals.length !== loaded.knownPortals.length) {
+      await args.store.save(state);
+    }
+    return { ...state, finalized };
   }
   const toBlock = min(state.lastFinalizedBlock + MAX_BLOCKS_PER_RUN, finalizedBlock);
   const delta = await scanEventRange(args.client, args.manifest, {
@@ -88,7 +97,15 @@ export async function updateEventStats(args: {
   });
   const updated = addDelta(state, delta, toBlock);
   await args.store.save(updated);
-  return updated;
+  return { ...updated, finalized };
+}
+
+function rememberPortals(manifest: DeploymentManifest, remembered: readonly WatchedPortal[]): WatchedPortal[] {
+  const known = new Set(remembered.map(entry => entry.portal.toLowerCase()));
+  const added = manifest.deployments
+    .filter(deployment => !known.has(deployment.portal.toLowerCase()))
+    .map(({ portal, label }) => ({ portal, label }));
+  return [...remembered.map(({ portal, label }) => ({ portal, label })), ...added];
 }
 
 async function initializeEventState(
@@ -112,10 +129,20 @@ async function scanEventRange(
     range: args.range,
   });
   const [portal, registration] = await Promise.all([
-    scanPortalEvents(client, portalAddresses(manifest), args.range),
+    scanPortalEvents(
+      client,
+      watchedPortals(manifest, args.state.knownPortals).map(entry => entry.portal),
+      args.range,
+    ),
     scanRegistrationEvents(client, controllers, args.range),
   ]);
-  return { ...emptyEventState(), ...portal, ...registration, registrationControllers: controllers };
+  return {
+    ...emptyEventState(),
+    ...portal,
+    ...registration,
+    registrationControllers: controllers,
+    knownPortals: args.state.knownPortals,
+  };
 }
 
 interface BlockRange {
@@ -202,12 +229,12 @@ async function readRegistrationControllers(
   return [...known].sort();
 }
 
-async function readFinalizedBlock(client: PublicClient): Promise<bigint> {
+async function readFinalizedBlock(client: PublicClient): Promise<{ number: bigint; timestamp: bigint }> {
   const block = await client.getBlock({ blockTag: 'finalized' });
-  if (block.number === undefined) {
+  if (block.number === undefined || block.number === null) {
     throw new Error('finalized L1 block has no number');
   }
-  return block.number;
+  return { number: block.number, timestamp: block.timestamp };
 }
 
 function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: bigint): L1EventStats {
@@ -224,6 +251,7 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tipReleasedCount: state.tipReleasedCount + delta.tipReleasedCount,
     tipReleasedVolume: state.tipReleasedVolume + delta.tipReleasedVolume,
     registrationControllers: delta.registrationControllers,
+    knownPortals: state.knownPortals,
   };
 }
 
@@ -245,6 +273,7 @@ export function parseEventState(value: string): L1EventStats {
     tipReleasedCount: stateBigInt(parsed, 'tipReleasedCount'),
     tipReleasedVolume: stateBigInt(parsed, 'tipReleasedVolume'),
     registrationControllers: stateAddresses(parsed.registrationControllers),
+    knownPortals: statePortals(parsed.knownPortals),
   };
 }
 
@@ -263,6 +292,7 @@ function serializeEventState(state: L1EventStats): string {
     tipReleasedCount: state.tipReleasedCount.toString(),
     tipReleasedVolume: state.tipReleasedVolume.toString(),
     registrationControllers: state.registrationControllers,
+    knownPortals: state.knownPortals,
   });
 }
 
@@ -279,6 +309,7 @@ function emptyEventState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    knownPortals: [],
   };
 }
 
@@ -304,6 +335,25 @@ function stateAddresses(value: unknown): Address[] {
     throw new Error('invalid L1 observer state registrationControllers');
   }
   return value.map(address => getAddress(address as string));
+}
+
+function statePortals(value: unknown): WatchedPortal[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (
+    !Array.isArray(value) ||
+    value.some(
+      entry =>
+        typeof entry !== 'object' ||
+        entry === null ||
+        typeof entry.portal !== 'string' ||
+        typeof entry.label !== 'string',
+    )
+  ) {
+    throw new Error('invalid L1 observer state knownPortals');
+  }
+  return value.map(entry => ({ portal: getAddress(entry.portal as string), label: entry.label as string }));
 }
 
 function sum(values: bigint[]): bigint {
