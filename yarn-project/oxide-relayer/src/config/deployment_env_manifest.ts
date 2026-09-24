@@ -67,8 +67,8 @@ interface DeploymentEnvManifestDocument {
 
 /**
  * Fetch `<deployment-env>.v4.json`, pin one entry by portal and select the historical entries to watch.
- * Only these entries are parsed. An older entry can lack a field that this relayer reads, and it stays a supported
- * deployment for other consumers.
+ * The relayer reads only these entries, and the rollup version of the other L1-operation entries. An older entry can
+ * lack a field that this relayer reads, and it stays a supported deployment for other consumers.
  */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
@@ -87,15 +87,14 @@ export async function resolveDeploymentEnvManifest(
   const historical: ResolvedManifestDeployment[] = [];
   const unreadable: string[] = [];
   for (const entry of entries) {
-    if (
-      entry === pinned ||
-      entry.withdrawalProtocol !== 'l1-operation' ||
-      entry.rollupVersion !== pinned.rollupVersion
-    ) {
+    if (entry === pinned || entry.withdrawalProtocol !== 'l1-operation') {
       continue;
     }
     try {
-      historical.push(parseDeployment(url, entry));
+      const rollupVersion = readEntry(url, entry, () => field(entry, 'rollupVersion', rollupVersionOf));
+      if (rollupVersion === current.publicConfig.rollupVersion) {
+        historical.push(parseDeployment(url, entry));
+      }
     } catch (err: unknown) {
       unreadable.push(message(err));
     }
@@ -109,28 +108,37 @@ function nameOf(entry: RawDeployment): string {
 
 function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment {
   const entry = (raw ?? {}) as RawDeployment;
-  const portal = typeof entry.portal === 'string' ? entry.portal : '(no portal)';
-  const label = typeof entry.label === 'string' ? entry.label : '(no label)';
+  return readEntry(url, entry, () => ({
+    label: labelOf(entry),
+    publicConfig: {
+      portal: field(entry, 'portal', v => EthAddress.fromString(v)),
+      l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
+      rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
+      enclaveUrl: field(entry, 'enclaveUrl', v => v),
+      broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
+      withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
+      proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
+      plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
+      operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
+      fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
+    },
+  }));
+}
+
+/** Run `read` on one entry, and name the manifest and the entry in its error. */
+function readEntry<T>(url: string, entry: RawDeployment, read: () => T): T {
   try {
-    return {
-      label,
-      publicConfig: {
-        portal: field(entry, 'portal', v => EthAddress.fromString(v)),
-        l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
-        rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
-        enclaveUrl: field(entry, 'enclaveUrl', v => v),
-        broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
-        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
-        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
-        operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
-        fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
-      },
-    };
+    return read();
   } catch (err: unknown) {
-    throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
+    const portal = typeof entry.portal === 'string' ? entry.portal : '(no portal)';
+    throw new Error(`deployment env manifest ${url}: deployment ${portal} (${labelOf(entry)}): ${message(err)}`);
   }
 }
+
+function labelOf(entry: RawDeployment): string {
+  return typeof entry.label === 'string' ? entry.label : '(no label)';
+}
+
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');

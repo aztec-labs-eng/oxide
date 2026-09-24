@@ -36,8 +36,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
-/** The fields that select the entries the relayer watches. */
-const SELECTION_FIELDS = ['portal', 'rollupVersion', 'withdrawalProtocol'];
+/** The fields that decide whether the relayer reads an entry at all. */
+const SELECTION_FIELDS = ['portal', 'withdrawalProtocol'];
 
 function document(...deployments: Record<string, unknown>[]): string {
   return JSON.stringify({ schemaVersion: '4', deployments });
@@ -144,6 +144,16 @@ describe('historical L1-operation deployment selection', () => {
     const result = await resolve(document(...(reverse ? entries.reverse() : entries)));
     expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
     expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
+  });
+
+  it('compares rollup versions as numbers, and skips an entry whose rollup version it cannot read', async () => {
+    const padded = entry({ label: 'padded', portal: OTHER_PORTAL, rollupVersion: '04' });
+    const malformed = entry({ label: 'malformed', portal: THIRD_PORTAL, rollupVersion: 'x' });
+    const result = await resolve(document(entry(), padded, malformed));
+    expect(result.historical.map(d => d.label)).toEqual(['padded']);
+    expect(result.unreadable).toEqual([
+      `deployment env manifest ${URL}: deployment ${THIRD_PORTAL} (malformed): rollupVersion "x": not a decimal integer`,
+    ]);
   });
 });
 
