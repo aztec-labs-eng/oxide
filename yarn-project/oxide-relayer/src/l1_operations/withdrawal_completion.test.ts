@@ -7,6 +7,7 @@ import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { PublishedWithdrawal } from '@oxide/oxide-client/published_withdrawal.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -23,6 +24,10 @@ jest.unstable_mockModule('@oxide/oxide-client/published_withdrawal.js', () => ({
 }));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
+const PORTAL = EthAddress.random();
+const CHAIN_ID = 31337n;
+const ROLLUP_VERSION = 1n;
+const L2_TOKEN = AztecAddress.fromBigIntUnsafe(1n);
 const PLAIN_EXECUTOR = EthAddress.random();
 const RECIPIENT = EthAddress.random();
 const RELAYER_TIP = 5n;
@@ -46,17 +51,17 @@ function publishedWithdrawal(overrides: Partial<PublishedWithdrawal> = {}): Publ
 }
 
 function buildCompletion(witness?: object) {
-  const getL2ToL1MembershipWitness = jest.fn(() => Promise.resolve(witness));
+  const getL2ToL1MembershipWitness = jest.fn((_txHash: TxHash, _messageHash: Fr) => Promise.resolve(witness));
   const chain = { getL2ToL1MembershipWitness } as unknown as ChainDataSource;
   const portal = {
-    address: EthAddress.random(),
-    getRollupVersion: () => Promise.resolve(1n),
-    getChainId: () => 31337n,
+    address: PORTAL,
+    getRollupVersion: () => Promise.resolve(ROLLUP_VERSION),
+    getChainId: () => CHAIN_ID,
   } as unknown as OxidePortalContract;
   const completion = new WithdrawalCompletion(
     chain,
     portal,
-    AztecAddress.fromBigIntUnsafe(1n),
+    L2_TOKEN,
     {} as TeeSigner,
     PLAIN_EXECUTOR,
     EthAddress.random(),
@@ -122,10 +127,20 @@ describe('WithdrawalCompletion', () => {
   });
 
   it('waits while the message has no Outbox witness, and is ready once it has one', async () => {
-    fetchPublishedWithdrawals.mockResolvedValue({ withdrawals: [publishedWithdrawal()] });
+    const withdrawal = publishedWithdrawal();
+    fetchPublishedWithdrawals.mockResolvedValue({ withdrawals: [withdrawal] });
 
     await expect(buildCompletion(undefined).completion.outboxStatus(TX_HASH)).resolves.toBe('waiting');
-    await expect(buildCompletion({}).completion.outboxStatus(TX_HASH)).resolves.toBe('ready');
+    const { completion, getL2ToL1MembershipWitness } = buildCompletion({});
+    await expect(completion.outboxStatus(TX_HASH)).resolves.toBe('ready');
+    // The lookup asks for the message the burn tx emitted, so a witness for another message never makes it ready.
+    expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(
+      TxHash.fromString(TX_HASH),
+      computeWithdrawMessageHash(
+        { l1Portal: PORTAL, l1ChainId: CHAIN_ID, l2Portal: L2_TOKEN, rollupVersion: ROLLUP_VERSION },
+        withdrawal,
+      ),
+    );
   });
 
   it('waits when the tx effect cannot be read yet', async () => {
