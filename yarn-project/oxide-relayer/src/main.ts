@@ -14,6 +14,7 @@ import { erc20Abi, zeroAddress } from 'viem';
 
 import type { RunConfig } from './cli/config.js';
 import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
+import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
@@ -105,6 +106,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   let sdn: OfacSdnList | undefined;
   let state: SqliteStateStore | undefined;
   const historicalSupervisors: HistoricalDeploymentSupervisor[] = [];
+  let manifestRefresher: DeploymentManifestRefresher | undefined;
   const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
@@ -208,7 +210,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         return worker;
       };
       currentServices.push(await start(manifest.current, state));
-      for (const { deployment, path } of historicalPaths) {
+      const discover = (deployment: ResolvedManifestDeployment, path: string) => {
         const supervisor = new HistoricalDeploymentSupervisor({
           label: deployment.label,
           portal: deployment.publicConfig.portal.toString(),
@@ -231,7 +233,16 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         });
         historicalSupervisors.push(supervisor);
         supervisor.start();
+      };
+      for (const { deployment, path } of historicalPaths) {
+        discover(deployment, path);
       }
+      manifestRefresher = new DeploymentManifestRefresher({
+        deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
+        initial: manifest,
+        discover: deployment =>
+          discover(deployment, statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, 2)),
+      });
     }
 
     if (config.modes.includes('epoch-proofs')) {
@@ -259,8 +270,10 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       console.log('fpc-funding mode is enabled but submission is disabled; FPC funder caller will not start.');
     }
 
+    manifestRefresher?.start();
     await waitForShutdown(opts.shutdownSignal);
   } finally {
+    await manifestRefresher?.stop();
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
     await Promise.allSettled(currentServices.map(service => service.stop()));
     if (l1SubmissionBatcher) {
