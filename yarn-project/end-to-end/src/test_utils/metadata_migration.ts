@@ -23,7 +23,6 @@ import {
   type SipaDeployArgs,
   type SweepArgs,
   type UserRecordArg,
-  buildNameClaimTypedData,
   buildSipaDeployAndSweepOperation,
   claimName,
   deployAccount,
@@ -50,6 +49,7 @@ import {
   readUserAddress,
   setResolverOperator,
   setUserRecord,
+  signDomainAuth,
   updateAccountMetadataRegistry,
   updateRegistrationController,
   updateResolver,
@@ -618,20 +618,15 @@ export class MetadataMigrationHarness {
   ): Promise<void> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     await updateRegistrationController(l1Client, this.publicClient, this.nameRegistry, DOMAIN_OWNER.address);
-    await claimName(l1Client, this.publicClient, this.nameRegistry, nameHash, owner, {
+    const domainAuth = await signDomainAuth(DOMAIN_OWNER, {
+      chainId: this.chainId,
+      nameRegistry: this.nameRegistry,
+      nameHash,
+      userAddress: owner,
       nonce,
       deadline,
-      signature: await DOMAIN_OWNER.signTypedData(
-        buildNameClaimTypedData({
-          chainId: this.chainId,
-          nameRegistry: this.nameRegistry,
-          nameHash,
-          userAddress: owner,
-          nonce,
-          deadline,
-        }),
-      ),
     });
+    await claimName(l1Client, this.publicClient, this.nameRegistry, nameHash, owner, domainAuth);
   }
 
   /** The controller, SIPA implementations, and resolver operator that the destination rollup settles through. */

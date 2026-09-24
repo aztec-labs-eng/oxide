@@ -150,6 +150,7 @@ export {
   readNameOf,
   readRegistrationController,
   readUserAddress,
+  signDomainAuth,
   updateAccountMetadataRegistry,
   updateDomainOwner,
   updateRegistrationController,

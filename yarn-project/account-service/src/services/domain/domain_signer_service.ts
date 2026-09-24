@@ -1,4 +1,4 @@
-import { buildNameClaimTypedData } from '@oxide/l1-contracts';
+import { type DomainAuthArg, signDomainAuth } from '@oxide/l1-contracts';
 
 import type { Router } from 'express';
 import { randomBytes } from 'node:crypto';
@@ -29,18 +29,14 @@ export class DomainSignerService implements SubService {
   /**
    * Signs a domain-owner NameClaim authorizing `userAddress` to claim `nameHash`
    */
-  async signName(nameHash: Hex, userAddress: Address): Promise<{ signature: Hex; nonce: bigint; deadline: bigint }> {
-    const nonce = BigInt(`0x${randomBytes(32).toString('hex')}`);
-    const deadline = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);
-    const typedData = buildNameClaimTypedData({
+  signName(nameHash: Hex, userAddress: Address): Promise<DomainAuthArg> {
+    return signDomainAuth(this.config.domainOwner, {
       chainId: this.config.chainId,
       nameRegistry: this.config.nameRegistry,
       nameHash,
       userAddress,
-      nonce,
-      deadline,
+      nonce: BigInt(`0x${randomBytes(32).toString('hex')}`),
+      deadline: BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds),
     });
-    const signature = await this.config.domainOwner.signTypedData(typedData);
-    return { signature, nonce, deadline };
   }
 }
