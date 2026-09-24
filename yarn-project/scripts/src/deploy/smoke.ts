@@ -3,7 +3,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
   type DeploymentEnv,
   hydrateProcessEnvFor,
@@ -12,13 +11,15 @@ import {
 } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 
 import { parseArgs } from 'node:util';
 
 import { byLabel, readPublishedManifest } from '../lib/live_deployment.js';
-import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 
 const DEFAULT_AMOUNT = 1000n;
 const HEALTH_CHECK_TIMEOUT_MS = 30_000;
@@ -74,7 +75,7 @@ export async function smokeCommand(argv: string[]): Promise<void> {
   console.log(`Enclave RPC:    ${teeUrl}`);
   console.log(`Enclave health: ${healthUrl}`);
 
-  const alias = await mirrorOperator(env, label);
+  const operatorState = await readOperator(env, label);
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 1: /health 200
@@ -84,16 +85,25 @@ export async function smokeCommand(argv: string[]): Promise<void> {
   console.log('  /health 200 OK');
 
   // ──────────────────────────────────────────────────────────────────────
-  // Set up context (loads operator, registers L2 contract, builds L1 client + portal handle, and
-  // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
+  // Set up context (registers L2 contract, builds L1 client + portal handle, and connects the TEE
+  // signer — which itself validates the on-chain binding + PCR0 approval), then load the operator.
   // ──────────────────────────────────────────────────────────────────────
-  const { node, wallet, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
-    aliases: [alias],
+  const { node, wallet, teeSigner, l1Client, portal, l2Token } = await setupContext({
     tee: true,
     portal: true,
     l2Token: true,
   });
-  const operator = accounts[alias];
+  const operator = await wallet.createSchnorrAccount(
+    operatorState.secret,
+    operatorState.salt,
+    deriveSchnorrSigningKey(operatorState.secret),
+  );
+  if (!operator.address.equals(operatorState.address)) {
+    throw new Error(
+      `The operator secret of ${label} derives ${operator.address.toString()}, but the deploy recorded ` +
+        `${operatorState.address.toString()}.`,
+    );
+  }
   const tokenAddr = entry.token as `0x${string}`;
   // Size the send on top of the portal's FPC funding cut so DEFAULT_AMOUNT lands on L2 whatever the cut is.
   const amount = DEFAULT_AMOUNT + (await portal.getFpcFundingCut());
@@ -177,7 +187,7 @@ export async function smokeCommand(argv: string[]): Promise<void> {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount: creditedAmount }],
-    resolveDepositSpendMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
+    resolveDepositSpendMetadata: () => operatorSpendMetadata(operatorState, TxHash.zero()),
   });
   console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);
 
@@ -195,13 +205,11 @@ export async function smokeCommand(argv: string[]): Promise<void> {
   );
 }
 
-/**
- * Copies the label's L2 operator from its SSM state into `.accounts/operator-<label>.json` and returns the alias, so
- * `setupContext` loads the account the deploy registered and funded. SSM is the source of truth, so the command
- * overwrites a stale local file.
- */
-async function mirrorOperator(env: DeploymentEnv, label: string): Promise<string> {
-  const alias = `operator-${label}`;
+/** The label's L2 operator from its SSM state: the address the deploy recorded, and its secret and salt. */
+async function readOperator(
+  env: DeploymentEnv,
+  label: string,
+): Promise<{ address: AztecAddress; secret: Fr; salt: Fr }> {
   const [address, secret] = await Promise.all([
     readDevL2AccountAddress(env, label, 'operator'),
     readDevL2AccountSecret(env, label, 'operator'),
@@ -209,14 +217,24 @@ async function mirrorOperator(env: DeploymentEnv, label: string): Promise<string
   if (!address || !secret) {
     throw new Error(`SSM has no L2 operator account for ${label}. Deploy the label first.`);
   }
-  accountStore.save(
-    alias,
-    Fr.fromHexString(secret.secret),
-    Fr.fromHexString(secret.salt),
-    AztecAddress.fromStringUnsafe(address),
-  );
-  console.log(`Copied the SSM operator account to .accounts/${alias}.json (${address}).`);
-  return alias;
+  return {
+    address: AztecAddress.fromStringUnsafe(address),
+    secret: Fr.fromHexString(secret.secret),
+    salt: Fr.fromHexString(secret.salt),
+  };
+}
+
+/** Spend metadata of a note that the label's operator holds. The deploy creates the operator as a Schnorr account. */
+export function operatorSpendMetadata(
+  operator: { secret: Fr; salt: Fr },
+  creationTxHash: TxHash,
+): Promise<SpendMetadata> {
+  return buildSpendMetadata({
+    secret: operator.secret,
+    salt: operator.salt,
+    signingKey: deriveSchnorrSigningKey(operator.secret),
+    creationTxHash,
+  });
 }
 
 async function balanceOf(
