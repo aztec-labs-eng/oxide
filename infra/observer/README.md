@@ -22,7 +22,11 @@ Run it after a rollout that changes the manifest schema or the portal or registr
 
 - `account_id` and `deployment_env`.
 - `image`: the observer image as a digest reference. The Lambda reports the first 12 hex characters of the digest as its `service.version`.
-- `adopt_existing`: `deploy/observer` sets it when the function exists. The import blocks then import a function, a schedule, a target and a permission that a deploy created outside this state. Terraform skips an import whose target is already in state, so the flag has no effect after the first apply.
+- `adopt_existing`: true when the Lambda function `oxide-l1-observer-<env>` is in the account. `deploy/observer` sets it from `aws lambda get-function`. The function is in the account in two cases:
+  - A deploy outside this root created it, so this state does not have it. The import blocks put the function, its schedule, the schedule target and the invoke permission into this state. The plan shows the 4 imports and no create.
+  - An earlier `deploy/observer` created it. Terraform skips an import whose target is already in state, so the flag has no effect.
+
+  In a deployment env that has no function, the flag is false and the plan creates the 4 resources.
 
 The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`.
 
