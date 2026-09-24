@@ -223,6 +223,11 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 # Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/prover-node-url --secret-string 'https://<prover-node-rpc>'
+
+# ClaimFPC password hash (0x field element). Create it once and never overwrite it: the deploy derives
+# the FPC beneficiary of every label, deployed or new, from this value.
+aws ssm put-parameter --profile $AWS_PROFILE --type SecureString \
+  --name /oxide/dev/shared/claim-fpc/password-hash --value '0x<field-element>'
 ```
 
 The deploy needs service signing keys
