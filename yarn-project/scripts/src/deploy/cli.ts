@@ -6,6 +6,9 @@ async function main(): Promise<void> {
   if (argv[0] === 'seed-label') {
     const { seedLabelCommand } = await import('./seed_label.js');
     await seedLabelCommand(argv.slice(1));
+  } else if (argv[0] === 'smoke') {
+    const { smokeCommand } = await import('./smoke.js');
+    await smokeCommand(argv.slice(1));
   } else {
     await run(argv);
   }
