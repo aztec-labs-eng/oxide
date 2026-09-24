@@ -1,19 +1,21 @@
 name: release
 
-# Publish the public oxide-relayer image to Docker Hub on v* tag pushes. The "release" environment
-# holds the Docker Hub credentials and MUST restrict its deployments to v* tags; without that
-# policy, a workflow on any branch can read the secrets. Login runs only after all repo-controlled
-# build code.
+# Publish the public oxide-relayer image to Docker Hub on relayer/vX.Y.Z tag pushes. The relayer has its own
+# version, separate from the protocol labels (staging/vN, prod/vN). The "release" environment holds the Docker Hub
+# credentials and MUST restrict its deployments to relayer/v* tags; without that policy, a workflow on any branch
+# can read the secrets. Login runs only after all repo-controlled build code.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["relayer/v*"]
 
 permissions:
   contents: read
 
+# One release at a time, so two releases cannot move the floating tags in the wrong order.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-relayer
+  cancel-in-progress: false
 
 env:
   IMAGE: azteclabs/oxide-relayer
@@ -22,16 +24,49 @@ jobs:
   release:
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: write # gh release create
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
-          fetch-depth: 0 # the guard below needs main's history
+          fetch-depth: 0 # the guard below needs main's history, and the tag step needs all relayer tags
 
       - name: Require the tagged commit to be on main
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Resolve version and image tags
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#relayer/v}"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "Tag $GITHUB_REF_NAME is not relayer/vX.Y.Z or relayer/vX.Y.Z-rc.N." >&2
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          tags="$version"
+          prerelease=true
+          if [[ "$version" != *-* ]]; then
+            prerelease=false
+            # A floating tag moves only when this release is the highest stable release in its line, so a patch
+            # to an older line does not move :latest or a newer line's tag back.
+            stable="$(git tag -l 'relayer/v*' | sed 's|^relayer/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+            highest() { printf '%s\n' "$stable" | grep -E "$1" | sort -V | tail -n 1; }
+            [[ "$(highest "^${major}\.${minor}\.")" == "$version" ]] && tags="$tags ${major}.${minor}"
+            [[ "$(highest "^${major}\.")" == "$version" ]] && tags="$tags ${major}"
+            [[ "$(highest '.')" == "$version" ]] && tags="$tags latest"
+          fi
+          previous="$(git tag -l 'relayer/v*' | sort -V | grep -B 1 -xF "$GITHUB_REF_NAME" | grep -vxF "$GITHUB_REF_NAME" || true)"
+          {
+            echo "version=$version"
+            echo "tags=$tags"
+            echo "prerelease=$prerelease"
+            echo "previous=$previous"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, image tags: $tags"
 
       - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
@@ -43,10 +78,16 @@ jobs:
         run: ./bootstrap.sh
 
       - name: Build image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           # Source-epoch stamps deterministic mtimes, same convention as the deploy scripts.
           docker build --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
-            -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$GITHUB_REF_NAME" .
+            --build-arg "OXIDE_RELAYER_VERSION=$VERSION" \
+            --build-arg "GIT_SHA=$GITHUB_SHA" \
+            -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$VERSION" .
+          reported="$(docker run --rm "$IMAGE:$VERSION" --version)"
+          [[ "$reported" == "$VERSION" ]] || { echo "Image reports version '$reported', expected '$VERSION'." >&2; exit 1; }
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -55,10 +96,30 @@ jobs:
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
       - name: Push image
+        id: push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAGS: ${{ steps.version.outputs.tags }}
         run: |
-          docker push "$IMAGE:$GITHUB_REF_NAME"
-          # A prerelease tag (v1.2.3-rc.1) never moves :latest — same rule as aztec-packages.
-          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-            docker tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
-          fi
+          for tag in $TAGS; do
+            docker tag "$IMAGE:$VERSION" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAGS: ${{ steps.version.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          args=(--verify-tag --title "oxide-relayer $VERSION" --generate-notes)
+          [[ -n "$PREVIOUS" ]] && args+=(--notes-start-tag "$PREVIOUS")
+          [[ "$PRERELEASE" == true ]] && args+=(--prerelease --latest=false)
+          [[ "$PRERELEASE" == false ]] && [[ " $TAGS " != *" latest "* ]] && args+=(--latest=false)
+          notes="$(printf 'Image: `%s@%s`\n\nTags: `%s`\n' "$IMAGE" "$DIGEST" "$TAGS")"
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes "$notes"

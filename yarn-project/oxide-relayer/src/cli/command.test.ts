@@ -3,6 +3,7 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 import { describe, expect, it } from '@jest/globals';
 
 import { DEFAULT_LOG_SCAN_WINDOW } from '../l1_operations/l1_operation_relayer.js';
+import { createCliProgram } from './command.js';
 import { REQUIRED_ARGS, parseRunConfig } from './test_run_config.js';
 
 describe('createCliProgram', () => {
@@ -316,5 +317,38 @@ describe('createCliProgram', () => {
 
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_LOG_SCAN_WINDOW: '500' });
     expect(fromEnv.logScanWindow).toBe(500n);
+  });
+});
+
+describe('--version', () => {
+  const printVersion = async (version: string | undefined): Promise<string> => {
+    const previous = process.env.OXIDE_RELAYER_VERSION;
+    if (version === undefined) {
+      delete process.env.OXIDE_RELAYER_VERSION;
+    } else {
+      process.env.OXIDE_RELAYER_VERSION = version;
+    }
+    try {
+      let output = '';
+      const program = createCliProgram(() => {})
+        .exitOverride()
+        .configureOutput({ writeOut: str => (output += str) });
+      await expect(program.parseAsync(['--version'], { from: 'user' })).rejects.toThrow();
+      return output.trim();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.OXIDE_RELAYER_VERSION;
+      } else {
+        process.env.OXIDE_RELAYER_VERSION = previous;
+      }
+    }
+  };
+
+  it('prints the release version that the image build sets', async () => {
+    expect(await printVersion('1.2.3')).toBe('1.2.3');
+  });
+
+  it('prints dev when no release version is set', async () => {
+    expect(await printVersion(undefined)).toBe('dev');
   });
 });

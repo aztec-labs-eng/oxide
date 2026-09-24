@@ -30,6 +30,7 @@ import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { statePathForPortal } from './state/path.js';
 import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
+import { relayerVersion } from './version.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -43,6 +44,7 @@ export interface RunRelayerOptions {
 const TELEMETRY_STOP_MS = 5_000;
 
 export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
+  createLogger('oxide-relayer').info(`oxide-relayer version ${relayerVersion()}`);
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 

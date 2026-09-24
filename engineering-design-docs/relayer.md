@@ -73,3 +73,15 @@ On a match, the relayer drops the operation.
 The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. If it cannot read a historical entry, for example because the entry does not have a field that this relayer uses, it logs a warning and does not watch that entry. Labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 5 minutes to add compatible workers and keeps existing workers active.
 
 Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.
+
+## Releases
+
+The relayer is not part of the protocol. External operators run it in prod, and we run it only in dev and staging. So the relayer has its own semantic version, separate from the protocol labels (`staging/vN`, `prod/vN`). A relayer fix does not need a protocol deployment.
+
+A `relayer/vX.Y.Z` tag on `main` publishes the image `azteclabs/oxide-relayer:X.Y.Z`. The version tells operators what changed:
+
+- MAJOR: a breaking change to flags, environment variables, or the state database, or support removed for a live prod deployment.
+- MINOR: support for a new deployment or protocol version, or a new feature.
+- PATCH: fixes only.
+
+Each release lists the prod manifest entries that it serves. A relayer serves the deployments that it can read (see [Deployment compatibility](#deployment-compatibility)).
