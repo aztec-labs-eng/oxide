@@ -26,11 +26,10 @@ const ENVIRONMENT_FIELDS = [
 /** The deployment spec and the manifest document it publishes, fetched from the public URL the spec names. */
 export async function readPublishedManifest(
   env: string,
-  fetchFn: typeof fetch = fetch,
 ): Promise<{ spec: DesiredEnvironment; doc: DeploymentEnvManifest }> {
   const file = path.join(REPO_ROOT, 'deployments', `${env}.json`);
   const { spec } = readDesiredEnvironment(file);
-  const response = await fetchFn(spec.manifest.publicUrl);
+  const response = await fetch(spec.manifest.publicUrl);
   if (!response.ok) {
     throw new Error(`${spec.manifest.publicUrl} returned HTTP ${response.status}.`);
   }
