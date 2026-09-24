@@ -107,6 +107,9 @@ exporters:
           - [service.name, deployment.environment.name, oxide.l1_observer.portal_label]
         metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.is_frozen$"]
       - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.event]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.protocol_event\\.count$"]
+      - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       # The defer-reason set emits only for deferred datapoints; other outcomes lack the attribute and

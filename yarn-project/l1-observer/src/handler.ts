@@ -8,6 +8,8 @@ import { readManifest, singleAddress } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type PortalWatchResult, readPortalWatch, watchedPortals } from './portal_watch.js';
+import { type ProgressResult, updateProgress } from './progress.js';
+import { PROTOCOL_EVENT_KINDS, emptyProtocolEventCounts } from './protocol_events.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
 const secretsManager = new SecretsManagerClient({});
@@ -17,16 +19,25 @@ export async function handler(): Promise<void> {
   const config = readConfig(process.env);
   const [rpcUrl, manifest] = await Promise.all([readSecret(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
+  const store = new SsmEventStateStore(config.stateParameter, ssm);
   const [stats, events] = await Promise.all([
     readL1Stats(client, manifest),
-    updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    updateEventStats({ client, manifest, store }),
   ]);
+  const progress = await updateProgress({
+    client,
+    manifest,
+    store,
+    state: events,
+    nowSeconds: BigInt(Math.floor(Date.now() / 1000)),
+    fpcBountyOffered: stats.fpcFunderBounty > 0n,
+  });
   const watch = await readPortalWatch({
     client,
     token: singleAddress(manifest, 'token'),
     portals: watchedPortals(manifest, events.knownPortals),
   });
-  await publishL1Stats({ stats, events, watch, serviceVersion: config.serviceVersion });
+  await publishL1Stats({ stats, events, watch, progress, serviceVersion: config.serviceVersion });
 }
 
 interface Config {
@@ -49,6 +60,7 @@ export async function publishL1Stats(args: {
   stats: L1Stats;
   events: L1EventStats;
   watch: PortalWatchResult;
+  progress: ProgressResult;
   serviceVersion: string;
   nowSeconds?: number;
 }): Promise<void> {
@@ -64,7 +76,19 @@ export async function publishL1Stats(args: {
     tokenSymbol: args.stats.tokenSymbol,
     nowSeconds: args.nowSeconds ?? Math.floor(Date.now() / 1000),
   });
+  recordProgressMetrics(meter, args.events, args.progress);
   await telemetry.flush();
+}
+
+function recordProgressMetrics(meter: Meter, events: L1EventStats, progress: ProgressResult): void {
+  const counts = events.protocolEvents ?? emptyProtocolEventCounts();
+  for (const kind of PROTOCOL_EVENT_KINDS) {
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PROTOCOL_EVENT_COUNT)
+      .record(counts[kind], { [Attributes.L1_OBSERVER_EVENT.name]: kind });
+  }
+  meter.createGauge(Metrics.L1_OBSERVER_ROLLUP_PROVEN_AGE).record(progress.provenAgeSeconds);
+  meter.createGauge(Metrics.L1_OBSERVER_FPC_UNFUNDED_AGE).record(progress.fpcUnfundedAgeSeconds);
 }
 
 type Meter = ReturnType<Awaited<ReturnType<typeof initTelemetry>>['getMeter']>;

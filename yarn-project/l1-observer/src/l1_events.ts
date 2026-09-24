@@ -3,6 +3,7 @@ import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } f
 
 import { type DeploymentManifest, distinctAddresses } from './deployment_manifest.js';
 import { type WatchedPortal, watchedPortals } from './portal_watch.js';
+import { type ProtocolEventCounts, scanProtocolEvents } from './protocol_events.js';
 
 const STATE_SCHEMA_VERSION = 1;
 const MAX_BLOCKS_PER_RUN = 2_000n;
@@ -38,7 +39,16 @@ export interface L1EventStats {
   tipReleasedVolume: bigint;
   registrationControllers: Address[];
   knownPortals: WatchedPortal[];
+  provenCheckpoints: ProvenCheckpoint[];
+  fpcLastFundedAt?: bigint;
   finalized?: { number: bigint; timestamp: bigint };
+  protocolEvents?: ProtocolEventCounts;
+}
+
+export interface ProvenCheckpoint {
+  rollup: Address;
+  number: bigint;
+  changedAt: bigint;
 }
 
 export interface EventStateStore {
@@ -124,17 +134,15 @@ async function scanEventRange(
   manifest: DeploymentManifest,
   args: { state: L1EventStats; range: BlockRange },
 ): Promise<L1EventStats> {
-  const controllers = await updateRegistrationControllers(client, manifest, {
+  const { controllers, updateCount } = await updateRegistrationControllers(client, manifest, {
     existing: args.state.registrationControllers,
     range: args.range,
   });
-  const [portal, registration] = await Promise.all([
-    scanPortalEvents(
-      client,
-      watchedPortals(manifest, args.state.knownPortals).map(entry => entry.portal),
-      args.range,
-    ),
+  const portals = watchedPortals(manifest, args.state.knownPortals).map(entry => entry.portal);
+  const [portal, registration, protocolEvents] = await Promise.all([
+    scanPortalEvents(client, portals, args.range),
     scanRegistrationEvents(client, controllers, args.range),
+    scanProtocolEvents(client, manifest, { portals, range: args.range }),
   ]);
   return {
     ...emptyEventState(),
@@ -142,6 +150,10 @@ async function scanEventRange(
     ...registration,
     registrationControllers: controllers,
     knownPortals: args.state.knownPortals,
+    protocolEvents: {
+      ...protocolEvents,
+      ['registry_admin_changed']: protocolEvents['registry_admin_changed'] + updateCount,
+    },
   };
 }
 
@@ -190,7 +202,7 @@ async function updateRegistrationControllers(
   client: PublicClient,
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
-): Promise<Address[]> {
+): Promise<{ controllers: Address[]; updateCount: number }> {
   const updates = await client.getLogs({
     address: distinctAddresses(manifest, 'nameRegistry'),
     event: CONTROLLER_UPDATED_EVENT,
@@ -206,7 +218,7 @@ async function updateRegistrationControllers(
       controllers.add(getAddress(update.args.newController));
     }
   }
-  return [...controllers].sort();
+  return { controllers: [...controllers].sort(), updateCount: updates.length };
 }
 
 async function readRegistrationControllers(
@@ -252,6 +264,9 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tipReleasedVolume: state.tipReleasedVolume + delta.tipReleasedVolume,
     registrationControllers: delta.registrationControllers,
     knownPortals: state.knownPortals,
+    provenCheckpoints: state.provenCheckpoints,
+    ...(state.fpcLastFundedAt !== undefined ? { fpcLastFundedAt: state.fpcLastFundedAt } : {}),
+    ...(delta.protocolEvents ? { protocolEvents: delta.protocolEvents } : {}),
   };
 }
 
@@ -274,6 +289,10 @@ export function parseEventState(value: string): L1EventStats {
     tipReleasedVolume: stateBigInt(parsed, 'tipReleasedVolume'),
     registrationControllers: stateAddresses(parsed.registrationControllers),
     knownPortals: statePortals(parsed.knownPortals),
+    provenCheckpoints: stateCheckpoints(parsed.provenCheckpoints),
+    ...(parsed.fpcLastFundedAt !== undefined
+      ? { fpcLastFundedAt: optionalBigInt(parsed.fpcLastFundedAt, 'fpcLastFundedAt') }
+      : {}),
   };
 }
 
@@ -293,6 +312,12 @@ function serializeEventState(state: L1EventStats): string {
     tipReleasedVolume: state.tipReleasedVolume.toString(),
     registrationControllers: state.registrationControllers,
     knownPortals: state.knownPortals,
+    provenCheckpoints: state.provenCheckpoints.map(checkpoint => ({
+      rollup: checkpoint.rollup,
+      number: checkpoint.number.toString(),
+      changedAt: checkpoint.changedAt.toString(),
+    })),
+    fpcLastFundedAt: state.fpcLastFundedAt?.toString(),
   });
 }
 
@@ -310,6 +335,7 @@ function emptyEventState(): L1EventStats {
     tipReleasedVolume: 0n,
     registrationControllers: [],
     knownPortals: [],
+    provenCheckpoints: [],
   };
 }
 
@@ -354,6 +380,26 @@ function statePortals(value: unknown): WatchedPortal[] {
     throw new Error('invalid L1 observer state knownPortals');
   }
   return value.map(entry => ({ portal: getAddress(entry.portal as string), label: entry.label as string }));
+}
+
+function stateCheckpoints(value: unknown): ProvenCheckpoint[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error('invalid L1 observer state provenCheckpoints');
+  }
+  return value.map(entry => {
+    const record = entry as Record<string, unknown>;
+    if (typeof record.rollup !== 'string') {
+      throw new Error('invalid L1 observer state provenCheckpoints');
+    }
+    return {
+      rollup: getAddress(record.rollup),
+      number: optionalBigInt(record.number, 'provenCheckpoints.number') ?? 0n,
+      changedAt: optionalBigInt(record.changedAt, 'provenCheckpoints.changedAt') ?? 0n,
+    };
+  });
 }
 
 function sum(values: bigint[]): bigint {

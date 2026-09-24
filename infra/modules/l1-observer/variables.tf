@@ -62,3 +62,13 @@ variable "lambda_error_alarm_count" {
   description = "Observer Lambda errors within 15 minutes that make the error alarm active."
   type        = number
 }
+
+variable "proven_stall_alarm_minutes" {
+  description = "Minutes without an advance of a current rollup's proven checkpoint that make the proving alarm active."
+  type        = number
+}
+
+variable "fpc_unfunded_alarm_hours" {
+  description = "Hours without an FPC funder Funded event, while a funder offers a caller bounty, that make the FPC alarm active."
+  type        = number
+}

@@ -2,6 +2,7 @@ import {
   ATTRIBUTE_DEFINITIONS,
   HTTP_RESPONSE_STATUS_CODE,
   HTTP_ROUTE,
+  L1_OBSERVER_EVENT,
   L1_OBSERVER_PORTAL_LABEL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
@@ -579,6 +580,38 @@ export const L1_OBSERVER_EVENT_SCAN_LAG = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_PROTOCOL_EVENT_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.protocol_event.count',
+  description: 'L1 key, admin, swap and funding events found in the finalized blocks that one observer run scanned.',
+  unit: '{event}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_EVENT] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_ROLLUP_PROVEN_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.rollup.proven_age',
+  description:
+    'Seconds since the proven checkpoint of a current portal rollup last advanced, for the oldest such rollup.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_FPC_UNFUNDED_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.fpc_funder.unfunded_age',
+  description:
+    'Seconds since an FPC funder last emitted Funded while a funder offers a caller bounty. Zero when no bounty is offered.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -644,6 +677,9 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_HEAD_BLOCK_AGE,
   L1_OBSERVER_FINALIZED_BLOCK_AGE,
   L1_OBSERVER_EVENT_SCAN_LAG,
+  L1_OBSERVER_PROTOCOL_EVENT_COUNT,
+  L1_OBSERVER_ROLLUP_PROVEN_AGE,
+  L1_OBSERVER_FPC_UNFUNDED_AGE,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

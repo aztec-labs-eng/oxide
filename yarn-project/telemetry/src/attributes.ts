@@ -161,6 +161,29 @@ export const L1_OBSERVER_PORTAL_LABEL = defineAttribute({
   privacy: 'The value is a public deployment label from the manifest; it contains no user data.',
 });
 
+export const L1_OBSERVER_EVENT = defineAttribute({
+  name: 'oxide.l1_observer.event',
+  description: 'Kind of L1 key, admin, swap or funding event that the observer counted.',
+  valueType: 'string',
+  allowedValues: [
+    'tee_added_registrar',
+    'tee_added_other',
+    'tee_added_unverified',
+    'tee_pcr0_approved',
+    'portal_frozen',
+    'ownership_transferred',
+    'registry_admin_changed',
+    'implementation_blessed',
+    'deposit_config_set',
+    'bundler_allowed',
+    'subsidy_defunded',
+    'swap_escrow_executed',
+    'swap_escrow_recovered',
+    'fpc_funded',
+  ] as const,
+  privacy: 'A fixed event enum; addresses, transaction hashes and amounts are excluded.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -177,4 +200,5 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_SIPA_STATE,
   L1_OBSERVER_TOKEN_SYMBOL,
   L1_OBSERVER_PORTAL_LABEL,
+  L1_OBSERVER_EVENT,
 ] as const;

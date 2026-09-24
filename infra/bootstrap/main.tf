@@ -1052,6 +1052,8 @@ module "l1_observer" {
   missing_alarm_minutes       = var.alert_thresholds.l1_observer_missing_minutes
   finalized_age_alarm_minutes = var.alert_thresholds.l1_observer_finalized_age_minutes
   lambda_error_alarm_count    = var.alert_thresholds.l1_observer_error_count
+  proven_stall_alarm_minutes  = var.alert_thresholds.l1_observer_proven_stall_minutes
+  fpc_unfunded_alarm_hours    = var.alert_thresholds.l1_observer_fpc_unfunded_hours
 }
 
 module "otel_collector" {

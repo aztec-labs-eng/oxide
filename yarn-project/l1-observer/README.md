@@ -29,6 +29,16 @@ The observer also publishes one series per watched portal, labelled with the man
 
 Three gauges show whether the observer reads current data: `oxide.l1_observer.head_block.age` and `oxide.l1_observer.finalized_block.age` are the seconds since the timestamps of the latest and finalized blocks, and `oxide.l1_observer.event_scan.lag` is the number of finalized blocks the event cursor has not scanned. A responsive RPC that serves old blocks raises the ages.
 
-The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. It reads portal events from every watched portal. It reads registration-controller updates from every distinct name registry in the manifest, and registration events from every known controller. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, known registration controllers, and the watched portals. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.
+The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. It reads portal events from every watched portal. It reads registration-controller updates from every distinct name registry in the manifest, and registration events from every known controller. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, known registration controllers, the watched portals, each rollup's last proven checkpoint and when it changed, and the time of the last FPC funding. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.
+
+The observer counts key, admin, swap and funding events in the finalized blocks of each run. It publishes `oxide.l1_observer.protocol_event.count` with the kind in `oxide.l1_observer.event`:
+
+- `tee_added_registrar`, `tee_added_other` and `tee_added_unverified` split portal `TEEAdded` events by transaction sender. A sender that equals a manifest `registrarAddress` is ours. Until the manifest names a registrar, every registration is unverified.
+- `tee_pcr0_approved` and `portal_frozen` count `TEEPcr0Approved` and `Frozen` on watched portals.
+- `ownership_transferred`, `registry_admin_changed`, `implementation_blessed`, `deposit_config_set` and `bundler_allowed` count admin events on the portals, subsidies, SIPA factory, name registry and paymaster.
+- `subsidy_defunded` counts token transfers from a subsidy contract to its owner, because `defund()` emits no event of its own.
+- `swap_escrow_executed`, `swap_escrow_recovered` and `fpc_funded` count swap-on-withdraw outcomes and FPC funding.
+
+Two more gauges come from the same SSM state. `oxide.l1_observer.rollup.proven_age` is the time since the proven checkpoint of a current portal rollup last advanced. `oxide.l1_observer.fpc_funder.unfunded_age` is the time since the last `Funded` event while a funder offers a caller bounty, and zero otherwise.
 
 The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_STATE_PARAMETER` identifies its runtime SSM state. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry.
