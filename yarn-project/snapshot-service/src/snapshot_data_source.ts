@@ -2,7 +2,7 @@ import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec/archiver
 import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
 import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { L2Tips } from '@aztec/stdlib/block';
+import type { L1SyncPoint, L2Frontier, L2Tips } from '@aztec/stdlib/block';
 import { type L1RollupConstants, getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
 import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
@@ -44,8 +44,8 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
   }
 
   /** Read from the stores, so no tip can point above the pinned block. */
-  getL2Tips(): Promise<L2Tips> {
-    return this.stores.blocks.getL2TipsData(this.meta.genesisBlockHash);
+  async getL2Tips(): Promise<L2Tips> {
+    return (await this.stores.blocks.getL2Frontier(this.meta.genesisBlockHash)).tips;
   }
 
   /**
@@ -108,6 +108,14 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
       messages.push((blocks ?? []).map(block => block.body.txEffects.map(txEffect => txEffect.l2ToL1Msgs)));
     }
     return messages;
+  }
+
+  getL2Frontier(): Promise<L2Frontier> {
+    return Promise.reject(notUsedBySnapshot('getL2Frontier'));
+  }
+
+  getL1SyncPoint(): Promise<L1SyncPoint | undefined> {
+    return Promise.reject(notUsedBySnapshot('getL1SyncPoint'));
   }
 
   getL1Timestamp(): Promise<bigint | undefined> {

@@ -15,11 +15,12 @@ use aztec::{
     context::UtilityContext,
     ephemeral::EphemeralArray,
     facts::{
-        delete_fact_collection, Fact, FactCollection, get_fact_collection, get_fact_collections_by_type, OriginBlock,
+        delete_fact_collection, Fact, FactCollection, get_fact_collection, get_fact_collections_by_type,
         record_non_retractable_fact, record_retractable_fact,
     },
     keys::getters::{get_nhk_app, get_public_keys},
     oracle::{
+        block_reference::BlockReference,
         get_l1_to_l2_membership_witness::{get_l1_to_l2_membership_witness, UnsiloedNullifier},
         nullifiers::{check_nullifier_exists, is_nullifier_pending},
     },
@@ -124,7 +125,7 @@ pub unconstrained fn store_deposit(
 /// reorg is re-evaluated before the deposit can be selected again.
 pub unconstrained fn sync_deposits(contract_address: AztecAddress, owner: AztecAddress) {
     let header = UtilityContext::new().block_header();
-    let observed_at = OriginBlock { block_number: header.block_number(), block_hash: header.hash() };
+    let observed_at = BlockReference { block_number: header.block_number(), block_hash: header.hash() };
 
     let collections = get_fact_collections_by_type(contract_address, owner, DEPOSIT_FACT_COLLECTION_TYPE_ID);
     for i in 0..collections.len() {
