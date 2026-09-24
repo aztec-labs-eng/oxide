@@ -29,7 +29,7 @@ ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Placeholders are valid-shaped but not a real portal context. They DO NOT produce
 # a deployable EIF; they only let the byte-equality check run in isolation. A real
 # deploy bakes the actual portal context (portal, chain id, L2 token, rollup
-# version) into the image at the 03-enclave step.
+# version) into the image when it builds the EIF.
 export PORTAL_ADDRESS="${PORTAL_ADDRESS:-0x0000000000000000000000000000000000000000}"
 export L1_CHAIN_ID="${L1_CHAIN_ID:-11155111}"
 export L2_TOKEN_ADDRESS="${L2_TOKEN_ADDRESS:-0x0000000000000000000000000000000000000000000000000000000000000000}"
