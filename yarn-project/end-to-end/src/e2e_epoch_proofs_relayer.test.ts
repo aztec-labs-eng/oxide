@@ -2,7 +2,6 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
-import { sleep } from '@aztec/foundation/sleep';
 
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -12,7 +11,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
@@ -64,31 +63,13 @@ describe('e2e_epoch_proofs_relayer', () => {
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
     await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
-    const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-epoch-proofs-e2e-',
       relayerPrivateKey,
       teeSigner: portal.signer,
       serveProverNode: true,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion: BigInt(rollupVersion),
-        nameRegistry: EthAddress.ZERO.toString(),
-        accountMetadataRegistry: EthAddress.ZERO.toString(),
-        sipaFactory: EthAddress.ZERO.toString(),
-        broadcaster: AztecAddress.ZERO.toString(),
-        enclaveUrl: '',
-        depositSubsidy: EthAddress.ZERO.toString(),
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: portal.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-        operationExecutor: EthAddress.ZERO.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      deployment: relayerDeploymentFor(portal, rollupSetup),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -106,14 +87,16 @@ describe('e2e_epoch_proofs_relayer', () => {
   });
 
   it(
-    'proves the epoch prefix of a tipped withdrawal early, with the relayer as first prover',
+    'proves a tipped withdrawal early, and claims only the prover tip that pays for its gas',
     async () => {
       const provenBefore = await rollupSetup.rollup.getProvenCheckpointNumber();
 
-      // The tiny tip goes first, so the prefix the large tip makes profitable to prove holds both withdrawals.
-      logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP}, then with proverTip=${PROVER_TIP}`);
-      await portal.withdraw(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP);
-      await portal.withdraw(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP);
+      // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
+      logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
+      const { receipt } = await portal
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP)
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP)
+        .submit(alice);
 
       const provenAfter = await retryUntil(
         async () => {
@@ -129,18 +112,13 @@ describe('e2e_epoch_proofs_relayer', () => {
       expect(await rollupSetup.rollup.getEpochNumberForCheckpoint(provenAfter)).toBe(
         await rollupSetup.rollup.getCurrentEpochNumber(),
       );
+      await rollupSetup.assertReceiptProven(receipt);
 
       const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
       expect(captures).toHaveLength(1);
       expect(captures[0].prover.toString()).toBe(relayerAddress.toString());
-    },
-    TIMEOUT,
-  );
 
-  it(
-    'collects the prover tip, and never submits a claim whose tip is below its gas',
-    async () => {
-      // The collector waits out its confirmation depth before it claims, then pays the tip to the relayer key.
+      // The collector waits out its confirmation depth before it claims, then pays the tips to the relayer key.
       await retryUntil(
         async () => {
           relayer.assertHealthy();
@@ -150,12 +128,8 @@ describe('e2e_epoch_proofs_relayer', () => {
         600,
         2,
       );
-      expect(await portal.getPublicTokenBalance(relayerAddress)).toBe(PROVER_TIP);
-
-      // The publisher holds the batch for 15 confirmations, about a minute, and the collector polls every 30 s. So two
-      // minutes hold a later poll that sees the tiny claim alone and prunes it: it adds more gas than it pays.
-      await sleep(120_000);
-      relayer.assertHealthy();
+      // The collector backlogs all claims of a captured range at once, so the batch it paid was priced with the tiny
+      // claim in the backlog. It left that claim out, because the claim adds more gas than it pays.
       expect(await portal.getPublicTokenBalance(relayerAddress)).toBe(PROVER_TIP);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
     },
