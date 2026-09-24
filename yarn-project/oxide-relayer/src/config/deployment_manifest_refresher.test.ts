@@ -107,7 +107,9 @@ describe('DeploymentManifestRefresher', () => {
     const { refresher, warn } = await setup(entry(2), entry(3, { plainWithdrawalExecutor: undefined }));
     refresher.start();
     try {
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/),
+      );
     } finally {
       await refresher.stop();
     }
