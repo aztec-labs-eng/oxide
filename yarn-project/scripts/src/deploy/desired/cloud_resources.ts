@@ -173,7 +173,6 @@ export async function addVersionCloud(
         'This plan replaces or deletes infrastructure. Complete a retirement or replacement review before applying.';
     }
   };
-  await capture();
   resources.add({
     declaration: {
       id,
@@ -340,7 +339,6 @@ export async function addEnvironmentCloud(
       blocked = 'This plan replaces shared infrastructure. Review a separate host migration before applying.';
     }
   };
-  await capture();
   resources.add({
     declaration: {
       id,
