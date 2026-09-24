@@ -1,8 +1,7 @@
 name: infra-validate
 
 # Checks the format of infra/ and validates each Terraform root in it. A root is a directory
-# infra/<root>/ with a versions.tf. The job reads no backend and no AWS account, so it needs no
-# credentials. infra-bootstrap.yml plans the bootstrap root against its state.
+# infra/<root>/ with a versions.tf. infra-bootstrap.yml plans the bootstrap root against its state.
 
 on:
   pull_request:
