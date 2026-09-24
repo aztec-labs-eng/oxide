@@ -36,6 +36,32 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
+const SIPA_BROADCASTER = '0x' + '23'.repeat(32);
+const WITHDRAWAL_SUBSIDY_MANAGER = '0x000000000000000000000000000000000000000b';
+
+/** An L1-operation entry as the manifest writer published it before the rename from `SIPABroadcaster`. */
+function beforeBroadcasterRename(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const { l2Broadcaster: _renamed, ...rest } = entry(overrides);
+  return { ...rest, l2SipaBroadcaster: SIPA_BROADCASTER };
+}
+
+/** An L1-operation entry as the manifest writer published it before the split of the withdrawal subsidy manager. */
+function beforeSubsidySplit(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const {
+    withdrawalSubsidy: _withdrawal,
+    proverSubsidy: _prover,
+    plainWithdrawalExecutor: _executor,
+    ...rest
+  } = beforeBroadcasterRename(overrides);
+  return { ...rest, withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER };
+}
+
+/** An entry published before the `withdrawalProtocol` marker, as in deployments/snapshots/staging-v9.json. */
+function beforeMarker(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const { withdrawalProtocol: _marker, ...rest } = beforeSubsidySplit(overrides);
+  return rest;
+}
+
 function document(...deployments: Record<string, unknown>[]): string {
   return JSON.stringify({ schemaVersion: '4', deployments });
 }
@@ -124,24 +150,6 @@ describe('resolveDeploymentEnvManifest', () => {
     const { fpcFunder: _dropped, ...noFunder } = entry();
     await expect(resolve(document(noFunder))).rejects.toThrow(/deployment .* \(v4\): fpcFunder missing/);
   });
-
-  it('is fatal when a non-pinned entry is malformed, on any rollup version', async () => {
-    const badRollup = entry({ label: 'v8', portal: OTHER_PORTAL, rollupVersion: 'x' });
-    await expect(resolve(document(entry(), badRollup))).rejects.toThrow(
-      `deployment env manifest ${URL}: deployment ${OTHER_PORTAL} (v8): rollupVersion "x": not a decimal integer`,
-    );
-    const { operationExecutor: _dropped, ...noExecutor } = entry({
-      label: 'v9',
-      portal: THIRD_PORTAL,
-      rollupVersion: '9',
-    });
-    await expect(resolve(document(entry(), noExecutor))).rejects.toThrow(
-      `deployment env manifest ${URL}: deployment ${THIRD_PORTAL} (v9): operationExecutor missing`,
-    );
-    await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
-      /deployment \(no portal\) \(v10\): portal missing/,
-    );
-  });
 });
 
 describe('historical L1-operation deployment selection', () => {
@@ -169,5 +177,28 @@ describe('historical L1-operation deployment selection', () => {
     const result = await resolve(document(...(reverse ? entries.reverse() : entries)));
     expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
     expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
+  });
+});
+
+describe('entries that earlier manifest writers published', () => {
+  it('ignores an entry from before the protocol marker', async () => {
+    const result = await resolve(document(entry(), beforeMarker({ label: 'v9', portal: OTHER_PORTAL })));
+    expect(result.current.label).toBe('v4');
+    expect(result.historical).toEqual([]);
+    expect(result.skipped).toEqual([]);
+  });
+
+  it('skips an L1-operation entry from before the subsidy split, and watches the rest', async () => {
+    const result = await resolve(
+      document(
+        entry(),
+        beforeSubsidySplit({ label: 'v10', portal: OTHER_PORTAL }),
+        entry({ label: 'v11', portal: THIRD_PORTAL }),
+      ),
+    );
+    expect(result.historical.map(d => d.label)).toEqual(['v11']);
+    expect(result.skipped).toEqual([
+      `deployment env manifest ${URL}: deployment ${OTHER_PORTAL} (v10): l2Broadcaster missing`,
+    ]);
   });
 });

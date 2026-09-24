@@ -62,6 +62,9 @@ export class DeploymentManifestRefresher {
       if (manifest.current.publicConfig.rollupVersion !== this.options.initial.current.publicConfig.rollupVersion) {
         throw new Error('The startup deployment rollup version changed in the manifest.');
       }
+      for (const reason of manifest.skipped) {
+        this.log.warn(`Not watching a deployment: ${reason}`);
+      }
       for (const deployment of manifest.historical) {
         const portal = deployment.publicConfig.portal.toString().toLowerCase();
         if (!this.seen.has(portal)) {

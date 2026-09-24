@@ -86,13 +86,21 @@ describe('DeploymentManifestRefresher', () => {
     await refresher.runOnce();
     fetchImpl.mockResolvedValueOnce(new Response('{'));
     await refresher.runOnce();
-    publish(entry(2), entry(3, { operationExecutor: undefined }));
+    publish(entry(2, { operationExecutor: undefined }), entry(3));
     await refresher.runOnce();
     expect(discover).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(4);
     publish(entry(2), entry(3));
     await refresher.runOnce();
     expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a new deployment while the manifest holds a deployment it cannot read', async () => {
+    const { refresher, publish, discover, warn } = await setup(entry(2));
+    publish(entry(2), entry(3, { plainWithdrawalExecutor: undefined }), entry(4));
+    await refresher.runOnce();
+    expect(discover.mock.calls.map(([d]) => d.label)).toEqual(['v4']);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
   });
 
   it('rejects a missing startup portal or changed startup rollup before adding workers', async () => {

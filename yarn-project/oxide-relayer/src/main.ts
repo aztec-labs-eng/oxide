@@ -234,6 +234,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         historicalSupervisors.push(supervisor);
         supervisor.start();
       };
+      for (const reason of manifest.skipped) {
+        createLogger('oxide-relayer:manifest').warn(`Not watching a deployment: ${reason}`);
+      }
       for (const { deployment, path } of historicalPaths) {
         discover(deployment, path);
       }
