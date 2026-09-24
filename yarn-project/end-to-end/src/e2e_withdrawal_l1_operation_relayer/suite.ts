@@ -13,7 +13,6 @@ import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
   startWithdrawalRelayer,
-  waitForRow,
   withdrawWithBroadcast,
 } from '../test_utils/withdrawal_relayer.js';
 
@@ -59,7 +58,12 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
                 portal: await new PortalFactory(rollupSetup).deployPortal(),
                 broadcaster: (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract,
               };
-        const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster, pinned);
+        const { harness, store, relayer, executor } = await startWithdrawalRelayer(
+          rollupSetup,
+          portal,
+          broadcaster,
+          pinned,
+        );
         try {
           logger.info('Alice deposits');
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
@@ -69,9 +73,14 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
             rollupSetup,
             portal,
             broadcaster,
-            { l1Recipient: BOB_L1_RECIPIENT, amount: DEPOSIT_AMOUNT, processorTip: PROCESSOR_TIP, proverTip: PROVER_TIP },
+            {
+              l1Recipient: BOB_L1_RECIPIENT,
+              amount: DEPOSIT_AMOUNT,
+              processorTip: PROCESSOR_TIP,
+              proverTip: PROVER_TIP,
+            },
           );
-          const discovered = await waitForRow(relayer, operationId, 'L1 operation discovery from the burn tx');
+          const discovered = await harness.waitForOperation(operationId, undefined, store);
           expect(discovered.target.equals(portal.portal.address)).toBe(true);
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
@@ -80,30 +89,27 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           // simulation, no retry budget spent.
           expect(discovered.status).toBe('waiting');
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-          const stillWaiting = (await relayer.store.getPendingL1Operation(operationId))!;
+          const stillWaiting = (await store.getPendingL1Operation(operationId))!;
           expect(stillWaiting.status).toBe('waiting');
           expect(stillWaiting.attempts).toBe(0);
           expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
           logger.info('Waiting for the burn to prove so the Outbox carries the message');
           await rollupSetup.waitForReceiptProven(receipt);
 
-          await waitForRow(
-            relayer,
-            operationId,
-            'the withdrawal settling through the OperationExecutor',
-            row => row.status === 'executed',
-          );
+          await harness.waitForOperation(operationId, row => row.status === 'executed', store);
 
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
           // The portal paid Bob the net, the executor swept the processor tip to the relayer key, and the prover
           // tip stayed behind for the prover claim.
-          expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
-          expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(PROCESSOR_TIP);
-          expect(await portal.getPublicTokenBalance(relayer.executor)).toBe(0n);
+          expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(
+            DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP,
+          );
+          expect(await portal.getPublicTokenBalance(relayer)).toBe(PROCESSOR_TIP);
+          expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
           expect(await portal.getPublicTokenBalance(portal.portal.address)).toBe(PROVER_TIP);
-          logger.info(`Withdrawal settled; relayer ${relayer.relayer} earned ${PROCESSOR_TIP}`);
+          logger.info(`Withdrawal settled; relayer ${relayer} earned ${PROCESSOR_TIP}`);
         } finally {
-          await relayer.stop();
+          await harness.stop();
         }
       },
       TIMEOUT,

@@ -8,14 +8,13 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, getContract } from 'viem';
 
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
   gasCostInToken,
   startWithdrawalRelayer,
-  waitForRow,
   withdrawWithBroadcast,
 } from './test_utils/withdrawal_relayer.js';
 
@@ -52,7 +51,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
       const { accounts, wallet } = rollupSetup.context;
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
-      const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+      const { harness, relayer } = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
       try {
         await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
         const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
@@ -64,21 +63,19 @@ describe('e2e_withdrawal_relayer_economics', () => {
         await rollupSetup.waitForReceiptProven(receipt);
 
         // The Outbox carries the message, so the operation is priced, and the payout falls short of the gas.
-        await waitForRow(
-          relayer,
+        await harness.waitForOperation(
           operationId,
-          'the withdrawal deferred by the minimum payout',
           row => row.status === 'pending' && row.lastReason === 'unprofitable',
         );
         await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
         // A short payout never burns the retry budget, so the operation stays for a later, cheaper block.
-        const held = (await relayer.store.getPendingL1Operation(operationId))!;
+        const held = (await harness.store.getPendingL1Operation(operationId))!;
         expect(held).toMatchObject({ status: 'pending', attempts: 0 });
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-        expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(0n);
+        expect(await portal.getPublicTokenBalance(relayer)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
       } finally {
-        await relayer.stop();
+        await harness.stop();
       }
     },
     TIMEOUT,
@@ -97,7 +94,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
         subsidyBudget: 1_000n * 10n ** 18n,
       });
       const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
-      const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+      const { harness, relayer, executor } = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
       try {
         await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
         const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
@@ -107,24 +104,19 @@ describe('e2e_withdrawal_relayer_economics', () => {
           proverTip: PROVER_TIP,
         });
         await rollupSetup.waitForReceiptProven(receipt);
-        await waitForRow(
-          relayer,
-          operationId,
-          'the subsidised withdrawal settling through the OperationExecutor',
-          row => row.status === 'executed',
-        );
+        await harness.waitForOperation(operationId, row => row.status === 'executed');
 
         // The executor forwards the whole payout to the relayer in the settlement tx.
         const [payout] = await l1Client.getContractEvents({
           address: portal.token.address,
           abi: TestERC20Abi,
           eventName: 'Transfer',
-          args: { from: relayer.executor.toString() as Address, to: relayer.relayer.toString() as Address },
+          args: { from: executor.toString() as Address, to: relayer.toString() as Address },
           fromBlock: 0n,
         });
         const settlement = await l1Client.getTransactionReceipt({ hash: payout.transactionHash });
-        expect(settlement.from.toLowerCase()).toBe(relayer.relayer.toString().toLowerCase());
-        const received = await portal.getPublicTokenBalance(relayer.relayer);
+        expect(settlement.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
+        const received = await portal.getPublicTokenBalance(relayer);
         const subsidy = getContract({
           address: portal.withdrawalSubsidyAddress.toString() as Address,
           abi: WithdrawalSubsidyAbi,
@@ -144,7 +136,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
         expect(modeledGas).toBeLessThanOrEqual(settlement.gasUsed);
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
       } finally {
-        await relayer.stop();
+        await harness.stop();
       }
     },
     TIMEOUT,
