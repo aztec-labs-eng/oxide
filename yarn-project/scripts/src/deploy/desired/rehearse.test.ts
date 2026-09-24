@@ -18,7 +18,6 @@ import { type Address, type PublicClient, createPublicClient, createWalletClient
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 
-import { ANVIL } from '../foundry.js';
 import type { DesiredContext } from './context.js';
 import { ResolvedSecret } from './secrets.js';
 import { type DesiredEnvironment, DesiredEnvironmentSchema, type SecretRef } from './spec.js';
@@ -34,6 +33,7 @@ import { type DesiredEnvironment, DesiredEnvironmentSchema, type SecretRef } fro
  *
  * The Aztec node is the only stub: the test answers its node info from the fork's registry.
  */
+const ANVIL = 'aztec-anvil';
 const FORK_URL = process.env.OXIDE_FORK_URL;
 const describeFork = FORK_URL ? describe : describe.skip;
 
