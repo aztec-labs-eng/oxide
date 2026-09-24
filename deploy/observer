@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Deploys the L1 observer of one deployment env from infra/observer. See infra/observer/README.md.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+USAGE='Usage: deploy/observer --env <deployment env> [--profile <aws profile>] [--yes]'
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+env='' profile='' yes=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env) env="${2:-}"; shift 2 || die "$USAGE" ;;
+    --profile) profile="${2:-}"; shift 2 || die "$USAGE" ;;
+    --yes) yes=true; shift ;;
+    *) die "$USAGE" ;;
+  esac
+done
+[ -n "$env" ] || die "$USAGE"
+
+for t in aws docker jq node terraform; do
+  command -v "$t" >/dev/null 2>&1 || die "${t} not found on PATH."
+done
+
+tfvars="${REPO_ROOT}/infra/bootstrap/deployment-envs/${env}.tfvars"
+[ -f "$tfvars" ] || die "No bootstrap tfvars for ${env}."
+account="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "$tfvars")"
+region="$(sed -n 's/^region[[:space:]]*=[[:space:]]*"\([a-z0-9-]*\)".*/\1/p' "$tfvars")"
+[ -n "$account" ] && [ -n "$region" ] || die "${tfvars} names no account_id or region."
+
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+export AWS_PROFILE="${profile:-oxide-${env}}" AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
+caller="$(aws sts get-caller-identity --query Account --output text)" \
+  || die "No credentials for ${AWS_PROFILE}: aws sso login --profile ${AWS_PROFILE}"
+[ "$caller" = "$account" ] || die "${AWS_PROFILE} selects account ${caller}, not ${account}."
+
+ssm() { aws ssm get-parameter --name "/oxide/${env}/shared/$1" --query Parameter.Value --output text; }
+repository="$(ssm ecr/oxide-l1-observer-uri)"
+function_name="$(ssm l1-observer/function-name)"
+
+# fleet-stage.sh requires the fleet variables for every kind. A service image does not read them.
+image="$(ARTIFACT_KIND=observer ARTIFACT_URI="$repository" VERSION=observer PORTAL_ADDRESS=0x0 L2_TOKEN_ADDRESS=0x0 \
+  L1_CHAIN_ID=0 ROLLUP_VERSION=0 PROXY_URI=unused ROUTER_URI=unused REGISTRAR_URI=unused EIF_BUCKET=unused \
+  "${SCRIPT_DIR}/fleet-stage.sh" | jq -er .image)"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+adopt=true
+if ! aws lambda get-function --function-name "$function_name" >/dev/null 2>"${work}/lambda-error"; then
+  grep -q '(ResourceNotFoundException)' "${work}/lambda-error" || { cat "${work}/lambda-error" >&2; die "Cannot read ${function_name}."; }
+  adopt=false
+fi
+
+cp "${REPO_ROOT}"/infra/observer/*.tf "${REPO_ROOT}/infra/observer/.terraform.lock.hcl" "$work/"
+tf() { terraform -chdir="$work" "$@"; }
+tf init -input=false -reconfigure \
+  -backend-config="bucket=oxide-infra-tfstate-${account}" \
+  -backend-config="key=oxide-infra/${env}/observer/terraform.tfstate" \
+  -backend-config="region=${region}" >&2
+
+status=0
+tf plan -input=false -detailed-exitcode -out="${work}/observer.tfplan" \
+  -var "account_id=${account}" -var "deployment_env=${env}" -var "image=${image}" -var "adopt_existing=${adopt}" \
+  || status=$?
+case "$status" in
+  0) echo "The observer of ${env} runs ${image}. No changes."; exit 0 ;;
+  2) ;;
+  *) die 'terraform plan failed.' ;;
+esac
+
+if [ "$yes" != true ]; then
+  [ -t 0 ] || die 'A run without a terminal needs --yes.'
+  read -r -p 'Apply the plan above? [y/N] ' answer
+  [ "$answer" = y ] || die 'Stopped by the operator.'
+fi
+tf apply -input=false "${work}/observer.tfplan"

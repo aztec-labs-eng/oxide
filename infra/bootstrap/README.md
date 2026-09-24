@@ -180,6 +180,10 @@ targets that deployment env's state while planning against this deployment env's
 CloudTrail records the SSO identity that applied, so the audit trail is intact
 without a CI apply path.
 
+## L1 observer
+
+The bootstrap creates the substrate of the L1 observer: the execution role, the security group, the log group, the state parameter, the dashboard and the `shared/l1-observer/*` handles. `deploy/observer --env <deployment-env>` deploys the function and its schedule from the [`infra/observer`](../observer/README.md) root.
+
 ## Plan-only CI
 
 `.github/workflows/infra-bootstrap.yml` runs `fmt` / `validate` / `plan` on PRs
