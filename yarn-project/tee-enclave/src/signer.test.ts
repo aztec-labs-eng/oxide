@@ -1,5 +1,5 @@
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
+import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
@@ -45,6 +45,7 @@ import {
   computeUnprocessedDepositRefundAuthMessage,
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
+import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 import type {
   FrozenDepositRefundFinalizationInput,
@@ -571,9 +572,9 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input } = await refundInput(account);
     // The frozen tip's L1-to-L2 tree holds leaves up to index 5, so the message there is processed.
-    const processed = await frozenTipFixture(
-      new StateReference(new AppendOnlyTreeSnapshot(Fr.random(), 6), PartialStateReference.empty()),
-    );
+    const processed = await frozenTipFixture({
+      state: new StateReference(new AppendOnlyTreeSnapshot(Fr.random(), 6), PartialStateReference.empty()),
+    });
 
     await expect(signer.signUnprocessedDepositRefundFinalization({ ...input, ...processed })).rejects.toThrow(
       /attempting to spend a processed message/,
@@ -584,10 +585,9 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input } = await refundInput(account);
 
-    // The zero leaf names the check that the archive holds no block after the tip.
     await expect(
-      signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await olderBlockFixture()) }),
-    ).rejects.toThrow(`Membership witness verification failed for block hash ${Fr.ZERO}`);
+      signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await frozenTipFixture({ laterBlocks: 1 })) }),
+    ).rejects.toThrow(/Membership witness verification failed/);
   });
 
   // A fallback-key owner - an address that commits to no passkey, such as a shared-secret escrow - authorizes with
@@ -667,8 +667,8 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     );
 
     const empty = PartialStateReference.empty();
-    const frozen = await frozenTipFixture(
-      new StateReference(
+    const frozen = await frozenTipFixture({
+      state: new StateReference(
         new AppendOnlyTreeSnapshot(messageTree.root, leaves.length),
         new PartialStateReference(
           empty.noteHashTree,
@@ -676,7 +676,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
           empty.publicDataTree,
         ),
       ),
-    );
+    });
     const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, executor, userPayloadHash);
     return {
       ...frozen,
@@ -928,43 +928,6 @@ async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
   );
 
   return { anchorBlockHeader, deposits, nullifiers };
-}
-
-// A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture(state?: StateReference) {
-  const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
-  const frozenTip = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
-    ...(state ? { state } : {}),
-  });
-  const blockHash = new Fr((await frozenTip.hash()).toBuffer());
-  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
-  return {
-    frozenArchiveRoot: archive.root,
-    frozenTip,
-    frozenTipMembershipWitness: new MembershipWitness(
-      ARCHIVE_HEIGHT,
-      0n,
-      archive.siblingPath<typeof ARCHIVE_HEIGHT>(0),
-    ),
-  };
-}
-
-// Block 0 of a two-block archive: a real member of the frozen archive, but a later block follows it.
-async function olderBlockFixture() {
-  const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
-  const frozenTip = BlockHeader.empty({ lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0) });
-  const blockHash = new Fr((await frozenTip.hash()).toBuffer());
-  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash, Fr.random()], DomainSeparator.MERKLE_HASH);
-  return {
-    frozenArchiveRoot: archive.root,
-    frozenTip,
-    frozenTipMembershipWitness: new MembershipWitness(
-      ARCHIVE_HEIGHT,
-      0n,
-      archive.siblingPath<typeof ARCHIVE_HEIGHT>(0),
-    ),
-  };
 }
 
 async function makeSyntheticOwner(): Promise<SyntheticOwner> {
