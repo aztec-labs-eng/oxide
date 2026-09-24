@@ -16,7 +16,11 @@ Options: `--profile <aws profile>` (default `oxide-<env>`), `--yes` (no pause). 
 2. Builds the observer image from the current sources with `deploy/fleet-stage.sh`. It pushes the image to the `oxide-l1-observer` ECR repository with the tag `inputs-<hash>` only when that tag is missing.
 3. Plans this root, prints the plan and waits for `y` before it applies it. It stops if the plan has no changes.
 
-Run it after a rollout that changes the manifest schema or the portal or registry events. The observer reads both.
+Run it in these cases:
+
+- In a new deployment env, after its first rollout.
+- After a change to the observer sources.
+- After a rollout that changes the manifest schema or the portal or registry events. The observer reads both.
 
 ## Inputs
 

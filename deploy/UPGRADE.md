@@ -26,4 +26,4 @@ Plans, logs and the resolved desired file are under `.deploy-plans/<env>/`. A st
 
 ## L1 observer
 
-The rollout does not deploy the L1 observer. Run `deploy/observer --env <env>` after a rollout that changes the manifest schema or the portal or registry events. See [`../infra/observer/README.md`](../infra/observer/README.md).
+The rollout does not deploy the L1 observer. Run `deploy/observer --env <env>` after the first rollout of a new deployment env, after a change to the observer sources, and after a rollout that changes the manifest schema or the portal or registry events. See [`../infra/observer/README.md`](../infra/observer/README.md).
