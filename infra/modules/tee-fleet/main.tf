@@ -479,6 +479,16 @@ resource "aws_cloudwatch_log_group" "tee_host" {
   tags              = var.tags
 }
 
+# ---------- Router log group ----------
+
+# Every version's router task writes here through the awslogs driver, which creates the group with no retention.
+# Declaring it here sets the retention. The bootstrap root adopts an existing group with an import block.
+resource "aws_cloudwatch_log_group" "tee_router" {
+  name              = "/oxide/${var.deployment_env_name}/tee-router"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 # ---------- TEE host role additions ----------
 
 # The tee-host-role role carries only SSM + ECR-read managed policies. Fleet hosts additionally pull
