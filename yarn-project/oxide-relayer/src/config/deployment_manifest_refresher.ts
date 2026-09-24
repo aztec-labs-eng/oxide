@@ -34,7 +34,6 @@ export class DeploymentManifestRefresher {
   }
 
   start(): void {
-    this.warnUnreadable(this.options.initial);
     this.runningPromise.start();
   }
 
@@ -63,7 +62,9 @@ export class DeploymentManifestRefresher {
       if (manifest.current.publicConfig.rollupVersion !== this.options.initial.current.publicConfig.rollupVersion) {
         throw new Error('The startup deployment rollup version changed in the manifest.');
       }
-      this.warnUnreadable(manifest);
+      for (const reason of manifest.unreadable) {
+        this.log.warn(`Not watching a deployment: ${reason}`);
+      }
       for (const deployment of manifest.historical) {
         const portal = deployment.publicConfig.portal.toString().toLowerCase();
         if (!this.seen.has(portal)) {
@@ -75,12 +76,6 @@ export class DeploymentManifestRefresher {
       if (!this.abortController.signal.aborted) {
         this.log.warn(`Manifest refresh failed; existing workers continue: ${String(error)}`);
       }
-    }
-  }
-
-  private warnUnreadable(manifest: ResolvedDeploymentEnvManifest): void {
-    for (const reason of manifest.unreadable) {
-      this.log.warn(`Not watching a deployment: ${reason}`);
     }
   }
 }

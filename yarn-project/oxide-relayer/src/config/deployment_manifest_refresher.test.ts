@@ -103,13 +103,15 @@ describe('DeploymentManifestRefresher', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
   });
 
-  it('warns at start about a deployment it cannot read', async () => {
+  it('warns once at startup about a deployment it cannot read', async () => {
     const { refresher, warn } = await setup(entry(2), entry(3, { plainWithdrawalExecutor: undefined }));
+    jest.useFakeTimers();
     refresher.start();
     try {
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/),
-      );
+      await jest.advanceTimersByTimeAsync(0);
+      expect(warn.mock.calls).toEqual([
+        [expect.stringMatching(/^Not watching a deployment: .* \(v3\): plainWithdrawalExecutor missing/)],
+      ]);
     } finally {
       await refresher.stop();
     }
