@@ -40,10 +40,11 @@ import {
   FPC_CUT,
   MetadataMigrationHarness,
   type MigrationScenario,
-  REFUND_TIP,
   RELAYER_ADDRESS,
+  SOURCE_TIP,
   SWEEP_ABI,
   nameNotificationContentHash,
+  waitForOperation,
   waitForOperationStatus,
 } from './test_utils/metadata_migration.js';
 import {
@@ -56,21 +57,28 @@ const TIMEOUT = 600_000;
 const logger = getLogger();
 
 /**
- * Each schema with each source deposit. The source deposit decides the funding:
+ * On a new rollup: each schema with each source deposit. On the same rollup, only a new metadata registry makes the
+ * account migrate, so those cases use the v2 schema. The rollup and the source deposit decide the funding:
  *
- * | sourceDeposit | Funding  | Source note after migration |
- * | ------------- | -------- | --------------------------- |
- * | none          | external | none                        |
- * | below-fees    | external | stays on the source rollup  |
- * | covers-fees   | refund   | refunded to the SIPA        |
+ * | rollup | sourceDeposit | Funding    | Source note after migration      |
+ * | ------ | ------------- | ---------- | -------------------------------- |
+ * | new    | none          | external   | none                             |
+ * | new    | below-fees    | external   | stays in the source deployment   |
+ * | new    | covers-fees   | refund     | refunded to the SIPA             |
+ * | same   | none          | external   | none                             |
+ * | same   | covers-fees   | withdrawal | withdrawn to the SIPA            |
+ *
+ * Only the owner can freeze a portal on the canonical rollup, so on the same rollup the source portal stays live.
  */
 const CASES = [
-  { schema: 'current', sourceDeposit: 'none', accountIndex: 1 },
-  { schema: 'current', sourceDeposit: 'below-fees', accountIndex: 2 },
-  { schema: 'current', sourceDeposit: 'covers-fees', accountIndex: 3 },
-  { schema: 'v2', sourceDeposit: 'none', accountIndex: 4 },
-  { schema: 'v2', sourceDeposit: 'below-fees', accountIndex: 5 },
-  { schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 6 },
+  { rollup: 'new', schema: 'current', sourceDeposit: 'none', accountIndex: 1 },
+  { rollup: 'new', schema: 'current', sourceDeposit: 'below-fees', accountIndex: 2 },
+  { rollup: 'new', schema: 'current', sourceDeposit: 'covers-fees', accountIndex: 3 },
+  { rollup: 'new', schema: 'v2', sourceDeposit: 'none', accountIndex: 4 },
+  { rollup: 'new', schema: 'v2', sourceDeposit: 'below-fees', accountIndex: 5 },
+  { rollup: 'new', schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 6 },
+  { rollup: 'same', schema: 'v2', sourceDeposit: 'none', accountIndex: 8 },
+  { rollup: 'same', schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 9 },
 ] as const satisfies readonly MigrationScenario[];
 
 describe('e2e_update_metadata_sipa', () => {
@@ -90,6 +98,7 @@ describe('e2e_update_metadata_sipa', () => {
     async () => {
       const { setup, publicClient, chainId, sipaFactory } = harness;
       const fixture = await harness.prepareMigration({
+        rollup: 'new',
         schema: 'current',
         sourceDeposit: 'none',
         accountIndex: 7,
@@ -199,14 +208,14 @@ describe('e2e_update_metadata_sipa', () => {
     TIMEOUT,
   );
 
-  it.each(CASES)('migrates $schema / source deposit $sourceDeposit', async scenario => {
-    const { schema, sourceDeposit, accountIndex } = scenario;
+  it.each(CASES)('migrates $schema on the $rollup rollup / source deposit $sourceDeposit', async scenario => {
+    const { rollup, schema, sourceDeposit, accountIndex } = scenario;
     const { setup, publicClient, rollupVersion, nameRegistry, sipaFactory, notification } = harness;
     const fixture = await harness.prepareMigration(scenario);
     const {
       sourceRecipient,
       recipient,
-      refund,
+      funding,
       sourceDepositAmount,
       externalFundingAmount,
       source,
@@ -229,7 +238,7 @@ describe('e2e_update_metadata_sipa', () => {
     } = fixture;
     const { accounts, wallet } = setup.context;
     const { l1Client } = setup.context.deployL1ContractsValues;
-    const refundTip = refund ? REFUND_TIP : 0n;
+    const sourceTip = funding === 'external' ? 0n : SOURCE_TIP;
     const calls = harness.migrationCalls(fixture);
     let refundOperationId: Hex | undefined;
     const balanceBefore = await source.token.read.balanceOf([DOMAIN_OWNER.address]);
@@ -241,14 +250,16 @@ describe('e2e_update_metadata_sipa', () => {
     }
     expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
     expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
-    await harness.freezeAsNonOwner(source);
+    if (rollup === 'new') {
+      await harness.freezeAsNonOwner(source);
+    }
 
-    if (refund) {
+    if (funding === 'refund') {
       const refundOperation = await harness.buildRefundOperation(fixture);
       calls.unshift(broadcastL1Operation(harness.broadcaster, refundOperation));
       refundOperationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
-    } else {
+    } else if (funding === 'external') {
       await waitForL1(l1Client, await source.token.write.transfer([sipa, externalFundingAmount]));
     }
 
@@ -259,7 +270,26 @@ describe('e2e_update_metadata_sipa', () => {
       logger.info('Sending forged SIPA notifications to the recipient');
       await harness.sendForgedNotifications(fixture, forgedSalt, forgedIntentHash);
       logger.info('Broadcasting migration intent');
-      const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
+      const withdrawal = funding === 'withdrawal' ? await harness.sendWithdrawalMigration(fixture, calls) : undefined;
+      const { receipt } = withdrawal ?? (await new BatchCall(wallet, calls).send({ from: recipient }));
+      if (withdrawal) {
+        const [sourceStore] = relayer.historicalStores;
+        const { operationId } = withdrawal;
+        // The source deployment's worker holds the withdrawal until the burn is proven and its message is in the Outbox.
+        const discovered = await waitForOperation(relayer, operationId, 'Withdrawal operation', sourceStore);
+        expect(discovered.status).toBe('waiting');
+        await setup.waitForReceiptProven(receipt);
+        const operation = await waitForOperationStatus(
+          relayer,
+          operationId,
+          'Withdrawal operation',
+          'executed',
+          sourceStore,
+        );
+        expect(operation.l2TxHash).toBe(receipt.txHash.toString());
+        expect(await source.getPortalBalance()).toBe(0n);
+        expect(await source.getPrivateBalance(sourceRecipient)).toBe(0n);
+      }
       // The metadata operation waits for the refund to fund the SIPA, so a dropped refund fails here first.
       if (refundOperationId) {
         const operation = await waitForOperationStatus(relayer, refundOperationId, 'Refund operation', 'executed');
@@ -276,11 +306,16 @@ describe('e2e_update_metadata_sipa', () => {
       // The relayer read the SIPA balance and never simulated the sweep before the SIPA was funded.
       expect(migrationOperation.lastBalanceCheckAt).toBeDefined();
       expect(migrationOperation.attempts).toBe(0);
+      if (withdrawal) {
+        // Both workers read the same L2 tx, and each keeps only the operation of its own broadcaster.
+        expect(await relayer.store.getPendingL1Operation(withdrawal.operationId)).toBeUndefined();
+        expect(await relayer.historicalStores[0].getPendingL1Operation(metadataOperationId)).toBeUndefined();
+      }
       const deposits = await harness.depositEvents(fixture);
       expect(deposits).toHaveLength(1);
       const [deposit] = deposits;
       logger.info('Migration settled on L1');
-      const amount = AMOUNT - refundTip - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
+      const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
       expect(deposit.args.amount).toBe(amount);
       expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
       if (schema === 'v2') {
@@ -306,17 +341,20 @@ describe('e2e_update_metadata_sipa', () => {
         balanceBefore - sourceDepositAmount - externalFundingAmount,
       );
       expect(await source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(
-        relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + refundTip,
+        relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + sourceTip,
       );
       expect(await destination.getPortalBalance()).toBe(amount);
       expect(await source.token.read.balanceOf([destination.fpcFunderAddress.toString()])).toBe(FPC_CUT);
       const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
       expect(transfers).toHaveLength(1);
       expect(transfers[0].args.from?.toLowerCase()).toBe(
-        (refund ? source.plainWithdrawalExecutorAddress.toString() : DOMAIN_OWNER.address).toLowerCase(),
+        (funding === 'external'
+          ? DOMAIN_OWNER.address
+          : source.plainWithdrawalExecutorAddress.toString()
+        ).toLowerCase(),
       );
-      expect(transfers[0].args.value).toBe(AMOUNT - refundTip);
-      if (!refund) {
+      expect(transfers[0].args.value).toBe(AMOUNT - sourceTip);
+      if (funding === 'external') {
         expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
         expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
       }

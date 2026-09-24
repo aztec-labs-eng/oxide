@@ -1,5 +1,5 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall } from '@aztec/aztec.js/contracts';
+import { BatchCall, type ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
@@ -39,6 +39,7 @@ import {
   encodeMetadataUpdateIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
+  encodeWithdrawalBroadcast,
   getUserRecord,
   hasUserRecord,
   metadataUpdateDigest,
@@ -73,7 +74,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { expect } from '@jest/globals';
@@ -110,9 +111,10 @@ import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import { RollupSetup } from './rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
-export const REFUND_TIP = 1000n * 10n ** 18n;
-/** Less than the refund tip alone, so a refund of this deposit cannot fund a migration. */
-export const BELOW_FEES_SOURCE_DEPOSIT = REFUND_TIP / 2n;
+/** The relayer tip that the refund or the withdrawal of the source note pays. */
+export const SOURCE_TIP = 1000n * 10n ** 18n;
+/** Less than the source tip alone, so this source note cannot fund a migration. */
+export const BELOW_FEES_SOURCE_DEPOSIT = SOURCE_TIP / 2n;
 export const FPC_CUT = 10n ** 17n;
 export const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
@@ -123,10 +125,16 @@ const [, ...V2_METADATA_PARAMETERS] = getAbiItem({ abi: MetadataV2RegistryAbi, n
 const logger = getLogger();
 
 export interface MigrationScenario {
+  /**
+   * The rollup of the source deployment. `new`: a source rollup that is no longer canonical, so the name moves to the
+   * destination rollup. `same`: the destination rollup, so only the Oxide deployment changes.
+   */
+  rollup: 'new' | 'same';
   schema: 'current' | 'v2';
   /**
-   * The source note that exists before the freeze. It decides the funding: a refund of a `covers-fees` note funds the
-   * migration. Otherwise an external L1 transfer funds it, and a `below-fees` note stays on the source rollup.
+   * The source note before the migration. It decides the funding: a `covers-fees` note funds the migration, through
+   * the frozen refund on a new rollup or through a withdrawal on the same rollup. Otherwise an external L1 transfer
+   * funds it, and a `below-fees` note stays in the source deployment.
    */
   sourceDeposit: 'none' | 'below-fees' | 'covers-fees';
   accountIndex: number;
@@ -144,11 +152,18 @@ export interface MigrationFixture {
   bootstrap: PrivateKeyAccount;
   sourceRecipient: AztecAddress;
   recipient: AztecAddress;
-  /** The refund of the source note funds the SIPA. Otherwise an external L1 transfer funds it. */
-  refund: boolean;
+  /** How the SIPA gets its tokens: an external L1 transfer, or the refund or the withdrawal of the source note. */
+  funding: 'external' | 'refund' | 'withdrawal';
   sourceDepositAmount: bigint;
   externalFundingAmount: bigint;
+  /** The rollup of the source deployment. */
+  sourceRollup: RollupSetup;
   source: Portal;
+  /**
+   * The broadcaster of the source deployment. Only a source on the destination rollup has one, because the relayer
+   * settles withdrawals only on its own rollup.
+   */
+  sourceBroadcaster?: BroadcasterContract;
   destination: Portal;
   owner: Address;
   nameHash: Hex;
@@ -209,16 +224,35 @@ export function nameNotificationContentHash(owner: Address, nameHash: Hex): Fr {
   ]);
 }
 
+/** Waits until the relayer stores the operation, in any status. */
+export function waitForOperation(
+  relayer: RelayerHarness,
+  operationId: Hex,
+  label: string,
+  store: SqliteStateStore = relayer.store,
+) {
+  return retryUntil(
+    async () => {
+      relayer.assertHealthy();
+      return await store.getPendingL1Operation(operationId);
+    },
+    `${label} discovery`,
+    60,
+    1,
+  );
+}
+
 export function waitForOperationStatus(
   relayer: RelayerHarness,
   operationId: Hex,
   label: string,
   status: 'executed' | 'dropped',
+  store: SqliteStateStore = relayer.store,
 ) {
   return retryUntil(
     async () => {
       relayer.assertHealthy();
-      const operation = await relayer.store.getPendingL1Operation(operationId);
+      const operation = await store.getPendingL1Operation(operationId);
       if (!operation || operation.status === 'waiting' || operation.status === 'pending') {
         return undefined;
       }
@@ -249,6 +283,7 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
 /**
  * Two rollups on one Anvil in the production registry layout: a source rollup that the Aztec Registry no longer
  * points at, and a canonical destination rollup. The NameRegistry and the SIPAFactory come from the source setup.
+ * A same-rollup scenario deploys its source on the destination rollup.
  */
 export class MetadataMigrationHarness {
   private resolver?: Promise<Address>;
@@ -275,7 +310,7 @@ export class MetadataMigrationHarness {
     let setup: RollupSetup | undefined;
     try {
       setup = await RollupSetup.create({
-        numberOfAccounts: 8,
+        numberOfAccounts: 10,
         setupOptions: {
           l1RpcUrls: [getL1RpcUrl(sourceSetup)],
           // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.
@@ -358,23 +393,28 @@ export class MetadataMigrationHarness {
 
   /**
    * Registers a name in the source layout, deploys the destination controller stack, and signs a metadata-update
-   * SIPA that moves the name's record to the destination rollup.
+   * SIPA that moves the name's record to the destination deployment.
    */
   async prepareMigration(scenario: MigrationScenario): Promise<MigrationFixture> {
-    const { schema, sourceDeposit, accountIndex } = scenario;
-    const refund = sourceDeposit === 'covers-fees';
-    logger.info(`Starting ${schema} metadata migration with ${refund ? 'refund' : 'external'} funding`);
+    const { rollup, schema, sourceDeposit, accountIndex } = scenario;
+    const sourceRollup = rollup === 'same' ? this.setup : this.sourceSetup;
+    const funding: MigrationFixture['funding'] =
+      sourceDeposit !== 'covers-fees' ? 'external' : rollup === 'same' ? 'withdrawal' : 'refund';
+    logger.info(`Starting ${schema} metadata migration on the ${rollup} rollup with ${funding} funding`);
     const recipient = this.setup.context.accounts[accountIndex];
     const sourceDepositAmount = SOURCE_DEPOSIT_AMOUNTS[sourceDeposit];
-    const externalFundingAmount = refund ? 0n : AMOUNT;
-    const source = await new PortalFactory(this.sourceSetup).deployPortal({
+    const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
+    const source = await new PortalFactory(sourceRollup).deployPortal({
       mintAmount: sourceDepositAmount + externalFundingAmount,
     });
     const destination = await new PortalFactory(this.setup).deployPortal({
       token: source.token,
       fpcFundingCut: FPC_CUT,
     });
-    const sourceLayout = await this.deploySourceLayout(scenario, source);
+    const { accounts, wallet } = this.setup.context;
+    const sourceBroadcaster =
+      rollup === 'same' ? (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract : undefined;
+    const sourceLayout = await this.deploySourceLayout(scenario, sourceRollup, source);
     const stack = await this.deployDestinationStack(schema, sourceLayout, source, destination);
 
     const record: UserRecordArg = {
@@ -383,6 +423,11 @@ export class MetadataMigrationHarness {
       rollupVersion: this.rollupVersion,
       publicKey: USER_PUBLIC_KEY.toCoordinates(),
     };
+    if (rollup === 'same') {
+      // Only the deployment changes, so the account keeps its L2 address and rollup version.
+      expect(record.l2Address).toBe(sourceLayout.sourceRecord.l2Address);
+      expect(record.rollupVersion).toBe(sourceLayout.sourceRecord.rollupVersion);
+    }
     const tag = keccak256(toBytes(`destination-${accountIndex}`));
     const metadata = encodeDestinationMetadata(schema, record, tag);
     expect(await hasUserRecord(this.publicClient, stack.destinationRegistry, sourceLayout.owner)).toBe(
@@ -402,10 +447,12 @@ export class MetadataMigrationHarness {
     });
     return {
       recipient,
-      refund,
+      funding,
       sourceDepositAmount,
       externalFundingAmount,
+      sourceRollup,
       source,
+      sourceBroadcaster,
       destination,
       record,
       tag,
@@ -427,12 +474,14 @@ export class MetadataMigrationHarness {
   }
 
   startRelayer(fixture: MigrationFixture, workerId: string): Promise<RelayerHarness> {
-    const { destination, destinationRegistry, depositSubsidy, executor } = fixture;
+    const { source, sourceRollup, sourceBroadcaster, destination, destinationRegistry, depositSubsidy, executor } =
+      fixture;
     return RelayerHarness.start({
       rollupSetup: this.setup,
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
-      teeSigner: destination.signer,
+      // Only a withdrawal from the source portal needs an enclave signature.
+      teeSigner: source.signer,
       // The NameRegistry and the SIPAFactory come from the source setup, not from the destination setup.
       deployment: relayerDeploymentFor(destination, this.setup, {
         nameRegistry: this.nameRegistry,
@@ -442,6 +491,16 @@ export class MetadataMigrationHarness {
         depositSubsidy: depositSubsidy.toString(),
         operationExecutor: executor.toString(),
       }),
+      // The relayer of a deployment also settles the withdrawals of the earlier deployments on its rollup.
+      historical: sourceBroadcaster
+        ? [
+            relayerDeploymentFor(source, sourceRollup, {
+              label: 'source',
+              broadcaster: sourceBroadcaster.address.toString(),
+              operationExecutor: executor.toString(),
+            }),
+          ]
+        : [],
       config: {
         readL1RpcUrl: getL1RpcUrl(this.setup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -459,20 +518,42 @@ export class MetadataMigrationHarness {
 
   /** Deposits `sourceDepositAmount` into the source portal and gives it privately to the source recipient. */
   async depositOnSource(fixture: MigrationFixture): Promise<void> {
-    const { source, sourceRecipient, sourceDepositAmount } = fixture;
+    const { sourceRollup, source, sourceRecipient, sourceDepositAmount } = fixture;
     const depositSecret = Fr.random();
-    const sender = this.sourceSetup.context.accounts[0];
+    const sender = sourceRollup.context.accounts[0];
     const deposit = await source.deposit(sender, sourceDepositAmount, depositSecret);
-    await this.sourceSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
+    await sourceRollup.makeInboxMessageConsumable(deposit.event!.messageKey);
     await source.storeDeposit(sender, sourceDepositAmount, depositSecret, deposit.event!.leafIndex);
     const materialized = await source.transfer(sender, sourceRecipient, sourceDepositAmount);
-    await this.sourceSetup.waitForReceiptProven(materialized);
+    await sourceRollup.waitForReceiptProven(materialized);
+  }
+
+  /**
+   * One L2 tx from the recipient: it withdraws the source note to the SIPA, broadcasts the withdrawal through the
+   * source broadcaster, and sends `calls`.
+   */
+  async sendWithdrawalMigration(fixture: MigrationFixture, calls: ContractFunctionInteraction[]) {
+    const { source, sourceBroadcaster, recipient, sipa, sourceDepositAmount } = fixture;
+    if (!sourceBroadcaster) {
+      throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
+    }
+    // The relayer rebuilds the withdrawal from the burn, so the broadcast gives only the portal and `withdraw`.
+    const operation: BroadcastL1Operation = {
+      target: source.portal.address,
+      payoutToken: EthAddress.fromString(source.token.address),
+      calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
+      condition: L1OperationCondition.messageInOutbox(),
+    };
+    const { receipt } = await source
+      .withdrawOps(recipient, EthAddress.fromString(sipa), sourceDepositAmount, SOURCE_TIP)
+      .submit(recipient, [broadcastL1Operation(sourceBroadcaster, operation), ...calls]);
+    return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
   }
 
   /** The operation that refunds the source recipient's frozen note into the SIPA and tips the executor. */
   async buildRefundOperation(fixture: MigrationFixture): Promise<BroadcastL1Operation> {
-    const { source, sourceRecipient, sipa, executor } = fixture;
-    const { aztecNode } = this.sourceSetup.context;
+    const { sourceRollup, source, sourceRecipient, sipa, executor } = fixture;
+    const { aztecNode } = sourceRollup.context;
     const notesToRefund = await getRefundableFrozenNotes(
       source.portal,
       source.contract,
@@ -493,12 +574,12 @@ export class MetadataMigrationHarness {
         executorCall: buildPlainExecutorCall({
           executor: source.plainWithdrawalExecutorAddress,
           recipient: EthAddress.fromString(sipa),
-          relayerTip: REFUND_TIP,
+          relayerTip: SOURCE_TIP,
           tipRecipient: executor,
           withdrawalSubsidy: source.withdrawalSubsidyAddress,
         }),
         notesToRefund,
-        owner: this.sourceSetup.passkeyAccount(sourceRecipient),
+        owner: sourceRollup.passkeyAccount(sourceRecipient),
         resolveSpendMetadata: source.resolveSpendMetadata,
       },
     );
@@ -588,11 +669,12 @@ export class MetadataMigrationHarness {
   /** The production layout before the migration: an owner account whose name has a record in the source registry. */
   private async deploySourceLayout(
     scenario: Pick<MigrationScenario, 'schema' | 'accountIndex'>,
+    sourceRollup: RollupSetup,
     source: Portal,
   ): Promise<SourceLayout> {
     const { schema, accountIndex } = scenario;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
-    const sourceRecipient = this.sourceSetup.context.accounts[accountIndex];
+    const sourceRecipient = sourceRollup.context.accounts[accountIndex];
     const bootstrap = privateKeyToAccount(generatePrivateKey());
     const { account: owner } = await deployAccount(
       l1Client,
@@ -612,14 +694,14 @@ export class MetadataMigrationHarness {
     await this.claimNameAsDomainOwner(owner, nameHash, { nonce, deadline });
     const sourceRecord: UserRecordArg = {
       l2Address: sourceRecipient.toString() as Hex,
-      rollupVersion: BigInt(this.sourceSetup.context.deployL1ContractsValues.rollupVersion),
+      rollupVersion: BigInt(sourceRollup.context.deployL1ContractsValues.rollupVersion),
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       resolverOperator: DOMAIN_OWNER.address,
     };
     await setUserRecord(l1Client, this.publicClient, sourceRegistry, owner, sourceRecord);
     const sourceOperator: ResolverOperatorArg = {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
-      l2Address: this.sourceSetup.context.accounts[0].toString() as Hex,
+      l2Address: sourceRollup.context.accounts[0].toString() as Hex,
       url: RESOLVER_URL,
       oxidePortal: source.portal.address.toChecksumString() as Address,
     };

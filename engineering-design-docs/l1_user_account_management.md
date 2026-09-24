@@ -93,18 +93,22 @@ The intent's `rollupVersion` identifies the destination rollup. It must match th
 
 The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
 
-For a migration from a frozen rollup, the source refund uses the old deployment and sends funds to the destination metadata SIPA. The SIPA updates the metadata and deposits the remaining funds into the new rollup. A transfer within one rollup uses deposits and withdrawals and does not require a metadata migration.
+For a migration from a frozen rollup, the source refund uses the old deployment and sends funds to the destination metadata SIPA. The SIPA updates the metadata and deposits the remaining funds into the new rollup.
+
+A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the portal address, and the operator updates it.
+
+A same-rollup update keeps the rollup version and the L2 address. The old portal stays live, because only its owner can freeze a portal while its rollup is canonical. The account withdraws from the old portal to the destination metadata SIPA. The relayer of the new deployment also settles the withdrawals of the earlier deployments on its rollup.
 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
-Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+A refund or a withdrawal from an old deployment, or external funds, can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
 
 The source deposit decides how the account funds the migration:
 
-- The source deposit covers the fees: recover the funds through the frozen refund and use them to fund the migration.
+- The source deposit covers the fees: move it to the SIPA and use it to fund the migration. On a new rollup, the frozen refund moves it. On the same rollup, a withdrawal from the old portal moves it.
 - No source deposit, or a source deposit that does not cover the fees: fund the migration with an external L1 transfer.
 
-A source deposit that does not cover the fees stays on the old rollup. The account can refund it later, separately from the migration. The migration does not read or change the source portal.
+A source deposit that does not cover the fees stays in the old deployment. The account can refund or withdraw it later, separately from the migration. In that case, the migration does not read or change the source portal.
 
 The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
 

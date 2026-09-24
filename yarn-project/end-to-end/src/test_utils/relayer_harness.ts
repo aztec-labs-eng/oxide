@@ -40,17 +40,24 @@ export interface RelayerHarnessStartArgs {
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
   deployment: RelayerHarnessDeployment;
+  /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
+  historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
   teeSigner?: TeeSigner;
 }
 
 const SDN_FIXTURE = readFileSync(new URL('../../../watcher-lib/src/sanctions/fixtures/sdn.xml', import.meta.url));
 
+/** The relayer keeps one SQLite file per deployment and puts the portal address in its name. */
+const STATE_PATH_TEMPLATE = 'state-{portal}.sqlite';
+
 export class RelayerHarness {
   private stopped = false;
 
   private constructor(
     readonly store: SqliteStateStore,
+    /** The state of each historical deployment, in the order of {@link RelayerHarnessStartArgs.historical}. */
+    readonly historicalStores: SqliteStateStore[],
     private readonly errorState: { error: unknown },
     private readonly dir: string,
     private readonly envVar: string,
@@ -63,23 +70,28 @@ export class RelayerHarness {
 
   static async start(args: RelayerHarnessStartArgs): Promise<RelayerHarness> {
     const dir = await mkdtemp(path.join(os.tmpdir(), args.tempDirPrefix));
-    const statePath = path.join(dir, 'state.sqlite');
+    const stateTemplate = path.join(dir, STATE_PATH_TEMPLATE);
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
-    let store: SqliteStateStore | undefined;
+    const historical = args.historical ?? [];
+    const stores: SqliteStateStore[] = [];
     let nodeHttpServer: AztecNodeRpcServer | undefined;
     let sdnServer: Server | undefined;
     const envVar = args.config.signer.privateKeyEnvVar;
     const previousPrivateKey = process.env[envVar];
 
     try {
-      store = await openSqliteStateStore(statePath, {
-        chainId: args.deployment.chainId,
-        portal: args.deployment.portal,
-        l2Token: args.deployment.l2Token,
-        rollupVersion: args.deployment.rollupVersion,
-        broadcaster: args.deployment.broadcaster,
-      });
-      await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
+      for (const deployment of [args.deployment, ...historical]) {
+        stores.push(
+          await openSqliteStateStore(stateTemplate.replace('{portal}', deployment.portal.toLowerCase()), {
+            chainId: deployment.chainId,
+            portal: deployment.portal,
+            l2Token: deployment.l2Token,
+            rollupVersion: deployment.rollupVersion,
+            broadcaster: deployment.broadcaster,
+          }),
+        );
+      }
+      await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment, historical);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
       sdnServer = await startSdnFixtureServer();
       process.env[envVar] = args.relayerPrivateKey;
@@ -91,7 +103,7 @@ export class RelayerHarness {
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
         aztecNodeUrl: nodeHttpServer.url,
-        state: { backend: 'sqlite', sqlitePath: statePath },
+        state: { backend: 'sqlite', sqlitePath: stateTemplate },
         sdnUrl: sdnFixtureUrl(sdnServer),
       };
       const relayerPromise = runRelayer(relayerConfig, {
@@ -101,8 +113,10 @@ export class RelayerHarness {
         errorState.error = err;
       });
 
+      const [store, ...historicalStores] = stores;
       return new RelayerHarness(
         store,
+        historicalStores,
         errorState,
         dir,
         envVar,
@@ -114,7 +128,7 @@ export class RelayerHarness {
       );
     } catch (err) {
       await cleanupRelayerHarness({
-        store,
+        stores,
         dir,
         envVar,
         previousPrivateKey,
@@ -142,7 +156,7 @@ export class RelayerHarness {
     this.shutdownRelayer.abort();
     await this.relayerPromise;
     await cleanupRelayerHarness({
-      store: this.store,
+      stores: [this.store, ...this.historicalStores],
       dir: this.dir,
       envVar: this.envVar,
       previousPrivateKey: this.previousPrivateKey,
@@ -153,6 +167,9 @@ export class RelayerHarness {
 }
 
 type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
+
+/** A manifest entry with the fields a test names. The other fields take the filler values. */
+type RelayerManifestInput = Partial<RelayerManifestEntry> & Pick<RelayerManifestEntry, 'portal' | 'rollupVersion'>;
 
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
@@ -199,35 +216,21 @@ export function relayerDeploymentFor(
   };
 }
 
-/** Write a one-entry v4 manifest for a local relayer run. Unset fields take the filler values. */
+/** Write a v4 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment. */
 export async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
-  entry: Partial<RelayerManifestEntry> & Pick<RelayerManifestEntry, 'portal' | 'rollupVersion'>,
+  entry: RelayerManifestInput,
+  historical: RelayerManifestInput[] = [],
 ): Promise<void> {
-  const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
   await writeFile(
     deploymentEnvManifestPath,
     JSON.stringify(
       {
         schemaVersion: '4',
         deployments: [
-          {
-            label: deployment.label,
-            portal: deployment.portal,
-            l2Token: deployment.l2Token,
-            rollupVersion: String(deployment.rollupVersion),
-            enclaveUrl: deployment.enclaveUrl,
-            nameRegistry: deployment.nameRegistry,
-            accountMetadataRegistry: deployment.accountMetadataRegistry,
-            sipaFactory: deployment.sipaFactory,
-            l2Broadcaster: deployment.broadcaster,
-            depositSubsidy: deployment.depositSubsidy,
-            withdrawalSubsidy: deployment.withdrawalSubsidy,
-            proverSubsidy: deployment.proverSubsidy,
-            plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
-            operationExecutor: deployment.operationExecutor,
-            fpcFunder: deployment.fpcFunder,
-          },
+          manifestDeployment(entry),
+          // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
+          ...historical.map(deployment => ({ ...manifestDeployment(deployment), withdrawalProtocol: 'l1-operation' })),
         ],
       },
       null,
@@ -236,8 +239,29 @@ export async function writeRelayerDeploymentEnvManifest(
   );
 }
 
+function manifestDeployment(entry: RelayerManifestInput) {
+  const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
+  return {
+    label: deployment.label,
+    portal: deployment.portal,
+    l2Token: deployment.l2Token,
+    rollupVersion: String(deployment.rollupVersion),
+    enclaveUrl: deployment.enclaveUrl,
+    nameRegistry: deployment.nameRegistry,
+    accountMetadataRegistry: deployment.accountMetadataRegistry,
+    sipaFactory: deployment.sipaFactory,
+    l2Broadcaster: deployment.broadcaster,
+    depositSubsidy: deployment.depositSubsidy,
+    withdrawalSubsidy: deployment.withdrawalSubsidy,
+    proverSubsidy: deployment.proverSubsidy,
+    plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
+    operationExecutor: deployment.operationExecutor,
+    fpcFunder: deployment.fpcFunder,
+  };
+}
+
 async function cleanupRelayerHarness(args: {
-  store: SqliteStateStore | undefined;
+  stores: SqliteStateStore[];
   dir: string;
   envVar: string;
   previousPrivateKey: string | undefined;
@@ -253,7 +277,9 @@ async function cleanupRelayerHarness(args: {
     await stopAztecNodeRpcServer(args.nodeHttpServer);
   }
   args.sdnServer?.close();
-  await args.store?.close();
+  for (const store of args.stores) {
+    await store.close();
+  }
   await rm(args.dir, { recursive: true, force: true });
 }
 
