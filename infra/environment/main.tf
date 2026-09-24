@@ -92,7 +92,7 @@ resource "aws_lambda_alias" "gateway_live" {
 }
 
 resource "aws_lambda_permission" "gateway_api" {
-  statement_id  = "apigateway-invoke"
+  statement_id  = "apigateway-invoke-live"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.gateway.function_name
   qualifier     = aws_lambda_alias.gateway_live.name
