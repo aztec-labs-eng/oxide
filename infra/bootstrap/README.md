@@ -299,4 +299,4 @@ that version's L2 Broadcaster config). See the header of
    account's own `oxide-infra-tfstate-<account-id>` bucket; `scripts/bootstrap.sh`
    reads the account id and region from the tfvars, so the backend needs no edit).
 5. Then follow the flow above for the deployment env: seed the secret values, the shared L1
-   deploy, and the environment deploy.
+   deploy, and the environment deploy. Then deploy the L1 observer with `deploy/observer --env <deployment-env>`.
