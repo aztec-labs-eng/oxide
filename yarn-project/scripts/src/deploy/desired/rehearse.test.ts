@@ -88,15 +88,17 @@ async function startFork(): Promise<{ url: string; child: ChildProcess }> {
   }
 }
 
-/** The staging spec with one managed label, a new generation and the fork's deployer. */
+/** The staging spec with managed contracts, one managed label, a new generation and the fork's deployer. */
 function rehearsalSpec(): { spec: DesiredEnvironment; label: string } {
   const input = JSON.parse(readFileSync(new URL('../../../../../deployments/staging.json', import.meta.url), 'utf8'));
   const run = Date.now().toString(36);
   const label = `r${run}`;
+  // The live staging contracts belong to the staging deployer, so the rehearsal deploys a new managed generation.
+  const { existing: _existing, transitions: _transitions, ...contracts } = input.contracts;
   const spec = DesiredEnvironmentSchema.parse({
     ...input,
     l1: { ...input.l1, deployer: { ...input.l1.deployer, address: deployer.address.toLowerCase() } },
-    contracts: { ...input.contracts, generation: `rehearsal-${run}` },
+    contracts: { ...contracts, mode: 'managed', generation: `rehearsal-${run}` },
     labels: { [label]: { ...input.labels[input.activeLabel], owner: deployer.address.toLowerCase() } },
     activeLabel: label,
   });
