@@ -18,6 +18,8 @@ export class ResolverTelemetry {
   private lastPollAt?: number;
   /** Blocks between tip and cursor at the start of the latest poll. */
   private lastScanLag?: number;
+  /** Unswept broadcast SIPAs and the oldest one's age, from the latest reconcile. */
+  private unswept?: { count: number; oldestAgeSeconds: number };
 
   constructor(
     private readonly client: TelemetryClient,
@@ -64,10 +66,24 @@ export class ResolverTelemetry {
         result.observe(this.lastScanLag);
       }
     });
+    this.meter.createObservableGauge(Metrics.RESOLVER_UNSWEPT_COUNT, result => {
+      if (this.unswept !== undefined) {
+        result.observe(this.unswept.count);
+      }
+    });
+    this.meter.createObservableGauge(Metrics.RESOLVER_UNSWEPT_OLDEST_AGE, result => {
+      if (this.unswept !== undefined) {
+        result.observe(this.unswept.oldestAgeSeconds);
+      }
+    });
   }
 
   watcherPolled(): void {
     this.lastPollAt = this.clock();
+  }
+
+  unsweptSipas(count: number, oldestAgeSeconds: number): void {
+    this.unswept = { count, oldestAgeSeconds };
   }
 
   scanLag(blocks: bigint): void {

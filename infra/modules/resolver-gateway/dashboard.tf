@@ -30,6 +30,7 @@ locals {
     broadcast_failures = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" != 'sent' AND \"oxide.resolver.broadcast_outcome\" != 'dropped' AND \"oxide.resolver.broadcast_outcome\" != 'blocked'"
     sipa_blocked       = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
     fee_juice          = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    unswept_age        = "SELECT MAX(\"oxide.resolver.unswept.oldest_age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
   }
 
   # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.

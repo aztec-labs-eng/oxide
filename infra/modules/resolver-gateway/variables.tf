@@ -71,6 +71,12 @@ variable "watcher_telemetry_missing_minutes" {
   type        = number
 }
 
+variable "unswept_deposit_alarm_minutes" {
+  description = "Minutes after funding that a broadcast SIPA may still hold its deposit before the unswept alarm is active."
+  type        = number
+  default     = 120
+}
+
 variable "watcher_broadcast_failure_threshold" {
   description = "Watcher broadcast or screening failures in one evaluation window that make the alarm active."
   type        = number

@@ -11,7 +11,7 @@ import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/san
 import { type Address, type PublicClient, erc20Abi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
-import { dayFromTimestamp } from './day.js';
+import { SECONDS_PER_DAY, dayFromTimestamp } from './day.js';
 import type { ResolutionRecord, ResolverStore } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
@@ -108,23 +108,72 @@ export class SIPAWatcher {
     telemetry?.watcherPolled();
   }
 
-  /** Reconcile BROADCASTED resolutions against L2: drop finalized, revert dropped to FUNDED for re-broadcast. */
+  /**
+   * Reconcile BROADCASTED resolutions against L2 and L1. A finalized broadcast is dropped once the SIPA holds no deposit
+   * token at the finalized L1 block, so the record lives until its sweep (or a recovery) settles on L1. A dropped
+   * broadcast reverts to FUNDED for re-broadcast.
+   */
   async #reconcileBroadcast(): Promise<void> {
     const { store, getTxStatus: txStatus, log } = this.deps;
+    const unswept: ResolutionRecord[] = [];
     for (const record of await store.getBroadcastedResolutions()) {
       if (record.broadcastTxHash === undefined) {
         continue;
       }
       const status = await txStatus(TxHash.fromString(record.broadcastTxHash));
       if (status === TxStatus.FINALIZED) {
-        // The broadcast tx got finalized so we can safely drop the resolution.
-        await store.pruneFinalized(record.sipa);
+        if (await this.#emptyAtFinalized(record)) {
+          await store.pruneFinalized(record.sipa);
+          log.info(
+            `sipa ${record.sipa} settled on L1; dropped resolution (portal ${record.portal}, l2 tx ${record.broadcastTxHash})`,
+          );
+        } else {
+          unswept.push(record);
+        }
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
         this.deps.telemetry?.broadcastOutcome('dropped');
         log.warn(`SIPA ${record.sipa} broadcast tx dropped, reverting to funded for re-broadcast`);
       }
     }
+    await this.#reportUnswept(unswept);
+  }
+
+  /** True when the SIPA holds none of the deposit tokens at the finalized L1 block. */
+  async #emptyAtFinalized(record: ResolutionRecord): Promise<boolean> {
+    const { config, publicClient } = this.deps;
+    const balances = await Promise.all(
+      config.depositTokens.map(token =>
+        publicClient.readContract({
+          address: token.toString() as Address,
+          abi: erc20Abi,
+          functionName: 'balanceOf',
+          args: [record.sipa.toString() as Address],
+          blockTag: 'finalized',
+        }),
+      ),
+    );
+    return balances.every(balance => balance === 0n);
+  }
+
+  /** Reports how many finalized broadcasts wait for their L1 sweep, and how long since the oldest was funded. */
+  async #reportUnswept(unswept: ResolutionRecord[]): Promise<void> {
+    const { config, transferStore, publicClient, telemetry, log } = this.deps;
+    const nowSeconds = Math.floor((this.deps.now?.() ?? new Date()).getTime() / 1000);
+    let oldestFundedAt = nowSeconds;
+    for (const record of unswept) {
+      const block = await transferStore.firstFundingBlock(config.depositTokens, record.sipa);
+      // Without a stored funding transfer, the start of the resolution day is a lower bound on the funding time.
+      const fundedAt =
+        block === undefined
+          ? record.day * Number(SECONDS_PER_DAY)
+          : Number((await publicClient.getBlock({ blockNumber: block })).timestamp);
+      oldestFundedAt = Math.min(oldestFundedAt, fundedAt);
+      log.info(
+        `sipa ${record.sipa} broadcast finalized but not swept (portal ${record.portal}, l2 tx ${record.broadcastTxHash})`,
+      );
+    }
+    telemetry?.unsweptSipas(unswept.length, nowSeconds - oldestFundedAt);
   }
 
   /** Drops stale nonce counters, never-funded resolutions, and ingested transfers outside the retention window. */

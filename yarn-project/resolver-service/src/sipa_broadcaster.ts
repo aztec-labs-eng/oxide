@@ -147,7 +147,9 @@ export class SipaBroadcaster {
       ...tokens.map(token => broadcastL1Operation(broadcaster, sweepOperation(token))),
     ];
     const { receipt } = await new BatchCall(wallet, calls).send({ from });
-    this.log.info(`broadcast sipa ${record.sipa} (${tokens.length} token${tokens.length === 1 ? '' : 's'})`);
+    this.log.info(
+      `broadcast sipa ${record.sipa} (${tokens.length} token${tokens.length === 1 ? '' : 's'}, portal ${record.portal}, l2 tx ${receipt.txHash})`,
+    );
     return receipt.txHash;
   }
 

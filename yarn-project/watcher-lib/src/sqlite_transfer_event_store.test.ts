@@ -89,6 +89,22 @@ describe('SqliteTransferEventStore', () => {
     });
   });
 
+  it('finds the first block of a positive-value transfer to a recipient', async () => {
+    await withStore(async store => {
+      await store.insert([
+        event({ block: 30n, txHash: `0x${'aa'.repeat(32)}` as Hex }),
+        event({ block: 9n, value: 0n, txHash: `0x${'bb'.repeat(32)}` as Hex }),
+        event({ block: 12n, txHash: `0x${'cc'.repeat(32)}` as Hex }),
+        event({ block: 5n, token: TOKEN_B, txHash: `0x${'dd'.repeat(32)}` as Hex }),
+      ]);
+
+      await expect(store.firstFundingBlock([TOKEN_A], RECIPIENT_A)).resolves.toBe(12n);
+      await expect(store.firstFundingBlock([TOKEN_A, TOKEN_B], RECIPIENT_A)).resolves.toBe(5n);
+      await expect(store.firstFundingBlock([TOKEN_A], RECIPIENT_B)).resolves.toBeUndefined();
+      await expect(store.firstFundingBlock([], RECIPIENT_A)).resolves.toBeUndefined();
+    });
+  });
+
   it('drops a table written by an older schema version rather than reusing it', async () => {
     await withStoreFile(async file => {
       // eslint-disable-next-line import-x/no-named-as-default-member

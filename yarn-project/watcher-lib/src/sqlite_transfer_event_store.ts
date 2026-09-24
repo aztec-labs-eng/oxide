@@ -20,6 +20,8 @@ export interface TransferEventStore {
   /** Recipients among `candidates` that ever received a transfer of one of `tokens`. */
   findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]>;
   findFunders(tokens: EthAddress[], sipa: EthAddress): Promise<EthAddress[]>;
+  /** The lowest block of a nonzero transfer of one of `tokens` to `recipient`, or undefined when none is stored. */
+  firstFundingBlock(tokens: EthAddress[], recipient: EthAddress): Promise<bigint | undefined>;
   /** Purges rows at or above `block`. */
   deleteFromBlock(block: bigint): Promise<void>;
   /**
@@ -160,6 +162,23 @@ export class SqliteTransferEventStore implements TransferEventStore {
       sipa.toString(),
     );
     return rows.map(row => EthAddress.fromString(String(row.sender)));
+  }
+
+  async firstFundingBlock(tokens: EthAddress[], recipient: EthAddress): Promise<bigint | undefined> {
+    if (tokens.length === 0) {
+      return undefined;
+    }
+    const row = await this.db.get<Row>(
+      `
+        SELECT MIN(CAST(block_number AS INTEGER)) AS block
+        FROM l1_transfer_events
+        WHERE token IN (${tokens.map(() => '?').join(', ')}) AND recipient = ?
+          AND value <> '0'
+      `,
+      ...tokens.map(t => t.toString()),
+      recipient.toString(),
+    );
+    return row?.block === null || row?.block === undefined ? undefined : BigInt(row.block as number);
   }
 
   async deleteFromBlock(block: bigint): Promise<void> {

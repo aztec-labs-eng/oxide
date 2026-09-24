@@ -383,3 +383,25 @@ resource "aws_apigatewayv2_stage" "default" {
 
   tags = var.tags
 }
+
+resource "aws_cloudwatch_metric_alarm" "resolver_watcher_unswept" {
+  alarm_name        = "oxide-resolver-watcher-unswept-${var.deployment_env_name}"
+  alarm_description = "A SIPA that the watcher broadcast still holds its deposit ${var.unswept_deposit_alarm_minutes} minutes after it was funded. The broadcast finalized on L2, so the deposit waits for a relayer to sweep it on L1. First, read the watcher log for 'broadcast finalized but not swept', then check that a relayer is executing L1 operations."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.unswept_deposit_alarm_minutes * 60
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "age"
+    expression  = local.resolver_alarm_mi.unswept_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}

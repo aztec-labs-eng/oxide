@@ -71,6 +71,7 @@ function fakeTransferStore(funded: Set<string> = new Set()) {
       findRecipientsCalls.push(candidates);
       return Promise.resolve(candidates.filter(c => funded.has(c.toString())));
     }),
+    firstFundingBlock: jest.fn(() => Promise.resolve(undefined as bigint | undefined)),
     pruneObservedBefore: jest.fn((cutoff: Date, keep: EthAddress[] = []) => {
       pruneCalls.push({ cutoff, keep });
       return Promise.resolve(0);
@@ -254,6 +255,7 @@ describe('SIPAWatcher', () => {
       watcherPolled: jest.fn(),
       sipasFunded: jest.fn(),
       sipasExpired: jest.fn(),
+      unsweptSipas: jest.fn(),
     } as unknown as ResolverTelemetry;
 
     await watcher({
@@ -547,7 +549,7 @@ describe('SIPAWatcher', () => {
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
   });
 
-  it('drops a finalized broadcast resolution and does not re-broadcast it', async () => {
+  it('drops a finalized broadcast resolution once the SIPA is empty on L1, and does not re-broadcast it', async () => {
     await seed(
       store,
       record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
@@ -556,7 +558,7 @@ describe('SIPAWatcher', () => {
     const { ingester } = fakeTransferIngester();
 
     await watcher({
-      publicClient: fakeClient({ tip: () => 42n }),
+      publicClient: fakeClient({ tip: () => 42n, balances: () => 0n }),
       transferStore,
       transferIngester: ingester,
       txStatus: () => Promise.resolve(TxStatus.FINALIZED),
@@ -564,6 +566,38 @@ describe('SIPAWatcher', () => {
 
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
     expect(broadcaster.broadcasted).toHaveLength(0);
+  });
+
+  it('keeps a finalized broadcast until its sweep settles, and reports it as unswept', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+    const { store: transferStore } = fakeTransferStore();
+    (transferStore.firstFundingBlock as jest.Mock).mockImplementation(() => Promise.resolve(7n));
+    const { ingester } = fakeTransferIngester();
+    const unsweptSipas = jest.fn();
+    const telemetry = {
+      broadcastOutcome: jest.fn(),
+      scanLag: jest.fn(),
+      watcherPolled: jest.fn(),
+      sipasFunded: jest.fn(),
+      sipasExpired: jest.fn(),
+      unsweptSipas,
+    } as unknown as ResolverTelemetry;
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n, day: 100 }),
+      transferStore,
+      transferIngester: ingester,
+      txStatus: () => Promise.resolve(TxStatus.FINALIZED),
+      telemetry,
+      now: () => new Date((100 * 86_400 + 3_600) * 1000),
+    }).pollOnce();
+
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.broadcasted).toHaveLength(0);
+    expect(unsweptSipas).toHaveBeenCalledWith(1, 3_600);
   });
 
   it('prunes expired unfunded resolutions and ingested transfers on the startup poll', async () => {

@@ -309,6 +309,27 @@ export const RESOLVER_SDN_LIST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const RESOLVER_UNSWEPT_COUNT = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.unswept.count',
+  description:
+    'Broadcast SIPAs whose L2 broadcast finalized but that still hold a deposit token balance at the finalized L1 block.',
+  unit: '{sipa}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const RESOLVER_UNSWEPT_OLDEST_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.unswept.oldest_age',
+  description: 'Seconds since the first funding block of the oldest unswept broadcast SIPA. Zero when none is unswept.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_PORTAL_ESCROW_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal_escrow_balance',
@@ -650,6 +671,8 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_SIPA_EXPIRED,
   RESOLVER_FEE_JUICE_BALANCE,
   RESOLVER_SDN_LIST_AGE,
+  RESOLVER_UNSWEPT_COUNT,
+  RESOLVER_UNSWEPT_OLDEST_AGE,
   L1_OBSERVER_PORTAL_ESCROW_BALANCE,
   L1_OBSERVER_SIPA_DEPLOYED,
   L1_OBSERVER_ACCOUNT_DEPLOYED,

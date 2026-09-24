@@ -113,6 +113,15 @@ locals {
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Read the observer log group, then check the L1 RPC."
       }
+      deposit_unswept = {
+        alarm_name_pattern = "oxide-resolver-watcher-unswept-${var.deployment_env_name}"
+        title              = "Deposit not swept"
+        impact             = "A user's deposit is funded and broadcast but no relayer has swept it into the portal."
+        condition          = "A broadcast SIPA still holds its deposit ${var.alert_thresholds.unswept_deposit_minutes} minutes after funding."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Read the watcher log for 'broadcast finalized but not swept', then check that a relayer is executing L1 operations."
+      }
       foreign_tee = {
         alarm_name_pattern = "oxide-l1-observer-foreign-tee-${var.deployment_env_name}"
         title              = "Unknown TEE registered"
