@@ -168,7 +168,7 @@ export async function addVersionCloud(
       stateKey,
       variables,
     );
-    if (planned.changes.some(change => change.actions.includes('delete'))) {
+    if (versionPlanBlocks(planned.changes)) {
       blocked =
         'This plan replaces or deletes infrastructure. Complete a retirement or replacement review before applying.';
     }
@@ -384,4 +384,20 @@ export async function addEnvironmentCloud(
     },
   });
   return { id, stateKey, read: () => terraformState(oxideTerraformTarget(context), stateKey) };
+}
+
+/**
+ * Version-root resources that a plan may replace without a review. ECS task definitions are immutable revisions, so
+ * any new router image replaces the router's; the service then rolls onto the new revision. A new image follows any
+ * change to the router's build inputs, including the shared telemetry package.
+ */
+const REPLACEABLE_VERSION_ADDRESSES: ReadonlySet<string> = new Set(['aws_ecs_task_definition.router']);
+
+/** True when a version plan deletes anything other than a replace of an allowed resource. */
+export function versionPlanBlocks(changes: readonly { address: string; actions: readonly string[] }[]): boolean {
+  return changes.some(
+    change =>
+      change.actions.includes('delete') &&
+      !(REPLACEABLE_VERSION_ADDRESSES.has(change.address) && change.actions.includes('create')),
+  );
 }
