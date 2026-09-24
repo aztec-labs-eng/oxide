@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,6 +14,9 @@ const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const usage =
   "Usage: deploy/rollout.mjs --env <env> [--file <desired.json>] [--profile <aws profile>] [--dry-run|--execute] [--yes]";
 export const phases = ["converge", "approve-pcr0", "publish", "cutover", "fund"];
+/** Phases with an irreversible or outward-facing step: renouncing the portal, moving the registry pointers. */
+export const reviewedPhases = new Set(["approve-pcr0", "cutover"]);
+const pluginCache = path.join(homedir(), ".terraform.d", "plugin-cache");
 
 export function generationTargets(generation) {
   return [
@@ -111,6 +115,11 @@ export async function main(argv = process.argv.slice(2)) {
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   let serial = 0;
   const redactions = [];
+  const redact = (text) => {
+    for (const value of redactions)
+      text = text.replaceAll(value, "[redacted]").replaceAll(encodeURIComponent(value), "[redacted]");
+    return text;
+  };
   const command = (binary, arguments_, options = {}) => {
     const result = spawnSync(binary, arguments_, {
       cwd: root,
@@ -119,13 +128,38 @@ export async function main(argv = process.argv.slice(2)) {
       env: process.env,
       ...options,
     });
-    let output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-    for (const value of redactions)
-      output = output.replaceAll(value, "[redacted]").replaceAll(encodeURIComponent(value), "[redacted]");
+    const output = redact(`${result.stdout ?? ""}${result.stderr ?? ""}`);
     const log = path.join(runDir, `${String(++serial).padStart(3, "0")}-${path.basename(binary)}.log`);
     writeFileSync(log, output, { mode: 0o600 });
     if (result.error || result.status !== 0) throw new Error(`${binary} failed; inspect ${log}`);
     return result.stdout;
+  };
+  const streamCommand = (binary, arguments_) => {
+    const log = path.join(runDir, `${String(++serial).padStart(3, "0")}-${path.basename(binary)}.log`);
+    writeFileSync(log, "", { mode: 0o600 });
+    return new Promise((resolve, reject) => {
+      const child = spawn(binary, arguments_, { cwd: root, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+      const forward = (stream, target) => {
+        let pending = "";
+        const emit = (line) => {
+          const text = `${redact(line)}\n`;
+          appendFileSync(log, text);
+          target.write(text);
+        };
+        stream.setEncoding("utf8").on("data", (chunk) => {
+          const lines = (pending + chunk).split("\n");
+          pending = lines.pop();
+          lines.forEach(emit);
+        });
+        return () => pending && emit(pending);
+      };
+      const flushes = [forward(child.stdout, process.stdout), forward(child.stderr, process.stderr)];
+      child.on("error", reject);
+      child.on("close", (status) => {
+        flushes.forEach((flush) => flush());
+        status === 0 ? resolve() : reject(new Error(`${binary} failed; inspect ${log}`));
+      });
+    });
   };
   const confirm = async (question) => {
     if (values.yes) return;
@@ -160,7 +194,7 @@ export async function main(argv = process.argv.slice(2)) {
   }).trim();
   if (account !== desired.spec.aws.accountId)
     throw new Error(`${profile} selects account ${account}, not the desired one`);
-  const { readPlan, assertApplicable } = await api("plan");
+  const { readPlan, assertApplicable, savePlan, writePlan, formatPlan } = await api("plan");
   const baseArgs = (desiredFile) => ["--env", environment, "--file", desiredFile, "--profile", profile];
   const plan = (desiredFile, phase, targets = []) => {
     const out = path.join(runDir, `${String(++serial).padStart(3, "0")}-${phase}.plan.json`);
@@ -176,6 +210,15 @@ export async function main(argv = process.argv.slice(2)) {
     ]);
     return { out, value: readPlan(out), text };
   };
+  /** Selects one phase from a full plan without reading the resources again; the apply still reads them first. */
+  const derive = (full, phase, targets) => {
+    const out = path.join(runDir, `${String(++serial).padStart(3, "0")}-${phase}.plan.json`);
+    console.log(`Plan ${phase}: ${targets.join(", ")}`);
+    const { environment: env, desiredDigest, implementationDigest, createdAt, nodes } = full.value;
+    const value = savePlan({ environment: env, desiredDigest, implementationDigest, phase, targets, nodes }, createdAt);
+    writePlan(out, value);
+    return { out, value: readPlan(out), text: formatPlan(value) };
+  };
   const sessionFile = path.join(workDir, "upgrade-session.json");
   const session = existsSync(sessionFile) ? read(sessionFile) : { desiredDigest: desired.digest };
   if (session.desiredDigest !== desired.digest)
@@ -188,12 +231,12 @@ export async function main(argv = process.argv.slice(2)) {
     assertApplicable(saved.value);
     const phase = saved.value.phase;
     console.log(saved.text ?? "");
-    await confirm(`Apply the ${phase} plan ${path.basename(saved.out)}?`);
+    if (reviewedPhases.has(phase)) await confirm(`Apply the ${phase} plan ${path.basename(saved.out)}?`);
     const action = phase === "converge" ? ["apply"] : phase === "publish" ? ["publish"] : ["action", phase];
     session.pending = { file: desiredFile, out: saved.out };
     saveSession();
     console.log(`Apply ${phase}: ${saved.out}`);
-    command(path.join(root, "deploy/deploy"), [...action, ...baseArgs(desiredFile), "--plan", saved.out]);
+    await streamCommand(path.join(root, "deploy/deploy"), [...action, ...baseArgs(desiredFile), "--plan", saved.out]);
     delete session.pending;
     saveSession();
   };
@@ -234,7 +277,11 @@ export async function main(argv = process.argv.slice(2)) {
         filter: (source) => !source.split(path.sep).includes(".terraform") && !/\.tfstate|\.tfplan/.test(source),
       });
     cpSync(path.join(terraformRoot, "backend.s3.tf.disabled"), path.join(terraformRoot, "backend.s3.tf"));
-    const tf = (args) => command("terraform", [`-chdir=${terraformRoot}`, ...args], { env: awsEnv() });
+    mkdirSync(pluginCache, { recursive: true });
+    const tf = (args) =>
+      command("terraform", [`-chdir=${terraformRoot}`, ...args], {
+        env: { ...awsEnv(), TF_PLUGIN_CACHE_DIR: pluginCache },
+      });
     tf([
       "init",
       "-reconfigure",
@@ -343,7 +390,7 @@ export async function main(argv = process.argv.slice(2)) {
     for (const phase of phases) {
       const targets = readyTargets(observed.value.nodes, phase);
       if (!targets.length) continue;
-      const next = plan(resolved, phase, targets);
+      const next = derive(observed, phase, targets);
       await apply(resolved, next);
       progressed = true;
       break;
