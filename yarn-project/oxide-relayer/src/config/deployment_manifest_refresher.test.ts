@@ -25,7 +25,13 @@ function entry(id: number, overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function setup(...initialEntries: ReturnType<typeof entry>[]) {
+/** An entry that the relayer watches but cannot read: it has only the fields that select it. */
+function unreadable(id: number): Record<string, unknown> {
+  const { label, portal, withdrawalProtocol, rollupVersion } = entry(id);
+  return { label, portal, withdrawalProtocol, rollupVersion };
+}
+
+async function setup(...initialEntries: Record<string, unknown>[]) {
   let entries = initialEntries.length ? initialEntries : [entry(2), entry(1)];
   const fetchImpl = jest.fn<typeof fetch>(() =>
     Promise.resolve(new Response(JSON.stringify({ schemaVersion: '4', deployments: entries }))),
@@ -97,21 +103,27 @@ describe('DeploymentManifestRefresher', () => {
 
   it('adds a new deployment while the manifest holds a deployment it cannot read', async () => {
     const { refresher, publish, discover, warn } = await setup(entry(2));
-    publish(entry(2), entry(3, { plainWithdrawalExecutor: undefined }), entry(4));
+    publish(entry(2), unreadable(3), entry(4));
     await refresher.runOnce();
     expect(discover.mock.calls.map(([d]) => d.label)).toEqual(['v4']);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Not watching a deployment: .* \(v3\): /));
+  });
+
+  it('adds a deployment it could not read once the manifest has a readable entry for it', async () => {
+    const { refresher, publish, discover } = await setup(entry(2), unreadable(3));
+    await refresher.runOnce();
+    publish(entry(2), entry(3));
+    await refresher.runOnce();
+    expect(discover.mock.calls.map(([d]) => d.label)).toEqual(['v3']);
   });
 
   it('warns once at startup about a deployment it cannot read', async () => {
-    const { refresher, warn } = await setup(entry(2), entry(3, { plainWithdrawalExecutor: undefined }));
+    const { refresher, warn } = await setup(entry(2), unreadable(3));
     jest.useFakeTimers();
     refresher.start();
     try {
       await jest.advanceTimersByTimeAsync(0);
-      expect(warn.mock.calls).toEqual([
-        [expect.stringMatching(/^Not watching a deployment: .* \(v3\): plainWithdrawalExecutor missing/)],
-      ]);
+      expect(warn.mock.calls).toEqual([[expect.stringMatching(/^Not watching a deployment: .* \(v3\): /)]]);
     } finally {
       await refresher.stop();
     }

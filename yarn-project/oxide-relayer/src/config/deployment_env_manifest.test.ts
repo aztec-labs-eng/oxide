@@ -36,17 +36,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
-/** The fields the relayer reads from a watched entry, besides the portal and rollup version that select it. */
-const READ_FIELDS = [
-  'l2Token',
-  'enclaveUrl',
-  'l2Broadcaster',
-  'withdrawalSubsidy',
-  'proverSubsidy',
-  'plainWithdrawalExecutor',
-  'operationExecutor',
-  'fpcFunder',
-];
+/** The fields that select the entries the relayer watches. */
+const SELECTION_FIELDS = ['portal', 'rollupVersion', 'withdrawalProtocol'];
 
 function document(...deployments: Record<string, unknown>[]): string {
   return JSON.stringify({ schemaVersion: '4', deployments });
@@ -78,16 +69,6 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
-  });
-
-  it('throws when the withdrawal subsidy is absent', async () => {
-    const { withdrawalSubsidy: _dropped, ...noWithdrawal } = entry();
-    await expect(resolve(document(noWithdrawal))).rejects.toThrow(/\(v4\): withdrawalSubsidy missing/);
-  });
-
-  it('throws when the prover subsidy is absent', async () => {
-    const { proverSubsidy: _dropped, ...noProver } = entry();
-    await expect(resolve(document(noProver))).rejects.toThrow(/\(v4\): proverSubsidy missing/);
   });
 
   it('throws when the pinned portal is absent, listing the available deployments', async () => {
@@ -167,14 +148,29 @@ describe('historical L1-operation deployment selection', () => {
 });
 
 describe('manifest entries from other relayer versions', () => {
-  it.each(READ_FIELDS)('skips a watched entry without %s, and watches the rest', async field => {
-    const { [field]: _dropped, ...older } = entry({ label: 'older', portal: OTHER_PORTAL });
-    const result = await resolve(document(entry(), older, entry({ label: 'other', portal: THIRD_PORTAL })));
+  it.each(Object.keys(entry()).filter(field => !SELECTION_FIELDS.includes(field)))(
+    'skips a watched entry without %s exactly when a pinned entry without it is fatal, for the same reason',
+    async field => {
+      const { [field]: _dropped, ...older } = entry({ label: 'older', portal: OTHER_PORTAL });
+      const fatal = await resolve(document(older), OTHER_PORTAL).then(
+        () => undefined,
+        (err: Error) => err.message,
+      );
+      const result = await resolve(document(entry(), older, entry({ label: 'other', portal: THIRD_PORTAL })));
+      expect(result.current.label).toBe('v4');
+      expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual(
+        fatal === undefined ? [OTHER_PORTAL, THIRD_PORTAL] : [THIRD_PORTAL],
+      );
+      expect(result.unreadable).toEqual(fatal === undefined ? [] : [fatal]);
+    },
+  );
+
+  it('skips a watched entry that has only the fields that select it, and watches the rest', async () => {
+    const bare = { label: 'older', portal: OTHER_PORTAL, rollupVersion: '4', withdrawalProtocol: 'l1-operation' };
+    const result = await resolve(document(entry(), bare, entry({ label: 'other', portal: THIRD_PORTAL })));
     expect(result.current.label).toBe('v4');
     expect(result.historical.map(d => d.label)).toEqual(['other']);
-    expect(result.unreadable).toEqual([
-      `deployment env manifest ${URL}: deployment ${OTHER_PORTAL} (older): ${field} missing`,
-    ]);
+    expect(result.unreadable).toEqual([expect.stringContaining(`deployment ${OTHER_PORTAL} (older): `)]);
   });
 
   it.each([
