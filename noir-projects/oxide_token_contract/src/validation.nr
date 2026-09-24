@@ -108,27 +108,6 @@ fn validate_signature(
     )
 }
 
-fn fetch_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> Option<Field> {
-    let first_nullifier_in_tx = effect.nullifiers[0];
-    let mut matching_count = 0;
-    let mut unique_note_hash = 0;
-
-    for i in 0..MAX_NOTE_HASHES_PER_TX {
-        let nonce_for_i = compute_note_hash_nonce(first_nullifier_in_tx, i);
-        let unique_note_hash_for_i = compute_unique_note_hash(nonce_for_i, siloed_note_hash);
-        if effect.note_hashes[i] == unique_note_hash_for_i {
-            matching_count += 1;
-            unique_note_hash = unique_note_hash_for_i;
-        }
-    }
-    // The siloed note hash must be used exactly once in the transaction.
-    if matching_count == 1 {
-        Option::some(unique_note_hash)
-    } else {
-        Option::none()
-    }
-}
-
 fn validate_siloed_vs_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> bool {
     let first_nullifier_in_tx = effect.nullifiers[0];
     let mut matching_count = 0;
@@ -193,8 +172,8 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     approved_signers.at(signer_key).read()
 }
 
-// Returns the unique note hash and the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT
-// checked here; the caller batches that check (see delivery.nr).
+// Returns the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT checked here; the caller
+// batches that check (see delivery.nr).
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
@@ -202,7 +181,7 @@ pub unconstrained fn validate_note(
     storage_slot: Field,
     owner: AztecAddress,
     maybe_effect: Option<TxEffect>,
-) -> Option<(Field, Field)> {
+) -> Option<Field> {
     let inner_note_hash = note.compute_note_hash(owner, storage_slot, note.randomness);
     let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
 
@@ -248,9 +227,7 @@ pub unconstrained fn validate_note(
                     siloed_note_hash,
                     da_components,
                 ) {
-                    fetch_unique_note_hash(siloed_note_hash, effect).map(|unique_note_hash| {
-                        (unique_note_hash, da_components.metadata.anchor_block_hash)
-                    })
+                    Option::some(da_components.metadata.anchor_block_hash)
                 } else {
                     Option::none()
                 }
