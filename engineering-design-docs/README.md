@@ -12,6 +12,7 @@ This index lists the canonical design documents. Read only the document that you
 | [multi_token_enclave.md](./multi_token_enclave.md) | **NOT IMPLEMENTED.** One enclave image and one TEE registry for every Oxide token | 16KB |
 | [trust_model.md](./trust_model.md) | The trust boundary between attacker-controlled and trusted execution | 2KB |
 | [resolver_gateway.md](./resolver_gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend | 4KB |
+| [incident_response.md](./incident_response.md) | Prod incident response: what each Slack alert means, the levers that remain after renounce, and how to trace a stuck deposit, withdrawal or swap | 5KB |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.
 Implementation plans are ephemeral. Delete them after the work merges, and do not index them.
