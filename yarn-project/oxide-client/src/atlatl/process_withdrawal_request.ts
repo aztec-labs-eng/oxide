@@ -1,4 +1,3 @@
-// TODO(benesjan): Inline this all in withdrawal_completion.ts
 import type { Fr } from '@aztec/aztec.js/fields';
 import type { TxHash } from '@aztec/stdlib/tx';
 
@@ -12,7 +11,8 @@ import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
 /** Build direct Portal calldata for one withdrawal published in `txHash`'s burn
- *  tx. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
+ *  tx. The relayer uses it, and external clients use it too: the zk.money wallet self-finalizes with it.
+ *  `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
  *  the burn, or the freeze archive for a freeze-epoch withdrawal on a frozen portal.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */
 export async function buildWithdrawalPortalCalldata(
