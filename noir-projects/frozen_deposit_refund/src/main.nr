@@ -136,10 +136,9 @@ fn main(
 mod tests {
     use super::main;
     use aztec::protocol::{
-        abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
+        abis::{nullifier_leaf_preimage::NullifierLeafPreimage, state_reference::StateReference},
         address::{AztecAddress, EthAddress},
-        constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
-        contract_class_id::ContractClassId,
+        constants::{DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
         hash::{compute_app_siloed_secret_key, compute_siloed_nullifier},
         merkle_tree::{
             MembershipWitness,
@@ -149,11 +148,8 @@ mod tests {
         public_keys::{hash_public_key, IvpkM, PublicKeys},
         traits::{Empty, FromField, Hash},
     };
-    use oxide_lib::account_address::{AccountInstancePreimage, PasskeyPublicKey};
-    use oxide_lib::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
-    use oxide_lib::webauthn::WebAuthnAuth;
     use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-    use refund_lib::RefundAuthorization;
+    use refund_lib::test_fixtures::{frozen_tip_with, unread_authorization, unread_instance};
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul};
 
     global CHAIN_ID: Field = 1;
@@ -190,21 +186,6 @@ mod tests {
         }
     }
 
-    fn unread_authorization() -> RefundAuthorization {
-        RefundAuthorization {
-            use_passkey: true,
-            passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
-            webauthn: WebAuthnAuth {
-                authenticator_data: [0; 37],
-                client_data_json: [0; WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN],
-                client_data_json_len: 0,
-                signature: [0; 64],
-            },
-            fbpk_m: EmbeddedCurvePoint { x: 0, y: 0 },
-            fallback_signature: (EmbeddedCurveScalar::new(0, 0), EmbeddedCurveScalar::new(0, 0)),
-        }
-    }
-
     fn message_hash() -> Field {
         compute_deposit_message_hash(
             l1_portal(),
@@ -233,36 +214,28 @@ mod tests {
         let message_path = [0; L1_TO_L2_MSG_TREE_HEIGHT];
         let mut nullifier_path = [0; NULLIFIER_TREE_HEIGHT];
         nullifier_path[0] = next_leaf;
-        let archive_path = [0; ARCHIVE_HEIGHT];
 
-        let mut frozen_tip = BlockHeader::empty();
-        frozen_tip.last_archive.root = root_from_sibling_path(0, 0, archive_path);
-        frozen_tip.state.l1_to_l2_message_tree.root =
-            root_from_sibling_path(inbox_leaf, MESSAGE_LEAF_INDEX, message_path);
-        frozen_tip.state.partial.nullifier_tree.root =
+        let mut state = StateReference::empty();
+        state.l1_to_l2_message_tree.root = root_from_sibling_path(inbox_leaf, MESSAGE_LEAF_INDEX, message_path);
+        state.partial.nullifier_tree.root =
             root_from_sibling_path_with_hasher(low_leaf.hash(), 0, nullifier_path, nullifier_merkle_hash);
-        let frozen_archive_root = root_from_sibling_path(frozen_tip.hash(), 0, archive_path);
+        let frozen = frozen_tip_with(state);
 
         let _ = main(
             CHAIN_ID,
             ROLLUP_VERSION,
             l1_portal(),
-            frozen_archive_root,
+            frozen.archive_root,
             AMOUNT,
             EthAddress::from_field(0xbeef),
             1,
             l2_token(),
-            frozen_tip,
-            archive_path,
+            frozen.header,
+            frozen.archive_path,
             SHARED_SECRET_SALT,
             l2_recipient(),
             recipient_public_keys(),
-            AccountInstancePreimage {
-                contract_class_id: ContractClassId::from_field(0),
-                salt: 0,
-                initialization_hash: 0,
-                deployer: AztecAddress::from_field(0),
-            },
+            unread_instance(),
             nhk_m(),
             MESSAGE_LEAF_INDEX,
             message_path,
