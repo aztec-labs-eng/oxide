@@ -12,9 +12,3 @@ Run the suite from the repository root:
 cd yarn-project
 yarn workspace @oxide/end-to-end run test:e2e e2e_update_metadata_sipa
 ```
-
-Run the focused schema tests from the repository root:
-
-```sh
-./l1-contracts/bootstrap.sh test --match-contract MetadataV2Test
-```
