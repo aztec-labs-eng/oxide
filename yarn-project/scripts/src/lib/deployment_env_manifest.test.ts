@@ -89,6 +89,7 @@ describe('upsertDeployment', () => {
       pcr0: '9'.repeat(96),
       swapEscrowFactory: addr(0x30),
       relayerAddress: addr(0x31),
+      registrarAddress: addr(0x32),
       resolverGatewayUrl: 'https://gateway2.example/{sender}/{data}',
       deployedAt: 'ignored',
       updatedAt: 'ignored',
