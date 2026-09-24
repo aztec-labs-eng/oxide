@@ -98,8 +98,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
       backend: 'sqlite',
       sqlitePath: opts.sqlitePath ?? opts.state!,
     },
-    workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
-    leaseTtlMs: opts.leaseTtlMs!,
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,

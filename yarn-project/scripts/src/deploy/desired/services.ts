@@ -275,7 +275,6 @@ async function addRelayerService(
     AZTEC_NODE_URL: label.config.aztecNodeUrl,
     OXIDE_RELAYER_SIGNER: 'env',
     OXIDE_RELAYER_STATE_PATH: '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3',
-    OXIDE_RELAYER_WORKER_ID: `${spec.environment}-${label.version}`,
     OXIDE_RELAYER_MODES: relayer.modes.join(','),
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(relayer.allowUnprofitable),
     OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,

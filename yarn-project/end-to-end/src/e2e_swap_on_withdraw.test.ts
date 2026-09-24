@@ -198,8 +198,6 @@ describe('e2e_swap_on_withdraw', () => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
-          workerId: 'e2e-swap-withdrawal-relayer',
-          leaseTtlMs: 30_000,
           sdnUrl: sdnFixtureUrl(sdnServer),
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow

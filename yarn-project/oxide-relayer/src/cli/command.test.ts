@@ -39,6 +39,39 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
+  it.each(['--worker-id', '--lease-ttl-ms'])('rejects removed lease option %s', async flag => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+  });
+
+  it('accepts the SQLite backend and rejects unsupported backends', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
+    expect(config.state.backend).toBe('sqlite');
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'postgres'], {})).rejects.toThrow(
+      /invalid state backend/,
+    );
+  });
+
+  it('uses the state flag before its environment default', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--state', '/data/flag-{portal}.sqlite3'], {
+      OXIDE_RELAYER_STATE_PATH: '/data/env-{portal}.sqlite3',
+    });
+    expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/flag-{portal}.sqlite3' });
+  });
+
+  it('preserves the deprecated SQLite path alias so an upgrade does not select a different database', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--state', '/data/new-{portal}.sqlite3'], {
+      OXIDE_RELAYER_STATE_BACKEND: 'sqlite',
+      OXIDE_RELAYER_SQLITE_PATH: '/data/existing-{portal}.sqlite3',
+    });
+    expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/existing-{portal}.sqlite3' });
+
+    const fromFlags = await parseRunConfig(
+      [...REQUIRED_ARGS, '--state-backend', 'sqlite', '--sqlite-path', '/data/existing-{portal}.sqlite3'],
+      {},
+    );
+    expect(fromFlags.state).toEqual(config.state);
+  });
+
   it('requires --portal or OXIDE_PORTAL', async () => {
     await expect(
       parseRunConfig([], {

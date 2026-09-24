@@ -48,8 +48,6 @@ export interface RunConfig extends ProverRunConfig {
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
-  workerId: string;
-  leaseTtlMs: number;
   sdnUrl?: string;
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
@@ -74,7 +72,7 @@ export interface SignerConfig {
   keystorePasswordFile?: string;
 }
 
-/** State backend selection. SQLite is the public Docker/default backend for this ticket. */
+/** Persistent SQLite state for each deployment. */
 export interface StateConfig {
   backend: 'sqlite';
   sqlitePath: string;
@@ -97,8 +95,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   stateBackend?: string;
   state?: string;
   sqlitePath?: string;
-  workerId?: string;
-  leaseTtlMs?: number;
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;

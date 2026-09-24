@@ -132,8 +132,6 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: stateTemplate },
-          workerId: 'e2e-withdrawal-l1-operation-relayer',
-          leaseTtlMs: 30_000,
           sdnUrl: sdnFixtureUrl(sdnServer),
           disableSubmission: false,
           // The production profit policy: the processor tip has to cover the relayer's own gas.
