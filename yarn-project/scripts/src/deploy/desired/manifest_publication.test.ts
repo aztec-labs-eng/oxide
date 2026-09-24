@@ -60,6 +60,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
         rollupVersion: historic.rollupVersion,
         claimFpc: { salt: historic.fpcBeneficiarySalt },
         relayer: { signer: { address: historic.relayerAddress } },
+        registrar: { address: '0x00000000000000000000000000000000000000a7' },
       },
     } as unknown as ResolvedLabel;
     const resources = new Resources();
@@ -93,6 +94,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
     expect(current.resolverGatewayUrl).toBe('https://gateway.example/{sender}/{data}.json');
     expect(current.resolverGatewayUrl).toBe(cutover.target.url);
     expect(current.portal.toLowerCase()).toBe(cutover.target.oxidePortal.toLowerCase());
+    expect(current.registrarAddress).toBe('0x00000000000000000000000000000000000000a7');
     expect(after.deployments.find(entry => entry.label === 'v9')).toEqual(historic);
     expect(before.deployments).toEqual([historic]);
     expect(await manifest.intended(after)).toEqual(after);

@@ -14,12 +14,15 @@ afterEach(() => directories.splice(0).forEach(directory => rmSync(directory, { r
 function fixture() {
   const directory = mkdtempSync(path.join(tmpdir(), 'oxide-adoption-'));
   directories.push(directory);
-  const entry = deployment('v9', 500);
+  const entry = deployment('v9', 500, { registrarAddress: '0x' + '5a'.repeat(20) });
   const bytes = JSON.stringify(entry);
   writeFileSync(path.join(directory, 'snapshot.json'), bytes);
   const l1 = Object.fromEntries(
     Object.entries(entry)
-      .filter(([name, value]) => /^0x[0-9a-f]{40}$/.test(String(value)) && name !== 'relayerAddress')
+      .filter(
+        ([name, value]) =>
+          /^0x[0-9a-f]{40}$/.test(String(value)) && name !== 'relayerAddress' && name !== 'registrarAddress',
+      )
       .map(([name, address]) => [name, { address, codeHash: field(42), checks: {} }]),
   );
   const l2 = Object.fromEntries(

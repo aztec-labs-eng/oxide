@@ -37,7 +37,12 @@ export function adoptedEntry(directory: string, version: string, config: Adopted
     throw new Error(`Adopted label ${version} differs from its recorded identity.`);
   }
   for (const [name, value] of Object.entries(entry)) {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(String(value)) || BigInt(value) === 0n || name === 'relayerAddress') {
+    if (
+      !/^0x[0-9a-fA-F]{40}$/.test(String(value)) ||
+      BigInt(value) === 0n ||
+      name === 'relayerAddress' ||
+      name === 'registrarAddress'
+    ) {
       continue;
     }
     const pin = config.l1[name];

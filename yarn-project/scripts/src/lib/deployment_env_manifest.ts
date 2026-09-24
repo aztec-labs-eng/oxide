@@ -79,6 +79,8 @@ export type Deployment = SharedConfig & {
   registrationSIPAImplementation?: string;
   updateMetadataSIPAImplementation?: string;
   relayerAddress?: string;
+  /** The EOA that registers this deployment's enclaves on L1. Monitors compare `TEEAdded` senders with it. */
+  registrarAddress?: string;
   swapEscrowFactory?: string;
   registrationController?: string;
 };
@@ -103,6 +105,7 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
   'resolverGatewayUrl',
   'accountServiceUrl',
   'relayerAddress',
+  'registrarAddress',
   'firstProverProofSubmitter',
   'swapEscrowFactory',
 ]);

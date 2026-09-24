@@ -161,6 +161,7 @@ export function addManifestResource(
         plainWithdrawalExecutor: a.plainWithdrawalExecutor,
         withdrawalProtocol: 'l1-operation',
         ...(label.config.relayer ? { relayerAddress: label.config.relayer.signer.address } : {}),
+        ...(label.config.registrar ? { registrarAddress: label.config.registrar.address } : {}),
         ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,
