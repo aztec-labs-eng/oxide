@@ -181,7 +181,8 @@ unconstrained fn read_l1_portal() -> EthAddress {
     portal_address.read()
 }
 
-/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
+/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them. Then
+/// syncs the deposit hints of `scope`.
 pub unconstrained fn sync_state_batched(
     contract_address: AztecAddress,
     _compute_note_hash: ComputeNoteHash,
