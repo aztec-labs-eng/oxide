@@ -207,7 +207,8 @@ export function addL1Resources(
     });
   }
   const calls = tupleBindingCalls(i, p.addresses);
-  const id = (name: string) => `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to')}`;
+  const id = (name: string) =>
+    `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to').replaceAll('(', '.').replaceAll(')', '')}`;
   for (const name of options.bindingWrites ?? []) {
     if (!calls.some(call => call.name === name)) {
       throw new Error(`Unknown tuple binding write ${name}.`);
@@ -247,9 +248,11 @@ export function addL1Resources(
                 recoveryStates: [
                   call.functionName === 'setDepositConfig'
                     ? ['0', '0', '0']
-                    : call.functionName === 'setPricing'
-                      ? Object.keys(i.pricing).map(k => `${k}=0`)
-                      : i.owner.toLowerCase(),
+                    : call.functionName === 'setFlowPricing'
+                      ? ['startPriceWei=0', 'maxSubsidy=0']
+                      : call.functionName === 'setSubsidy'
+                        ? '0'
+                        : i.owner.toLowerCase(),
                 ],
               }
             : {}),

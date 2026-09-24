@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { run } from './cli.js';
 import { DesiredEnvironmentSchema } from './spec.js';
 
-const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../deployments/staging.json');
+const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/staging.json');
 const base = ['--env', 'staging', '--file', fixture];
 
 test('applying without a saved plan fails before constructing cloud or chain clients', async () => {

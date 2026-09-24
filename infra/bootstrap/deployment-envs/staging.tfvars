@@ -21,4 +21,4 @@ slack_channel_id   = "C0BUJHBDUF9"
 
 svc_host_instance_type = "t3.2xlarge"
 
-runtime_generations = ["fresh"]
+runtime_generations = ["next"]

@@ -35,8 +35,36 @@
     }
   },
   "contracts": {
-    "mode": "managed",
-    "generation": "fresh",
+    "mode": "mixed",
+    "generation": "v11",
+    "transitions": {
+      "registrationController": {
+        "address": "0xa9c54903709f32f10c1c869b0562171e04348a43",
+        "codeHash": "0xf9554ecafc543cef7a1092330c6531aec17a06f767312b59c37c42f59a3380aa"
+      },
+      "sipaResolver": {
+        "address": "0xb5b28cf14a494465f6514a1ed27e3c44c19adb66",
+        "codeHash": "0xf118a753e8270a74a9833c3ff94c73a5d0dc4878b344a9bedd70bd89e85f3e70"
+      }
+    },
+    "existing": {
+      "nameRegistry": {
+        "address": "0xd27865e8b57d0c60d65ec86ba5fb9365a756b539",
+        "codeHash": "0x92a30f8ad6b9f347d1b7effda53f3e61317f21b1a2720ac7e442dc3aee020e07"
+      },
+      "accountMetadataRegistry": {
+        "address": "0x523bf3270084766b9ff136845d5ca0523c196fe4",
+        "codeHash": "0xa69f57f89330b249fdcfa8f63c99febc74e7935e3e4107d6c8c91ed5aa2fec96"
+      },
+      "namePortal": {
+        "address": "0xe223cdd522e0e5170ca96b122afeaf08fb46a0af",
+        "codeHash": "0x0d40c53666b061f9707ff25174544cb058f442c0660eb426048215051c05d276"
+      },
+      "accountFactory": {
+        "address": "0x1698667862c51bb5c3d933c824dd3d16924ab20c",
+        "codeHash": "0x5dacb152463270bc14457519aac8b8ebf54725029da29e3926da81bd19bbaf04"
+      }
+    },
     "entryPoint": {
       "address": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
     },
@@ -91,39 +119,19 @@
       }
     }
   },
-  "activeLabel": "v10",
+  "activeLabel": "v11",
   "manifest": {
     "bucket": "oxide-deployment-env-manifest-staging",
     "key": "staging.v4.json",
     "distributionId": "E1VB6ULZKBOQ7A",
     "kmsKeyArn": "arn:aws:kms:us-east-1:469938015483:key/a3a22de7-cf55-44ec-8aae-7308eba2861a",
     "publicUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
-    "resolverGatewayUrl": "https://d3uj1t79y6y85r.cloudfront.net",
-    "accountServiceUrl": "http://98.95.102.220:8082",
+    "resolverGatewayUrl": "https://d38hubjejru6ud.cloudfront.net",
+    "accountServiceUrl": "http://44.221.140.170:8082",
     "ensDomain": "oxidestaging.eth"
   },
   "labels": {
-    "v6": {
-      "mode": "external",
-      "snapshot": "snapshots/staging-v6.json",
-      "snapshotSha256": "ca95b205ddf12d18178ca67a1182f5eab123d782d8971023eb661a746893db60"
-    },
-    "v7": {
-      "mode": "external",
-      "snapshot": "snapshots/staging-v7.json",
-      "snapshotSha256": "32e6eddc70cbc6cb72e9b563bbbd9ee23ce070b2fadadf1a9818808755bfb0a9"
-    },
-    "v8": {
-      "mode": "external",
-      "snapshot": "snapshots/staging-v8.json",
-      "snapshotSha256": "8febff4bff80ac01463dfbca6d47fdd26466827c4f327a042c43b1d6083353cc"
-    },
-    "v9": {
-      "mode": "external",
-      "snapshot": "snapshots/staging-v9.json",
-      "snapshotSha256": "30484f2281fdf6292e7f37a3c4b33c216b9916c58ba7cebeaf50d979d0ebf73e"
-    },
-    "v10": {
+    "v11": {
       "mode": "managed",
       "rollupVersion": "1821665230",
       "aztecNodeUrl": "https://testnet-v5.rpc2.aztec-labs.com",
@@ -233,5 +241,6 @@
   },
   "registrationOwner": {
     "address": "0x9b224b8f24ab76170771a361c68a3a470d9db059"
-  }
+  },
+  "runtimeGeneration": "next"
 }

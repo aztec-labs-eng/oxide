@@ -38,7 +38,7 @@ afterAll(async () => {
 });
 
 function generation(name: string) {
-  const input = JSON.parse(readFileSync(new URL('../../../../../deployments/staging.json', import.meta.url), 'utf8'));
+  const input = JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8'));
   const spec = DesiredEnvironmentSchema.parse({
     ...input,
     l1: {
