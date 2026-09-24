@@ -30,6 +30,16 @@ deploy/deploy seed-label --env staging --label v12
 
 The command reads the region and the account from `deployments/<env>.json` and refuses credentials for another account. It creates each missing secret as a SecureString under `/oxide/<env>/versions/<label>/` and never overwrites one that exists. It prints the `relayer`, `operator` and `resolver` references to put in the label. Fund the relayer address on L1.
 
+## Smoke test
+
+After the publish phase, check a label end to end:
+
+```sh
+deploy/deploy smoke --env staging --label v12
+```
+
+The command reads the contracts and the enclave URL of the label from its published manifest entry. It checks the enclave health endpoint, deposits on L1 to the L2 operator account of the label, and spends the deposit with a TEE-signed transfer. The transfer succeeds only if the live enclave holds the key that the portal registered. The command sends L1 and L2 transactions and can wait 30 minutes for the L1 to L2 message. On dev and staging it mints the deposit on the test token. On prod, the deployer must hold the deposit amount. To check one host, add `--tee-url http://<host-ip>:8080/rpc`.
+
 ## Limits
 
 - The deploy creates the NameRegistry with `domainOwner` set to `registrationOwner`. To change the domain owner, deploy a new environment generation.
