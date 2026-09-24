@@ -628,13 +628,21 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
   const sharedSecretSalt = new Fr(42);
   const messageLeafIndex = 3;
 
+  const nullifierTreeOf = async (leaves: NullifierLeafPreimage[]) =>
+    SparseTree.build(
+      NULLIFIER_TREE_HEIGHT,
+      await Promise.all(leaves.map(leaf => poseidon2Hash(leaf.toHashInputs()))),
+      DomainSeparator.NULLIFIER_MERKLE,
+    );
+
   /**
    * A frozen-deposit refund of a deposit at `messageLeafIndex`, frozen in a tip whose L1-to-L2 tree holds `inTree`.
-   * When `spent`, the tip's nullifier tree also holds the deposit nullifier after its low leaf.
+   * When the deposit is spent, the tip's nullifier tree also holds the deposit nullifier after its low leaf. A stale
+   * low leaf is the witness from before that insert.
    */
   async function refundInput(
     account: RefundAccountFixture,
-    opts: { inTree: 'message' | 'another message'; spent: boolean },
+    opts: { inTree: 'message' | 'another message'; nullifier: 'unspent' | 'spent' | 'spent, stale low leaf' },
   ): Promise<FrozenDepositRefundFinalizationInput> {
     const messageHash = await computeDepositMessageHash(portalContext, {
       sharedSecretSalt,
@@ -651,20 +659,17 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       messageHash,
       account.masterNullifierHidingKey,
     );
-    // The honest low leaf for the deposit nullifier: once the nullifier is in the tree, it points at it.
+    // The low leaf for the deposit nullifier: once the nullifier is in the tree, the low leaf points at it.
     const low = siloedNullifier.sub(new Fr(1));
-    const lowLeaf = opts.spent
-      ? new NullifierLeafPreimage(new NullifierLeaf(low), siloedNullifier, 1n)
-      : new NullifierLeafPreimage(new NullifierLeaf(low), Fr.ZERO, 0n);
-    const nullifierLeaves = [
-      lowLeaf,
-      ...(opts.spent ? [new NullifierLeafPreimage(new NullifierLeaf(siloedNullifier), Fr.ZERO, 0n)] : []),
+    const beforeInsert = [new NullifierLeafPreimage(new NullifierLeaf(low), Fr.ZERO, 0n)];
+    const afterInsert = [
+      new NullifierLeafPreimage(new NullifierLeaf(low), siloedNullifier, 1n),
+      new NullifierLeafPreimage(new NullifierLeaf(siloedNullifier), Fr.ZERO, 0n),
     ];
-    const nullifierTree = await SparseTree.build(
-      NULLIFIER_TREE_HEIGHT,
-      await Promise.all(nullifierLeaves.map(leaf => poseidon2Hash(leaf.toHashInputs()))),
-      DomainSeparator.NULLIFIER_MERKLE,
-    );
+    const nullifierLeaves = opts.nullifier === 'unspent' ? beforeInsert : afterInsert;
+    const witnessLeaves = opts.nullifier === 'spent' ? afterInsert : beforeInsert;
+    const nullifierTree = await nullifierTreeOf(nullifierLeaves);
+    const witnessTree = await nullifierTreeOf(witnessLeaves);
 
     const empty = PartialStateReference.empty();
     const frozen = await frozenTipFixture({
@@ -695,10 +700,10 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       ),
       lowNullifierMembershipWitness: new NullifierMembershipWitness(
         0n,
-        lowLeaf,
+        witnessLeaves[0],
         new SiblingPath(
           NULLIFIER_TREE_HEIGHT,
-          nullifierTree.siblingPath<typeof NULLIFIER_TREE_HEIGHT>(0).map(node => node.toBuffer()),
+          witnessTree.siblingPath<typeof NULLIFIER_TREE_HEIGHT>(0).map(node => node.toBuffer()),
         ),
       ),
       auth: await account.authorize(authMessage),
@@ -709,7 +714,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
 
     const output = await signer.signFrozenDepositRefundFinalization(
-      await refundInput(account, { inTree: 'message', spent: false }),
+      await refundInput(account, { inTree: 'message', nullifier: 'unspent' }),
     );
 
     const messageHash = await computeDepositMessageHash(portalContext, {
@@ -728,7 +733,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
 
     await expect(
       signer.signFrozenDepositRefundFinalization(
-        await refundInput(account, { inTree: 'another message', spent: false }),
+        await refundInput(account, { inTree: 'another message', nullifier: 'unspent' }),
       ),
     ).rejects.toThrow(/Membership witness verification failed for L1->L2 message/);
   });
@@ -737,8 +742,19 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
 
     await expect(
-      signer.signFrozenDepositRefundFinalization(await refundInput(account, { inTree: 'message', spent: true })),
+      signer.signFrozenDepositRefundFinalization(await refundInput(account, { inTree: 'message', nullifier: 'spent' })),
     ).rejects.toThrow(/does not skip over it/);
+  });
+
+  // The low leaf from before the insert passes every range check, so only the frozen nullifier root refuses it.
+  it('rejects a spent deposit behind a stale low leaf', async () => {
+    const account = await makePasskeyAccount();
+
+    await expect(
+      signer.signFrozenDepositRefundFinalization(
+        await refundInput(account, { inTree: 'message', nullifier: 'spent, stale low leaf' }),
+      ),
+    ).rejects.toThrow(/Membership witness verification failed for low-nullifier/);
   });
 });
 
