@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
@@ -403,6 +405,97 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     vm.expectRevert(SwapEscrow.SwapEscrow__NonceAlreadyUsed.selector);
     SwapEscrow(escrow)
       .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
+  }
+
+  function test_RecoverERC20AcceptsEoaPersonalSignSignature() external {
+    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
+    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
+    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
+
+    vm.prank(makeAddr("anyone"));
+    SwapEscrow(escrow)
+      .recoverERC20(
+        RECOVERY_SALT,
+        eoa,
+        _signEoa(eoaKey, MessageHashUtils.toEthSignedMessageHash(digest)),
+        target,
+        address(dai),
+        RECOVERY_NONCE,
+        deadline
+      );
+
+    assertEq(dai.balanceOf(target), AMOUNT);
+    assertTrue(SwapEscrow(escrow).usedNonces(RECOVERY_NONCE));
+  }
+
+  function test_RecoverETHAcceptsEoaPersonalSignSignature() external {
+    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
+    address escrow = _deployedEoaEscrowWithDai(eoa, 0);
+    vm.deal(escrow, 1 ether);
+    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, RECOVERY_NONCE, deadline));
+
+    SwapEscrow(escrow)
+      .recoverETH(
+        RECOVERY_SALT,
+        eoa,
+        _signEoa(eoaKey, MessageHashUtils.toEthSignedMessageHash(digest)),
+        target,
+        RECOVERY_NONCE,
+        deadline
+      );
+
+    assertEq(target.balance, 1 ether);
+  }
+
+  function test_RecoverERC20RejectsEoaSignatureOverRawDigest() external {
+    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
+    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
+    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
+
+    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
+    SwapEscrow(escrow)
+      .recoverERC20(RECOVERY_SALT, eoa, _signEoa(eoaKey, digest), target, address(dai), RECOVERY_NONCE, deadline);
+  }
+
+  function test_RecoverERC20RejectsEoaSignatureFromAnotherKey() external {
+    (address eoa,) = makeAddrAndKey("eoa-recovery");
+    (, uint256 malloryKey) = makeAddrAndKey("mallory");
+    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
+    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
+
+    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
+    SwapEscrow(escrow)
+      .recoverERC20(
+        RECOVERY_SALT,
+        eoa,
+        _signEoa(malloryKey, MessageHashUtils.toEthSignedMessageHash(digest)),
+        target,
+        address(dai),
+        RECOVERY_NONCE,
+        deadline
+      );
+  }
+
+  function test_RecoverERC20RejectsMalformedEoaSignature() external {
+    (address eoa,) = makeAddrAndKey("eoa-recovery");
+    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
+
+    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
+    SwapEscrow(escrow).recoverERC20(RECOVERY_SALT, eoa, hex"1234", target, address(dai), RECOVERY_NONCE, deadline);
+  }
+
+  function _deployedEoaEscrowWithDai(address _eoa, uint256 _daiBalance) internal returns (address escrow) {
+    SwapEscrow.Args memory args = _args(0);
+    args.recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _eoa);
+    escrow = factory.deploy(args);
+    if (_daiBalance > 0) {
+      dai.mint(escrow, _daiBalance);
+    }
+  }
+
+  function _signEoa(uint256 _key, bytes32 _hash) internal pure returns (bytes memory) {
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_key, _hash);
+    return abi.encodePacked(r, s, v);
   }
 
   function _deployedEscrowWithDai(uint256 _daiBalance) internal returns (address escrow) {

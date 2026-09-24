@@ -34,8 +34,8 @@ export interface SwapOnWithdrawArgs {
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: EthAddress;
   /**
-   * Oxide account that signs the recovery of funds the route cannot deliver: ERC-1271, so a passkey once the account
-   * has an R1 key.
+   * Address that signs the recovery of funds the route cannot deliver: ERC-1271 if it has code, else an EOA
+   * `personal_sign`.
    */
   recoveryAccount: EthAddress;
   /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deployAndExecute`. */

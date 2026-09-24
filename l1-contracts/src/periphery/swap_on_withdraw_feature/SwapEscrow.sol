@@ -5,6 +5,8 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
@@ -204,12 +206,18 @@ contract SwapEscrow {
       RecoveryCommitmentLib.deriveRecoveryCommitment(_recoverySalt, _account) == _args().recoveryCommitment,
       SwapEscrow__RecoveryCommitmentMismatch()
     );
-    require(
-      IERC1271(_account).isValidSignature(_digest, _signature) == IERC1271.isValidSignature.selector,
-      SwapEscrow__InvalidSignature()
-    );
+    require(_isValidSignature(_account, _digest, _signature), SwapEscrow__InvalidSignature());
 
     usedNonces[_nonce] = true;
+  }
+
+  function _isValidSignature(address _account, bytes32 _digest, bytes calldata _signature) private view returns (bool) {
+    if (_account.code.length == 0) {
+      (address recovered, ECDSA.RecoverError err,) =
+        ECDSA.tryRecoverCalldata(MessageHashUtils.toEthSignedMessageHash(_digest), _signature);
+      return err == ECDSA.RecoverError.NoError && recovered == _account;
+    }
+    return IERC1271(_account).isValidSignature(_digest, _signature) == IERC1271.isValidSignature.selector;
   }
 
   function _args() private view returns (Args memory) {
