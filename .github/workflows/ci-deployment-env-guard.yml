@@ -58,8 +58,12 @@ jobs:
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
               // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',
-              // Environment contracts, keys, spec and state/manifest of the desired deploy.
+              // Environment resources, cutover, keys, spec and state/manifest of the desired deploy.
+              'yarn-project/scripts/src/deploy/desired/cutover.ts',
+              'yarn-project/scripts/src/deploy/desired/ens.ts',
               'yarn-project/scripts/src/deploy/desired/environment_contracts.ts',
+              'yarn-project/scripts/src/deploy/desired/manifest.ts',
+              'yarn-project/scripts/src/deploy/desired/resolve.ts',
               'yarn-project/scripts/src/deploy/desired/spec.ts',
               'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',
               'yarn-project/scripts/src/generated/deployment-env-manifest.schema.json',
