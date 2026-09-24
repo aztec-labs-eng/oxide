@@ -103,6 +103,16 @@ describe('DeploymentManifestRefresher', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
   });
 
+  it('warns at start about a deployment it cannot read', async () => {
+    const { refresher, warn } = await setup(entry(2), entry(3, { plainWithdrawalExecutor: undefined }));
+    refresher.start();
+    try {
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Not watching .* \(v3\): plainWithdrawalExecutor missing/));
+    } finally {
+      await refresher.stop();
+    }
+  });
+
   it('rejects a missing startup portal or changed startup rollup before adding workers', async () => {
     const { refresher, publish, discover, warn } = await setup();
     publish(entry(3));
