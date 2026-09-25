@@ -34,6 +34,7 @@ const publish = async (relayer: { signer: { address: string } } | undefined) => 
   const label = {
     version: 'v10',
     predicted: {
+      given: ['portal'],
       addresses: {
         ...historic,
         portal: '0x0000000000000000000000000000000000001234',

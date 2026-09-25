@@ -81,6 +81,10 @@ export type Deployment = SharedConfig & {
   relayerAddress?: string;
   swapEscrowFactory?: string;
   registrationController?: string;
+  /** The per-transaction amount cap (`TX_AMOUNT_CAP`) compiled into `portal`, as a decimal string in raw token units.
+   *  Only a writer that proves the portal was created from its own compiled OxidePortal code sets it. Absent means
+   *  unknown. */
+  txAmountCap?: string;
 };
 
 export interface DeploymentEnvManifest {
@@ -125,6 +129,11 @@ const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'l2SipaBroadcaster',
   'depositSubsidyManager',
 ]);
+
+/** The fields a writer sets only when it can prove the value. A writer that cannot prove it omits the field: a stored
+ *  value carries through that republish, and an entry without one stays without one. A republish that proves another
+ *  value fails. An entry published without the field gains it on the first publish that proves it. */
+const PROVEN_FIELDS: ReadonlySet<string> = new Set(['txAmountCap']);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;
@@ -194,13 +203,13 @@ export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, 
     return { ...doc, deployments: [...doc.deployments, { ...entry, deployedAt: now, updatedAt: now }] };
   }
   const stored = doc.deployments[index];
-  const retired: Record<string, unknown> = {};
+  const carried: Record<string, unknown> = {};
   for (const key of Object.keys(stored) as (keyof Deployment)[]) {
     if (key === 'deployedAt' || key === 'updatedAt' || MUTABLE_FIELDS.has(key)) {
       continue;
     }
-    if (RETIRED_FIELDS.has(key)) {
-      retired[key] = stored[key];
+    if (RETIRED_FIELDS.has(key) || (PROVEN_FIELDS.has(key) && entry[key] === undefined)) {
+      carried[key] = stored[key];
       continue;
     }
     if (LATE_FIELDS.has(key) && isUnset(stored[key])) {
@@ -210,6 +219,6 @@ export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, 
       throw new Error(`${key} changed for portal ${stored.portal}; deploy under a new label`);
     }
   }
-  const replaced = { ...entry, ...retired, deployedAt: stored.deployedAt, updatedAt: now };
+  const replaced = { ...entry, ...carried, deployedAt: stored.deployedAt, updatedAt: now };
   return { ...doc, deployments: doc.deployments.map((d, i) => (i === index ? replaced : d)) };
 }

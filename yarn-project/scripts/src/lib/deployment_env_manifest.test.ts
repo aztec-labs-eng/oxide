@@ -45,6 +45,14 @@ describe('schema', () => {
     } as Deployment;
     expect(validate(manifest(extra))).toBe(true);
   });
+
+  it('accepts txAmountCap only as a positive decimal string', () => {
+    expect(validate(manifest(deployment('v1', 0x1000, { txAmountCap: '2583000000000000000000' })))).toBe(true);
+    for (const bad of ['', '0', '02583', '-1', '2583e18', '0x8c06536eadf1fc0000', 2583]) {
+      const entry = { ...deployment('v1', 0x1000), txAmountCap: bad } as unknown as Deployment;
+      expect(validate(manifest(entry))).toBe(false);
+    }
+  });
 });
 
 describe('validateManifest', () => {
@@ -150,6 +158,22 @@ describe('upsertDeployment', () => {
       expect(after.deployments[0]).toMatchObject({ [retired]: addr(0x106), updatedAt: LATER });
       expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(retired);
     }
+  });
+
+  it('lets an entry gain txAmountCap once, keeps it through a republish that omits it and refuses a change', () => {
+    const cap = '2583000000000000000000';
+    const proven = deployment('v1', 0x1000, { txAmountCap: cap });
+    const gained = upsertDeployment(manifest(v1, v2), proven, LATER);
+    expect(gained.deployments[0]).toEqual({ ...proven, deployedAt: v1.deployedAt, updatedAt: LATER });
+    expect(gained.deployments[1]).toEqual(v2);
+    const kept = upsertDeployment(gained, deployment('v1', 0x1000), LATER);
+    expect(kept.deployments[0]).toEqual(gained.deployments[0]);
+    expect(() => upsertDeployment(gained, deployment('v1', 0x1000, { txAmountCap: '1' }), LATER)).toThrow(
+      /txAmountCap changed for portal/,
+    );
+    expect(upsertDeployment(manifest(v1), deployment('v1', 0x1000), LATER).deployments[0]).not.toHaveProperty(
+      'txAmountCap',
+    );
   });
 
   it('lets a frozen optional handle appear on a republish and freezes it after', () => {

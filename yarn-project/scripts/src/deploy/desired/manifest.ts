@@ -1,4 +1,6 @@
 import { ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
+import { OxidePortalBytecode } from '@oxide/l1-contracts/artifacts.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -6,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { namehash } from 'viem';
+import { type Hex, namehash } from 'viem';
 
 import {
   type Deployment,
@@ -16,6 +18,7 @@ import {
   upsertDeployment,
   validateManifest,
 } from '../../lib/deployment_env_manifest.js';
+import { type PredictedTuple, create2Address } from '../steps/l1_tuple.js';
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
 import type { addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
@@ -45,6 +48,29 @@ export async function readManifest(
   } finally {
     s3.destroy();
   }
+}
+
+/**
+ * The per-transaction amount cap of the predicted portal, in raw token units, when this build can prove it. The proof
+ * is the CREATE2 address: the portal is the address of creation code that starts with this build's OxidePortal
+ * bytecode, which compiles in `TX_AMOUNT_CAP`. A portal taken from `existing` has no such proof, so the result is
+ * undefined.
+ */
+export function provenTxAmountCap(predicted: PredictedTuple): string | undefined {
+  if (predicted.given.includes('portal')) {
+    return undefined;
+  }
+  const salt: Hex | undefined = predicted.salts.portal;
+  const initcode: Hex | undefined = predicted.initcodes.portal;
+  if (
+    !salt ||
+    !initcode ||
+    !initcode.toLowerCase().startsWith(OxidePortalBytecode.toLowerCase()) ||
+    create2Address(salt, initcode).toLowerCase() !== predicted.addresses.portal.toLowerCase()
+  ) {
+    return undefined;
+  }
+  return TX_AMOUNT_CAP.toString();
 }
 
 export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<string, ResolvedLabel>): void {
@@ -137,6 +163,7 @@ export function addManifestResource(
         return undefined;
       }
       const a = label.predicted.addresses;
+      const txAmountCap = provenTxAmountCap(label.predicted);
       const entry: Deployment = {
         label: version,
         portal: a.portal,
@@ -162,6 +189,7 @@ export function addManifestResource(
         withdrawalProtocol: 'l1-operation',
         ...(label.config.relayer ? { relayerAddress: label.config.relayer.signer.address } : {}),
         ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
+        ...(txAmountCap ? { txAmountCap } : {}),
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,
         chainId: spec.l1.chainId,

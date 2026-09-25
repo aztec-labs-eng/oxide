@@ -18,7 +18,7 @@
       "description": "Every supported deployment, one entry per portal. No two entries share a portal (compared lowercase) or a label.",
       "type": "array",
       "items": {
-        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
+        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; a republish that cannot prove `txAmountCap` omits it and keeps the stored value; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -245,6 +245,11 @@
             "description": "L1 RegistrationController the env layer blessed on the registry at publish time; the wallet reads it from the entry. Absent on an env that recorded none.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "txAmountCap": {
+            "description": "Per-transaction amount cap (`TX_AMOUNT_CAP`) compiled into `portal`, as a decimal string in raw units of `token`. The portal refuses a deposit, withdrawal or refund above it. A writer sets it only when `portal` is the CREATE2 address of the OxidePortal creation code that the writer compiled. An entry without that proof omits it, and a reader treats the cap as unknown. Frozen once published: a republish that omits it keeps the stored value, and a republish with another value fails.",
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
           },
           "sipaFactory": {
             "description": "L1 SIPAFactory — permanent CREATE2 deployer every SIPA address commits to, and the register of blessed intent implementations. Env-level: it constructs no implementation, so it predates every rollup version and each version's deploy adds its own `depositSIPAImplementation` / `registrationSIPAImplementation` pair to the set.",

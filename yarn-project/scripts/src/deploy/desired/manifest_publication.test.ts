@@ -38,6 +38,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
     const label = {
       version: 'v10',
       predicted: {
+        given: ['portal'],
         addresses: {
           ...historic,
           portal: '0x0000000000000000000000000000000000001234',
