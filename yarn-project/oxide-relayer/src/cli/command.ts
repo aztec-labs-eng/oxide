@@ -96,10 +96,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     },
     state: {
       backend: 'sqlite',
-      sqlitePath: opts.sqlitePath ?? opts.state!,
+      sqlitePath: opts.state!,
     },
-    workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
-    leaseTtlMs: opts.leaseTtlMs!,
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
@@ -117,13 +115,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
  * are all required.
  */
 function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
-  const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
+  const { predicateApiKey, predicateVerificationHash, predicateChain } = opts;
   const configured =
-    predicateApiKey !== undefined ||
-    predicateVerificationHash !== undefined ||
-    predicateChain !== undefined ||
-    predicateBaseUrl !== undefined ||
-    predicateTimeoutMs !== undefined;
+    predicateApiKey !== undefined || predicateVerificationHash !== undefined || predicateChain !== undefined;
   if (!configured) {
     return undefined;
   }
@@ -137,8 +131,6 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
     apiKey: predicateApiKey,
     verificationHash: predicateVerificationHash,
     chain: predicateChain,
-    baseUrl: predicateBaseUrl,
-    timeoutMs: predicateTimeoutMs,
   };
 }
 

@@ -236,8 +236,6 @@ describe('e2e_registration_relayer_submission', () => {
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-        workerId: 'e2e-registration-relayer',
-        leaseTtlMs: 30_000,
         disableSubmission: false,
         allowUnprofitable: true,
         l1OperationsPollIntervalMs: 2_000,
