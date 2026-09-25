@@ -1,0 +1,49 @@
+{
+  "description": "Refill cases for the deposit rate limit in Caps.sol. Each case starts at the global limit and marks usage down to `available` at one timestamp. `seconds` is the smallest wait after which `getCurrentAvailable()` is at least `amount`. A case without `seconds` has no such wait. test/core/CapsRefill.t.sol checks each case against Caps, and yarn-project/l1-contracts/src/caps.test.ts checks secondsUntilAvailable against the same cases. Values are decimal strings in raw token units.",
+  "cases": [
+    { "name": "exact fit", "rate": "3", "globalLimit": "100", "available": "40", "amount": "40", "seconds": "0" },
+    { "name": "zero amount on an empty bucket", "rate": "3", "globalLimit": "100", "available": "0", "amount": "0", "seconds": "0" },
+    { "name": "one unit short", "rate": "3", "globalLimit": "100", "available": "39", "amount": "40", "seconds": "1" },
+    { "name": "shortfall rounds up", "rate": "3", "globalLimit": "100", "available": "10", "amount": "20", "seconds": "4" },
+    { "name": "shortfall is a multiple of the rate", "rate": "3", "globalLimit": "100", "available": "10", "amount": "22", "seconds": "4" },
+    { "name": "full bucket from empty", "rate": "3", "globalLimit": "100", "available": "0", "amount": "100", "seconds": "34" },
+    { "name": "full bucket already full", "rate": "3", "globalLimit": "100", "available": "100", "amount": "100", "seconds": "0" },
+    { "name": "one unit above a full bucket", "rate": "3", "globalLimit": "100", "available": "100", "amount": "101" },
+    { "name": "above the bucket while it refills", "rate": "3", "globalLimit": "100", "available": "0", "amount": "101" },
+    { "name": "zero refill rate fits now", "rate": "0", "globalLimit": "100", "available": "40", "amount": "40", "seconds": "0" },
+    { "name": "zero refill rate", "rate": "0", "globalLimit": "100", "available": "40", "amount": "41" },
+    { "name": "zero refill rate on an empty bucket", "rate": "0", "globalLimit": "100", "available": "0", "amount": "1" },
+    { "name": "rate above the shortfall", "rate": "1000", "globalLimit": "5000", "available": "4999", "amount": "5000", "seconds": "1" },
+    {
+      "name": "production scale: drained bucket, per-transaction cap",
+      "rate": "578703703703703703",
+      "globalLimit": "50000000000000000000000",
+      "available": "0",
+      "amount": "2583000000000000000000",
+      "seconds": "4464"
+    },
+    {
+      "name": "production scale: partial bucket",
+      "rate": "578703703703703703",
+      "globalLimit": "50000000000000000000000",
+      "available": "1000000000000000000",
+      "amount": "1000000000000000000000",
+      "seconds": "1727"
+    },
+    {
+      "name": "production scale: full bucket from empty takes one second more than a day",
+      "rate": "578703703703703703",
+      "globalLimit": "50000000000000000000000",
+      "available": "0",
+      "amount": "50000000000000000000000",
+      "seconds": "86401"
+    },
+    {
+      "name": "production scale: one unit above the full bucket",
+      "rate": "578703703703703703",
+      "globalLimit": "50000000000000000000000",
+      "available": "50000000000000000000000",
+      "amount": "50000000000000000000001"
+    }
+  ]
+}
