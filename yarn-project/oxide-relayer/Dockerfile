@@ -91,4 +91,12 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 RUN mkdir /data
 VOLUME /data
 
+# The release workflow sets these; other builds keep the defaults.
+ARG OXIDE_RELAYER_VERSION=dev
+ARG GIT_SHA=unknown
+ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}
+LABEL org.opencontainers.image.title="oxide-relayer" \
+      org.opencontainers.image.version="${OXIDE_RELAYER_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
 ENTRYPOINT ["node", "oxide-relayer/dest/bin/oxide-relayer.js"]

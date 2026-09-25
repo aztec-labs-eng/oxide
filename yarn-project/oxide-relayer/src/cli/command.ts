@@ -5,6 +5,7 @@ import { Command } from 'commander';
 
 import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
 import { toProverRunConfig } from '../prover/cli.js';
+import { relayerVersion } from '../version.js';
 import {
   type CommanderRunOptions,
   type L1OperationsSubmissionConfig,
@@ -27,6 +28,7 @@ export function createCliProgram(run: (config: RunConfig) => Promise<void> | voi
   program
     .name('oxide-relayer')
     .description('Oxide relayer')
+    .version(relayerVersion())
     .showHelpAfterError()
     .action(() => {
       program.help();

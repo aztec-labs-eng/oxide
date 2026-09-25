@@ -27,6 +27,28 @@ oxide-relayer run \
 
 Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
 
+## Docker image
+
+The public image is [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). Mount `/data` to keep the SQLite state and the keystore:
+
+```bash
+docker run -v /srv/oxide-relayer:/data azteclabs/oxide-relayer:X.Y.Z run \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
+  ...
+```
+
+Use an exact version (`X.Y.Z`) in production. The tags `X.Y`, `X`, and `latest` move to the newest stable release in their line. Release candidates (`X.Y.Z-rc.N`) do not move a tag. `oxide-relayer --version` prints the version of the image. A build that is not a release prints `dev`.
+
+## Releases
+
+The relayer has its own semantic version, separate from the protocol labels. See [Releases](../../engineering-design-docs/relayer.md#releases) for the version rules.
+
+To release:
+
+1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`. Push one tag at a time. Releases run one after the other, and GitHub keeps only one waiting release, so a third tag cancels the waiting one. If a release shows as cancelled, re-run it.
+2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
+3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
+
 ## User flows
 
 The relayer runs one or more modes, selected with `--modes`. Each mode is one user flow.
