@@ -1,4 +1,4 @@
-import { type Address, type Hex, parseAbi } from 'viem';
+import { type Address, type Hex, type PublicClient, parseAbi } from 'viem';
 import { namehash } from 'viem/ens';
 
 import type { DesiredContext } from './context.js';
@@ -17,6 +17,30 @@ const ENS_V2_ABI = parseAbi([
   'function setResolver(uint256 id, address resolver)',
   'function ownerOf(uint256 id) view returns (address)',
 ]);
+
+/** Where an environment's ENS name is recorded: the registry holding it and that registry's version. */
+export interface EnsRecord {
+  domain: string;
+  registry: Address;
+  version: 'v1' | 'v2';
+}
+
+/** The resolver the ENS record of `domain` names. A v2 registry holds one name per label, so it is keyed by label. */
+export function readEnsResolver(client: PublicClient, record: EnsRecord): Promise<Address> {
+  return record.version === 'v1'
+    ? (client.readContract({
+        address: record.registry,
+        abi: ENS_V1_ABI,
+        functionName: 'resolver',
+        args: [namehash(record.domain)],
+      }) as Promise<Address>)
+    : (client.readContract({
+        address: record.registry,
+        abi: ENS_V2_ABI,
+        functionName: 'getResolver',
+        args: [record.domain.split('.')[0]],
+      }) as Promise<Address>);
+}
 
 /**
  * Converges the environment's ENS name onto its resolution module. An EIP-3668 client takes the `sender` it calls the
@@ -79,20 +103,7 @@ export function addEnsBinding(
       args: [label],
     }) as Promise<bigint>;
 
-  const readResolver = (): Promise<Address> =>
-    version === 'v1'
-      ? (client.readContract({
-          address: registry,
-          abi: ENS_V1_ABI,
-          functionName: 'resolver',
-          args: [node],
-        }) as Promise<Address>)
-      : (client.readContract({
-          address: registry,
-          abi: ENS_V2_ABI,
-          functionName: 'getResolver',
-          args: [label],
-        }) as Promise<Address>);
+  const readResolver = () => readEnsResolver(client, { domain: ensDomain, registry, version });
 
   const readOwner = async (): Promise<Address> => {
     if (version === 'v1') {

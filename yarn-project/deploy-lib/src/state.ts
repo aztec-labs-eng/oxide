@@ -21,15 +21,6 @@ export type DeploymentEnv = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
-/** The three refund Solidity verifier addresses (all compile to `HonkVerifier`). */
-export interface RefundVerifiers {
-  frozenNotes: string;
-  frozenDeposit: string;
-  unprocessedDeposit: string;
-  /** Libraries forge linked into the verifiers at the broadcast, as `path:Name:0xaddress`, for explorer verification. */
-  libraries?: string[];
-}
-
 /** The Aztec deployment the portal was bound to. */
 export interface AztecDeployment {
   registry: string;
@@ -329,11 +320,6 @@ export class VersionState {
     return this.getOptional(this.versionParam('portal'));
   }
 
-  async getVerifiers(): Promise<RefundVerifiers | undefined> {
-    const raw = await this.getOptional(this.versionParam('verifiers'));
-    return raw ? (JSON.parse(raw) as RefundVerifiers) : undefined;
-  }
-
   async getAztecDeployment(): Promise<AztecDeployment | undefined> {
     const raw = await this.getOptional(this.versionParam('aztec-deployment'));
     return raw ? (JSON.parse(raw) as AztecDeployment) : undefined;
@@ -345,10 +331,6 @@ export class VersionState {
 
   getPlainWithdrawalExecutor(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('plain-withdrawal-executor'));
-  }
-  /** The version's L2 Broadcaster (AztecAddress) — resolver-service enqueues L1 operations through it. */
-  getL2Broadcaster(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-broadcaster'));
   }
 
   getPcr0(): Promise<string | undefined> {
