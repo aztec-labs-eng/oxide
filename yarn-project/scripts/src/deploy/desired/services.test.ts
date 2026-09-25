@@ -53,7 +53,7 @@ const serviceValues = async (bootstrap: Record<string, string>) => {
   return { relayer: values(relayer), watcher: values(watcher) };
 };
 
-test('the relayer and the resolver watcher export metrics to the collector', async () => {
+test('the relayer and the resolver watcher declare the collector endpoint', async () => {
   const { relayer, watcher } = await serviceValues({ 'otel/collector-endpoint': OTEL_ENDPOINT });
 
   expect(relayer.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe(OTEL_ENDPOINT);
