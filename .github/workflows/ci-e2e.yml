@@ -160,10 +160,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # resolver_service boots the real gateway, whose rate limiter is fleet-wide and so always backed by a shared
-    # store. Cheap enough to attach to every shard rather than special-casing one.
+    # store. Only that shard sets matrix.valkey; an empty image does not start the service, which saves the
+    # container start and its health checks on every other shard.
     services:
       valkey:
-        image: valkey/valkey:7-alpine
+        image: ${{ matrix.valkey || '' }}
         ports:
           - 6379:6379
         options: >-
@@ -205,6 +206,9 @@ jobs:
           - resolver_service
           - sipa_recovery
           - swap_escrow_recovery
+        include:
+          - suite: resolver_service
+            valkey: valkey/valkey:7-alpine
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local
