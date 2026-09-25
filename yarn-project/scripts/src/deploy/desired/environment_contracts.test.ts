@@ -212,9 +212,13 @@ describe('managed environment generation on Anvil', () => {
     }
     delete spec.contracts.resolverProofVerifier;
     const { nodes } = predictEnvironment(spec);
+    const deployed = [];
     for (const name of ['zkTranscriptLib', 'resolverRelationsLib', 'resolverProofVerifier']) {
-      expect(await client.getCode({ address: nodes[name].address })).toBeUndefined();
+      if (await client.getCode({ address: nodes[name].address })) {
+        deployed.push(name);
+      }
     }
+    expect(deployed).toEqual([]);
     const { resolverProofVerifier, sipaResolver } = fresh.context.contracts;
     expect(resolverProofVerifier).toEqual({ address: named });
     expect(fresh.context.contracts).not.toHaveProperty('zkTranscriptLib');
