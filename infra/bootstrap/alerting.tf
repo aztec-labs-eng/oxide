@@ -108,113 +108,64 @@ locals {
     },
   )
 
-  # Warnings need action or record a rare event, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
+  # Each warning needs an operator action, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
   # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
-  warning_alerts = merge(
-    {
-      resolver_fee_juice = {
-        alarm_name_pattern = "oxide-resolver-watcher-fee-juice-low-${var.deployment_env_name}"
-        title              = "Resolver fee juice low"
-        impact             = "SIPA broadcasts stop when the resolver's L2 account runs out of fee juice."
-        condition          = "The resolver watcher fee juice balance is below its funding threshold."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Fund the resolver L2 account with fee juice."
-      }
-      sipa_blocked = {
-        alarm_name_pattern = "oxide-resolver-watcher-sipa-blocked-${var.deployment_env_name}"
-        title              = "SIPA blocked by screening"
-        impact             = "A sanctioned address funded a SIPA or is its recovery address. This is a compliance event, not a fault."
-        condition          = "The resolver watcher blocked a SIPA resolution."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Record the event. Read the watcher logs for the SIPA."
-      }
-      resolver_lambda_errors = {
-        alarm_name_pattern = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
-        title              = "Resolver Lambda errors"
-        impact             = "The resolver Lambda returned an unhandled error."
-        condition          = "At least ${var.alert_thresholds.resolver_lambda_error_count} Lambda errors within ${var.alert_thresholds.resolver_lambda_diagnostic_window_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Read the resolver Lambda log group at the alarm time."
-      }
-      resolver_throttled = {
-        alarm_name_pattern = "oxide-resolver-gateway-throttled-${var.deployment_env_name}"
-        title              = "Resolver Lambda throttled"
-        impact             = "The resolver Lambda ran out of concurrency and rejected requests."
-        condition          = "At least ${var.alert_thresholds.resolver_lambda_throttle_count} throttles within ${var.alert_thresholds.resolver_lambda_diagnostic_window_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check traffic, reserved concurrency, and resolver duration."
-      }
-      rate_limiter = {
-        alarm_name_pattern = "oxide-${local.resolver_gateway_name}-rate-limiter-unavailable"
-        title              = "Resolver rate limiter unavailable"
-        impact             = "The resolver refuses resolves while its rate-limiter store is unreachable."
-        condition          = "The gateway reported an unreachable rate-limiter store."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check the resolver cache cluster and its AUTH token."
-      }
-      registrar_eth = {
-        alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
-        title              = "TEE registrar ETH low"
-        impact             = "New enclaves cannot register on L1 when the registrar key runs out of ETH."
-        condition          = "The registrar key ETH balance is below its funding threshold."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "Send ETH to the registrar address."
-      }
-      tee_fee_juice = {
-        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-fee-juice-low"
-        title              = "TEE fee payer fee juice low"
-        impact             = "L2 signer consumes fail when the version's operator account runs out of fee juice."
-        condition          = "The version's L2 fee payer balance is below its funding threshold."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "Fund the version's L2 operator account with fee juice."
-      }
-      tee_discovery_stale = {
-        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-discovery-stale"
-        title              = "TEE router discovery stale"
-        impact             = "A router may send calls to enclave hosts that no longer exist."
-        condition          = "A router task has not refreshed its Cloud Map view for 6 or more poll intervals."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "Read the router logs for discovery errors and check Cloud Map API health."
-      }
-      tee_below_floor = {
-        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-below-floor"
-        title              = "TEE fleet below its floor"
-        impact             = "Fewer in-service enclave hosts than the configured floor, so the fleet has less capacity and redundancy."
-        condition          = "The version's in-service instance count has been below the fleet floor for 90 minutes."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "Check the version's Auto Scaling group and the host boot logs."
-      }
-    },
-    var.deployment_env_name == "prod" ? {} : {
-      relayer_operation_blocked = {
-        alarm_name_pattern = "oxide-relayer-l1-operation-blocked-${var.deployment_env_name}"
-        title              = "Relayer blocked an L1 operation"
-        impact             = "A sanctioned address is a party of an L1 operation. This is a compliance event, not a fault."
-        condition          = "The Labs relayer blocked an L1 operation after screening."
-        dashboard_url      = local.relayer_dashboard_url
-        dashboard_label    = "relayer dashboard"
-        first_step         = "Record the event. Read the relayer logs for the operation."
-      }
-      relayer_screening_error = {
-        alarm_name_pattern = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
-        title              = "Relayer screening failing"
-        impact             = "The Labs relayer cannot screen L1 operations, so it defers them."
-        condition          = "The Labs relayer reported screening errors."
-        dashboard_url      = local.relayer_dashboard_url
-        dashboard_label    = "relayer dashboard"
-        first_step         = "Check the relayer logs for the Predicate policy call."
-      }
-    },
-  )
+  warning_alerts = {
+    resolver_fee_juice = {
+      alarm_name_pattern = "oxide-resolver-watcher-fee-juice-low-${var.deployment_env_name}"
+      title              = "Resolver fee juice low"
+      impact             = "SIPA broadcasts stop when the resolver's L2 account runs out of fee juice."
+      condition          = "The resolver watcher fee juice balance is below its funding threshold."
+      dashboard_url      = local.resolver_dashboard_url
+      dashboard_label    = "resolver dashboard"
+      first_step         = "Fund the resolver L2 account with fee juice."
+    }
+    resolver_lambda_errors = {
+      alarm_name_pattern = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
+      title              = "Resolver Lambda errors"
+      impact             = "The resolver Lambda returned an unhandled error."
+      condition          = "At least ${var.alert_thresholds.resolver_lambda_error_count} Lambda errors within ${var.alert_thresholds.resolver_lambda_diagnostic_window_minutes} minutes."
+      dashboard_url      = local.resolver_dashboard_url
+      dashboard_label    = "resolver dashboard"
+      first_step         = "Read the resolver Lambda log group at the alarm time."
+    }
+    rate_limiter = {
+      alarm_name_pattern = "oxide-${local.resolver_gateway_name}-rate-limiter-unavailable"
+      title              = "Resolver rate limiter unavailable"
+      impact             = "The resolver refuses resolves while its rate-limiter store is unreachable."
+      condition          = "The gateway reported an unreachable rate-limiter store."
+      dashboard_url      = local.resolver_dashboard_url
+      dashboard_label    = "resolver dashboard"
+      first_step         = "Check the resolver cache cluster and its AUTH token."
+    }
+    registrar_eth = {
+      alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
+      title              = "TEE registrar ETH low"
+      impact             = "New enclaves cannot register on L1 when the registrar key runs out of ETH."
+      condition          = "The registrar key ETH balance is below its funding threshold."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Send ETH to the registrar address."
+    }
+    tee_fee_juice = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-fee-juice-low"
+      title              = "TEE fee payer fee juice low"
+      impact             = "L2 signer consumes fail when the version's operator account runs out of fee juice."
+      condition          = "The version's L2 fee payer balance is below its funding threshold."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Fund the version's L2 operator account with fee juice."
+    }
+    tee_below_floor = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-below-floor"
+      title              = "TEE fleet below its floor"
+      impact             = "Fewer in-service enclave hosts than the configured floor, so the fleet has less capacity and redundancy."
+      condition          = "The version's in-service instance count has been below the fleet floor for 90 minutes."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Check the version's Auto Scaling group and the host boot logs."
+    }
+  }
 
   slack_alerts = merge(
     { for key, alert in local.critical_alerts : key => merge(alert, { severity = "critical", emoji = ":rotating_light:" }) },

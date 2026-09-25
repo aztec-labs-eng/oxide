@@ -88,12 +88,6 @@ variable "alarm_sns_topic_arn" {
   default     = ""
 }
 
-variable "alarms_enabled" {
-  description = "Create the relayer alarms. Set false for an env that runs no Labs relayer."
-  type        = bool
-  default     = true
-}
-
 variable "telemetry_missing_minutes" {
   description = "Consecutive one-minute periods without relayer telemetry that make the missing-telemetry alarm active."
   type        = number
