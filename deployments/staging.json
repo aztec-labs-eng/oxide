@@ -119,7 +119,7 @@
       }
     }
   },
-  "activeLabel": "v11",
+  "activeLabel": "v12",
   "manifest": {
     "bucket": "oxide-deployment-env-manifest-staging",
     "key": "staging.v4.json",
@@ -134,6 +134,11 @@
   },
   "labels": {
     "v11": {
+      "mode": "external",
+      "snapshot": "snapshots/staging-v11.json",
+      "snapshotSha256": "79278fa75efe0cb3bca901c7e253baff7d5a2ad2d47da6de125913434e31d3de"
+    },
+    "v12": {
       "mode": "managed",
       "rollupVersion": "1821665230",
       "aztecNodeUrl": "https://testnet-v5.rpc2.aztec-labs.com",
@@ -143,12 +148,12 @@
       },
       "owner": "0x3c2d61cc98ded634e8bbbfc1fa071fe4b92e1250",
       "claimFpc": {
-        "classId": "0x1b8429b18f0a6479df192e4fc08b881fe0e47f5f708d002b6e2342928c50bb24",
+        "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
         "passwordHash": {
           "service": "ssm",
           "name": "/oxide/staging/shared/claim-fpc/password-hash"
         },
-        "salt": "0x00000000000000000000000000000000000000636c61696d5f6670635f763131"
+        "salt": "0x00000000000000000000000000000000000000636c61696d5f6670635f763132"
       },
       "fpcFundingCut": "100000000000000000",
       "caps": {
@@ -227,10 +232,7 @@
         "image": {
           "kind": "source"
         },
-        "modes": [
-          "l1-operations",
-          "fpc-funding"
-        ],
+        "modes": ["l1-operations", "fpc-funding"],
         "allowUnprofitable": true
       },
       "retired": false,
