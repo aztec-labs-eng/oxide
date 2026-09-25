@@ -40,6 +40,21 @@ deploy/deploy smoke --env staging --label v12
 
 The command reads the contracts and the enclave URL of the label from its published manifest entry. It checks the enclave health endpoint, deposits on L1 to the L2 operator account of the label, and spends the deposit with a TEE-signed transfer. The transfer succeeds only if the live enclave holds the key that the portal registered. The command sends L1 and L2 transactions and can wait 30 minutes for the L1 to L2 message. On dev and staging it mints the deposit on the test token. On prod, the deployer must hold the deposit amount. To check one host, add `--tee-url http://<host-ip>:8080/rpc`.
 
+## Roll out only the relayer
+
+The relayer service of a label depends only on its image, so you can roll out a relayer release without the rest of the label.
+
+1. In `deployments/<env>.json`, set `labels.<label>.relayer.image` to `{"kind": "pinned", "uri": "docker.io/azteclabs/oxide-relayer@sha256:<digest>"}`. The GitHub release of the relayer shows the digest. Merge this change through a pull request.
+2. Plan and publish only the relayer service:
+
+```sh
+deploy/deploy plan --env <env> --profile <aws profile> --operation publish \
+  --target labels/<label>/services/relayer --out relayer.plan.json
+deploy/deploy publish --env <env> --profile <aws profile> --plan relayer.plan.json
+```
+
+The plan selects only the AWS bootstrap read, the pinned image, and the relayer service. The relayer host pulls the image from Docker Hub. The publish stops if the label has no relayer host or if the published manifest does not list the label's portal.
+
 ## Limits
 
 - The deploy creates the NameRegistry with `domainOwner` set to `registrationOwner`. To change the domain owner, deploy a new environment generation.

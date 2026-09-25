@@ -65,6 +65,7 @@ async function addService(
     values: Record<string, string>;
     secrets: Record<string, SecretRef>;
     port?: number;
+    precondition?: () => Promise<void>;
   },
 ) {
   const secrets = Object.fromEntries(
@@ -125,6 +126,7 @@ async function addService(
       delta: { service: options.service, image: await options.image() },
     }),
     apply: async () => {
+      await options.precondition?.();
       if (!(await execute('apply')).complete) {
         throw new Error('The host service is not ready.');
       }
@@ -303,14 +305,41 @@ async function addRelayerService(
   if (label.config.aztecNodeApiKey) {
     relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }
+  const image = artifact.relayer!;
+  const instance = async () => (await options.cloud.read()).ids['aws_instance.relayer[0]'];
+  // The relayer depends only on its image, so a new relayer image rolls out without the rest of the label. The
+  // host and the published manifest entry are checked before the apply instead. Resource IDs order a full publish,
+  // and `environment/manifest-delivery` sorts before `labels/<version>/services/relayer`.
   return addService(resources, context, {
     id: `labels/${label.version}/services/relayer`,
     service: 'oxide-relayer',
     phase: 'publish',
-    dependencies: [options.cloud.id, options.manifestId, options.fleetId, ...artifact.ids],
-    instance: async () => (await options.cloud.read()).ids['aws_instance.relayer[0]'],
-    image: async () => (await artifact.read()).images.relayer,
+    dependencies: [image.id],
+    instance,
+    image: image.read,
     values: relayerValues,
     secrets: relayerSecrets,
+    precondition: async () => {
+      if (!(await instance())) {
+        throw new Error(`Label ${label.version} has no relayer host. Converge the label infrastructure first.`);
+      }
+      if (!(await manifestListsPortal(spec.manifest.publicUrl, label.predicted.addresses.portal))) {
+        throw new Error(
+          `The published manifest does not list portal ${label.predicted.addresses.portal}. Publish it first.`,
+        );
+      }
+    },
   });
+}
+
+async function manifestListsPortal(url: string, portal: string): Promise<boolean> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000), cache: 'no-store' });
+  if (response.status === 404) {
+    return false;
+  }
+  if (!response.ok) {
+    throw new Error(`The published manifest returned HTTP ${response.status}.`);
+  }
+  const doc = (await response.json()) as { deployments?: { portal?: string }[] };
+  return (doc.deployments ?? []).some(entry => entry.portal?.toLowerCase() === portal.toLowerCase());
 }

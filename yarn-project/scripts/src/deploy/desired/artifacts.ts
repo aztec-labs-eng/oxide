@@ -18,6 +18,52 @@ import type { ImageSchema } from './spec.js';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const exec = promisify(execFile);
+
+/** The public relayer releases. A label can pin one of these instead of an image in the environment's ECR. */
+export const PUBLIC_RELAYER_REPOSITORY = 'docker.io/azteclabs/oxide-relayer';
+
+/** Returns the repository that a pinned image must come from, or throws when the pin names another repository. */
+export function pinnedRepository(kind: ArtifactKind, uri: string, ecrRepositoryUri: string): string {
+  for (const repository of kind === 'relayer' ? [ecrRepositoryUri, PUBLIC_RELAYER_REPOSITORY] : [ecrRepositoryUri]) {
+    if (uri.startsWith(`${repository}@`)) {
+      return repository;
+    }
+  }
+  throw new Error(`Pinned ${kind} image belongs to a different repository.`);
+}
+
+/** Reads whether Docker Hub has the public relayer image with this digest. */
+async function publicRelayerImageExists(digest: string): Promise<boolean> {
+  const name = PUBLIC_RELAYER_REPOSITORY.slice('docker.io/'.length);
+  const auth = await fetch(`https://auth.docker.io/token?service=registry.docker.io&scope=repository:${name}:pull`, {
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!auth.ok) {
+    throw new Error(`Docker Hub token request failed with HTTP ${auth.status}.`);
+  }
+  const { token } = (await auth.json()) as { token: string };
+  const manifest = await fetch(`https://registry-1.docker.io/v2/${name}/manifests/${digest}`, {
+    method: 'HEAD',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: [
+        'application/vnd.oci.image.index.v1+json',
+        'application/vnd.oci.image.manifest.v1+json',
+        'application/vnd.docker.distribution.manifest.list.v2+json',
+        'application/vnd.docker.distribution.manifest.v2+json',
+      ].join(', '),
+    },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (manifest.status === 404) {
+    return false;
+  }
+  if (!manifest.ok) {
+    throw new Error(`Docker Hub manifest request failed with HTTP ${manifest.status}.`);
+  }
+  return true;
+}
+
 const EnclaveArtifact = z.strictObject({
   schema: z.literal(1),
   inputHash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -216,13 +262,15 @@ export async function addArtifactResources(
     await child;
   };
   const image = (kind: Exclude<ArtifactKind, 'enclave' | 'bundle'>, desired: z.infer<typeof ImageSchema>) => {
-    const repositoryUri = uri(kind);
-    if (desired.kind === 'pinned' && !desired.uri.startsWith(`${repositoryUri}@`)) {
-      throw new Error(`Pinned ${kind} image belongs to a different repository.`);
-    }
+    const ecrRepositoryUri = uri(kind);
+    const repositoryUri =
+      desired.kind === 'pinned' ? pinnedRepository(kind, desired.uri, ecrRepositoryUri) : ecrRepositoryUri;
     const hash = desired.kind === 'source' ? sourceHash(kind) : desired.uri.split('@sha256:')[1];
     const tag = desired.kind === 'source' ? `imageTag=inputs-${hash}` : `imageDigest=sha256:${hash}`;
     const read = async (): Promise<string | null> => {
+      if (repositoryUri === PUBLIC_RELAYER_REPOSITORY) {
+        return (await publicRelayerImageExists(`sha256:${hash}`)) ? `${repositoryUri}@sha256:${hash}` : null;
+      }
       try {
         if (desired.kind === 'source') {
           const repository = JSON.parse(
@@ -311,6 +359,7 @@ export async function addArtifactResources(
     string,
     {
       ids: string[];
+      relayer?: ReturnType<typeof image>;
       read: () => Promise<{
         enclave: EnclaveArtifact | null;
         bundleS3Key: string | null;
@@ -400,6 +449,7 @@ export async function addArtifactResources(
     };
     versions.set(version, {
       ids: [id, bootId, ...Object.values(images).map(i => i.id)],
+      relayer: images.relayer,
       read: async () => ({
         enclave: await read(),
         bundleS3Key: await readBoot(),

@@ -11,7 +11,7 @@
 #
 # Inputs (env):
 #   SVC            oxide-account-service | oxide-resolver-watcher | oxide-relayer (required)
-#   IMAGE_URI      full ECR URI of the service image                            (required)
+#   IMAGE_URI      full URI of the service image: ECR, or a public image (required)
 #   UNIT_DIR       dir holding <SVC>.service                                    (required)
 #   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
 #   AWS_DEFAULT_REGION   region for `aws ecr get-login-password`                 (required)
@@ -42,8 +42,11 @@ test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.servi
 
 # ECR login (instance-profile creds) + pull. Pulling here, not in the unit, means a
 # later systemd restart reuses the local image without needing fresh ECR auth.
-aws ecr get-login-password \
-  | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
+# A public image (a pinned relayer release on Docker Hub) needs no login.
+if [[ "${IMAGE_URI%%/*}" == *.dkr.ecr.*.amazonaws.com ]]; then
+  aws ecr get-login-password \
+    | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
+fi
 sudo docker pull "$IMAGE_URI"
 
 # Stop the running unit + clear any stale container before swapping the image.
