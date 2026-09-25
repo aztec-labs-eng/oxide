@@ -17,6 +17,7 @@ import {
 import { type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
+import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
@@ -369,6 +370,17 @@ export class Portal {
   async getFrozenArchive(): Promise<ArchiveRef> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
+  }
+
+  /** The notes of `owner` that a frozen-notes refund can take at this portal's freeze archive. */
+  async refundableFrozenNotes(owner: AztecAddress): Promise<NullificationEffectData[]> {
+    return await getRefundableFrozenNotes(
+      this.portal,
+      this.contract,
+      this.rollupSetup.context.aztecNode,
+      owner,
+      this.resolveSpendMetadata,
+    );
   }
 
   /** Frozen-notes refund of `owner`'s notes, authorized with the passkey of the funded account at `owner`. */
