@@ -105,13 +105,17 @@ jobs:
         # so shards reproduce a byte-identical bootstrapped checkout without
         # re-running the toolchain. `.git` and the yarn package cache are
         # excluded — neither is needed to *run* the tests (only to install),
-        # and dropping them keeps the artifact small. The aztec toolchain (anvil,
-        # bb) lives outside the tree and is re-provisioned per shard.
+        # and dropping them keeps the artifact small. `l1-contracts/node_modules`
+        # holds only the Solidity build dependencies (about 100 MiB compressed);
+        # the shards and the rehearsal read the generated TS artifacts in
+        # yarn-project instead. The aztec toolchain (anvil, bb) lives outside the
+        # tree and is re-provisioned per shard.
         run: |
           set -euo pipefail
           tar --use-compress-program='zstd -T0' \
             --exclude='./.git' \
             --exclude='./yarn-project/.yarn/cache' \
+            --exclude='./l1-contracts/node_modules' \
             -cf "$RUNNER_TEMP/e2e-workspace.tzst" .
 
       - name: Upload bootstrapped workspace
