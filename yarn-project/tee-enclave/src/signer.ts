@@ -118,7 +118,6 @@ export class LocalTeeSigner implements TeeSigner {
     private readonly privateKey: Buffer32,
     private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
-    private readonly disclosed?: Pick<PortalDomain, 'l1ChainId' | 'rollupVersion'>,
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
@@ -489,26 +488,6 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  /** Complete the link with the header's chain id and rollup version, rejecting a disclosed domain that disagrees. */
-  private domainFrom(header: Constrained<BlockHeader>): PortalDomain {
-    const globals = derive(header, h => h.globalVariables);
-    const domain = {
-      ...this.portalLink,
-      l1ChainId: globals.chainId.toBigInt(),
-      rollupVersion: globals.version.toBigInt(),
-    };
-    if (
-      this.disclosed &&
-      (this.disclosed.l1ChainId !== domain.l1ChainId || this.disclosed.rollupVersion !== domain.rollupVersion)
-    ) {
-      throw new Error(
-        `disclosed domain names chain id ${this.disclosed.l1ChainId} and rollup version ` +
-          `${this.disclosed.rollupVersion}, but the block header names ${domain.l1ChainId} and ${domain.rollupVersion}`,
-      );
-    }
-    return domain;
-  }
-
   private async buildOperationCommitments(operation: TokenOperation): Promise<{
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
@@ -524,7 +503,7 @@ export class LocalTeeSigner implements TeeSigner {
       "anchor block header is the operation's root of trust",
     );
     const anchorBlockHash = await anchorBlockHeader.hash();
-    const portalDomain = this.domainFrom(anchorBlockHeader);
+    const portalDomain = resolvePortalDomain(this.portalLink, anchorBlockHeader);
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
       operation.spentNotes,
@@ -765,7 +744,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
-      portalDomain: this.domainFrom(frozenTip),
+      portalDomain: resolvePortalDomain(this.portalLink, frozenTip),
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       executor: input.executor,
@@ -788,7 +767,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portalDomain = this.domainFrom(frozenTip);
+    const portalDomain = resolvePortalDomain(this.portalLink, frozenTip);
 
     // 2. Recompute the deposit message hash and verify the message is in the tip.
     const messageHash = await computeDepositMessageHash(portalDomain, {
@@ -859,7 +838,7 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
-    const portalDomain = this.domainFrom(frozenTip);
+    const portalDomain = resolvePortalDomain(this.portalLink, frozenTip);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
@@ -929,4 +908,13 @@ export class LocalTeeSigner implements TeeSigner {
 
     return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
   }
+}
+
+function resolvePortalDomain(link: PortalLink, header: Constrained<BlockHeader>): PortalDomain {
+  const globals = derive(header, h => h.globalVariables);
+  return {
+    ...link,
+    l1ChainId: globals.chainId.toBigInt(),
+    rollupVersion: globals.version.toBigInt(),
+  };
 }

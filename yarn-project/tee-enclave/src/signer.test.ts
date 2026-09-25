@@ -259,17 +259,6 @@ describe('LocalTeeSigner token operations', () => {
     expectFields(output.withdrawalMessageHashes, [expected]);
   });
 
-  it('rejects a disclosed domain whose chain id or rollup version disagrees with the anchor header', async () => {
-    const disclosed: PortalDomain = { ...portalDomain, l1ChainId: portalDomain.l1ChainId + 1n };
-    const labeled = new LocalTeeSigner(Buffer32.random(), portalLink, SignatureBudget.create(), disclosed);
-    await expect(labeled.signTokenOperation(operation())).rejects.toThrow(/disclosed domain names chain id/);
-  });
-
-  it('signs when the disclosed domain agrees with the anchor header', async () => {
-    const labeled = new LocalTeeSigner(Buffer32.random(), portalLink, SignatureBudget.create(), portalDomain);
-    await expect(labeled.signTokenOperation(operation())).resolves.toBeDefined();
-  });
-
   it('signs an empty operation without producing commitments', async () => {
     const output = await signer.signTokenOperation(operation());
 

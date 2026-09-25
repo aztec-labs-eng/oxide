@@ -1,5 +1,8 @@
+import type { BlockHeader } from '@aztec/stdlib/tx';
+
 import {
   type RpcMethod,
+  type RpcParams,
   decodeRequest,
   encodeEncryptedResponse,
   encodeErrorResponse,
@@ -62,7 +65,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     return openRequest(this.material.encryptionKeypair, payload, disclosedDomain);
   }
 
-  /** @dev `link` is optional only for `getAttestation`. Every other method throws without one. */
+  /** @dev `link` is optional only for `getAttestation`. Every other method throws without one.
+   *  A disclosed domain, when present, must match the sealed link and the request's anchor header. */
   async handle(
     method: RpcMethod,
     rawParams: unknown,
@@ -79,7 +83,8 @@ export class EnclaveSession implements EnclaveDispatcher {
       throw new Error('disclosed domain does not name the sealed portal link');
     }
     const params = await parseParams(method, rawParams);
-    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget, disclosedDomain);
+    assertDisclosedDomainMatchesBlockHeader(disclosedDomain, method, params);
+    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget);
     return await signer[method](params as never);
   }
 }
@@ -189,8 +194,6 @@ async function dispatchInner(
     if (inner.kind !== 'plaintext') {
       throw new Error('encrypted-in-encrypted requests are not allowed');
     }
-    // A disclosed domain whose addresses disagree with the sealed link is rejected by the signer's
-    // constructor. Its chain id and rollup version are asserted against the block header in `domainFrom`.
     const result = await dispatcher.handle(inner.method, inner.params, inner.link, disclosedDomain);
     return encodeOkResponse(result);
   } catch (err) {
@@ -226,3 +229,36 @@ export function logEnclaveError(stage: string, err: unknown): void {
   }
   console.error(`[oxide-tee enclave] ${stage} error:`, detail);
 }
+
+/**
+ * Rejects a disclosed domain whose chain id or rollup version disagrees with the block header the request anchors
+ * on.
+ */
+function assertDisclosedDomainMatchesBlockHeader<M extends SigningMethod>(
+  disclosed: PortalDomain | undefined,
+  method: M,
+  params: RpcParams<M>,
+): void {
+  if (!disclosed) {
+    return;
+  }
+  const { chainId, version } = ANCHOR_HEADER[method](params).globalVariables;
+  if (disclosed.l1ChainId !== chainId.toBigInt() || disclosed.rollupVersion !== version.toBigInt()) {
+    throw new Error(
+      `disclosed domain names chain id ${disclosed.l1ChainId} and rollup version ` +
+        `${disclosed.rollupVersion}, but the block header names ` +
+        `${chainId.toBigInt()} and ${version.toBigInt()}`,
+    );
+  }
+}
+
+type SigningMethod = Exclude<RpcMethod, 'getAttestation'>;
+
+/** Where each signing request carries the block header its signatures anchor on. */
+const ANCHOR_HEADER: { [M in SigningMethod]: (params: RpcParams<M>) => BlockHeader } = {
+  signTokenOperation: params => params.anchorBlockHeader,
+  signWithdrawalFinalization: params => params.hints.txEffectsHints.txBlockHeader,
+  signFrozenNotesRefundFinalization: params => params.frozenTip,
+  signFrozenDepositRefundFinalization: params => params.frozenTip,
+  signUnprocessedDepositRefundFinalization: params => params.frozenTip,
+};
