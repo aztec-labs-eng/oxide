@@ -141,6 +141,12 @@ variable "budget_alert_email" {
   }
 }
 
+variable "l1_observer_token_symbol" {
+  description = "ERC-20 symbol of the portal token, as the L1 observer publishes it. The escrow-drop alarm needs it; empty skips that alarm."
+  type        = string
+  default     = ""
+}
+
 variable "slack_workspace_id" {
   description = "Slack workspace ID authorized in Amazon Q Developer in chat applications. Set it with slack_channel_id to deliver critical alerts to Slack. Empty disables Slack delivery."
   type        = string
@@ -187,6 +193,9 @@ variable "alert_thresholds" {
     l1_observer_withdrawal_subsidy_low_tokens = optional(number, 5)
     l1_observer_fpc_funder_stuck_tokens       = optional(number, 5)
     l1_observer_fpc_funder_stuck_hours        = optional(number, 3)
+    l1_observer_escrow_drop_tokens            = optional(number, 5000)
+    l1_observer_missing_minutes               = optional(number, 20)
+    l1_observer_error_count                   = optional(number, 2)
   })
   default = {}
 

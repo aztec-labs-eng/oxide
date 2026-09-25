@@ -62,3 +62,24 @@ variable "fpc_funder_stuck_hours" {
     error_message = "fpc_funder_stuck_hours must be 1 to 3: a Metrics Insights alarm evaluates at most 3 hours of data."
   }
 }
+
+variable "token_symbol" {
+  description = "ERC-20 symbol the observer publishes as oxide.l1_observer.token_symbol. The escrow-drop alarm needs it; empty skips that alarm."
+  type        = string
+  default     = ""
+}
+
+variable "escrow_drop_alarm_tokens" {
+  description = "Drop in portal escrow, in tokens, from one hour to the next that makes the escrow-drop alarm active."
+  type        = number
+}
+
+variable "missing_alarm_minutes" {
+  description = "Minutes without observer metrics that make the stopped-observer alarm active."
+  type        = number
+}
+
+variable "lambda_error_alarm_count" {
+  description = "Observer Lambda errors within 15 minutes that make the error alarm active."
+  type        = number
+}
