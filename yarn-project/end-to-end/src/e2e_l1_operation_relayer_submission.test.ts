@@ -166,12 +166,12 @@ describe('e2e_l1_operation_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A target that pays `REWARD` of `payoutToken`, funded with it. */
-  async function deployOperation(payoutToken: Address = token): Promise<Address> {
+  /** A target that pays `reward` of `payoutToken`, funded with it. */
+  async function deployOperation(payoutToken: Address = token, reward: bigint = REWARD): Promise<Address> {
     const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-    const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [payoutToken, REWARD]);
+    const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [payoutToken, reward]);
     const tokenContract = getContract({ address: payoutToken, abi: TestERC20Abi, client: l1Client });
-    await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
+    await waitForL1(l1Client, await tokenContract.write.mint([operation, reward]));
     return operation;
   }
 
@@ -354,6 +354,38 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(await worthlessContract.read.balanceOf([relayerAddress])).toBe(0n);
       // The sentinel is the only transaction the relayer paid gas for.
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore + 1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'holds an operation whose payout does not cover its gas',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // One base unit of the underlying is below the gas-priced `minPayout` at any non-zero gas price.
+      const operation = await deployOperation(token, 1n);
+      const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const operationId = await broadcast(operation, runCalldata);
+
+      const held = await retryUntil(
+        async () => {
+          assertRelayerHealthy(relayerError);
+          const current = await store.getPendingL1Operation(operationId);
+          return current?.lastReason === 'unprofitable' ? current : undefined;
+        },
+        'L1 operation priced below its minimum payout',
+        180,
+        1,
+      );
+
+      // Deferred, not dropped: the operation stays pending until a lower gas price makes it pay for itself.
+      expect(held.status).toBe('pending');
+      expect(await readExecuted(operation)).toBe(false);
+      expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
     },
     TIMEOUT,
   );
