@@ -79,7 +79,8 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
+  // The resolver proof verifier to bind. Without one, the generation deploys the pinned verifier.
+  resolverProofVerifier: ExternalContractSchema.optional(),
   registrationMin: Uint,
   registrationFee: Uint,
 });
