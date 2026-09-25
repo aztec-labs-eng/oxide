@@ -15,7 +15,7 @@ const OTEL_ENDPOINT = 'http://collector.oxide-otel-staging.internal:4318/v1/metr
 const ADDRESS = '0x0000000000000000000000000000000000001234';
 const secret = { source: 'secretsmanager', name: 'test' };
 
-test('the relayer and the resolver watcher export metrics to the collector', async () => {
+const serviceValues = async (bootstrap: Record<string, string>) => {
   const context = {
     spec,
     contracts: predictEnvironment(spec).contracts,
@@ -35,7 +35,7 @@ test('the relayer and the resolver watcher export metrics to the collector', asy
   const read = () => Promise.resolve(null);
   const options = {
     artifacts: {
-      bootstrap: { 'otel/collector-endpoint': OTEL_ENDPOINT },
+      bootstrap,
       versions: new Map([[spec.activeLabel, { ids: [], read }]]),
       shared: { resolver: { id: 'artifacts/resolver', read } },
     },
@@ -50,10 +50,23 @@ test('the relayer and the resolver watcher export metrics to the collector', asy
   const { relayer, watcher } = await addLabelServices(resources, context, label, options);
   const values = (id: string | undefined) =>
     (resources.byId.get(id!)!.declaration.inputs as { values: Record<string, string> }).values;
+  return { relayer: values(relayer), watcher: values(watcher) };
+};
 
-  expect(values(relayer).OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe(OTEL_ENDPOINT);
-  expect(values(watcher)).toMatchObject({
+test('the relayer and the resolver watcher export metrics to the collector', async () => {
+  const { relayer, watcher } = await serviceValues({ 'otel/collector-endpoint': OTEL_ENDPOINT });
+
+  expect(relayer.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe(OTEL_ENDPOINT);
+  expect(watcher).toMatchObject({
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: OTEL_ENDPOINT,
     OTEL_RESOURCE_ATTRIBUTES: `service.version=${spec.activeLabel}`,
   });
+});
+
+test('a missing collector endpoint does not block the service deployment', async () => {
+  const { relayer, watcher } = await serviceValues({});
+
+  expect(relayer).not.toHaveProperty('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
+  expect(watcher).not.toHaveProperty('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
+  expect(watcher).not.toHaveProperty('OTEL_RESOURCE_ATTRIBUTES');
 });

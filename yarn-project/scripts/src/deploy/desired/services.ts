@@ -215,6 +215,7 @@ export async function addLabelServices(
     secrets.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }
   const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
+  const otelEndpoint = options.artifacts.bootstrap['otel/collector-endpoint'];
   const watcher = await addService(resources, context, {
     id: `labels/${label.version}/services/watcher`,
     service: 'oxide-resolver-watcher',
@@ -246,8 +247,12 @@ export async function addLabelServices(
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: options.artifacts.bootstrap['otel/collector-endpoint'],
-      OTEL_RESOURCE_ATTRIBUTES: `service.version=${label.version}`,
+      ...(otelEndpoint
+        ? {
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: otelEndpoint,
+            OTEL_RESOURCE_ATTRIBUTES: `service.version=${label.version}`,
+          }
+        : {}),
     },
     secrets,
   });
@@ -275,8 +280,11 @@ async function addRelayerService(
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(relayer.allowUnprofitable),
     OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,
     OXIDE_HOST_LOG_STREAM: label.version,
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: options.artifacts.bootstrap['otel/collector-endpoint'],
   };
+  const otelEndpoint = options.artifacts.bootstrap['otel/collector-endpoint'];
+  if (otelEndpoint) {
+    relayerValues.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
+  }
   if (relayer.proverNodeUrl) {
     relayerValues.OXIDE_RELAYER_PROVER_NODE_URL = relayer.proverNodeUrl;
   }
