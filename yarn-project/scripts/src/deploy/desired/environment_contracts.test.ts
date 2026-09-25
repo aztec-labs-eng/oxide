@@ -202,16 +202,40 @@ describe('managed environment generation on Anvil', () => {
     expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
   }, 120000);
 
-  test('binds the resolver to a named verifier and deploys no verifier', () => {
+  test('binds the resolver to a named verifier and deploys no verifier', async () => {
     const named = '0x0000000000000000000000000000000000000003';
-    const { nodes, contracts } = predictEnvironment(generation('named-verifier'));
-    for (const name of ['zkTranscriptLib', 'resolverRelationsLib', 'resolverProofVerifier']) {
-      expect(nodes).not.toHaveProperty(name);
-    }
-    expect(nodes.sipaResolver.immutables.VERIFIER).toBe(named);
-    expect(contracts.resolverProofVerifier).toEqual({ address: named });
-    expect(contracts).not.toHaveProperty('zkTranscriptLib');
-  });
+    const fresh = await graph('named-verifier');
+    const deployed = [...fresh.resources.byId.values()]
+      .filter(resource => resource.declaration.kind === 'l1-contract')
+      .map(resource => resource.declaration.id)
+      .sort();
+    expect(deployed).toEqual(
+      [
+        'nameRegistry',
+        'sipaFactory',
+        'accountFactory',
+        'accountMetadataRegistry',
+        'namePortal',
+        'sipaResolver',
+        'registrationController',
+      ]
+        .map(name => `environment/contracts/${name}`)
+        .sort(),
+    );
+    await applyResources(fresh.plan, fresh.resources, fresh.identity, () => {});
+    const { resolverProofVerifier, sipaResolver } = fresh.context.contracts;
+    expect(resolverProofVerifier).toEqual({ address: named });
+    expect(fresh.context.contracts).not.toHaveProperty('zkTranscriptLib');
+    expect(
+      (
+        await client.readContract({
+          address: sipaResolver.address as Address,
+          abi: SIPAResolverAbi,
+          functionName: 'VERIFIER',
+        })
+      ).toLowerCase(),
+    ).toBe(named);
+  }, 120000);
 
   test('mixed prediction propagates only changed immutable dependencies', () => {
     const spec = generation('mixed-prediction');
