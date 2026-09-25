@@ -61,7 +61,7 @@ import { SignatureBudget } from './signature_budget.js';
 import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 
 const portalDomain: PortalDomain = {
-  l1Portal: EthAddress.ZERO,
+  l1Portal: EthAddress.fromField(new Fr(0x1101)),
   l1ChainId: 7n,
   l2Token: AztecAddress.fromFieldUnsafe(new Fr(1)),
   rollupVersion: 9n,
@@ -88,8 +88,8 @@ const withdrawal = (
 
 // The signer reads chain id and rollup version from the header, so fixture headers must name the
 // values the expected hashes use.
-const globalsFrom = (context: PortalDomain) =>
-  GlobalVariables.empty({ chainId: new Fr(context.l1ChainId), version: new Fr(context.rollupVersion) });
+const globalsFrom = (domain: PortalDomain) =>
+  GlobalVariables.empty({ chainId: new Fr(domain.l1ChainId), version: new Fr(domain.rollupVersion) });
 
 const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => ({
   anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalDomain) }),
@@ -230,6 +230,7 @@ describe('LocalTeeSigner token operations', () => {
     const noteDigest = await buildNoteOperationDigest({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
+      l1Portal: portalDomain.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -240,6 +241,7 @@ describe('LocalTeeSigner token operations', () => {
     const withdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
+      l1Portal: portalDomain.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -263,6 +265,7 @@ describe('LocalTeeSigner token operations', () => {
     const wrongWithdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
+      l1Portal: portalDomain.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: [otherPortalHash],
@@ -515,12 +518,15 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
   // The frozen tip has absorbed no message, so any leaf index is unprocessed.
   const messageLeafIndex = new Fr(5);
 
-  async function refundInput(account: RefundAccountFixture): Promise<{
+  async function refundInput(
+    account: RefundAccountFixture,
+    domain: PortalDomain = portalDomain,
+  ): Promise<{
     input: UnprocessedDepositRefundFinalizationInput;
     messageHash: Fr;
   }> {
-    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture();
-    const messageHash = await computeDepositMessageHash(portalDomain, {
+    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(domain);
+    const messageHash = await computeDepositMessageHash(domain, {
       sharedSecretSalt,
       recipient: account.address,
       amount,
@@ -555,6 +561,16 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     expect(output.siloedNullifier).toEqual(
       await computeSiloedDepositMessageNullifier(portalDomain.l2Token, messageHash, account.masterNullifierHidingKey),
     );
+  });
+
+  it('commits the refund message hash to the frozen tip chain id and rollup version, not the signer construction', async () => {
+    const account = await makePasskeyAccount();
+    const otherChain: PortalDomain = { ...portalDomain, l1ChainId: 999n, rollupVersion: 3n };
+    const { input, messageHash } = await refundInput(account, otherChain);
+
+    const output = await signer.signUnprocessedDepositRefundFinalization(input);
+
+    expect(output.messageHash).toEqual(messageHash);
   });
 
   it('rejects a passkey the recipient address does not commit to', async () => {
@@ -664,7 +680,6 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
-    // Vary a field the anchor-header check does not cover, so the clone still signs the fixture ops.
     const clone = signer.withPortalLink(
       PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token }),
     );
@@ -837,12 +852,12 @@ class SparseTree {
   }
 }
 
-async function depositFixture(amounts: bigint[], context: PortalDomain = portalDomain): Promise<DepositFixture> {
+async function depositFixture(amounts: bigint[], domain: PortalDomain = portalDomain): Promise<DepositFixture> {
   const recipients = await Promise.all(amounts.map(() => makeSyntheticOwner()));
   const salts = amounts.map((_, i) => new Fr(i + 1));
   const messageHashes = await Promise.all(
     recipients.map((recipient, i) =>
-      computeDepositMessageHash(context, {
+      computeDepositMessageHash(domain, {
         sharedSecretSalt: salts[i]!,
         recipient: recipient.completeAddress.address,
         amount: amounts[i]!,
@@ -851,7 +866,7 @@ async function depositFixture(amounts: bigint[], context: PortalDomain = portalD
     ),
   );
   const tree = await SparseTree.build(L1_TO_L2_MSG_TREE_HEIGHT, messageHashes, DomainSeparator.MERKLE_HASH);
-  const anchorBlockHeader = depositAnchorBlockHeader(tree.root, amounts.length, context);
+  const anchorBlockHeader = depositAnchorBlockHeader(tree.root, amounts.length, domain);
 
   const deposits = recipients.map((recipient, i) => ({
     recipient: recipient.completeAddress.address,
@@ -872,11 +887,11 @@ async function depositFixture(amounts: bigint[], context: PortalDomain = portalD
 }
 
 // A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture() {
+async function frozenTipFixture(domain: PortalDomain = portalDomain) {
   const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
   const frozenTip = BlockHeader.empty({
     lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
-    globalVariables: globalsFrom(portalDomain),
+    globalVariables: globalsFrom(domain),
   });
   const blockHash = new Fr((await frozenTip.hash()).toBuffer());
   const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
@@ -904,12 +919,12 @@ async function makeSyntheticOwner(): Promise<SyntheticOwner> {
 function depositAnchorBlockHeader(
   l1ToL2Root: Fr,
   nextAvailableLeafIndex: number,
-  context: PortalDomain = portalDomain,
+  domain: PortalDomain = portalDomain,
 ): BlockHeader {
   const emptyState = StateReference.empty();
   return BlockHeader.empty({
     state: new StateReference(new AppendOnlyTreeSnapshot(l1ToL2Root, nextAvailableLeafIndex), emptyState.partial),
-    globalVariables: globalsFrom(context),
+    globalVariables: globalsFrom(domain),
   });
 }
 

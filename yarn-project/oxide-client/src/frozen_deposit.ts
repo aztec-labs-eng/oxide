@@ -36,7 +36,6 @@ export async function buildFrozenDepositRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
     executor: EthAddress;
     amount: bigint;
@@ -119,8 +118,8 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds the portal addresses from its own binding and the chain
-  //    claims from the frozen tip header, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
+  //    another portal does not verify.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,
@@ -142,16 +141,16 @@ export async function buildFrozenDepositRefundProof(
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,
       executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portal.address,
+      l1Portal: portalDomain.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

@@ -107,11 +107,11 @@ export interface DepositHistory extends FrozenTip {
 const PREV_BLOCK_NUMBER = 1;
 const ANCHOR_BLOCK_NUMBER = 2;
 
-/** Globals for a fabricated anchor header */
-export function globalsFrom(context: PortalDomain, height: number): GlobalVariables {
+/** Globals for a fabricated header at `height`. */
+export function globalsFrom(domain: PortalDomain, height: number): GlobalVariables {
   return GlobalVariables.empty({
-    chainId: new Fr(context.l1ChainId),
-    version: new Fr(context.rollupVersion),
+    chainId: new Fr(domain.l1ChainId),
+    version: new Fr(domain.rollupVersion),
     blockNumber: BlockNumber(height),
     slotNumber: SlotNumber(height),
   });
@@ -253,10 +253,7 @@ export async function buildSpendHistory(args: {
   }
 
   const previousBlockHeader = BlockHeader.empty({
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(PREV_BLOCK_NUMBER),
-      slotNumber: SlotNumber(PREV_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalDomain, PREV_BLOCK_NUMBER),
   });
   const previousBlockHash = new Fr((await previousBlockHeader.hash()).toBuffer());
   const archive = await SparseTree.build(

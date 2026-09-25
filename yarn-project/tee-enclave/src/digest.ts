@@ -21,6 +21,7 @@ import { type PortalDomain, TeeSignedData } from '@oxide/oxide-lib/types.js';
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
   tokenAddress: AztecAddress;
+  l1Portal: EthAddress;
   requiredNullifiers: Fr[];
   siloedNoteHashes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -47,6 +48,7 @@ async function buildOperationDigest(
     domain,
     input.anchorBlockHash,
     input.tokenAddress,
+    input.l1Portal,
     input.signedCommitment,
     input.requiredNullifiers,
     input.siloedNoteHashes,

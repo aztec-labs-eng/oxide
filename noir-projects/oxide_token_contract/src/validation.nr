@@ -10,7 +10,7 @@ use aztec::{
     context::UtilityContext,
     note::note_interface::NoteHash,
     protocol::{
-        address::AztecAddress,
+        address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
         hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
@@ -26,6 +26,7 @@ struct TeeSignedData {
     domain: u8,
     anchor_block_hash: Field,
     token_address: AztecAddress,
+    l1_portal: EthAddress,
     signed_commitment: Field,
     required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
     tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
@@ -68,6 +69,7 @@ fn validate_signature(
     signature: Signature,
     domain: u8,
     contract_address: AztecAddress,
+    l1_portal: EthAddress,
     signed_commitment: Field,
     da_components: DAComponents,
 ) -> bool {
@@ -75,6 +77,7 @@ fn validate_signature(
         domain,
         anchor_block_hash: da_components.metadata.anchor_block_hash,
         token_address: contract_address,
+        l1_portal,
         signed_commitment,
         required_nullifiers: da_components.required_nullifiers,
         tee_notes: da_components.tee_notes,
@@ -195,6 +198,7 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
+    l1_portal: EthAddress,
     storage_slot: Field,
     owner: AztecAddress,
     maybe_effect: Option<TxEffect>,
@@ -240,6 +244,7 @@ pub unconstrained fn validate_note(
                     note.signature,
                     TEE_SIG_DOMAIN_NOTE,
                     contract_address,
+                    l1_portal,
                     siloed_note_hash,
                     da_components,
                 ) {
@@ -280,14 +285,17 @@ fn count_appearances_in_bounded_vec<T: Eq, let N: u32>(vec: BoundedVec<T, N>, va
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 mod test {
     use super::{
-        validate_required_nullifiers, validate_siloed_note_hash_in_tee_notes,
+        TeeSignedData, validate_required_nullifiers, validate_siloed_note_hash_in_tee_notes,
         validate_withdrawal_message_hashes_in_l2_to_l1_msgs,
     };
     use aztec::protocol::{
+        address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
-        traits::Empty,
+        hash::poseidon2_hash,
+        traits::{Empty, FromField, Serialize},
     };
+    use oxide_lib::constants::TEE_SIG_DOMAIN_NOTE;
 
     global H1: Field = 0x1111;
     global H2: Field = 0x2222;
@@ -346,5 +354,24 @@ mod test {
         assert(validate_siloed_note_hash_in_tee_notes(H1, tee_notes));
         assert(!validate_siloed_note_hash_in_tee_notes(H2, tee_notes));
         assert(!validate_siloed_note_hash_in_tee_notes(0, tee_notes));
+    }
+
+    // Parity with the TS builders: `TeeSignedData TS <-> Noir parity` in oxide-lib's types.test.ts pins this value.
+    #[test]
+    unconstrained fn ts_parity() {
+        // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test types`.
+        let expected_note_digest: Field = 0x1e395fa0122624352da5aeb095d01ff2247573ac02df9e227eb8e00959a8dafb;
+
+        let signed_data = TeeSignedData {
+            domain: TEE_SIG_DOMAIN_NOTE,
+            anchor_block_hash: 1,
+            token_address: AztecAddress::from_field(2),
+            l1_portal: EthAddress::from_field(3),
+            signed_commitment: 4,
+            required_nullifiers: BoundedVec::from_array([5]),
+            tee_notes: BoundedVec::from_array([4]),
+            withdrawal_message_hashes: BoundedVec::from_array([6]),
+        };
+        assert_eq(poseidon2_hash(signed_data.serialize()), expected_note_digest);
     }
 }

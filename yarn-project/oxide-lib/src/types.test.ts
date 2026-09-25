@@ -9,25 +9,30 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
+import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { BlockHash } from '@aztec/stdlib/block';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
 
 import {
   MAX_FROZEN_NOTES_PER_REFUND,
+  TEE_SIG_DOMAIN_NOTE,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
+import { updateInlineTestData } from './testing/files.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   NoteDataSchema,
   OutboxWithdrawalSchema,
+  TeeSignedData,
   TokenOperationSchema,
   TxEffectsHintsSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
@@ -312,5 +317,34 @@ describe('attacker-controlled authorization material', () => {
     expect(result.success).toBe(false);
     const paths = result.error!.issues.map(issue => String(issue.path[0]));
     expect(paths).not.toContain('auth');
+  });
+});
+
+// Pins the TeeSignedData digest that the Noir note validator rebuilds. On a valid change, update the
+// snapshot and rerun with `OXIDE_GENERATE_TEST_DATA=1` to push the value into the Noir `#[test]`.
+describe('TeeSignedData TS ↔ Noir parity', () => {
+  it('pins the note digest for the Noir #[test]', async () => {
+    // Must match the values in the Noir #[test].
+    const data = new TeeSignedData(
+      TEE_SIG_DOMAIN_NOTE,
+      new BlockHash(new Fr(1)),
+      AztecAddress.fromFieldUnsafe(new Fr(2)),
+      EthAddress.fromField(new Fr(3)),
+      new Fr(4),
+      [new Fr(5)],
+      [new Fr(4)],
+      [new Fr(6)],
+    );
+    const digest = await poseidon2Hash(data.toFields());
+
+    expect(digest.toString()).toMatchInlineSnapshot(
+      `"0x1e395fa0122624352da5aeb095d01ff2247573ac02df9e227eb8e00959a8dafb"`,
+    );
+
+    updateInlineTestData(
+      'noir-projects/oxide_token_contract/src/validation.nr',
+      'expected_note_digest',
+      digest.toString(),
+    );
   });
 });

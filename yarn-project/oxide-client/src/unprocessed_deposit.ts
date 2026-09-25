@@ -24,7 +24,6 @@ export async function buildUnprocessedDepositRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     frozenArchive: ArchiveRef;
     executor: EthAddress;
     amount: bigint;
@@ -92,9 +91,9 @@ export async function buildUnprocessedDepositRefundProof(
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateUnprocessedDepositRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,
@@ -103,7 +102,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageLeafIndex: new Fr(args.messageLeafIndex),
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portal.address,
+      l1Portal: portalDomain.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

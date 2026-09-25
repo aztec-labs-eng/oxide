@@ -131,7 +131,6 @@ export async function refundFrozenNotes(
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -167,7 +166,6 @@ export async function refundFrozenDeposit(
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -205,7 +203,6 @@ export async function refundUnprocessedDeposit(
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     frozenArchive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),

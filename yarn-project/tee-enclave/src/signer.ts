@@ -444,6 +444,7 @@ export class LocalTeeSigner implements TeeSigner {
       const digest = await buildNoteOperationDigest({
         anchorBlockHash: creationMetadata.anchorBlockHash,
         tokenAddress: this.tokenAddress,
+        l1Portal: this.portalLink.l1Portal,
         siloedNoteHash,
         requiredNullifiers: creationRequiredNullifiers,
         siloedNoteHashes: creationTeeNotes,
@@ -611,6 +612,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digestInput = {
       anchorBlockHash,
       tokenAddress: this.tokenAddress,
+      l1Portal: this.portalLink.l1Portal,
       requiredNullifiers,
       siloedNoteHashes,
       withdrawalMessageHashes,
@@ -691,6 +693,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digest = await buildWithdrawalOperationDigest({
       anchorBlockHash: creationMetadata.anchorBlockHash,
       tokenAddress: this.tokenAddress,
+      l1Portal: this.portalLink.l1Portal,
       requiredNullifiers: creationRequiredNullifiers,
       siloedNoteHashes: creationTeeNotes,
       withdrawalMessageHashes: creationWithdrawalMessageHashes,

@@ -158,6 +158,7 @@ export async function buildCreationTx(args: {
   const digestInput = {
     anchorBlockHash: new BlockHash(metadataAnchorHash),
     tokenAddress: l2Portal,
+    l1Portal: portal.l1Portal,
     requiredNullifiers: [],
     siloedNoteHashes,
     withdrawalMessageHashes,

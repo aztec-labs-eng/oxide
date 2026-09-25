@@ -142,7 +142,7 @@ The enclave image does not know which portal it serves. There is one image, and 
 
 A **portal link** is the pair of an L1 portal address and its L2 token address. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
 
-The L1 portal then verifies that the TEE signature was made for its own portal domain and it verifies it was done by an enclave with approved PCR0.
+Each signature commits to the portal it was made for. A verifier never takes this binding from the request and rebuilds the digest from state it already trusts. A signature made for a different portal fails to verify.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -287,6 +287,7 @@ The enclave then performs the following flow:
 - For each new note, sign over (domain = NOTE):
   - `anchorBlockHash`
   - `tokenAddress`
+  - `l1Portal`
   - `siloedNoteHash`
   - `requiredNullifiers`
   - `teeNotes`
@@ -310,7 +311,7 @@ The user sends the tx. The recipient, on receiving the notes, runs sync code tha
 
 ### Signature domain separation
 
-A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` slot prevents replay across deployments.
+A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` and `l1Portal` slots prevent replay across deployments and portals.
 
 ## Withdrawal
 
@@ -334,6 +335,7 @@ It then produces one standard NOTE-domain signature per change note, and one WIT
 
 - `anchorBlockHash`
 - `tokenAddress`
+- `l1Portal`
 - `messageHash`
 - `requiredNullifiers`
 - `teeNotes`
