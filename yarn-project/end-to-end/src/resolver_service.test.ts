@@ -293,7 +293,7 @@ describe('resolver service e2e', () => {
         continue;
       }
       const tx = await node.getTxByHash(txHash);
-      for (const operation of tx ? extractL1Operations(tx, selector) : []) {
+      for (const operation of tx ? extractL1Operations(tx, selector, broadcasterAddress) : []) {
         found.push({ operation, txHash });
       }
     }

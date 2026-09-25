@@ -4,7 +4,6 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
   type UserRecordArg,
-  buildNameClaimTypedData,
   claimName,
   deployMockPortal,
   deployNameRegistryStack,
@@ -12,6 +11,7 @@ import {
   deploySIPAImplementations,
   setResolverOperator,
   setUserRecord,
+  signDomainAuth,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
@@ -144,20 +144,14 @@ export async function registerResolverOperatorAndUser(params: {
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;
-  const domainAuth = {
+  const domainAuth = await signDomainAuth(domainOwner, {
+    chainId: foundry.id,
+    nameRegistry: nameRegistryAddress,
+    nameHash: NAME_HASH,
+    userAddress: user.address,
     nonce: domainNonce,
     deadline,
-    signature: await domainOwner.signTypedData(
-      buildNameClaimTypedData({
-        chainId: foundry.id,
-        nameRegistry: nameRegistryAddress,
-        nameHash: NAME_HASH,
-        userAddress: user.address,
-        nonce: domainNonce,
-        deadline,
-      }),
-    ),
-  };
+  });
   // Name claims and controller-driven record writes are gated on the blessed registration controller. This
   // resolution e2e never exercises registration-by-deposit, so the deployer EOA is blessed as a stand-in controller.
   await updateRegistrationController(deployerWallet, publicClient, nameRegistryAddress, deployer.address);

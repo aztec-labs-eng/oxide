@@ -4,7 +4,8 @@ import { describe, expect, it } from '@jest/globals';
 
 import { DEFAULT_LOG_SCAN_WINDOW } from '../l1_operations/l1_operation_relayer.js';
 import { createCliProgram } from './command.js';
-import { REQUIRED_ARGS, parseRunConfig } from './test_run_config.js';
+import { redactRunConfig } from './config.js';
+import { REQUIRED_ARGS, parseRunConfig, runHelpText } from './test_run_config.js';
 
 describe('createCliProgram', () => {
   it('rejects the removed prover-claims mode', async () => {
@@ -37,6 +38,101 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(false);
     expect(config.l1OperationsSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
+  });
+
+  it.each(['--worker-id', '--lease-ttl-ms', '--sqlite-path', '--predicate-base-url', '--predicate-timeout-ms'])(
+    'rejects removed option %s',
+    async flag => {
+      await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+    },
+  );
+
+  it('accepts the SQLite backend and rejects unsupported backends', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
+    expect(config.state.backend).toBe('sqlite');
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'postgres'], {})).rejects.toThrow(
+      /invalid state backend/,
+    );
+  });
+
+  it('hides the state backend option from help', async () => {
+    const help = await runHelpText();
+    expect(help).toContain('--state <path>');
+    expect(help).not.toContain('--state-backend');
+  });
+
+  it('does not print secrets from the environment in help', async () => {
+    const help = await runHelpText({
+      OXIDE_RELAYER_KEYSTORE_PASSWORD: 'keystore-secret',
+      OXIDE_RELAYER_PREDICATE_API_KEY: 'predicate-secret',
+      AZTEC_NODE_API_KEY: 'aztec-secret',
+    });
+    expect(help).not.toMatch(/keystore-secret|predicate-secret|aztec-secret/);
+    expect(help).toMatch(/--keystore-password <password>[\s\S]*default: <redacted>/);
+    expect(help).toMatch(/--predicate-api-key <key>[\s\S]*default: <redacted>/);
+  });
+
+  it('shows only the origin of env-set RPC URLs in help', async () => {
+    const help = await runHelpText({
+      READ_L1_RPC_URL: 'https://eth.example/v2/rpc-secret',
+      AZTEC_NODE_URL: 'https://aztec.example/node-secret',
+      OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example/?key=prover-secret',
+    });
+    expect(help).not.toMatch(/rpc-secret|node-secret|prover-secret/);
+    expect(help).toContain('default: "https://eth.example"');
+    expect(help).toContain('default: "https://aztec.example"');
+    expect(help).toContain('default: "https://prover.example"');
+  });
+
+  it('reads the env signer key from L1_PRIVATE_KEY or the variable that --private-key-env names', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], { L1_PRIVATE_KEY: '0x' + '11'.repeat(32) });
+    expect(defaults.signer).toMatchObject({ backend: 'env', privateKeyEnvVar: 'L1_PRIVATE_KEY' }); // gitleaks:allow
+
+    const custom = await parseRunConfig([...REQUIRED_ARGS, '--private-key-env', 'RELAYER_KEY'], {
+      RELAYER_KEY: '0x' + '22'.repeat(32),
+    });
+    expect(custom.signer).toMatchObject({ backend: 'env', privateKeyEnvVar: 'RELAYER_KEY' }); // gitleaks:allow
+  });
+
+  it('reads the keystore password from the flag or the environment', async () => {
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--keystore-password', 'flag-secret'], {});
+    expect(fromFlag.signer.keystorePassword).toBe('flag-secret');
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_KEYSTORE_PASSWORD: 'env-secret' });
+    expect(fromEnv.signer.keystorePassword).toBe('env-secret');
+  });
+
+  it('redacts secrets and RPC URL paths in the loggable config', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--read-l1-rpc',
+        'https://eth.example/v2/rpc-secret',
+        '--predicate-verification-hash',
+        'x-managed-policy-abc',
+        '--predicate-chain',
+        'ethereum-mainnet',
+      ],
+      {
+        AZTEC_NODE_API_KEY: 'aztec-secret',
+        OXIDE_RELAYER_KEYSTORE_PASSWORD: 'keystore-secret',
+        OXIDE_RELAYER_PREDICATE_API_KEY: 'predicate-secret',
+      },
+    );
+    const redacted = redactRunConfig(config);
+    expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
+    expect(redacted.readL1RpcUrl).toBe('https://eth.example');
+    expect(redacted.deploymentEnvManifestUrl).toBe('https://manifest.example');
+    expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
+    expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
+    expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
+  });
+
+  it('uses the state flag before its environment default', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--state', '/data/flag-{portal}.sqlite3'], {
+      OXIDE_RELAYER_STATE_PATH: '/data/env-{portal}.sqlite3',
+    });
+    expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/flag-{portal}.sqlite3' });
   });
 
   it('requires --portal or OXIDE_PORTAL', async () => {
@@ -206,10 +302,6 @@ describe('createCliProgram', () => {
         'x-managed-policy-abc',
         '--predicate-chain',
         'ethereum-mainnet',
-        '--predicate-base-url',
-        'https://staging.predicate.test',
-        '--predicate-timeout-ms',
-        '2000',
       ],
       {},
     );
@@ -217,8 +309,6 @@ describe('createCliProgram', () => {
       apiKey: 'secret-key',
       verificationHash: 'x-managed-policy-abc',
       chain: 'ethereum-mainnet',
-      baseUrl: 'https://staging.predicate.test',
-      timeoutMs: 2000,
     });
   });
 
