@@ -52,7 +52,9 @@ async function fakeTx(condition: L1OperationCondition, payoutToken: EthAddress):
     recipient.toField(),
     ...fields,
   ];
-  return { publicFunctionCalldata: [{ values }] } as unknown as Tx;
+  return {
+    getPublicCallRequestsWithCalldata: () => [{ request: { contractAddress: BROADCASTER }, calldata: values }],
+  } as unknown as Tx;
 }
 
 function fakeNode(
