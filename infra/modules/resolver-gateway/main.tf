@@ -295,7 +295,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_fee_juice_low" {
   comparison_operator = "LessThanThreshold"
   threshold           = var.fee_juice_low_threshold
   evaluation_periods  = 1
-  treat_missing_data  = "notBreaching"
+  # A gap in the balance gauge keeps the last state, so a gap cannot clear a low balance and post it again.
+  treat_missing_data = "ignore"
 
   metric_query {
     id          = "balance"

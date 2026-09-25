@@ -1,8 +1,8 @@
 # Operational alerting for public user paths and Slack delivery.
 #
 # Existing service modules own alarms that understand their application signals. This file owns the two
-# environment-wide concerns: probes from outside the workload and delivery of every alarm to Slack, as critical
-# or warning. Composite inputs are the only exception: their composite posts instead.
+# environment-wide concerns: probes from outside the workload and delivery of selected alarms to Slack, as critical
+# or warning. Slack posts once when an alarm enters ALARM and once when it recovers.
 
 locals {
   slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
@@ -108,8 +108,8 @@ locals {
     },
   )
 
-  # Every other alarm also posts to the channel, as a warning. bootstrap_alerting.test.ts fails when an alarm that
-  # Terraform or the fleet scripts define matches no pattern here or in critical_alerts.
+  # Warnings need action or record a rare event, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
+  # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
   warning_alerts = merge(
     {
       resolver_fee_juice = {
@@ -120,15 +120,6 @@ locals {
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Fund the resolver L2 account with fee juice."
-      }
-      resolver_sdn = {
-        alarm_name_pattern = "oxide-resolver-watcher-sdn-screener-down-${var.deployment_env_name}"
-        title              = "Resolver sanctions screening down"
-        impact             = "The watcher cannot screen SIPA funders, so funded deposits stay pending."
-        condition          = "No SDN list age has reached CloudWatch from the resolver watcher."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check the watcher logs for the SDN list download."
       }
       sipa_blocked = {
         alarm_name_pattern = "oxide-resolver-watcher-sipa-blocked-${var.deployment_env_name}"
@@ -184,15 +175,6 @@ locals {
         dashboard_label    = "TEE dashboard"
         first_step         = "Fund the version's L2 operator account with fee juice."
       }
-      tee_registrar_errors = {
-        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-registrar-errors"
-        title              = "TEE registrar failing"
-        impact             = "Launching enclave hosts are abandoned and replaced, which churns identities and gas."
-        condition          = "The version's registrar Lambda returned errors."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "Read the registrar Lambda logs and check the registrar ETH balance."
-      }
       tee_discovery_stale = {
         alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-discovery-stale"
         title              = "TEE router discovery stale"
@@ -205,20 +187,11 @@ locals {
       tee_below_floor = {
         alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-below-floor"
         title              = "TEE fleet below its floor"
-        impact             = "Fewer healthy enclaves than the configured floor, so the fleet has less capacity and redundancy."
-        condition          = "The version's routable enclave count is below the fleet floor."
+        impact             = "Fewer in-service enclave hosts than the configured floor, so the fleet has less capacity and redundancy."
+        condition          = "The version's in-service instance count has been below the fleet floor for 90 minutes."
         dashboard_url      = local.tee_dashboard_url
         dashboard_label    = "TEE dashboard"
         first_step         = "Check the version's Auto Scaling group and the host boot logs."
-      }
-      tee_routable = {
-        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-tee-routable"
-        title              = "No routable TEE"
-        impact             = "A version has no routable enclave. This is expected for a short time during a redeploy of that version."
-        condition          = "The version's routable enclave count dropped to zero."
-        dashboard_url      = local.tee_dashboard_url
-        dashboard_label    = "TEE dashboard"
-        first_step         = "If no redeploy is running, check the version's router and Auto Scaling group."
       }
     },
     var.deployment_env_name == "prod" ? {} : {

@@ -107,12 +107,26 @@ const COMPOSITE_INPUTS = new Set([
   'oxide-relayer-sdn-screener-down-dev',
 ]);
 
+/** Alarms that deliberately do not post, with the reason. Another alarm reports each one's user impact. */
+const NOT_POSTED: Record<string, string> = {
+  'oxide-tee-dev-v1-tee-routable': 'fires during a redeploy; tee-routable-critical posts a real outage',
+  'oxide-resolver-watcher-sdn-screener-down-dev':
+    'fires on missing data; watcher-stalled and the collector heartbeat post',
+  'oxide-tee-dev-v1-registrar-errors': 'posts once per burst; below-floor posts a sustained failure',
+};
+
 describe('Slack routes', () => {
   const patterns = slackPatterns();
+  const routed = definedAlarmNames().filter(name => !COMPOSITE_INPUTS.has(name) && !(name in NOT_POSTED));
 
-  test.each(definedAlarmNames().filter(name => !COMPOSITE_INPUTS.has(name)))('alarm %s posts to Slack', name => {
+  test.each(routed)('alarm %s posts to Slack', name => {
     const routes = patterns.filter(pattern => pattern.test(name));
     expect({ name, routes: routes.length }).toEqual({ name, routes: 1 });
+  });
+
+  test.each(Object.keys(NOT_POSTED))('alarm %s is defined and does not post', name => {
+    expect(definedAlarmNames()).toContain(name);
+    expect(patterns.filter(pattern => pattern.test(name))).toEqual([]);
   });
 
   test('every Slack pattern matches a defined alarm', () => {
