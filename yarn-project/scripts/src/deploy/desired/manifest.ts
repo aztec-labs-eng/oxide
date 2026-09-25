@@ -50,13 +50,30 @@ export async function readManifest(
   }
 }
 
+/** Whether `bytecode` contains the PUSH instruction that puts `value` on the EVM stack. */
+export function bytecodePushes(bytecode: string, value: bigint): boolean {
+  const hex = value.toString(16);
+  const bytes = Math.ceil(hex.length / 2);
+  if (value <= 0n || bytes > 32) {
+    return false;
+  }
+  return bytecode.toLowerCase().includes(`${(0x5f + bytes).toString(16)}${hex.padStart(bytes * 2, '0')}`);
+}
+
 /**
  * The per-transaction amount cap of the predicted portal, in raw token units, when this build can prove it. The proof
  * is the CREATE2 address: the portal is the address of creation code that starts with this build's OxidePortal
- * bytecode, which compiles in `TX_AMOUNT_CAP`. A portal taken from `existing` has no such proof, so the result is
- * undefined.
+ * bytecode. The value is `TX_AMOUNT_CAP` from the generated TypeScript constants, so the bytecode must also contain it:
+ * a partial rebuild can leave the two out of step, and a frozen wrong value is worse than no value. A portal taken
+ * from `existing` has no such proof, so the result is undefined. `compiled` defaults to this build's values.
  */
-export function provenTxAmountCap(predicted: PredictedTuple): string | undefined {
+export function provenTxAmountCap(
+  predicted: PredictedTuple,
+  compiled: { portalBytecode: string; txAmountCap: bigint } = {
+    portalBytecode: OxidePortalBytecode,
+    txAmountCap: TX_AMOUNT_CAP,
+  },
+): string | undefined {
   if (predicted.given.includes('portal')) {
     return undefined;
   }
@@ -65,12 +82,13 @@ export function provenTxAmountCap(predicted: PredictedTuple): string | undefined
   if (
     !salt ||
     !initcode ||
-    !initcode.toLowerCase().startsWith(OxidePortalBytecode.toLowerCase()) ||
+    !initcode.toLowerCase().startsWith(compiled.portalBytecode.toLowerCase()) ||
+    !bytecodePushes(compiled.portalBytecode, compiled.txAmountCap) ||
     create2Address(salt, initcode).toLowerCase() !== predicted.addresses.portal.toLowerCase()
   ) {
     return undefined;
   }
-  return TX_AMOUNT_CAP.toString();
+  return compiled.txAmountCap.toString();
 }
 
 export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<string, ResolvedLabel>): void {

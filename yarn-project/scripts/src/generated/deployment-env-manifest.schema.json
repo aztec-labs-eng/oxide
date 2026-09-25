@@ -247,7 +247,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "txAmountCap": {
-            "description": "Per-transaction amount cap (`TX_AMOUNT_CAP`) compiled into `portal`, as a decimal string in raw units of `token`. The portal refuses a deposit, withdrawal or refund above it. A writer sets it only when `portal` is the CREATE2 address of the OxidePortal creation code that the writer compiled. An entry without that proof omits it, and a reader treats the cap as unknown. Frozen once published: a republish that omits it keeps the stored value, and a republish with another value fails.",
+            "description": "Per-transaction amount cap (`TX_AMOUNT_CAP`) compiled into `portal`, as a decimal string in raw units of `token`. The portal refuses a deposit, withdrawal or refund above it. Only the desired-state deploy sets it, and only when `portal` is the CREATE2 address of the OxidePortal creation code that the deploy compiled and that code contains the value. An entry without that proof omits it, and a reader treats the cap as unknown. Frozen once published: a republish that omits it keeps the stored value, and a republish with another value fails.",
             "type": "string",
             "pattern": "^[1-9][0-9]*$"
           },

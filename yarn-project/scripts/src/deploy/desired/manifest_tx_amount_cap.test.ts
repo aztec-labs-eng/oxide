@@ -26,7 +26,7 @@ jest.unstable_mockModule('node:fs', () => ({
       ? Buffer.from('test-verification-key')
       : fs.readFileSync(file, options as Parameters<typeof fs.readFileSync>[1]),
 }));
-const { addManifestResource, provenTxAmountCap } = await import('./manifest.js');
+const { addManifestResource, bytecodePushes, provenTxAmountCap } = await import('./manifest.js');
 const repo = new URL('../../../../../', import.meta.url);
 const historic = JSON.parse(
   fs.readFileSync(new URL('deployments/snapshots/staging-v9.json', repo), 'utf8'),
@@ -128,11 +128,18 @@ describe('provenTxAmountCap', () => {
     expect(provenTxAmountCap(otherCode)).toBeUndefined();
   });
 
-  it('reads the constant that the compiled portal bytecode carries', () => {
-    const hex = TX_AMOUNT_CAP.toString(16);
-    const bytes = Math.ceil(hex.length / 2);
-    const push = `${(0x5f + bytes).toString(16)}${hex.padStart(bytes * 2, '0')}`;
-    expect(OxidePortalBytecode.toLowerCase()).toContain(push);
+  it('proves nothing when the compiled portal bytecode does not contain the constant', () => {
+    const stale = { portalBytecode: OxidePortalBytecode, txAmountCap: TX_AMOUNT_CAP + 1n };
+    expect(provenTxAmountCap(predicted, stale)).toBeUndefined();
+    expect(provenTxAmountCap(predicted, { portalBytecode: OxidePortalBytecode, txAmountCap: TX_AMOUNT_CAP })).toBe(CAP);
+  });
+
+  it('requires the compiled portal bytecode to contain the constant', () => {
+    expect(bytecodePushes(OxidePortalBytecode, TX_AMOUNT_CAP)).toBe(true);
+    expect(bytecodePushes(OxidePortalBytecode, TX_AMOUNT_CAP + 1n)).toBe(false);
+    expect(bytecodePushes('0x0061ABCD00', 0xabcdn)).toBe(true);
+    expect(bytecodePushes('0x0060ab60cd00', 0xabcdn)).toBe(false);
+    expect(bytecodePushes('0x5f', 0n)).toBe(false);
   });
 });
 
