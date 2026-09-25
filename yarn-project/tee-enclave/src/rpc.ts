@@ -83,7 +83,7 @@ export class EnclaveSession implements EnclaveDispatcher {
       throw new Error('disclosed domain does not name the sealed portal link');
     }
     const params = await parseParams(method, rawParams);
-    assertDisclosedDomainMatchesAnchor(disclosedDomain, method, params);
+    assertDisclosedDomainMatchesBlockHeader(disclosedDomain, method, params);
     const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget);
     return await signer[method](params as never);
   }

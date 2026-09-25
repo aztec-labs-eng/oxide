@@ -157,19 +157,22 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
     expect(inner).toEqual({ ok: false, error: expect.stringContaining('archiveRoot') });
   });
 
-  it("rejects a disclosed domain whose chain id disagrees with the flow's anchor header", async () => {
-    const { session, material, budget } = await newSession();
-    const badChain: PortalDomain = { ...DOMAIN, l1ChainId: DOMAIN.l1ChainId + 1n };
-    const { inner } = await dispatch(
-      session,
-      material,
-      { link: LINK, call: { method: 'signTokenOperation', params: ONE_NOTE_OPERATION } },
-      { domain: badChain },
-      badChain,
-    );
-    expect(inner).toEqual({ ok: false, error: expect.stringContaining('disclosed domain names chain id') });
-    expect(budget.remaining()).toBe(10);
-  });
+  it.each(['l1ChainId', 'rollupVersion'] as const)(
+    "rejects a disclosed domain whose %s disagrees with the flow's anchor header",
+    async field => {
+      const { session, material, budget } = await newSession();
+      const badDomain: PortalDomain = { ...DOMAIN, [field]: DOMAIN[field] + 1n };
+      const { inner } = await dispatch(
+        session,
+        material,
+        { link: LINK, call: { method: 'signTokenOperation', params: ONE_NOTE_OPERATION } },
+        { domain: badDomain },
+        badDomain,
+      );
+      expect(inner).toEqual({ ok: false, error: expect.stringContaining('disclosed domain names chain id') });
+      expect(budget.remaining()).toBe(10);
+    },
+  );
 
   it("signs when the disclosed domain agrees with the flow's anchor header", async () => {
     const { session, material, budget } = await newSession();
