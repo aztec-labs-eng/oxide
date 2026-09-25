@@ -20,6 +20,21 @@ The runner prints each plan and waits for `y` before it applies it. A run withou
 - `runtime_generations` in `infra/bootstrap/deployment-envs/<env>.tfvars` includes the generation the desired file names.
 - The deployer, the registrar and the resolver record owner hold ETH.
 
+## New label
+
+A new label needs its own relayer key and L2 account secrets. Create them before you add the label to `deployments/<env>.json`:
+
+```sh
+deploy/deploy seed-label --env staging --label v12
+```
+
+The command reads the region and the account from `deployments/<env>.json` and refuses credentials for another account. It creates each missing secret as a SecureString under `/oxide/<env>/versions/<label>/` and never overwrites one that exists. It prints the `relayer`, `operator` and `resolver` references to put in the label. Fund the relayer address on L1.
+
+## Limits
+
+- The deploy creates the NameRegistry with `domainOwner` set to `registrationOwner`. To change the domain owner, deploy a new environment generation.
+- The deploy does not retire a version.
+
 ## Evidence and resume
 
 Plans, logs and the resolved desired file are under `.deploy-plans/<env>/`. A stopped run resumes its pending plan on the next `--execute`. A changed desired file needs a new session: inspect the pending plan, then delete `.deploy-plans/<env>/upgrade-session.json`.

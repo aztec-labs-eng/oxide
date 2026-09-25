@@ -2,9 +2,9 @@
 
 The shared-infra subsystem of the oxide monorepo: the version-independent AWS substrate every oxide version deploys onto. The protocol itself — the portal, TEE registration, the refund flows — lives at the repo root (see [../engineering-design-docs/oxide.md](../engineering-design-docs/oxide.md)); this subtree only provisions the account-level resources those protocol contracts run on, one AWS account per environment (`dev` exists; `staging` / `prod` are yet to be created).
 
-This directory owns the **run-once-per-account** concerns so that the per-version deploy (the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only per-version work and reads shared handles from SSM.
+This directory owns the **run-once-per-account** concerns so that the desired-state deploy (`deploy/` with the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only environment and version work and reads shared handles from SSM.
 
-Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one deployment-env manifest, one TEE host role, one TEE fleet substrate (private subnets + NAT, baked host AMI, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
+Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one deployment-env manifest, one TEE host role, one TEE fleet substrate (private subnets + NAT, baked host AMI, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the deploy concern itself only with the environment and its versions.
 
 ## Deploy stages
 
@@ -12,11 +12,11 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
 | Account bootstrap        | State backend, IAM, KMS, ECR, the deployment-env manifest site, secret slots, TEE host role, TEE fleet substrate (incl. the baked host AMI), shared SSM | `bootstrap/` (Terraform)                        | Once per account, hand-applied (SSO Admin) |
 | Shared L1 deploy         | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                                       | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run                 |
-| Per-version tuple deploy | Verifiers + portal (viem), L2 token (aztec.js), the version's fleet (`version/`, applied by `03-enclave-fleet`), enclave registration, manifest publish | `deploy/deploy`, version branch                 | Per version                                |
+| Desired-state deploy     | Environment contracts, each label's tuple, L2 contracts, fleet (`version/`), services, manifest publish, cutover, from `deployments/<env>.json`     | `deploy/<env>-upgrade`, `deploy/deploy`         | Per change of the deployment spec          |
 
-The cross-boundary contract is **SSM + the deployment-env manifest**, one-way: a version
-reads the shared handles the account bootstrap wrote, and writes its own
-per-version outputs back.
+The cross-boundary contract is **SSM + the deployment-env manifest**, one-way: the deploy
+reads the shared handles the account bootstrap wrote, and publishes each label's entry
+to the manifest.
 
 ## Layout
 
@@ -39,7 +39,6 @@ observer/                  # the L1 observer Lambda and its schedule (Terraform 
 version/                   # the per-version fleet (Terraform root): Cloud Map service, launch
                            #   template + ASG, ALB + router service, registrar Lambda, alarms.
                            #   One state per (env, version); applied by `deploy/deploy`, never by hand.
-                           #   README.md there covers the adoption of a fleet the SDK path created.
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
@@ -76,4 +75,4 @@ Per account, in order:
 
 1. **Account bootstrap** — first-time bring-up, state migration, secret seeding, and plan-only CI setup are in [`bootstrap/README.md`](bootstrap/README.md).
 2. **Shared L1 deploy** — stand up the version-independent L1 contracts and publish their SSM handles; see the header of [`scripts/shared-l1.sh`](scripts/shared-l1.sh).
-3. **Per-version deploy** — run via `deploy/deploy` from a version branch; it reads the shared handles from SSM and deploys its own `(portal, L2 token, enclave)` tuple.
+3. **Desired-state deploy** — write `deployments/<env>.json` and run the rollout; see [`../deploy/UPGRADE.md`](../deploy/UPGRADE.md).

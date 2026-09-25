@@ -3,9 +3,9 @@ import { run } from './desired/cli.js';
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  if (argv[0] === 'adopt-fleet') {
-    const { adoptFleet } = await import('./adopt_fleet.js');
-    await adoptFleet(argv.slice(1));
+  if (argv[0] === 'seed-label') {
+    const { seedLabelCommand } = await import('./seed_label.js');
+    await seedLabelCommand(argv.slice(1));
   } else {
     await run(argv);
   }

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { TUPLE_NODES } from './l1_tuple.js';
 import { digest } from './plan.js';
 
-const Name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
+export const NameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
 const Address = z
   .string()
   .regex(/^0x[0-9a-fA-F]{40}$/)
@@ -60,7 +60,7 @@ const EnvironmentContractsSchema = z.strictObject({
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
   mode: z.enum(['managed', 'mixed']),
-  generation: Name,
+  generation: NameSchema,
   transitions: z
     .strictObject({
       registrationController: ExistingContractSchema.optional(),
@@ -233,8 +233,8 @@ export const DesiredEnvironmentSchema = z
     contracts: z.union([EnvironmentContractsSchema, ManagedEnvironmentContractsSchema]),
     registrationOwner: z.strictObject({ address: NonzeroAddress }),
     services: SharedServicesSchema,
-    runtimeGeneration: Name.optional(),
-    activeLabel: Name,
+    runtimeGeneration: NameSchema.optional(),
+    activeLabel: NameSchema,
     manifest: z.strictObject({
       bucket: z.string().min(3),
       key: z.string().min(1),
@@ -250,7 +250,10 @@ export const DesiredEnvironmentSchema = z
       ensRegistry: NonzeroAddress.optional(),
       ensVersion: z.enum(['v1', 'v2']).optional(),
     }),
-    labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
+    labels: z.record(
+      NameSchema,
+      z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema]),
+    ),
   })
   .superRefine((spec, ctx) => {
     if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {

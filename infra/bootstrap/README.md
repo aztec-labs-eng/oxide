@@ -46,8 +46,8 @@ re-applied, always by hand by an SSO Admin.
   ranges only and the account port publicly (testnet posture).
 - **Relayer host substrate** — a third launch template + security group (egress-only + SSH)
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
-    the per-version relayer step launches one small host per version
-    (`oxide-relayer-<deployment-env>-<version>-host`); the version teardown terminates it.
+    each version's `infra/version` root launches one small host
+    (`oxide-relayer-<deployment-env>-<version>-host`); destroying that root terminates it.
 - **Operational alerting** — public Route 53 checks for the resolver and deployment environment manifest,
   CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
   plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
@@ -65,11 +65,9 @@ Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
 writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
-- The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
-  launches the service host, and associates its EIP.
-- The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
-  and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
+- The **desired deploy** (`deploy/rollout.mjs --env <deployment-env>`) records each version's runtime values in
+  `/oxide/<deployment-env>/versions/<version>/desired-runtime` through the `infra/version` root.
+- **`deploy/deploy seed-label`** creates each label's secrets under `/oxide/<deployment-env>/versions/<label>/*`.
 
 It also never touches org-level resources (the AWS Org root, Identity Center,
 org CloudTrail/StackSets) — those belong to the management account.
@@ -225,9 +223,14 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 # Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/prover-node-url --secret-string 'https://<prover-node-rpc>'
+
+# ClaimFPC password hash (0x field element). Create it once and never overwrite it: the deploy derives
+# the FPC beneficiary of every label, deployed or new, from this value.
+aws ssm put-parameter --profile $AWS_PROFILE --type SecureString \
+  --name /oxide/dev/shared/claim-fpc/password-hash --value '0x<field-element>'
 ```
 
-The deployment-env-level deploy needs service signing keys
+The deploy needs service signing keys
 (`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`).
 Generate them straight into Secrets Manager with admin creds (the deploy role can't write
 secrets); it prints each derived address to fund:
@@ -240,7 +243,7 @@ yarn workspace @oxide/scripts deploy:seed-deployment-env-keys --deployment-env <
 `scripts/seed-secrets.sh` also prompts for these same slots if you'd rather paste your
 own — do one or the other, not both.
 
-Seed the deployment-env manifest object the per-version deploy appends to:
+Seed the deployment-env manifest object the deploy appends to:
 
 ```bash
 echo '{"schemaVersion":"4","deployments":[]}' \
@@ -263,27 +266,11 @@ scripts/shared-l1.sh --plan     # dry run (guards + fork simulation)
 scripts/shared-l1.sh            # broadcast + verify, then write /oxide/<deployment-env>/l1/*
 ```
 
-Only after this do the per-version deploys have the shared handles they read
-from SSM.
+Only after this can the deployment spec name them (`l1.*` in `deployments/<deployment-env>.json`).
 
 ## Next: environment deploy
 
-With the shared L1 handles in place and the deployment env signing keys seeded + funded
-(deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
-staked in the EntryPoint), stand up the version-independent layer — the deployment env
-contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory + resolver-proof
-verifier), the ENS resolver wiring, the resolver record, and the off-chain
-services:
-
-```bash
-deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-registry <ens-v2-registry>
-```
-
-It launches the service host and associates its EIP. The deployer key
-must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
-chain. The resolver-service starts only at the first per-version deploy (it needs
-that version's L2 Broadcaster config). See the header of
-[`../../deploy/deploy-deployment-env`](../../deploy/deploy-deployment-env).
+With the shared L1 handles in place and the deployment env signing keys seeded and funded, write the deployment spec `deployments/<deployment-env>.json` (see `deployments/staging.json`), create each label's secrets with `deploy/deploy seed-label`, and run `deploy/rollout.mjs --env <deployment-env>` (`deploy/staging-upgrade` and `deploy/prod-upgrade` wrap it). The deploy creates the environment contracts, the resolver record, the ENS binding and the services. See [`../../deploy/UPGRADE.md`](../../deploy/UPGRADE.md). A retired deployment env such as dev comes back the same way: add its spec, then run the upgrade.
 
 ## Adding a new deployment env (staging / prod)
 

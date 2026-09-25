@@ -1,5 +1,5 @@
-# The per-version TEE fleet: the AWS half of `03-enclave-fleet`. The fleet is born at capacity 0;
-# `04-register` approves the locally measured PCR0 and only then raises the floor, so no enclave boots
+# The per-version TEE fleet. The fleet is born at capacity 0; the deploy's approve-pcr0 phase
+# approves the locally measured PCR0 and only then raises the floor, so no enclave boots
 # before its image is allow-listed. Runtime capacity stays outside this state (`ignore_changes`).
 
 locals {
@@ -376,7 +376,7 @@ resource "aws_autoscaling_group" "fleet" {
   health_check_type         = "EC2"
   health_check_grace_period = 600
 
-  # The below-floor alarm (04-register) reads GroupInServiceInstances.
+  # The below-floor alarm (approve-pcr0 phase) reads GroupInServiceInstances.
   metrics_granularity = "1Minute"
   enabled_metrics     = ["GroupInServiceInstances", "GroupDesiredCapacity"]
 
