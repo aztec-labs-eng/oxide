@@ -234,7 +234,7 @@ export function logEnclaveError(stage: string, err: unknown): void {
  * Rejects a disclosed domain whose chain id or rollup version disagrees with the block header the request anchors
  * on.
  */
-function assertDisclosedDomainMatchesAnchor<M extends SigningMethod>(
+function assertDisclosedDomainMatchesBlockHeader<M extends SigningMethod>(
   disclosed: PortalDomain | undefined,
   method: M,
   params: RpcParams<M>,
