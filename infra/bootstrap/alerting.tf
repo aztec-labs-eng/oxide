@@ -45,7 +45,7 @@ locals {
         alarm_name_pattern = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
         title              = "Resolver requests near timeout"
         impact             = "Resolver requests are close to the 30-second API timeout."
-        condition          = "Resolver p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period."
+        condition          = "The slowest resolve has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds in ${var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes} of the last ${2 * var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes} ${var.alert_thresholds.resolver_slow_window_minutes}-minute periods."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check proof duration, database latency, and Lambda concurrency."
@@ -615,53 +615,24 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
   ok_actions          = [aws_sns_topic.resolver_budget.arn]
 }
 
+# The resolver's own duration metric leaves out the /health probes, which reach API Gateway uncached and would
+# otherwise set the request count and pull the percentile down. Metrics Insights offers MAX, not p95, so the alarm
+# needs a slow resolve in most windows of the duration, and it clears only after the rest of the lookback is quiet.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
   alarm_name        = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
-  alarm_description = "Resolver API p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period. The API timeout is 30 seconds."
+  alarm_description = "The slowest resolve has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds in ${var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes} of the last ${2 * var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes} ${var.alert_thresholds.resolver_slow_window_minutes}-minute periods. The API timeout is 30 seconds."
 
   metric_query {
-    id          = "slow"
-    expression  = "IF(requests >= ${var.alert_thresholds.resolver_slow_min_requests}, latency, 0)"
-    label       = "p95 latency when request count is at least ${var.alert_thresholds.resolver_slow_min_requests}"
+    id          = "slowest"
+    expression  = "SELECT MAX(\"oxide.resolver.resolve.duration\") FROM SCHEMA(\"Oxide\", \"deployment.environment.name\", \"oxide.resolver.outcome\", \"service.name\", \"service.version\") WHERE \"service.name\" = 'oxide-resolver-gateway' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
+    period      = var.alert_thresholds.resolver_slow_window_minutes * 60
     return_data = true
   }
 
-  metric_query {
-    id          = "latency"
-    return_data = false
-
-    metric {
-      namespace   = "AWS/ApiGateway"
-      metric_name = "Latency"
-      dimensions = {
-        ApiId = module.resolver_gateway.api_id
-        Stage = "$default"
-      }
-      period = var.alert_thresholds.resolver_slow_window_minutes * 60
-      stat   = "p95"
-    }
-  }
-
-  metric_query {
-    id          = "requests"
-    return_data = false
-
-    metric {
-      namespace   = "AWS/ApiGateway"
-      metric_name = "Count"
-      dimensions = {
-        ApiId = module.resolver_gateway.api_id
-        Stage = "$default"
-      }
-      period = var.alert_thresholds.resolver_slow_window_minutes * 60
-      stat   = "Sum"
-    }
-  }
-
-  evaluation_periods  = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
+  evaluation_periods  = 2 * var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
   datapoints_to_alarm = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
   comparison_operator = "GreaterThanThreshold"
-  threshold           = var.alert_thresholds.resolver_slow_latency_ms
+  threshold           = var.alert_thresholds.resolver_slow_latency_ms / 1000
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.resolver_budget.arn]
   ok_actions          = [aws_sns_topic.resolver_budget.arn]

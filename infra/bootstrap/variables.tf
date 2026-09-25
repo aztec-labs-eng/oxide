@@ -171,12 +171,11 @@ variable "alert_thresholds" {
   description = "Thresholds for operational alarms. Override only the values that must differ for an environment."
   type = object({
     public_endpoint_unavailable_minutes       = optional(number, 15)
-    resolver_failure_count                    = optional(number, 15)
+    resolver_failure_count                    = optional(number, 3)
     resolver_failure_window_minutes           = optional(number, 5)
     resolver_slow_latency_ms                  = optional(number, 25000)
     resolver_slow_duration_minutes            = optional(number, 15)
     resolver_slow_window_minutes              = optional(number, 5)
-    resolver_slow_min_requests                = optional(number, 20)
     watcher_stall_minutes                     = optional(number, 15)
     watcher_missing_minutes                   = optional(number, 15)
     watcher_broadcast_failure_count           = optional(number, 15)
@@ -184,7 +183,7 @@ variable "alert_thresholds" {
     collector_missing_minutes                 = optional(number, 15)
     labs_relayer_missing_minutes              = optional(number, 15)
     tee_unavailable_minutes                   = optional(number, 15)
-    tee_failure_count                         = optional(number, 15)
+    tee_failure_count                         = optional(number, 5)
     tee_failure_window_minutes                = optional(number, 5)
     resolver_lambda_error_count               = optional(number, 3)
     resolver_lambda_throttle_count            = optional(number, 1)

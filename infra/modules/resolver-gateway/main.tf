@@ -175,13 +175,15 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   tags = var.tags
 }
 
+# Fires on one bad window and clears after six quiet windows, so an ongoing fault with light traffic stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_name        = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
   alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests, but includes a resolve addressed to a module this gateway does not answer for, which means the ENS record and the deployment disagree. Use the resolver outcome dashboard and Lambda logs to identify the dependency, proof, or record failure."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.failed_request_threshold
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   treat_missing_data  = "notBreaching"
 
   metric_query {
