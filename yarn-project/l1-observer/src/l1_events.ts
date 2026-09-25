@@ -2,6 +2,7 @@ import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/cl
 import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } from 'viem';
 
 import { type DeploymentManifest, distinctAddresses, portalAddresses } from './deployment_manifest.js';
+import { type ProtocolEventCounts, scanProtocolEvents } from './protocol_events.js';
 
 const STATE_SCHEMA_VERSION = 1;
 const MAX_BLOCKS_PER_RUN = 2_000n;
@@ -36,6 +37,15 @@ export interface L1EventStats {
   tipReleasedCount: bigint;
   tipReleasedVolume: bigint;
   registrationControllers: Address[];
+  provenCheckpoints: ProvenCheckpoint[];
+  fpcLastFundedAt?: bigint;
+  protocolEvents?: ProtocolEventCounts;
+}
+
+export interface ProvenCheckpoint {
+  rollup: Address;
+  number: bigint;
+  changedAt: bigint;
 }
 
 export interface EventStateStore {
@@ -107,15 +117,26 @@ async function scanEventRange(
   manifest: DeploymentManifest,
   args: { state: L1EventStats; range: BlockRange },
 ): Promise<L1EventStats> {
-  const controllers = await updateRegistrationControllers(client, manifest, {
+  const { controllers, updateCount } = await updateRegistrationControllers(client, manifest, {
     existing: args.state.registrationControllers,
     range: args.range,
   });
-  const [portal, registration] = await Promise.all([
-    scanPortalEvents(client, portalAddresses(manifest), args.range),
+  const portals = portalAddresses(manifest);
+  const [portal, registration, protocolEvents] = await Promise.all([
+    scanPortalEvents(client, portals, args.range),
     scanRegistrationEvents(client, controllers, args.range),
+    scanProtocolEvents(client, manifest, { portals, range: args.range }),
   ]);
-  return { ...emptyEventState(), ...portal, ...registration, registrationControllers: controllers };
+  return {
+    ...emptyEventState(),
+    ...portal,
+    ...registration,
+    registrationControllers: controllers,
+    protocolEvents: {
+      ...protocolEvents,
+      ['registry_admin_changed']: protocolEvents['registry_admin_changed'] + updateCount,
+    },
+  };
 }
 
 interface BlockRange {
@@ -163,7 +184,7 @@ async function updateRegistrationControllers(
   client: PublicClient,
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
-): Promise<Address[]> {
+): Promise<{ controllers: Address[]; updateCount: number }> {
   const updates = await client.getLogs({
     address: distinctAddresses(manifest, 'nameRegistry'),
     event: CONTROLLER_UPDATED_EVENT,
@@ -179,7 +200,7 @@ async function updateRegistrationControllers(
       controllers.add(getAddress(update.args.newController));
     }
   }
-  return [...controllers].sort();
+  return { controllers: [...controllers].sort(), updateCount: updates.length };
 }
 
 async function readRegistrationControllers(
@@ -224,6 +245,9 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tipReleasedCount: state.tipReleasedCount + delta.tipReleasedCount,
     tipReleasedVolume: state.tipReleasedVolume + delta.tipReleasedVolume,
     registrationControllers: delta.registrationControllers,
+    provenCheckpoints: state.provenCheckpoints,
+    ...(state.fpcLastFundedAt !== undefined ? { fpcLastFundedAt: state.fpcLastFundedAt } : {}),
+    ...(delta.protocolEvents ? { protocolEvents: delta.protocolEvents } : {}),
   };
 }
 
@@ -245,6 +269,10 @@ export function parseEventState(value: string): L1EventStats {
     tipReleasedCount: stateBigInt(parsed, 'tipReleasedCount'),
     tipReleasedVolume: stateBigInt(parsed, 'tipReleasedVolume'),
     registrationControllers: stateAddresses(parsed.registrationControllers),
+    provenCheckpoints: stateCheckpoints(parsed.provenCheckpoints),
+    ...(parsed.fpcLastFundedAt !== undefined
+      ? { fpcLastFundedAt: optionalBigInt(parsed.fpcLastFundedAt, 'fpcLastFundedAt') }
+      : {}),
   };
 }
 
@@ -263,6 +291,12 @@ function serializeEventState(state: L1EventStats): string {
     tipReleasedCount: state.tipReleasedCount.toString(),
     tipReleasedVolume: state.tipReleasedVolume.toString(),
     registrationControllers: state.registrationControllers,
+    provenCheckpoints: state.provenCheckpoints.map(checkpoint => ({
+      rollup: checkpoint.rollup,
+      number: checkpoint.number.toString(),
+      changedAt: checkpoint.changedAt.toString(),
+    })),
+    fpcLastFundedAt: state.fpcLastFundedAt?.toString(),
   });
 }
 
@@ -279,6 +313,7 @@ function emptyEventState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    provenCheckpoints: [],
   };
 }
 
@@ -304,6 +339,26 @@ function stateAddresses(value: unknown): Address[] {
     throw new Error('invalid L1 observer state registrationControllers');
   }
   return value.map(address => getAddress(address as string));
+}
+
+function stateCheckpoints(value: unknown): ProvenCheckpoint[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error('invalid L1 observer state provenCheckpoints');
+  }
+  return value.map(entry => {
+    const record = entry as Record<string, unknown>;
+    if (typeof record.rollup !== 'string') {
+      throw new Error('invalid L1 observer state provenCheckpoints');
+    }
+    return {
+      rollup: getAddress(record.rollup),
+      number: optionalBigInt(record.number, 'provenCheckpoints.number') ?? 0n,
+      changedAt: optionalBigInt(record.changedAt, 'provenCheckpoints.changedAt') ?? 0n,
+    };
+  });
 }
 
 function sum(values: bigint[]): bigint {

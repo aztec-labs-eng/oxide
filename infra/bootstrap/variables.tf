@@ -199,6 +199,8 @@ variable "alert_thresholds" {
     l1_observer_subsidy_low_tokens            = optional(number, 100)
     l1_observer_missing_minutes               = optional(number, 20)
     l1_observer_error_count                   = optional(number, 2)
+    l1_observer_proven_stall_minutes          = optional(number, 120)
+    l1_observer_fpc_unfunded_hours            = optional(number, 24)
   })
   default = {}
 

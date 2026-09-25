@@ -100,6 +100,9 @@ exporters:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
       - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.event]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.protocol_event\\.count$"]
+      - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       # The defer-reason set emits only for deferred datapoints; other outcomes lack the attribute and

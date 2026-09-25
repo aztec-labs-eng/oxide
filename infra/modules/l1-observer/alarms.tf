@@ -14,7 +14,26 @@ locals {
     deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
+    proven_age         = "SELECT MAX(\"oxide.l1_observer.rollup.proven_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_base}) ${local.observer_where}"
+    fpc_unfunded_age   = "SELECT MAX(\"oxide.l1_observer.fpc_funder.unfunded_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_base}) ${local.observer_where}"
+    foreign_tee        = "SELECT SUM(\"oxide.l1_observer.protocol_event.count\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_event}) ${local.observer_where} AND \"oxide.l1_observer.event\" = 'tee_added_other'"
+    pcr0_approved      = "SELECT SUM(\"oxide.l1_observer.protocol_event.count\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_event}) ${local.observer_where} AND \"oxide.l1_observer.event\" = 'tee_pcr0_approved'"
+    admin_change       = "SELECT SUM(\"oxide.l1_observer.protocol_event.count\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_event}) ${local.observer_where} AND ${join(" AND ", [for kind in local.observer_routine_events : "\"oxide.l1_observer.event\" != '${kind}'"])}"
   }
+
+  observer_dims_event = "\"deployment.environment.name\", \"oxide.l1_observer.event\", \"service.name\""
+
+  # Event kinds that are normal operation or have their own alarm. Every other kind is an admin change.
+  observer_routine_events = [
+    "tee_added_registrar",
+    "tee_added_unverified",
+    "tee_added_other",
+    "tee_pcr0_approved",
+    "portal_frozen",
+    "swap_escrow_executed",
+    "swap_escrow_recovered",
+    "fpc_funded",
+  ]
 }
 
 resource "aws_cloudwatch_metric_alarm" "portal_frozen" {
@@ -158,6 +177,116 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.lambda_error_alarm_count
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "foreign_tee" {
+  alarm_name        = "oxide-l1-observer-foreign-tee-${var.deployment_env_name}"
+  alarm_description = "A TEE key was registered on a portal by a sender other than the registrar address in the manifest. The portal accepts a withdrawal signature from any registered key. First, find the TEEAdded event and its transaction on L1, and confirm whether the enclave belongs to our fleet."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "registrations"
+    expression  = local.observer_alarm_mi.foreign_tee
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "pcr0_approved" {
+  alarm_name        = "oxide-l1-observer-pcr0-approved-${var.deployment_env_name}"
+  alarm_description = "A portal approved a new enclave image (TEEPcr0Approved). After the deploy renounces ownership, nobody should be able to do this. First, find the event and its transaction on L1."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "approvals"
+    expression  = local.observer_alarm_mi.pcr0_approved
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "admin_change" {
+  alarm_name        = "oxide-l1-observer-admin-change-${var.deployment_env_name}"
+  alarm_description = "An admin event occurred on an Oxide contract: an ownership transfer, a name registry setting, a SIPA implementation blessing, a deposit subsidy configuration, a paymaster bundler change or a subsidy defund. First, confirm that the team made the change."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "changes"
+    expression  = local.observer_alarm_mi.admin_change
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "proven_stall" {
+  alarm_name        = "oxide-l1-observer-proving-stalled-${var.deployment_env_name}"
+  alarm_description = "The proven checkpoint of a current portal rollup has not advanced for ${var.proven_stall_alarm_minutes} minutes. Withdrawals need a proven checkpoint, so they wait. First, check the Aztec prover and the rollup's proven checkpoint on L1."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.proven_stall_alarm_minutes * 60
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "age"
+    expression  = local.observer_alarm_mi.proven_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "fpc_unfunded" {
+  alarm_name        = "oxide-l1-observer-fpc-unfunded-${var.deployment_env_name}"
+  alarm_description = "An FPC funder has offered a caller bounty for ${var.fpc_unfunded_alarm_hours} hours without a Funded event. No caller is bridging fee juice to the FPC. First, check the funder's bounty and call swapToFeeJuiceAndDeposit if it is profitable."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.fpc_unfunded_alarm_hours * 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "age"
+    expression  = local.observer_alarm_mi.fpc_unfunded_age
+    period      = 300
+    return_data = true
+  }
 
   alarm_actions = local.observer_alarm_actions
   ok_actions    = local.observer_alarm_actions

@@ -20,10 +20,17 @@ export interface Deployment {
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
   fpcFunder: Address;
+  registrarAddress?: Address;
+  swapEscrowFactory?: Address;
+  paymaster?: Address;
 }
 
 type DeploymentAddressField = {
-  [K in keyof Deployment]: Deployment[K] extends Address ? K : never;
+  [K in keyof Deployment]-?: Deployment[K] extends Address ? K : never;
+}[keyof Deployment];
+
+type AnyAddressField = {
+  [K in keyof Deployment]-?: Deployment[K] extends Address | undefined ? K : never;
 }[keyof Deployment];
 
 export async function readManifest(url: string, fetchFn: typeof fetch = fetch): Promise<DeploymentManifest> {
@@ -88,8 +95,8 @@ export function singleAddress(manifest: DeploymentManifest, field: DeploymentAdd
   return agreedValue(manifest, field);
 }
 
-export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
-  const addresses = new Set(manifest.deployments.map(deployment => deployment[field]));
+export function distinctAddresses(manifest: DeploymentManifest, field: AnyAddressField): Address[] {
+  const addresses = new Set(manifest.deployments.flatMap(deployment => deployment[field] ?? []));
   addresses.delete(ZERO_ADDRESS);
   return [...addresses];
 }
@@ -123,7 +130,18 @@ function parseDeployment(value: unknown, where: string): Deployment {
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy: addressField(entry, 'proverSubsidy', where),
     fpcFunder: addressField(entry, 'fpcFunder', where),
+    ...optionalAddressFields(entry, ['registrarAddress', 'swapEscrowFactory', 'paymaster'], where),
   };
+}
+
+function optionalAddressFields(
+  entry: Record<string, unknown>,
+  names: readonly ('registrarAddress' | 'swapEscrowFactory' | 'paymaster')[],
+  where: string,
+): Partial<Deployment> {
+  const present = names.filter(name => entry[name] !== undefined);
+  const fields = present.map(name => [name, addressField(entry, name, where)] as const);
+  return Object.fromEntries(fields.filter(([, address]) => address !== ZERO_ADDRESS));
 }
 
 function contractField(entry: Record<string, unknown>, name: string, where: string): Address {

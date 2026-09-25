@@ -11,6 +11,13 @@ const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
+const CORE_EVENTS = new Set([
+  'RegistrationControllerUpdated',
+  'Deposit',
+  'WithdrawalOrRefund',
+  'TipReleased',
+  'TermsApplied',
+]);
 
 describe('updateEventStats', () => {
   it('starts at the finalized block with the controller of every registry', async () => {
@@ -84,8 +91,10 @@ describe('updateEventStats', () => {
       tipReleasedCount: 1n,
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
+      provenCheckpoints: [],
+      protocolEvents: expect.objectContaining({ ['tee_added_other']: 0 }),
     });
-    expect(client.logRequests).toEqual([
+    expect(client.logRequests.filter(request => CORE_EVENTS.has(request.eventName))).toEqual([
       {
         address: [NAME_REGISTRY_A, NAME_REGISTRY_B],
         eventName: 'RegistrationControllerUpdated',
@@ -126,12 +135,9 @@ describe('updateEventStats', () => {
     });
 
     expect(result.registrationCount).toBe(0n);
-    expect(client.logRequests.map(request => request.eventName)).toEqual([
-      'RegistrationControllerUpdated',
-      'Deposit',
-      'WithdrawalOrRefund',
-      'TipReleased',
-    ]);
+    expect(
+      client.logRequests.map(request => request.eventName).filter(eventName => CORE_EVENTS.has(eventName)),
+    ).toEqual(['RegistrationControllerUpdated', 'Deposit', 'WithdrawalOrRefund', 'TipReleased']);
   });
 
   it('returns the stored state when no new block is finalized', async () => {
@@ -298,6 +304,7 @@ function emptyState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    provenCheckpoints: [],
   };
 }
 

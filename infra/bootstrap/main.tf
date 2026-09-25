@@ -1053,12 +1053,14 @@ module "l1_observer" {
   vpc_id              = data.aws_vpc.default.id
   l1_rpc_secret_arn   = module.l1_rpc_url.arn
 
-  alarm_sns_topic_arn      = aws_sns_topic.resolver_budget.arn
-  token_symbol             = var.l1_observer_token_symbol
-  escrow_drop_alarm_tokens = var.alert_thresholds.l1_observer_escrow_drop_tokens
-  subsidy_low_alarm_tokens = var.alert_thresholds.l1_observer_subsidy_low_tokens
-  missing_alarm_minutes    = var.alert_thresholds.l1_observer_missing_minutes
-  lambda_error_alarm_count = var.alert_thresholds.l1_observer_error_count
+  alarm_sns_topic_arn        = aws_sns_topic.resolver_budget.arn
+  token_symbol               = var.l1_observer_token_symbol
+  escrow_drop_alarm_tokens   = var.alert_thresholds.l1_observer_escrow_drop_tokens
+  subsidy_low_alarm_tokens   = var.alert_thresholds.l1_observer_subsidy_low_tokens
+  missing_alarm_minutes      = var.alert_thresholds.l1_observer_missing_minutes
+  lambda_error_alarm_count   = var.alert_thresholds.l1_observer_error_count
+  proven_stall_alarm_minutes = var.alert_thresholds.l1_observer_proven_stall_minutes
+  fpc_unfunded_alarm_hours   = var.alert_thresholds.l1_observer_fpc_unfunded_hours
 }
 
 module "otel_collector" {

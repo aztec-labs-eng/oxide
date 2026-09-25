@@ -7,6 +7,8 @@ import { createPublicClient, formatUnits, http } from 'viem';
 import { readManifest } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
+import { type ProgressResult, updateProgress } from './progress.js';
+import { PROTOCOL_EVENT_KINDS, emptyProtocolEventCounts } from './protocol_events.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
 const secretsManager = new SecretsManagerClient({});
@@ -16,11 +18,20 @@ export async function handler(): Promise<void> {
   const config = readConfig(process.env);
   const [rpcUrl, manifest] = await Promise.all([readSecret(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
+  const store = new SsmEventStateStore(config.stateParameter, ssm);
   const [stats, events] = await Promise.all([
     readL1Stats(client, manifest),
-    updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    updateEventStats({ client, manifest, store }),
   ]);
-  await publishL1Stats({ stats, events, serviceVersion: config.serviceVersion });
+  const progress = await updateProgress({
+    client,
+    manifest,
+    store,
+    state: events,
+    nowSeconds: BigInt(Math.floor(Date.now() / 1000)),
+    fpcBountyOffered: stats.fpcFunderBounty > 0n,
+  });
+  await publishL1Stats({ stats, events, progress, serviceVersion: config.serviceVersion });
 }
 
 interface Config {
@@ -42,6 +53,7 @@ function readConfig(env: NodeJS.ProcessEnv): Config {
 export async function publishL1Stats(args: {
   stats: L1Stats;
   events: L1EventStats;
+  progress: ProgressResult;
   serviceVersion: string;
 }): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
@@ -49,7 +61,19 @@ export async function publishL1Stats(args: {
   const tokenAttributes = { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: args.stats.tokenSymbol };
   recordSnapshotMetrics(meter, args.stats, tokenAttributes);
   recordEventMetrics(meter, { events: args.events, decimals: args.stats.decimals, tokenAttributes });
+  recordProgressMetrics(meter, args.events, args.progress);
   await telemetry.flush();
+}
+
+function recordProgressMetrics(meter: Meter, events: L1EventStats, progress: ProgressResult): void {
+  const counts = events.protocolEvents ?? emptyProtocolEventCounts();
+  for (const kind of PROTOCOL_EVENT_KINDS) {
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PROTOCOL_EVENT_COUNT)
+      .record(counts[kind], { [Attributes.L1_OBSERVER_EVENT.name]: kind });
+  }
+  meter.createGauge(Metrics.L1_OBSERVER_ROLLUP_PROVEN_AGE).record(progress.provenAgeSeconds);
+  meter.createGauge(Metrics.L1_OBSERVER_FPC_UNFUNDED_AGE).record(progress.fpcUnfundedAgeSeconds);
 }
 
 type Meter = ReturnType<Awaited<ReturnType<typeof initTelemetry>>['getMeter']>;

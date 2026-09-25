@@ -113,6 +113,24 @@ locals {
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Read the observer Lambda log group, then check the L1 RPC."
       }
+      foreign_tee = {
+        alarm_name_pattern = "oxide-l1-observer-foreign-tee-${var.deployment_env_name}"
+        title              = "Unknown TEE registered"
+        impact             = "A portal now accepts withdrawal signatures from a key that our registrar did not register."
+        condition          = "A TEEAdded event came from a sender other than the manifest registrar address."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Find the TEEAdded transaction on L1 and confirm whether the enclave belongs to our fleet."
+      }
+      pcr0_approved = {
+        alarm_name_pattern = "oxide-l1-observer-pcr0-approved-${var.deployment_env_name}"
+        title              = "Enclave image approved"
+        impact             = "A portal allow-listed a new enclave image. After renounce, nobody should be able to do this."
+        condition          = "A TEEPcr0Approved event was emitted by an observed portal."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Find the TEEPcr0Approved transaction on L1."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"
@@ -220,6 +238,33 @@ locals {
         dashboard_url      = local.observer_dashboard_url
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Read the errors in the observer Lambda log group."
+      }
+      admin_change = {
+        alarm_name_pattern = "oxide-l1-observer-admin-change-${var.deployment_env_name}"
+        title              = "Contract admin change"
+        impact             = "An owner or admin setting changed on an Oxide contract."
+        condition          = "An ownership, registry, SIPA factory, deposit subsidy, paymaster or subsidy defund event occurred."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Confirm that the team made the change."
+      }
+      proving_stalled = {
+        alarm_name_pattern = "oxide-l1-observer-proving-stalled-${var.deployment_env_name}"
+        title              = "Rollup proving stalled"
+        impact             = "Withdrawals wait for a proven checkpoint."
+        condition          = "No proven-checkpoint advance for ${var.alert_thresholds.l1_observer_proven_stall_minutes} minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Check the Aztec prover and the rollup's proven checkpoint on L1."
+      }
+      fpc_unfunded = {
+        alarm_name_pattern = "oxide-l1-observer-fpc-unfunded-${var.deployment_env_name}"
+        title              = "FPC funding overdue"
+        impact             = "No caller is bridging fee juice to the FPC, so its L2 balance can run out."
+        condition          = "A funder offered a caller bounty for ${var.alert_thresholds.l1_observer_fpc_unfunded_hours} hours without a Funded event."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Check the funder bounty and call swapToFeeJuiceAndDeposit if it is profitable."
       }
       registrar_eth = {
         alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
