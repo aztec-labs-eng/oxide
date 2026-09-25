@@ -162,7 +162,7 @@ describe('e2e_update_metadata_sipa', () => {
       };
       await expectNoMigration();
 
-      const relayer = await harness.startRelayer(fixture, 'migration-underfunded');
+      const relayer = await harness.startRelayer(fixture);
       try {
         logger.info('Broadcasting the underfunded migration');
         const { receipt } = await new BatchCall(wallet, harness.migrationCalls(fixture)).send({ from: recipient });
@@ -265,7 +265,7 @@ describe('e2e_update_metadata_sipa', () => {
 
     const forgedSalt = Fr.random();
     const forgedIntentHash = bytesToHex(Fr.random().toBuffer());
-    const relayer = await harness.startRelayer(fixture, `migration-${accountIndex}`);
+    const relayer = await harness.startRelayer(fixture);
     try {
       logger.info('Sending forged SIPA notifications to the recipient');
       await harness.sendForgedNotifications(fixture, forgedSalt, forgedIntentHash);
