@@ -40,8 +40,8 @@ repository="$(ssm ecr/oxide-l1-observer-uri)"
 function_name="$(ssm l1-observer/function-name)"
 
 # fleet-stage.sh requires the fleet variables for every kind. A service image does not read them.
-image="$(ARTIFACT_KIND=observer ARTIFACT_URI="$repository" VERSION=observer PORTAL_ADDRESS=0x0 L2_TOKEN_ADDRESS=0x0 \
-  L1_CHAIN_ID=0 ROLLUP_VERSION=0 PROXY_URI=unused ROUTER_URI=unused REGISTRAR_URI=unused EIF_BUCKET=unused \
+image="$(ARTIFACT_KIND=observer ARTIFACT_URI="$repository" VERSION=observer \
+  PROXY_URI=unused ROUTER_URI=unused REGISTRAR_URI=unused EIF_BUCKET=unused \
   "${SCRIPT_DIR}/fleet-stage.sh" | jq -er .image)"
 
 work="$(mktemp -d)"
