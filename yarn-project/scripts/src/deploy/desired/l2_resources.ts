@@ -19,13 +19,28 @@ import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { Address, Hex } from 'viem';
 
-import { type L2Portal, applyL2Tuple, readL2Tuple, recordInstance } from '../steps/l2_tuple.js';
 import { bridgeAccount } from './bridge.js';
 import type { DesiredContext } from './context.js';
+import { type L2Portal, applyL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
 import type { Json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { secretField } from './secrets.js';
+
+/** The Schnorr account that a managed label deploys for an L2 account secret and salt. */
+export async function labelAccountInstance(secret: Fr, salt: Fr) {
+  const signingKey = deriveSchnorrSigningKey(secret);
+  const accountContract = new SchnorrAccountContract(signingKey);
+  const init = await accountContract.getInitializationFunctionAndArgs();
+  const instance = await getContractInstanceFromInstantiationParams(await accountContract.getContractArtifact(), {
+    salt,
+    publicKeys: (await deriveKeys(secret)).publicKeys,
+    constructorArtifact: init?.constructorName,
+    constructorArgs: init?.constructorArgs,
+    immutablesHash: await accountContract.getImmutablesHash(),
+  });
+  return { signingKey, instance };
+}
 
 export async function addL2Resources(
   resources: Resources,
@@ -69,16 +84,7 @@ export async function addL2Resources(
     const key = await context.secret(desired.key);
     const secret = secretField(key);
     const salt = Fr.fromHexString(desired.salt);
-    const signingKey = deriveSchnorrSigningKey(secret);
-    const accountContract = new SchnorrAccountContract(signingKey);
-    const init = await accountContract.getInitializationFunctionAndArgs();
-    const instance = await getContractInstanceFromInstantiationParams(await accountContract.getContractArtifact(), {
-      salt,
-      publicKeys: (await deriveKeys(secret)).publicKeys,
-      constructorArtifact: init?.constructorName,
-      constructorArgs: init?.constructorArgs,
-      immutablesHash: await accountContract.getImmutablesHash(),
-    });
+    const { signingKey, instance } = await labelAccountInstance(secret, salt);
     const initialized = async () =>
       Boolean(
         await node.getNullifierMembershipWitness(

@@ -18,10 +18,8 @@ terraform {
 #     resolver-service port from CloudFront origin ranges only, plus SSH + egress),
 #   - a launch template (Docker + Node, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-deployment-env service deploy
-# (deploy/deployment-env-services-stage.sh) calls `ec2:RunInstances` against this template,
-# so the deploy role needs only `RunInstances` + a scoped `iam:PassRole` on the
-# instance profile.
+# It does NOT run an instance. The desired deploy's `infra/environment` root launches the
+# service host from this template.
 
 # ---------- VPC + AMI lookups ----------
 

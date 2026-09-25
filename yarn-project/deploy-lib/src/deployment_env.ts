@@ -1,23 +1,15 @@
-import {
-  type CachedL2Account,
-  type DeploymentEnv,
-  type L2AccountRole,
-  type VersionDeployment,
-  VersionState,
-} from './state.js';
+import { type DeploymentEnv, type L2AccountRole, VersionState } from './state.js';
 
 /**
  * CLI-flag parsing plus the `process.env` hydration that lets the `env.ts` getters resolve a
  * version's config without threading addresses on argv. The SSM/Secrets state itself lives in
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
- * `process.env` for the steps that read their config that way.
+ * `process.env` for the scripts that read their config that way.
  *
- * Every deployment env pulls its inputs from AWS under its own `/oxide/<deployment-env>/…` scope. Behavior
- * differences between the deployment envs live in the `deployment_env_profile.ts` capability table, not in
- * deployment env literals here.
+ * Every deployment env pulls its inputs from AWS under its own `/oxide/<deployment-env>/…` scope.
  */
 
-export type { CachedL2Account, DeploymentEnv, L2AccountRole, VersionDeployment };
+export type { DeploymentEnv, L2AccountRole };
 
 const SUPPORTED_DEPLOYMENT_ENVS: readonly DeploymentEnv[] = ['dev', 'staging', 'prod'];
 
@@ -143,11 +135,9 @@ function setIfUnset(name: string, value: string): void {
   }
 }
 
-// The orchestrator hydrates once per step inside one process, and a forced redeploy changes the
-// version's outputs between steps — a later hydrate must refresh what an earlier hydrate exported,
-// or the smoke runs against the pre-redeploy stack. Only keys a hydrate itself wrote are refreshed;
-// a value the caller exported before the first hydrate stays pinned (local testing against staged
-// AWS state).
+// A later hydrate in the same process refreshes what an earlier hydrate exported. Only keys a
+// hydrate itself wrote are refreshed; a value the caller exported before the first hydrate stays
+// pinned (local testing against staged AWS state).
 const hydratedOutputs = new Set<string>();
 
 function exportOutput(name: string, value: string): void {
@@ -157,16 +147,7 @@ function exportOutput(name: string, value: string): void {
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
-// ──────────────────────────────────────────────────────────────────────────────
-
-export function devL2AccountParam(deploymentEnv: DeploymentEnv, version: string, role: L2AccountRole): string {
-  return VersionState.forDeploymentEnv(deploymentEnv, version).l2AccountParam(role);
-}
-export function devL2AccountSecretParam(deploymentEnv: DeploymentEnv, version: string, role: L2AccountRole): string {
-  return VersionState.forDeploymentEnv(deploymentEnv, version).l2AccountSecretParam(role);
-}
+// Thin function wrappers over VersionState for the ops scripts.
 
 export function readDevL2AccountAddress(
   deploymentEnv: DeploymentEnv,
@@ -182,26 +163,4 @@ export function readDevL2AccountSecret(
   role: L2AccountRole,
 ): Promise<{ secret: string; salt: string } | undefined> {
   return VersionState.forDeploymentEnv(deploymentEnv, version).getL2AccountSecret(role);
-}
-
-export function writeDevL2Account(
-  deploymentEnv: DeploymentEnv,
-  version: string,
-  role: L2AccountRole,
-  account: CachedL2Account,
-): Promise<void> {
-  return VersionState.forDeploymentEnv(deploymentEnv, version).writeL2Account(role, account);
-}
-
-export function repinDevL2AccountAddress(
-  deploymentEnv: DeploymentEnv,
-  version: string,
-  role: L2AccountRole,
-  address: string,
-): Promise<void> {
-  return VersionState.forDeploymentEnv(deploymentEnv, version).repinL2AccountAddress(role, address);
-}
-
-export function readVersionDeployment(deploymentEnv: DeploymentEnv, version: string): Promise<VersionDeployment> {
-  return VersionState.forDeploymentEnv(deploymentEnv, version).readDeployment();
 }

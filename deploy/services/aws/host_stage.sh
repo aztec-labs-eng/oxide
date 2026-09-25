@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Host-side staging for a plain (non-Nitro) off-chain service. Pulls the pushed
 # service image and runs it as a Docker container under a systemd unit on an
-# AL2023 host. Shipped to the host and run over SSM by deploy/deployment-env-services-stage.sh
-# or deploy/relayer-stage.sh (via deploy/services/aws/lib.sh). Idempotent: safe to
-# re-run on a live host.
+# AL2023 host. The desired deploy (yarn-project/scripts/src/deploy/desired/services.ts)
+# ships it to the host and runs it over SSM. Idempotent: safe to re-run on a live host.
 #
 # The image is RUN as a container, not extracted and run with the host's node:
 # each service then keeps its image's own glibc + native addons. @aztec/bb.js's

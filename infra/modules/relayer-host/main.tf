@@ -10,15 +10,14 @@ terraform {
 
 # Reusable substrate for per-version relayer hosts. Plain AL2023, no Nitro. Each deployed version
 # launches its own small instance from this template (`oxide-relayer-<deployment-env>-<version>-host`), so
-# relayers for two versions run side by side during a migration; the version teardown terminates it.
+# relayers for two versions run side by side during a migration; destroying the version's root terminates it.
 #
 #   - the EC2 host IAM role + instance profile (SSM Run Command + ECR read for the image pull),
 #   - the security group (SSH + egress only — the relayer has no inbound listener),
 #   - a launch template (Docker, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-version relayer step (deploy/relayer-stage.sh) calls
-# `ec2:RunInstances` against this template, so the deploy role needs only `RunInstances` + a scoped
-# `iam:PassRole` on the instance profile.
+# It does NOT run an instance. Each version's `infra/version` root (relayer.tf) launches its relayer
+# instance from this template.
 
 # ---------- VPC + AMI lookups ----------
 

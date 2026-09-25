@@ -5,15 +5,10 @@ import {
   DescribeAutoScalingGroupsCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
-import {
-  CloudWatchClient,
-  DeleteAlarmsCommand,
-  PutCompositeAlarmCommand,
-  PutMetricAlarmCommand,
-} from '@aws-sdk/client-cloudwatch';
+import { CloudWatchClient, PutCompositeAlarmCommand, PutMetricAlarmCommand } from '@aws-sdk/client-cloudwatch';
 import { EC2Client } from '@aws-sdk/client-ec2';
 import { ECSClient } from '@aws-sdk/client-ecs';
-import { DescribeLoadBalancersCommand, ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
+import { ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { LambdaClient } from '@aws-sdk/client-lambda';
 import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 
@@ -70,70 +65,6 @@ export function fleetClients(
   };
 }
 
-/** Whether a fleet exists under the version's names, whoever created it: the ASG or the ALB. */
-export async function fleetExists(c: FleetClients, names: FleetNames): Promise<boolean> {
-  const [{ AutoScalingGroups = [] }, albs] = await Promise.all([
-    c.asg.send(new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [names.asg] })),
-    c.elb.send(new DescribeLoadBalancersCommand({ Names: [names.alb] })).catch(err => {
-      if ((err as { name?: string }).name === 'LoadBalancerNotFoundException') {
-        return { LoadBalancers: [] };
-      }
-      throw err;
-    }),
-  ]);
-  return AutoScalingGroups.length > 0 || (albs.LoadBalancers ?? []).length > 0;
-}
-
-// ── Capacity ─────────────────────────────────────────────────────────────────
-
-/**
- * Empty the fleet and wait for it to actually be empty, so the next capacity raise launches hosts on
- * the current launch template. An enclave's identity is bound to the image it booted, so a version
- * whose image changed can only converge by replacement — and every termination goes through the
- * drain hook, keeping departing enclaves resolvable for their grace window.
- *
- * Returns the number of hosts retired (0 = nothing to do, no wait performed).
- */
-export async function drainFleetToZero(
-  c: FleetClients,
-  asgName: string,
-  timeoutSeconds: number,
-  log: (msg: string) => void,
-): Promise<number> {
-  const live = async (): Promise<string[]> => {
-    const { AutoScalingGroups } = await c.asg.send(
-      new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [asgName] }),
-    );
-    return (AutoScalingGroups?.[0]?.Instances ?? []).map(i => i.InstanceId!).filter(Boolean);
-  };
-
-  const initial = await live();
-  if (initial.length === 0) {
-    return 0;
-  }
-  log(`  retiring ${initial.length} host(s) before raising capacity: ${initial.join(' ')}`);
-  await setFleetCapacity(c, asgName, 0, 0);
-
-  const deadline = Date.now() + timeoutSeconds * 1000;
-  let last = -1;
-  while (Date.now() < deadline) {
-    const remaining = await live();
-    if (remaining.length === 0) {
-      log(`  fleet ${asgName} drained.`);
-      return initial.length;
-    }
-    if (remaining.length !== last) {
-      log(`  draining: ${remaining.length} host(s) left`);
-      last = remaining.length;
-    }
-    await new Promise(r => setTimeout(r, 15_000));
-  }
-  throw new Error(
-    `fleet ${asgName} still has hosts after ${timeoutSeconds}s. Check the drain agents ` +
-      '(journalctl -u oxide-tee-drain) — a stuck termination hook holds an instance until its timeout.',
-  );
-}
-
 export async function setFleetCapacity(c: FleetClients, asgName: string, min: number, desired?: number): Promise<void> {
   await c.asg.send(
     new UpdateAutoScalingGroupCommand({
@@ -179,7 +110,7 @@ export async function waitForInService(
 
 // ── Alarms that exist only once the floor is raised ──────────────────────────
 
-/** Per-version alarm names, shared by 04-register (create) and teardown (delete). */
+/** Per-version alarm names the approve-pcr0 phase creates. */
 export function fleetAlarmNames(env: string, version: string) {
   const prefix = `oxide-tee-${env}-${version}`;
   return {
@@ -200,7 +131,7 @@ function serviceMetricDims(serviceName: string, env: string, version: string) {
 }
 
 /**
- * No routable enclave, as the routers themselves see it. Created by 04-register only after
+ * No routable enclave, as the routers themselves see it. Created by the approve-pcr0 phase only after
  * waitForInService, so a first deploy does not page during the up-to-45-minute ramp.
  *
  * TreatMissingData breaching is deliberate: the router exports this gauge every minute even with zero
@@ -248,7 +179,7 @@ export async function ensureTeeRoutableAlarm(
   );
 }
 
-/** Created by 04-register once it raises the floor, so an as-yet-unraised fleet (03 leaves it at 0)
+/** Created by the approve-pcr0 phase once it raises the floor, so an as-yet-unraised fleet (converge leaves it at 0)
  *  doesn't page. 90m tolerance: longer than one full registration cycle including the launch hook
  *  timeout, so a drain/re-up or one slow registration doesn't fire — only sustained failure to hold
  *  the floor does. */
@@ -275,12 +206,4 @@ export async function ensureFleetFloorAlarm(
       TreatMissingData: 'ignore',
     }),
   );
-}
-
-/** Delete the 04-register alarms. The composite goes first: CloudWatch refuses to delete an alarm a
- *  composite rule still names. DeleteAlarms ignores names that do not exist. */
-export async function deleteRegisterAlarms(c: FleetClients, env: string, version: string): Promise<void> {
-  const names = fleetAlarmNames(env, version);
-  await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: [names.teeRoutableCritical] }));
-  await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: [names.teeRoutable, names.belowFloor] }));
 }

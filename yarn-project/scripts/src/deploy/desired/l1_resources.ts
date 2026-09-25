@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
+import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, type PublicClient, keccak256, parseAbi } from 'viem';
 import type { z } from 'zod';
@@ -16,7 +16,7 @@ import {
   bindingCalldata,
   readBindings,
   tupleBindingCalls,
-} from '../steps/l1_tuple.js';
+} from './l1_tuple.js';
 import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { ExistingContractSchema } from './spec.js';
@@ -33,6 +33,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   portal: ['fpcFunder', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
   depositSIPAImplementation: ['portal'],
   registrationSIPAImplementation: ['portal'],
+  updateMetadataSIPAImplementation: ['portal'],
   firstProverProofSubmitter: ['portal'],
   depositSubsidy: ['portal'],
   plainWithdrawalExecutor: ['portal'],
@@ -79,6 +80,11 @@ export function tupleImmutables(
       PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
       DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE),
+    },
+    updateMetadataSIPAImplementation: {
+      PORTAL: a.portal,
+      NAME_REGISTRY: i.nameRegistry,
+      DEPOSIT_FEE: String(METADATA_UPDATE_SWEEP_FEE),
     },
     firstProverProofSubmitter: { ROLLUP: i.rollup, PORTAL: a.portal },
     portal: {
@@ -207,7 +213,8 @@ export function addL1Resources(
     });
   }
   const calls = tupleBindingCalls(i, p.addresses);
-  const id = (name: string) => `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to')}`;
+  const id = (name: string) =>
+    `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to').replaceAll('(', '.').replaceAll(')', '')}`;
   for (const name of options.bindingWrites ?? []) {
     if (!calls.some(call => call.name === name)) {
       throw new Error(`Unknown tuple binding write ${name}.`);
@@ -247,9 +254,11 @@ export function addL1Resources(
                 recoveryStates: [
                   call.functionName === 'setDepositConfig'
                     ? ['0', '0', '0']
-                    : call.functionName === 'setPricing'
-                      ? Object.keys(i.pricing).map(k => `${k}=0`)
-                      : i.owner.toLowerCase(),
+                    : call.functionName === 'setFlowPricing'
+                      ? ['startPriceWei=0', 'maxSubsidy=0']
+                      : call.functionName === 'setSubsidy'
+                        ? '0'
+                        : i.owner.toLowerCase(),
                 ],
               }
             : {}),

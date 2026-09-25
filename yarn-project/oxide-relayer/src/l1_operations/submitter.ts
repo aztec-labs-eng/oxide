@@ -5,20 +5,19 @@ import { DateProvider } from '@aztec/foundation/timer';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import {
-  type ChainlinkPriceOracle,
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  type L1SubmissionBatchSender,
-  type L1SubmissionBatcher,
-  L1SubmissionType,
-  type RelayerL1TxUtils,
-  type SentL1Tx,
-  enqueueL1Submission,
-} from '@atlatl/atlatl-js';
 import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import {
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  enqueueL1Submission,
+} from '../l1_submission_batcher.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils, SentL1Tx } from '../relayer_l1_tx_utils.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
@@ -64,8 +63,8 @@ export interface L1OperationRunSummary {
 /**
  * Polls due L1 operations, simulates each through the executor, and submits the profitable ones.
  *
- * TODO(benesjan): the min profit check assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
- * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
+ * `weiToUSD` returns 18-decimal USD, which is a payout amount because the syncer stores only operations that pay out
+ * in the portal underlying, an 18-decimal USD stablecoin.
  */
 export class L1OperationSubmitter {
   private readonly log: Logger;

@@ -1,7 +1,7 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
+import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
+import type { ProverCommanderOptions, ProverRunConfig } from '../prover/cli.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
@@ -31,7 +31,7 @@ export interface L1OperationsSubmissionConfig {
  *
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
-export interface RunConfig {
+export interface RunConfig extends ProverRunConfig {
   deploymentEnvManifestUrl: string;
   /** The deployment this relayer serves: the portal of one entry of the v4 manifest. */
   portal: EthAddress;
@@ -45,10 +45,6 @@ export interface RunConfig {
   l1MinPriorityFeeGwei?: number;
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
-  proverNodeUrl?: string;
-  /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
-   *  fall back to the atlatl-js defaults. */
-  earlyProofPolicy?: Partial<EarlySubmitPolicy>;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
@@ -85,17 +81,13 @@ export interface StateConfig {
 }
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
-export interface CommanderRunOptions {
+export interface CommanderRunOptions extends ProverCommanderOptions {
   deploymentEnvManifest?: string;
   portal?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   l1MinPriorityFeeGwei?: number;
   aztecNode?: string;
-  proverNodeUrl?: string;
-  earlyProofMinProfit?: string;
-  earlyProofMinProfitMarginBps?: string;
-  earlyProofProvingCostPerCheckpoint?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;

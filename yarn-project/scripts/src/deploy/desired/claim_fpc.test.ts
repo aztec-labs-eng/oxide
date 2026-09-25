@@ -1,168 +1,56 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { siloNullifier } from '@aztec/stdlib/hash';
-import { computeFeeJuiceMessageNullifier } from '@aztec/stdlib/messaging';
+import { describe, expect, it } from '@jest/globals';
 
-import { beforeEach, expect, jest, test } from '@jest/globals';
+import { deriveClaimFpcAddress } from './claim_fpc.js';
 
-import type { DesiredContext } from './context.js';
-import { digest, savePlan } from './plan.js';
-import type { ResolvedLabel } from './resolve.js';
-import { Resources } from './resources.js';
+/** The wallet team's published ClaimFPC counterfactuals (`CLAIM_FPC_ADDRESS_PINS`), which their deploy derives
+ *  from the real artifact via `getContractInstanceFromInstantiationParams`. The class id is the `claim_fpc`
+ *  contract class all three were minted against; a toolchain bump moves it and every address below. */
+const CLASS_ID = '0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69';
+const SALT_V3 = '0x0000000000000000000000000000000000000000636c61696d5f6670635f7633';
+const SALT_V4 = '0x0000000000000000000000000000000000000000636c61696d5f6670635f7634';
 
-const claim = {
-  claimAmount: '100',
-  claimSecret: new Fr(42).toString(),
-  messageHash: new Fr(43).toString(),
-  messageLeafIndex: '7',
-};
-const feeJuice = AztecAddress.fromBigIntUnsafe(5n);
-let bridged = false;
-let claimed = false;
-let lost: string | undefined;
-const bridge = jest.fn((...args: unknown[]) => {
-  if (args[5] === true) {
-    return Promise.resolve(bridged ? claim : undefined);
-  }
-  bridged = true;
-  return Promise.resolve(claim);
-});
-const send = jest.fn(() => {
-  claimed = true;
-  if (lost === 'claim') {
-    lost = undefined;
-    return Promise.reject(new Error('lost response'));
-  }
-  return Promise.resolve();
-});
-const claimCall = jest.fn((_recipient: AztecAddress, _amount: bigint, _secret: Fr, _index: Fr) => ({ send }));
-jest.unstable_mockModule('./bridge.js', () => ({ bridgeAccount: bridge }));
-jest.unstable_mockModule('@aztec/noir-contracts.js/FeeJuice', () => ({
-  FeeJuiceContract: { at: () => ({ methods: { claim: claimCall } }) },
-}));
-jest.unstable_mockModule('@aztec/aztec.js/messaging', () => ({ waitForL1ToL2MessageReady: () => Promise.resolve() }));
-const { addClaimFpc } = await import('./claim_fpc.js');
-const { applyResources } = await import('./apply.js');
-const identity = { environment: 'staging', desiredDigest: digest('spec'), implementationDigest: digest('code') };
-
-beforeEach(() => {
-  bridged = false;
-  claimed = false;
-  lost = undefined;
-  jest.clearAllMocks();
-});
-
-async function fixture() {
-  const graph = new Resources();
-  const prerequisite = graph.add({
-    declaration: { id: 'operator', kind: 'l2-account', operation: 'converge', dependencies: [], inputs: {} },
-    observe: () => ({ state: true, complete: true, delta: {} }),
-  });
-  let published = false;
-  let initialized = false;
-  let configurationHash: string | null = null;
-  const configHash = digest('config');
-  const nullifier = await siloNullifier(
-    feeJuice,
-    await computeFeeJuiceMessageNullifier(Fr.fromHexString(claim.messageHash), Fr.fromHexString(claim.claimSecret)),
-  );
-  const witness = jest.fn((_block: unknown, value: Fr) =>
-    Promise.resolve(claimed && value.equals(nullifier) ? {} : undefined),
-  );
-  const label = {
-    version: 'fresh',
-    inputs: { fpcBeneficiary: AztecAddress.fromBigIntUnsafe(6n).toString() },
-    node: { getProtocolContractAddresses: () => Promise.resolve({ feeJuice }), getNullifierMembershipWitness: witness },
-  } as unknown as ResolvedLabel;
-  const context = { spec: { zkMoney: { claimFpc: { feeJuiceAmount: '100', fundingAttempt: 0 } } } } as DesiredContext;
-  const run = jest.fn((operation: 'inspect' | 'deploy' | 'configure') => {
-    if (operation === 'deploy') {
-      published = true;
-      if (lost !== 'publication') {
-        initialized = true;
-      }
-    }
-    if (operation === 'configure') {
-      configurationHash = configHash;
-    }
-    if (operation !== 'inspect' && (lost === operation || lost === 'publication')) {
-      lost = undefined;
-      return Promise.reject(new Error('lost response'));
-    }
-    return Promise.resolve({ published, initialized, configurationHash });
-  });
-  const ids = addClaimFpc(graph, context, label, {
-    operator: {
-      id: prerequisite,
-      address: AztecAddress.fromBigIntUnsafe(7n),
-      load: () => Promise.resolve({ wallet: {} as never, address: AztecAddress.fromBigIntUnsafe(7n) }),
-    },
-    dependencies: [],
-    inputs: { classId: 'reviewed', password: { version: '3' } },
-    configurationHash: configHash,
-    run,
-  });
-  const plan = savePlan({ ...identity, targets: [], nodes: await graph.observe() });
-  return {
-    graph,
-    plan,
-    run,
-    ids,
-    witness,
-    nullifier,
-    setConfiguration: (value: string) => {
-      configurationHash = value;
-    },
-  };
-}
-
-test.each(['publication', 'deploy', 'configure', 'claim'])(
-  'saved ClaimFPC plan resumes after lost %s response',
-  async stage => {
-    const f = await fixture();
-    lost = stage;
-    await expect(applyResources(f.plan, f.graph, identity, () => {})).rejects.toThrow('lost response');
-    await applyResources(f.plan, f.graph, identity, () => {});
-    for (const id of f.ids) {
-      expect((await f.graph.byId.get(id)!.observe()).complete).toBe(true);
-    }
-    expect(f.run.mock.calls.filter(([operation]) => operation === 'deploy')).toHaveLength(
-      stage === 'publication' ? 2 : 1,
-    );
-    expect(f.run.mock.calls.filter(([operation]) => operation === 'configure')).toHaveLength(1);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(f.witness).toHaveBeenCalledWith('latest', f.nullifier);
-    expect(JSON.stringify(f.plan)).not.toContain(claim.claimSecret);
+const PUBLISHED_PINS = [
+  {
+    network: 'sandbox',
+    salt: SALT_V3,
+    passwordHash: '0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701',
+    address: '0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127',
   },
-);
+  {
+    network: 'testnet',
+    salt: SALT_V4,
+    passwordHash: '0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c',
+    address: '0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644',
+  },
+  {
+    network: 'mainnet',
+    salt: SALT_V3,
+    passwordHash: '0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c',
+    address: '0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd',
+  },
+];
 
-test('a claimed deposit stays complete after the recipient has spent its balance', async () => {
-  const f = await fixture();
-  await applyResources(f.plan, f.graph, identity, () => {});
-  await applyResources(f.plan, f.graph, identity, () => {});
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(claimCall).toHaveBeenCalledWith(AztecAddress.fromBigIntUnsafe(6n), 100n, new Fr(42), new Fr(7));
-});
+const inputs = { classId: '0x1111', passwordHash: '0x2222', salt: '0x05' };
 
-test('a different immutable configuration blocks all writes', async () => {
-  const f = await fixture();
-  f.setConfiguration(digest('different'));
-  await expect(applyResources(f.plan, f.graph, identity, () => {})).rejects.toThrow('another immutable configuration');
-  expect(f.run.mock.calls.every(([operation]) => operation === 'inspect')).toBe(true);
-  expect(send).not.toHaveBeenCalled();
-});
-
-test('a bad bridge record prevents an earlier L1 mutation in the same plan', async () => {
-  const f = await fixture();
-  const write = jest.fn(() => Promise.resolve());
-  f.graph.add({
-    declaration: { id: 'aaa-l1', kind: 'l1-contract', operation: 'converge', dependencies: [], inputs: {} },
-    observe: () => ({ state: false, complete: false, delta: {} }),
-    apply: write,
+describe('deriveClaimFpcAddress', () => {
+  it('is deterministic and moves with the salt', async () => {
+    const a = await deriveClaimFpcAddress(inputs);
+    expect(a).toBe(await deriveClaimFpcAddress(inputs));
+    expect(a).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, salt: '0x06' }));
   });
-  const plan = savePlan({ ...identity, targets: [], nodes: await f.graph.observe() });
-  bridge.mockRejectedValueOnce(new Error('saved bridge nonce consumed'));
-  await expect(applyResources(plan, f.graph, identity, () => {})).rejects.toThrow('nonce consumed');
-  expect(write).not.toHaveBeenCalled();
-  expect(send).not.toHaveBeenCalled();
+
+  it('moves with the class id and the password hash', async () => {
+    const a = await deriveClaimFpcAddress(inputs);
+    expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, classId: '0x1112' }));
+    expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, passwordHash: '0x2223' }));
+  });
+
+  // Our hand-built constructor ABI must agree with their artifact-driven derivation, or the funder deposits
+  // to an address they will never deploy at. Immutable both sides, so this is the only place to catch it.
+  it.each(PUBLISHED_PINS)('reproduces the published $network counterfactual', async pin => {
+    expect(await deriveClaimFpcAddress({ classId: CLASS_ID, passwordHash: pin.passwordHash, salt: pin.salt })).toBe(
+      pin.address,
+    );
+  });
 });

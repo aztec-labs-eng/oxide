@@ -82,12 +82,14 @@ const TARGETS = {
   // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
   NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
-  // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
+  // clone. Each intent is a separate `SIPABase` implementation selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
-  // The two intent implementations. One pair per rollup version, deployed against that version's Portal and then
+  // The intent implementations. One set per rollup version, deployed against that version's Portal and then
   // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
+  UpdateMetadataSIPA: { root: FOUNDRY_OUT, rel: 'UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json' },
+  AccountMetadataController: { root: FOUNDRY_OUT, rel: 'IAccountMetadataController.sol/IAccountMetadataController.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

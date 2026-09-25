@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 
 /**
  * Reader for the published `<deployment-env>.v4.json` deployment env manifest
- * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal.
+ * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal and
+ * watches the other L1-operation entries on the same rollup version.
  */
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
@@ -33,6 +34,8 @@ export interface ResolvedManifestDeployment {
 export interface ResolvedDeploymentEnvManifest {
   current: ResolvedManifestDeployment;
   historical: ResolvedManifestDeployment[];
+  /** Why this relayer cannot read each historical entry that it would watch. */
+  unreadable: string[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -62,28 +65,42 @@ interface DeploymentEnvManifestDocument {
   deployments?: unknown;
 }
 
-/** Fetch `<deployment-env>.v4.json` and pin one entry by portal. */
+/**
+ * Fetch `<deployment-env>.v4.json`, pin one entry by portal and select the historical entries to watch.
+ * Only these entries are parsed. An older entry can lack a field that this relayer reads, and it stays a supported
+ * deployment for other consumers.
+ */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const url = opts.deploymentEnvManifestUrl;
   const entries = await readDocument(url, opts.fetch ?? fetch);
-  // Every entry is parsed, not just the pinned one: a manifest the relayer cannot fully read is a bad publish.
-  const deployments = entries.map(raw => parseDeployment(url, raw));
-  const current = deployments.find(d => d.publicConfig.portal.equals(opts.portal));
-  if (!current) {
-    const available = deployments.map(d => `${d.label}:${d.publicConfig.portal}`).join(', ') || '(none)';
+  const portal = opts.portal.toString().toLowerCase();
+  const pinned = entries.find(entry => typeof entry.portal === 'string' && entry.portal.toLowerCase() === portal);
+  if (!pinned) {
+    const available = entries.map(nameOf).join(', ') || '(none)';
     throw new Error(
       `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
     );
   }
-  const historical = deployments.filter(
-    (d, index) =>
-      entries[index].withdrawalProtocol === 'l1-operation' &&
-      !d.publicConfig.portal.equals(opts.portal) &&
-      d.publicConfig.rollupVersion === current.publicConfig.rollupVersion,
-  );
-  return { current, historical };
+  const current = parseDeployment(url, pinned);
+  const historical: ResolvedManifestDeployment[] = [];
+  const unreadable: string[] = [];
+  for (const entry of entries) {
+    if (
+      entry === pinned ||
+      entry.withdrawalProtocol !== 'l1-operation' ||
+      entry.rollupVersion !== pinned.rollupVersion
+    ) {
+      continue;
+    }
+    try {
+      historical.push(parseDeployment(url, entry));
+    } catch (err: unknown) {
+      unreadable.push(message(err));
+    }
+  }
+  return { current, historical, unreadable };
 }
 
 function nameOf(entry: RawDeployment): string {

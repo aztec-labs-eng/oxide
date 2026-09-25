@@ -4,6 +4,6 @@ output "enclave_url" {
 }
 
 output "fleet" {
-  description = "Per-version fleet handles, recorded as the version's `fleet` SSM record and read back by a teardown."
+  description = "Per-version fleet handles, recorded in the version's runtime inputs."
   value       = local.fleet_output
 }

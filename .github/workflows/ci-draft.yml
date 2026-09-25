@@ -37,6 +37,7 @@ jobs:
                 file: 'infra-bootstrap.yml',
                 prefixes: ['infra/bootstrap/', 'infra/modules/', '.github/workflows/infra-bootstrap.yml'],
               },
+              { file: 'infra-validate.yml', prefixes: ['infra/', '.github/workflows/infra-validate.yml'] },
             ];
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
 

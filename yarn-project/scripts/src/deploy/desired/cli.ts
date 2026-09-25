@@ -19,8 +19,6 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
     strict: true,
     options: {
       'plan-only': { type: 'boolean' },
-      'frontend-profile': { type: 'string' },
-      'frontend-checkout': { type: 'string' },
       env: { type: 'string' },
       file: { type: 'string' },
       operation: { type: 'string' },
@@ -34,19 +32,14 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
   const { values, positionals } = parsed;
   if (values.help || !positionals.length) {
     console.log(
-      'Usage: deploy/deploy plan --env staging [--file deployments/staging.json] --operation converge --out plan.json [--target resource]\n       deploy/deploy apply|publish|frontend --env staging --plan plan.json\n       deploy/deploy action approve-pcr0|cutover|fund --env staging --plan plan.json\n       deploy/deploy adopt-environment --env staging [--plan-only]\n       All commands accept --file, --profile, --frontend-checkout and --frontend-profile.',
+      'Usage: deploy/deploy plan --env staging [--file deployments/staging.json] --operation converge --out plan.json [--target resource]\n       deploy/deploy apply|publish --env staging --plan plan.json\n       deploy/deploy action approve-pcr0|cutover|fund --env staging --plan plan.json\n       deploy/deploy adopt-environment --env staging [--plan-only]\n       All commands accept --file and --profile.',
     );
     return;
   }
   const [command, action] = positionals;
-  const operation =
-    command === 'action'
-      ? PhaseSchema.parse(action)
-      : command === 'publish' || command === 'frontend'
-        ? command
-        : 'converge';
+  const operation = command === 'action' ? PhaseSchema.parse(action) : command === 'publish' ? command : 'converge';
   if (
-    !['plan', 'apply', 'publish', 'frontend', 'action', 'adopt-environment'].includes(command) ||
+    !['plan', 'apply', 'publish', 'action', 'adopt-environment'].includes(command) ||
     positionals.length !== (command === 'action' ? 2 : 1) ||
     (command === 'action' && !['approve-pcr0', 'cutover', 'fund'].includes(action))
   ) {
@@ -110,8 +103,6 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
       planDirectory,
       savedPlan: saved,
       now,
-      frontendCheckout: values['frontend-checkout'],
-      frontendProfile: values['frontend-profile'],
     });
     if (!saved) {
       const plan = savePlan(

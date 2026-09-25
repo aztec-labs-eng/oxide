@@ -4,9 +4,11 @@ import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX
 import { padArrayEnd } from '@aztec/foundation/collection';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { Capsule } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { K1NoteSignature, OutboxWithdrawal, TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
@@ -75,6 +77,38 @@ export async function buildPlainExecutorUserPayloadCapsule(
   );
   const slot = await poseidon2Hash([PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT, contentHash]);
   return new Capsule(contractAddress, slot, [recipient, new Fr(relayerTip)]);
+}
+
+/**
+ * Build the user payload capsule of each plain-executor withdrawal in a tx. Each withdrawal gets the payload whose
+ * hash it commits to, so the order of `userPayloads` is not important. Withdrawals through other executors get no
+ * capsule.
+ *
+ * @param withdrawals - The withdrawals of the token operation, in contract-walk order.
+ * @param userPayloads - The user payloads of the withdrawals in the tx.
+ */
+export async function buildPlainExecutorUserPayloadCapsules(
+  contractAddress: AztecAddress,
+  withdrawals: OutboxWithdrawal[],
+  userPayloads: Buffer[],
+  plainWithdrawalExecutor: EthAddress | undefined,
+): Promise<Capsule[]> {
+  if (!plainWithdrawalExecutor) {
+    return [];
+  }
+  const payloadsByHash = new Map(userPayloads.map(payload => [getUserPayloadHash(payload).toString(), payload]));
+  return await Promise.all(
+    withdrawals
+      .filter(withdrawal => withdrawal.executor.equals(plainWithdrawalExecutor))
+      .map(withdrawal => {
+        const payload = payloadsByHash.get(withdrawal.userPayloadHash.toString());
+        if (!payload) {
+          throw new Error(`No user payload has the user payload hash ${withdrawal.userPayloadHash} of a withdrawal.`);
+        }
+        const { recipient, relayerTip } = decodePlainWithdrawalPayload(payload);
+        return buildPlainExecutorUserPayloadCapsule(contractAddress, withdrawal, recipient.toField(), relayerTip);
+      }),
+  );
 }
 
 // ----------------------------------- end TEMPORARY -----------------------------------------

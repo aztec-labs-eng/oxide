@@ -1,10 +1,11 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-
 import { Command } from 'commander';
 
+import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
+import { toProverRunConfig } from '../prover/cli.js';
+import { relayerVersion } from '../version.js';
 import {
   type CommanderRunOptions,
   type L1OperationsSubmissionConfig,
@@ -27,6 +28,7 @@ export function createCliProgram(run: (config: RunConfig) => Promise<void> | voi
   program
     .name('oxide-relayer')
     .description('Oxide relayer')
+    .version(relayerVersion())
     .showHelpAfterError()
     .action(() => {
       program.help();
@@ -69,11 +71,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
-  if (modes.includes('epoch-proofs') && !opts.proverNodeUrl) {
-    throw new Error(
-      '--prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL is required when the epoch-proofs mode is enabled.',
-    );
-  }
+  const prover = toProverRunConfig(opts, modes);
 
   const l1OperationsSubmission =
     modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
@@ -87,8 +85,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
-    proverNodeUrl: opts.proverNodeUrl,
-    earlyProofPolicy: toEarlyProofPolicy(opts),
+    ...prover,
     modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
@@ -142,17 +139,6 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
     chain: predicateChain,
     baseUrl: predicateBaseUrl,
     timeoutMs: predicateTimeoutMs,
-  };
-}
-
-function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPolicy'] {
-  const { earlyProofMinProfit, earlyProofMinProfitMarginBps, earlyProofProvingCostPerCheckpoint } = opts;
-  return {
-    minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
-    minEpochProfitMarginBps:
-      earlyProofMinProfitMarginBps === undefined ? undefined : BigInt(earlyProofMinProfitMarginBps),
-    provingCostPerCheckpoint:
-      earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
   };
 }
 
