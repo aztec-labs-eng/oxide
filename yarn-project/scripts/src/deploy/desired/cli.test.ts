@@ -50,3 +50,14 @@ test('mixed contracts require runtime isolation without forcing a registry repla
   input.runtimeGeneration = 'next-runtime';
   expect(DesiredEnvironmentSchema.parse(input).runtimeGeneration).toBe('next-runtime');
 });
+
+test('a reused resolver requires the spec to name its verifier', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  input.contracts.mode = 'mixed';
+  input.runtimeGeneration = 'next-runtime';
+  input.contracts.existing = { sipaResolver: { address: '0x' + '11'.repeat(20), codeHash: '0x' + '22'.repeat(32) } };
+  delete input.contracts.resolverProofVerifier;
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('must name that verifier');
+  input.contracts.resolverProofVerifier = { address: '0x' + '33'.repeat(20) };
+  expect(DesiredEnvironmentSchema.parse(input).contracts).toHaveProperty('resolverProofVerifier');
+});
