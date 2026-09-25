@@ -1,5 +1,4 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { WithdrawInitiation } from '@oxide/oxide-client/l1_operations.js';
@@ -37,11 +36,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    const sharedSecretSalt = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
-    const { leafIndex: messageLeafIndex, messageKey } = event!;
-    await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
     // Hand the deposit to Bob so he has the balance to withdraw.
     await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
 

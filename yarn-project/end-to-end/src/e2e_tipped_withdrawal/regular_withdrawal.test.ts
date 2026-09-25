@@ -3,15 +3,13 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
-import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
-import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { buildProverClaimFor, claimProverTips } from '../test_utils/portal/prover_claims.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -39,15 +37,12 @@ describe('Regular withdrawal', () => {
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
-    relayerAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    // The L1 account that finalizes the withdrawal receives the relayer tip.
+    relayerAddress = portal.l1Account();
 
     logger.info('Alice deposits');
-    const sharedSecretSalt = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
-    const { leafIndex: messageLeafIndex, messageKey } = event!;
-    await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
     relayerBalanceBefore = await portal.getPublicTokenBalance(relayerAddress);
@@ -78,25 +73,7 @@ describe('Regular withdrawal', () => {
     'pays the L1 recipient and the relayer tip recipient',
     async () => {
       logger.info('Finalising on L1 through OxidePortal.withdraw');
-      await l1Ops.withdrawPublished(
-        {
-          portal: portal.portal,
-          chain: rollupSetup.context.aztecNode,
-          signer: portal.signer,
-          l2Token: portal.contract.address,
-        },
-        {
-          txHash: receipt.txHash,
-          archiveRoot,
-          withdrawalIndex: 0,
-          userPayload: encodePlainWithdrawalPayload({ recipient: BOB_L1_RECIPIENT, relayerTip: RELAYER_TIP }),
-          relayerPayload: encodePlainRelayerPayload({
-            tipRecipient: relayerAddress,
-            withdrawalSubsidy: EthAddress.ZERO,
-          }),
-        },
-        { waitForReceipt: true },
-      );
+      await portal.completeWithdrawPublished(receipt.txHash, 0, { archiveRoot });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);
@@ -109,23 +86,11 @@ describe('Regular withdrawal', () => {
     'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
-      const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
+      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, receipt, archiveRoot);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      logger.info(`Claiming prover tip as ${prover.toString()} (proofLength=${proofLength})`);
-      const proverClaim = await buildProverClaim(
-        {
-          portal: portal.portal,
-          chain: rollupSetup.context.aztecNode,
-          signer: portal.signer,
-          l2Token: portal.contract.address,
-        },
-        { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
-      );
-      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
-      await proverPortal.claimProverTips(portal.proverSubsidyAddress, [proverClaim], {
-        waitForReceipt: true,
-      });
+      logger.info(`Claiming the prover tip for ${prover.toString()}`);
+      await claimProverTips(rollupSetup, portal, prover, [claim]);
 
       expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
       expect(await portal.getPortalBalance()).toBe(0n);

@@ -5,7 +5,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -52,6 +51,15 @@ export function makeSpendMetadataResolver(accounts: PasskeyTestAccountData[]): S
 
 /** The L2 recipient arguments of a deposit refund: the owner handle and its master nullifier hiding key. */
 type RefundRecipientArgs = Awaited<ReturnType<RollupSetup['refundRecipient']>>;
+
+/** An L1 deposit into a portal, with the values that a later store or refund of it needs. */
+export interface DepositHandle {
+  recipient: AztecAddress;
+  amount: bigint;
+  sharedSecretSalt: Fr;
+  messageKey: Fr;
+  messageLeafIndex: bigint;
+}
 
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
@@ -120,6 +128,29 @@ export class Portal {
     await this.contract.methods
       .store_deposit(new Fr(inboxIndex), amount, recipient, sharedSecretSalt)
       .simulate({ from: recipient });
+  }
+
+  /** Deposits `amount` for `recipient` on L1 with a random shared secret salt. */
+  async depositFor(recipient: AztecAddress, amount: bigint): Promise<DepositHandle> {
+    const sharedSecretSalt = Fr.random();
+    const { event } = await this.deposit(recipient, amount, sharedSecretSalt);
+    if (!event) {
+      throw new Error('Portal.depositFor: the deposit emitted no DepositToAztecPrivate event');
+    }
+    return { recipient, amount, sharedSecretSalt, messageKey: event.messageKey, messageLeafIndex: event.leafIndex };
+  }
+
+  /** Stores `deposit` on L2 so that its recipient can spend it. The deposit message must be consumable. */
+  async store(deposit: DepositHandle): Promise<void> {
+    await this.storeDeposit(deposit.recipient, deposit.amount, deposit.sharedSecretSalt, deposit.messageLeafIndex);
+  }
+
+  /** Deposits `amount` for `recipient`, makes the deposit message consumable, and stores the deposit on L2. */
+  async depositAndStore(recipient: AztecAddress, amount: bigint): Promise<DepositHandle> {
+    const deposit = await this.depositFor(recipient, amount);
+    await this.rollupSetup.makeInboxMessageConsumable(deposit.messageKey);
+    await this.store(deposit);
+    return deposit;
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
@@ -239,7 +270,7 @@ export class Portal {
     this.assertProverNodeForOutbox('completeWithdraw');
     const payloads = this.getWithdrawalPayloads(initiation.receipt.txHash);
     await l1Ops.withdraw(
-      this.l1Ctx(),
+      this.l1Context(),
       { initiation, withdrawalIndex, ...payloads[withdrawalIndex] },
       { waitForReceipt: true },
     );
@@ -253,18 +284,24 @@ export class Portal {
    *
    * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
    * finalize with a different approved enclave than the one that burned the withdrawal.
+   * `archiveRoot` defaults to the archive of the burn's checkpoint; pass the freeze archive to
+   * finalize against it after a freeze.
    */
   async completeWithdrawPublished(
     burnTxHash: TxHash,
     withdrawalIndex: number,
-    signer: TeeSigner = this.signer,
+    opts: { signer?: TeeSigner; archiveRoot?: Fr } = {},
   ): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
-    const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
-    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
+    const signer = opts.signer ?? this.signer;
+    const archiveRoot =
+      opts.archiveRoot ??
+      (await this.rollupSetup.getArchiveRootForReceipt(
+        await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash),
+      ));
     const payloads = this.getWithdrawalPayloads(burnTxHash);
     await l1Ops.withdrawPublished(
-      this.l1Ctx(signer),
+      this.l1Context(signer),
       { txHash: burnTxHash, archiveRoot, withdrawalIndex, ...payloads[withdrawalIndex] },
       { waitForReceipt: true },
     );
@@ -343,7 +380,7 @@ export class Portal {
     tipRecipient?: EthAddress;
   }): Promise<void> {
     await l1Ops.refundFrozenNotes(
-      this.l1Ctx(),
+      this.l1Context(),
       {
         ...args,
         owner: this.rollupSetup.passkeyAccount(args.owner),
@@ -389,7 +426,7 @@ export class Portal {
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     await l1Ops.refundFrozenDeposit(
-      this.l1Ctx(),
+      this.l1Context(),
       { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
       { waitForReceipt: true },
     );
@@ -407,10 +444,9 @@ export class Portal {
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
-    const inbox = this.inboxContract();
-    const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
+    const inboxSiblingPath = await buildInboxSiblingPath(this.rollupSetup.inbox(), args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
-      this.l1Ctx(),
+      this.l1Context(),
       { ...args, ...recipient, executorCall: this.plainExecutorCall(args), inboxSiblingPath },
       { waitForReceipt: true },
     );
@@ -420,12 +456,7 @@ export class Portal {
    * Read the L1 Inbox's `inProgress` checkpoint number.
    */
   async getInboxInProgress(): Promise<bigint> {
-    return (await this.inboxContract().getState()).treeInProgress;
-  }
-
-  private inboxContract(): InboxContract {
-    const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
-    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
+    return await this.rollupSetup.getInboxInProgress();
   }
 
   /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
@@ -454,7 +485,7 @@ export class Portal {
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
-  private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
+  l1Context(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       chain: this.rollupSetup.context.aztecNode,

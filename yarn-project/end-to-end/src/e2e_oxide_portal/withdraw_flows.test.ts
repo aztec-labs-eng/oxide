@@ -1,5 +1,4 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
@@ -37,11 +36,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const sharedSecretSalt = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
-    const { leafIndex: messageLeafIndex, messageKey } = event!;
-    await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

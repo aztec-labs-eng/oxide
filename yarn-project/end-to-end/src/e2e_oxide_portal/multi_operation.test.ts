@@ -1,5 +1,4 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
@@ -41,16 +40,14 @@ describe('Multiple operations in a single tx', () => {
       const DEPOSIT_AMOUNT_0 = 123n;
       const DEPOSIT_AMOUNT_1 = 45n;
 
-      const secret0 = Fr.random();
-      const deposit0 = await portal.deposit(alice, DEPOSIT_AMOUNT_0, secret0);
-      await rollupSetup.makeInboxMessageConsumable(deposit0.event!.messageKey);
+      const deposit0 = await portal.depositFor(alice, DEPOSIT_AMOUNT_0);
+      await rollupSetup.makeInboxMessageConsumable(deposit0.messageKey);
 
-      const secret1 = Fr.random();
-      const deposit1 = await portal.deposit(alice, DEPOSIT_AMOUNT_1, secret1);
-      await rollupSetup.makeInboxMessageConsumable(deposit1.event!.messageKey);
+      const deposit1 = await portal.depositFor(alice, DEPOSIT_AMOUNT_1);
+      await rollupSetup.makeInboxMessageConsumable(deposit1.messageKey);
 
-      await portal.storeDeposit(alice, DEPOSIT_AMOUNT_0, secret0, deposit0.event!.leafIndex);
-      await portal.storeDeposit(alice, DEPOSIT_AMOUNT_1, secret1, deposit1.event!.leafIndex);
+      await portal.store(deposit0);
+      await portal.store(deposit1);
 
       expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
 
@@ -84,11 +81,7 @@ describe('Multiple operations in a single tx', () => {
     it(
       'L1 Alice deposits, then transfers twice to Bob in one tx — a transient pair is squashed',
       async () => {
-        const sharedSecretSalt = Fr.random();
-        const { event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt);
-        const { leafIndex: messageLeafIndex, messageKey } = event!;
-        await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await portal.storeDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+        await portal.depositAndStore(alice, ALICE_DEPOSIT_AMOUNT);
 
         // The first transfer spends the deposit and creates Alice's change note; the second
         // transfer spends that change note in the same tx and phase. `collectAccountingEffects`
@@ -141,10 +134,7 @@ describe('Multiple operations in a single tx', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: OVER_CAP });
       for (const amount of [FIRST_DEPOSIT, SECOND_DEPOSIT]) {
-        const sharedSecretSalt = Fr.random();
-        const { event } = await portal.deposit(alice, amount, sharedSecretSalt);
-        await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-        await portal.storeDeposit(alice, amount, sharedSecretSalt, event!.leafIndex);
+        await portal.depositAndStore(alice, amount);
       }
       expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
     }, TIMEOUT);

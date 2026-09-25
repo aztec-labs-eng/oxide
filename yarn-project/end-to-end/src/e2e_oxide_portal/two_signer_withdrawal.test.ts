@@ -1,5 +1,4 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { jest } from '@jest/globals';
 
@@ -35,16 +34,12 @@ describe('published withdrawal finalized by a peer signer', () => {
       const peer = await portal.registerPeerSigner();
       expect(peer.publicKey.x.equals(portal.signer.publicKey.x)).toBe(false);
 
-      const sharedSecretSalt = Fr.random();
-      const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT, sharedSecretSalt);
-      const { leafIndex: messageLeafIndex, messageKey } = event!;
-      await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.storeDeposit(bob, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+      await portal.depositAndStore(bob, DEPOSIT_AMOUNT);
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */, peer);
+      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */, { signer: peer });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(0n);

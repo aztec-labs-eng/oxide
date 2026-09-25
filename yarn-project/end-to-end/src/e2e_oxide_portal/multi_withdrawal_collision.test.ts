@@ -1,5 +1,4 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { jest } from '@jest/globals';
 
@@ -38,11 +37,7 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
     'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
     async () => {
       // Deposit to give Bob enough balance for two equal withdraws.
-      const sharedSecretSalt = Fr.random();
-      const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt);
-      const { leafIndex: messageLeafIndex, messageKey } = event!;
-      await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.storeDeposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt, messageLeafIndex);
+      await portal.depositAndStore(bob, DEPOSIT_AMOUNT_MULTI);
 
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 

@@ -1,5 +1,4 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { jest } from '@jest/globals';
 
@@ -32,10 +31,7 @@ describe('delegated (authwit) operations', () => {
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
-    await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

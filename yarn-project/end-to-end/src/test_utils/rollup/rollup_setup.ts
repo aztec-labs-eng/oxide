@@ -22,7 +22,7 @@ import {
   setup,
 } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { RollupContract } from '@aztec/ethereum/contracts';
+import { InboxContract, RollupContract } from '@aztec/ethereum/contracts';
 import type { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -53,6 +53,7 @@ import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem,
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { installPriceFeedStub } from '../l1/price_feed_stub.js';
+import { inboxCheckpointOf } from './inbox.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -331,6 +332,39 @@ export class RollupSetup {
       1,
     );
     await this.advanceL2Block(2);
+  }
+
+  /** The L1 Inbox of this rollup. */
+  inbox(): InboxContract {
+    const { l1Client, l1ContractAddresses } = this.context.deployL1ContractsValues;
+    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
+  }
+
+  /** The number of the Inbox checkpoint that still takes new messages. */
+  async getInboxInProgress(): Promise<bigint> {
+    return (await this.inbox().getState()).treeInProgress;
+  }
+
+  /**
+   * Adds unproven L2 blocks until the Inbox closes the checkpoint that holds the message at `messageLeafIndex`, and
+   * returns that checkpoint. The message is then in the L1 Inbox tree but in no proven L2 block, which is the state
+   * that an unprocessed-deposit refund needs.
+   */
+  async closeInboxCheckpointFor(messageLeafIndex: bigint): Promise<bigint> {
+    const checkpoint = inboxCheckpointOf(messageLeafIndex);
+    await retryUntil(
+      async () => {
+        if ((await this.getInboxInProgress()) > checkpoint) {
+          return true;
+        }
+        await this.advanceL2Block();
+        return false;
+      },
+      `inbox checkpoint ${checkpoint} to close`,
+      120,
+      1,
+    );
+    return checkpoint;
   }
 
   /**
