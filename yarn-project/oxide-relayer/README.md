@@ -46,7 +46,7 @@ The relayer has its own semantic version, separate from the protocol labels. See
 To release:
 
 1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`.
-2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
+2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest. If the Docker Hub repository does not exist, the workflow creates it as public. If the repository is private, the workflow stops before the push.
 3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
 
 ## User flows
@@ -80,6 +80,7 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 See [Relayer](../../engineering-design-docs/relayer.md).
+
 
 ### Priority fee floor
 
