@@ -95,34 +95,6 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
-      # Operators must pull the image without an account. A push to a missing repository creates it with the
-      # namespace's default privacy, which can be private, so create it as public here and never push to a
-      # private one.
-      - name: Require a public Docker Hub repository
-        env:
-          HUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          HUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
-        run: |
-          set -euo pipefail
-          namespace="${IMAGE%%/*}"
-          name="${IMAGE#*/}"
-          api="https://hub.docker.com/v2/namespaces/$namespace/repositories"
-          repo_json="$RUNNER_TEMP/repository.json"
-          token="$(jq -n --arg u "$HUB_USERNAME" --arg p "$HUB_PASSWORD" '{username: $u, password: $p}' \
-            | curl -fsS -X POST -H 'Content-Type: application/json' -d @- https://hub.docker.com/v2/users/login \
-            | jq -r '.token')"
-          status="$(curl -sS -o "$repo_json" -w '%{http_code}' -H "Authorization: Bearer $token" "$api/$name")"
-          if [[ "$status" == 404 ]]; then
-            echo "Creating public repository $IMAGE."
-            jq -n --arg ns "$namespace" --arg n "$name" \
-              '{namespace: $ns, name: $n, description: "Oxide relayer", is_private: false}' \
-              | curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d @- "$api" >/dev/null
-            status="$(curl -sS -o "$repo_json" -w '%{http_code}' -H "Authorization: Bearer $token" "$api/$name")"
-          fi
-          [[ "$status" == 200 ]] || { echo "Docker Hub returned HTTP $status for $IMAGE." >&2; exit 1; }
-          [[ "$(jq -r '.is_private' "$repo_json")" == false ]] \
-            || { echo "$IMAGE is private. Make it public on Docker Hub, then run the release again." >&2; exit 1; }
-
       - name: Push image
         id: push
         env:

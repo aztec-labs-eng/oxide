@@ -46,7 +46,7 @@ The relayer has its own semantic version, separate from the protocol labels. See
 To release:
 
 1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`.
-2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest. If the Docker Hub repository does not exist, the workflow creates it as public. If the repository is private, the workflow stops before the push.
+2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
 3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
 
 ## User flows
