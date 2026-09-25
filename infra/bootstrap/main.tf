@@ -20,6 +20,11 @@ locals {
   ssm_path_prefix   = "/oxide/${var.deployment_env_name}"
   secrets_prefix    = "oxide/${var.deployment_env_name}"
 
+  # The one document deploys publish. Its name carries its schema version. `deployments/<env>.json` names the
+  # same key as `manifest.key`.
+  deployment_env_manifest_schema = "4"
+  deployment_env_manifest_key    = "${var.deployment_env_name}.v${local.deployment_env_manifest_schema}.json"
+
   # ARN of the GitHub OIDC provider this account's deploy/ci roles trust. The provider is
   # account-level provisioning owned outside oxide-infra; every deployment env just reads it.
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
@@ -1181,7 +1186,7 @@ module "shared_config" {
     }
     "shared/deployment-env-manifest-url" = {
       description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
-      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.v4.json"
+      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${local.deployment_env_manifest_key}"
     }
 
     "shared/tee-host/instance-profile-arn" = {
