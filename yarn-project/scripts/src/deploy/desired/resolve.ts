@@ -219,15 +219,6 @@ export async function resolveChainResources(context: DesiredContext) {
       observe: () => ({ state: networkInputs, complete: true, delta: networkInputs }),
     });
     networkIds.set(version, endpointId);
-    const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
-      TupleNode,
-      string[]
-    >;
-    dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
-    dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
-    dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
-    dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
-    dependencies.withdrawalSubsidy = [external.priceFeed];
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
       predicted: label.predicted,
@@ -238,11 +229,34 @@ export async function resolveChainResources(context: DesiredContext) {
       signer: signer.identity,
       clients: () =>
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
-      externalDependencies: dependencies,
+      externalDependencies: tupleDependencies({ external, environmentBindings, rollupId }),
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
     ids.set(version, tupleIds);
   }
   return { resources, labels, ids, networkIds, environmentBindings };
+}
+
+/**
+ * The resources outside the tuple that each tuple node depends on: the environment contracts its constructor pins
+ * and the bindings its execution reads. A node absent here depends on the tuple alone.
+ */
+export function tupleDependencies(args: {
+  external: Record<string, string>;
+  environmentBindings: string[];
+  rollupId: string;
+}): Record<TupleNode, string[]> {
+  const { external, environmentBindings, rollupId } = args;
+  const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
+    TupleNode,
+    string[]
+  >;
+  dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
+  dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
+  dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
+  dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
+  dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
+  dependencies.withdrawalSubsidy = [external.priceFeed];
+  return dependencies;
 }

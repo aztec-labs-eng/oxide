@@ -3,6 +3,7 @@ import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
+  METADATA_UPDATE_SWEEP_FEE,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
   ProverSubsidyAbi,
@@ -32,6 +33,7 @@ export interface VerifyManifest {
   fpcFunder?: string;
   depositSIPAImplementation?: string;
   registrationSIPAImplementation?: string;
+  updateMetadataSIPAImplementation?: string;
   frozenNotes?: string;
   frozenDeposit?: string;
   unprocessedDeposit?: string;
@@ -83,6 +85,7 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
     ],
     ['depositSIPAImplementation', 'src/periphery/DepositSIPA.sol:DepositSIPA'],
     ['registrationSIPAImplementation', 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA'],
+    ['updateMetadataSIPAImplementation', 'src/periphery/UpdateMetadataSIPA.sol:UpdateMetadataSIPA'],
   ];
   const targets: VerifyTarget[] = [];
   for (const [field, contract] of plain) {
@@ -122,22 +125,24 @@ export interface BlessedImplementations {
   portal: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
+  updateMetadataSIPAImplementation: Address;
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
    *  implementation has to fit inside. */
   nameRegistry: Address;
 }
 
 /**
- * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this Portal's pair, and each carrying that portal and its own intent's sweep fee.
+ * Read back what the broadcast actually left on chain: the three implementations blessed under the right intent,
+ * filed under this Portal, and each carrying that portal and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
  * clone still bridges — the Portal admits it — but `DepositSubsidy.sweepForSubsidy` refuses it, so it earns
  * no subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
- * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
- * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
- * before anyone resolves against it.
+ * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. A metadata clone
+ * fails the same way: the controller refuses a caller its factory does not bless, so the sweep reverts and the update
+ * never lands. Throws on the first mismatch rather than warning — this runs after the addresses are recorded, so the
+ * operator needs to know before anyone resolves against it.
  */
 export async function assertImplementationsBlessed(
   publicClient: PublicClient,
@@ -146,11 +151,13 @@ export async function assertImplementationsBlessed(
   const pairs: Array<[SipaIntent, Address]> = [
     [SipaIntent.Deposit, expected.depositSIPAImplementation],
     [SipaIntent.Registration, expected.registrationSIPAImplementation],
+    [SipaIntent.UpdateMetadata, expected.updateMetadataSIPAImplementation],
   ];
 
   const expectedFee = new Map([
     [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
     [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
+    [SipaIntent.UpdateMetadata, METADATA_UPDATE_SWEEP_FEE],
   ]);
 
   let registrationRelayerFee = 0n;
@@ -159,8 +166,8 @@ export async function assertImplementationsBlessed(
     if (blessed !== intent) {
       throw new Error(
         `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
-          `expected ${SipaIntent[intent]}. Clones of it earn no deposit subsidy, and a registration clone cannot ` +
-          `settle at all.`,
+          `expected ${SipaIntent[intent]}. Its clones earn no subsidy (deposit) or cannot settle at all ` +
+          '(registration, metadata update).',
       );
     }
     const { portal, depositFee } = await readSipaPlumbing(publicClient, implementation);
@@ -178,9 +185,10 @@ export async function assertImplementationsBlessed(
     }
   }
 
-  const [deposit, registration] = await Promise.all([
+  const [deposit, registration, metadataUpdate] = await Promise.all([
     readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Deposit),
     readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Registration),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.UpdateMetadata),
   ]);
   assertSameAddress(
     `deposit implementation for portal ${expected.portal}`,
@@ -193,6 +201,12 @@ export async function assertImplementationsBlessed(
     expected.sipaFactory,
     registration,
     expected.registrationSIPAImplementation,
+  );
+  assertSameAddress(
+    `metadata update implementation for portal ${expected.portal}`,
+    expected.sipaFactory,
+    metadataUpdate,
+    expected.updateMetadataSIPAImplementation,
   );
 
   await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
@@ -360,7 +374,24 @@ export interface RecordedTuple {
   fpcFunder: string;
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
+  updateMetadataSIPAImplementation: string;
   verifiers: RefundVerifiers;
+}
+
+/** The blessing a recorded version expects on the SIPA factory of its deployment env. */
+export function recordedBlessing(
+  tuple: RecordedTuple,
+  sipaFactory: Address,
+  nameRegistry: Address,
+): BlessedImplementations {
+  return {
+    sipaFactory,
+    portal: tuple.portal as Address,
+    depositSIPAImplementation: tuple.depositSIPAImplementation as Address,
+    registrationSIPAImplementation: tuple.registrationSIPAImplementation as Address,
+    updateMetadataSIPAImplementation: tuple.updateMetadataSIPAImplementation as Address,
+    nameRegistry,
+  };
 }
 
 /**
@@ -379,6 +410,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     verifiers,
   ] = await Promise.all([
     state.getPortal(),
@@ -391,6 +423,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     state.getFpcFunder(),
     state.getDepositSIPAImplementation(),
     state.getRegistrationSIPAImplementation(),
+    state.getUpdateMetadataSIPAImplementation(),
     state.getVerifiers(),
   ]);
   if (!portal) {
@@ -404,6 +437,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     verifiers,
   };
   const missing = Object.entries(required)
@@ -426,6 +460,7 @@ export async function readRecordedTuple(state: VersionState): Promise<RecordedTu
     fpcFunder: fpcFunder!,
     depositSIPAImplementation: depositSIPAImplementation!,
     registrationSIPAImplementation: registrationSIPAImplementation!,
+    updateMetadataSIPAImplementation: updateMetadataSIPAImplementation!,
     verifiers: verifiers!,
   };
 }

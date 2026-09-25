@@ -431,6 +431,7 @@ async function assertL1Postconditions(
     v.getFpcFunder(),
     v.getDepositSIPAImplementation(),
     v.getRegistrationSIPAImplementation(),
+    v.getUpdateMetadataSIPAImplementation(),
   ]);
   const [
     portal,
@@ -443,6 +444,7 @@ async function assertL1Postconditions(
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
   ] = addresses.map(x => x ?? '');
   const recorded: Record<string, string> = {
     portal,
@@ -458,6 +460,7 @@ async function assertL1Postconditions(
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
   };
   for (const [name, address] of Object.entries(recorded)) {
     if (!address) {
@@ -562,6 +565,7 @@ async function assertL1Postconditions(
     portal: portal as Address,
     depositSIPAImplementation: depositSIPAImplementation as Address,
     registrationSIPAImplementation: registrationSIPAImplementation as Address,
+    updateMetadataSIPAImplementation: updateMetadataSIPAImplementation as Address,
     nameRegistry: nameRegistry as Address,
   });
   return recorded;

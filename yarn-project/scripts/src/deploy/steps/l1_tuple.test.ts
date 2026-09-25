@@ -73,6 +73,8 @@ describe('predictTuple', () => {
       'withdrawalSubsidy',
       'proverSubsidy',
       'depositSIPAImplementation',
+      'registrationSIPAImplementation',
+      'updateMetadataSIPAImplementation',
     ] as const) {
       expect(v10[node]).not.toBe(v9[node]);
     }

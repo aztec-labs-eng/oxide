@@ -440,6 +440,7 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('swap-escrow-factory'), '0xfactory');
     ssm.seed(st.versionParam('deposit-sipa-implementation'), '0xdepositimpl');
     ssm.seed(st.versionParam('registration-sipa-implementation'), '0xregistrationimpl');
+    ssm.seed(st.versionParam('update-metadata-sipa-implementation'), '0xupdateimpl');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -459,6 +460,7 @@ describe('VersionState.readDeployment', () => {
       firstProverProofSubmitter: '0xsubmitter',
       depositSIPAImplementation: '0xdepositimpl',
       registrationSIPAImplementation: '0xregistrationimpl',
+      updateMetadataSIPAImplementation: '0xupdateimpl',
       fpcFunder: '0xfunder',
       fpcBeneficiary: `0x${'11'.repeat(32)}`,
       swapEscrowFactory: '0xfactory',
@@ -481,6 +483,7 @@ describe('VersionState.readDeployment', () => {
     expect('firstProverProofSubmitter' in tuple).toBe(false);
     expect('depositSIPAImplementation' in tuple).toBe(false);
     expect('registrationSIPAImplementation' in tuple).toBe(false);
+    expect('updateMetadataSIPAImplementation' in tuple).toBe(false);
     expect('swapEscrowFactory' in tuple).toBe(false);
   });
 });

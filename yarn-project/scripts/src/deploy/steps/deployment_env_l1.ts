@@ -55,7 +55,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  *
  * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
  * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
- * version it will serve. The two intent implementations, the subsidy contracts, the refund verifiers and the
+ * version it will serve. The intent implementations, the subsidy contracts, the refund verifiers and the
  * OxidePortal they are cloned against are all version-scoped and deployed by the per-version `01-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8

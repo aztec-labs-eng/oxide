@@ -1,8 +1,15 @@
-import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
+import type { VersionState } from '@oxide/deploy-lib/state.js';
+import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
+import {
+  type RecordedTuple,
+  assertImplementationsBlessed,
+  linkedLibraries,
+  readRecordedTuple,
+  verifyTargets,
+} from './l1_verify.js';
 
 const LIB = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
 const LIBRARIES = [
@@ -90,6 +97,7 @@ describe('assertImplementationsBlessed', () => {
   const PORTAL = `0x${'22'.repeat(20)}` as const;
   const DEPOSIT = `0x${'44'.repeat(20)}` as const;
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
+  const UPDATE = `0x${'88'.repeat(20)}` as const;
   const NAME_REGISTRY = `0x${'66'.repeat(20)}` as const;
   const CONTROLLER = `0x${'77'.repeat(20)}` as const;
   const expected = {
@@ -97,6 +105,7 @@ describe('assertImplementationsBlessed', () => {
     portal: PORTAL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
+    updateMetadataSIPAImplementation: UPDATE,
     nameRegistry: NAME_REGISTRY,
   };
 
@@ -106,10 +115,14 @@ describe('assertImplementationsBlessed', () => {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
       [`intentOf:${REGISTRATION}`]: 2,
+      [`intentOf:${UPDATE}`]: 3,
       [`implementationFor:${PORTAL}:${SipaIntent.Deposit}`]: DEPOSIT,
       [`implementationFor:${PORTAL}:${SipaIntent.Registration}`]: REGISTRATION,
+      [`implementationFor:${PORTAL}:${SipaIntent.UpdateMetadata}`]: UPDATE,
       [`PORTAL:${DEPOSIT}`]: PORTAL,
       [`PORTAL:${REGISTRATION}`]: PORTAL,
+      [`PORTAL:${UPDATE}`]: PORTAL,
+      [`DEPOSIT_FEE:${UPDATE}`]: METADATA_UPDATE_SWEEP_FEE,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
@@ -194,5 +207,73 @@ describe('assertImplementationsBlessed', () => {
         expected,
       ),
     ).resolves.toBeUndefined();
+  });
+});
+
+/** A complete record: every address an `01-l1` run writes, including the metadata implementation. */
+const RECORD: RecordedTuple = {
+  portal: `0x${'22'.repeat(20)}`,
+  depositSubsidy: `0x${'33'.repeat(20)}`,
+  plainWithdrawalExecutor: `0x${'99'.repeat(20)}`,
+  operationExecutor: `0x${'aa'.repeat(20)}`,
+  firstProverProofSubmitter: `0x${'bb'.repeat(20)}`,
+  fpcFunder: `0x${'cc'.repeat(20)}`,
+  depositSIPAImplementation: `0x${'44'.repeat(20)}`,
+  registrationSIPAImplementation: `0x${'55'.repeat(20)}`,
+  updateMetadataSIPAImplementation: `0x${'88'.repeat(20)}`,
+  verifiers: {
+    frozenNotes: `0x${'dd'.repeat(20)}`,
+    frozenDeposit: `0x${'ee'.repeat(20)}`,
+    unprocessedDeposit: `0x${'ff'.repeat(20)}`,
+  },
+};
+
+describe('readRecordedTuple', () => {
+  /** A version state whose reads answer from `record`; an absent key reads as undefined, like an unwritten address. */
+  function state(record: Partial<RecordedTuple>): VersionState {
+    const read =
+      <K extends keyof RecordedTuple>(key: K) =>
+      () =>
+        Promise.resolve(record[key]);
+    return {
+      version: 'v9',
+      getPortal: read('portal'),
+      getDepositSubsidy: read('depositSubsidy'),
+      getWithdrawalSubsidy: read('withdrawalSubsidy'),
+      getProverSubsidy: read('proverSubsidy'),
+      getPlainWithdrawalExecutor: read('plainWithdrawalExecutor'),
+      getOperationExecutor: read('operationExecutor'),
+      getFirstProverProofSubmitter: read('firstProverProofSubmitter'),
+      getFpcFunder: read('fpcFunder'),
+      getDepositSIPAImplementation: read('depositSIPAImplementation'),
+      getRegistrationSIPAImplementation: read('registrationSIPAImplementation'),
+      getUpdateMetadataSIPAImplementation: read('updateMetadataSIPAImplementation'),
+      getVerifiers: read('verifiers'),
+    } as unknown as VersionState;
+  }
+
+  /** The complete record without the named addresses. */
+  function without(...keys: Array<keyof RecordedTuple>): Partial<RecordedTuple> {
+    const record: Partial<RecordedTuple> = { ...RECORD };
+    for (const key of keys) {
+      delete record[key];
+    }
+    return record;
+  }
+
+  it('reads nothing while no portal is recorded', async () => {
+    await expect(readRecordedTuple(state({}))).resolves.toBeUndefined();
+  });
+
+  it('refuses a partial record and names the missing addresses', async () => {
+    await expect(
+      readRecordedTuple(state(without('fpcFunder', 'updateMetadataSIPAImplementation', 'verifiers'))),
+    ).rejects.toThrow(
+      /'v9' records portal 0x22[0-9a-f]+ but no fpcFunder, updateMetadataSIPAImplementation, verifiers\. The record is partial/,
+    );
+  });
+
+  it('returns the complete record with its metadata implementation', async () => {
+    await expect(readRecordedTuple(state(RECORD))).resolves.toEqual(RECORD);
   });
 });

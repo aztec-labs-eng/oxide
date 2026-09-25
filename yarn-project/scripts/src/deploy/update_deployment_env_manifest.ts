@@ -144,6 +144,7 @@ export function composeDeployment(input: {
     firstProverProofSubmitter: tuple.firstProverProofSubmitter,
     depositSIPAImplementation: tuple.depositSIPAImplementation,
     registrationSIPAImplementation: tuple.registrationSIPAImplementation,
+    updateMetadataSIPAImplementation: tuple.updateMetadataSIPAImplementation,
     relayerAddress: tuple.relayerAddress,
     swapEscrowFactory: tuple.swapEscrowFactory,
     registrationController: input.registrationController,

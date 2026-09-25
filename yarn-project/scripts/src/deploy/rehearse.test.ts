@@ -20,6 +20,7 @@ import {
 import {
   CREATE2_DEPLOYER,
   ENV_SCOPED,
+  EXECUTOR_FLOW,
   TUPLE_NODES,
   type TupleAddresses,
   type TupleInputs,
@@ -86,15 +87,32 @@ interface Run {
   result?: RehearsalResult;
 }
 
-/** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
-/** Bindings of one full apply: two blessings, the deposit config, a flow pricing per flow, the prover subsidy. */
-const BINDING_TXS = 8;
+/** One `bless` on the SIPA factory per intent implementation the tuple deploys. */
+const BLESSING_TXS = TUPLE_NODES.filter(node => node.endsWith('SIPAImplementation')).length;
+/** `depositSubsidy.setDepositConfig`, once. */
+const DEPOSIT_CONFIG_TXS = 1;
+/** `withdrawalSubsidy.setFlowPricing`, once per executor flow. */
+const FLOW_PRICING_TXS = EXECUTOR_FLOW.length;
+/** `proverSubsidy.setSubsidy`, once. */
+const PROVER_SUBSIDY_TXS = 1;
+/** Every binding of one full apply. Ownership transfers are not here: the rehearsal leaves the deployer owning. */
+const BINDING_TXS = BLESSING_TXS + DEPOSIT_CONFIG_TXS + FLOW_PRICING_TXS + PROVER_SUBSIDY_TXS;
+/**
+ * Contracts a second version deploys beside the first: the nodes whose salt carries the version label, so a new
+ * label moves their address. The env-scoped nodes keep theirs and are already on chain, so they cost no transaction.
+ */
+const VERSION_SCOPED_TXS = TUPLE_NODES.filter(
+  node =>
+    tupleSalt({ deploymentEnv: ENV, version: VERSION }, node) !==
+    tupleSalt({ deploymentEnv: ENV, version: 'v10' }, node),
+).length;
 /** Deployer transactions of one full version-layer apply: every contract, then the bindings (no ownership transfer). */
 const FULL_APPLY_TXS = TUPLE_NODES.length + BINDING_TXS;
 /** The refused creation below is the WithdrawalSubsidy, so every contract before it in the tuple lands. */
 const CONTRACTS_BEFORE_REFUSAL = TUPLE_NODES.indexOf('withdrawalSubsidy');
 const CONTRACTS_AFTER_REFUSAL = TUPLE_NODES.length - CONTRACTS_BEFORE_REFUSAL;
 
+/** Runs the built CLI as a child and keeps this process's event loop free, so the proxy below can serve it. */
 function runRehearse(args: string[], version: string = VERSION): Promise<Run> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn('node', [CLI, 'rehearse', '--deployment-env', ENV, '--version', version, ...args], {
@@ -277,6 +295,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect(run.result?.checked).toEqual(['01-contracts', '01-l1']);
       expect(run.result?.unchecked).not.toContain('01-l1');
       expect(run.result?.fork.started).toBe(false);
+      expect(run.result?.outputs.updateMetadataSIPAImplementation).toBeDefined();
 
       for (const [name, address] of Object.entries(run.result!.outputs)) {
         expect(`${name}:${await hasCode(anvil.url, address)}`).toBe(`${name}:true`);
@@ -509,7 +528,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       for (const own of ['portal', 'depositSubsidy', 'withdrawalSubsidy', 'depositSIPAImplementation']) {
         expect(v10[own].toLowerCase()).not.toBe(v9[own].toLowerCase());
       }
-      expect((await nonce(anvil.url)) - nonceV10).toBe(8 + BINDING_TXS);
+      expect((await nonce(anvil.url)) - nonceV10).toBe(VERSION_SCOPED_TXS + BINDING_TXS);
     } finally {
       await proxy.stop();
       anvil.child.kill();

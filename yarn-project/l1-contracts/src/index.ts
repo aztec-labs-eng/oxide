@@ -273,3 +273,5 @@ export {
   depositPayoutTokenFor,
   depositTokensFor,
 } from './deposit_tokens.js';
+
+export { deployUpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_sipa_implementations.js';

@@ -144,6 +144,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'first-prover-proof-submitter',
   'deposit-sipa-implementation',
   'registration-sipa-implementation',
+  'update-metadata-sipa-implementation',
   'fpc-funder',
   'fpc-beneficiary',
   'fpc-beneficiary-salt',
@@ -255,6 +256,7 @@ export interface VersionDeployment {
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
    *  versions deployed before the implementations were recorded. */
   registrationSIPAImplementation?: string;
+  updateMetadataSIPAImplementation?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
@@ -931,6 +933,13 @@ export class VersionState {
   setDepositSIPAImplementation(address: string): Promise<void> {
     return this.put(this.versionParam('deposit-sipa-implementation'), address);
   }
+  /** This version's funded metadata-update SIPA implementation. */
+  getUpdateMetadataSIPAImplementation(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('update-metadata-sipa-implementation'));
+  }
+  setUpdateMetadataSIPAImplementation(address: string): Promise<void> {
+    return this.put(this.versionParam('update-metadata-sipa-implementation'), address);
+  }
   /** This version's registration-intent SIPA implementation; the sibling of the deposit one. */
   getRegistrationSIPAImplementation(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('registration-sipa-implementation'));
@@ -1075,6 +1084,7 @@ export class VersionState {
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const depositSIPAImplementation = await this.getDepositSIPAImplementation();
     const registrationSIPAImplementation = await this.getRegistrationSIPAImplementation();
+    const updateMetadataSIPAImplementation = await this.getUpdateMetadataSIPAImplementation();
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
     const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
@@ -1100,6 +1110,7 @@ export class VersionState {
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(depositSIPAImplementation ? { depositSIPAImplementation } : {}),
       ...(registrationSIPAImplementation ? { registrationSIPAImplementation } : {}),
+      ...(updateMetadataSIPAImplementation ? { updateMetadataSIPAImplementation } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
       ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),

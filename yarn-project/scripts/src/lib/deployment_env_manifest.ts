@@ -124,6 +124,7 @@ export type Deployment = SharedConfig & {
    *  became version-scoped. */
   depositSIPAImplementation?: string;
   registrationSIPAImplementation?: string;
+  updateMetadataSIPAImplementation?: string;
   relayerAddress?: string;
   swapEscrowFactory?: string;
   registrationController?: string;
