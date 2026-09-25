@@ -474,7 +474,7 @@ export class MetadataMigrationHarness {
     ];
   }
 
-  startRelayer(fixture: MigrationFixture, workerId: string): Promise<RelayerHarness> {
+  startRelayer(fixture: MigrationFixture): Promise<RelayerHarness> {
     const { source, sourceRollup, sourceBroadcaster, destination, destinationRegistry, depositSubsidy, executor } =
       fixture;
     return RelayerHarness.start({
@@ -507,8 +507,6 @@ export class MetadataMigrationHarness {
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-        workerId,
-        leaseTtlMs: 30_000,
         l1OperationsPollIntervalMs: 1000,
         disableSubmission: false,
         allowUnprofitable: true,
