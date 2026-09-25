@@ -3,7 +3,8 @@ name: release
 # Publish the public oxide-relayer image to Docker Hub on relayer/vX.Y.Z tag pushes. The relayer has its own
 # version, separate from the protocol labels (staging/vN, prod/vN). The "release" environment holds the Docker Hub
 # credentials and MUST restrict its deployments to relayer/v* tags; without that policy, a workflow on any branch
-# can read the secrets. Login runs only after all repo-controlled build code.
+# can read the secrets. Login runs only after all repo-controlled build code. The build job has a read-only token;
+# only the release job, which runs no repository code, can write.
 
 on:
   push:
@@ -12,32 +13,35 @@ on:
 permissions:
   contents: read
 
-# One release at a time, so two releases cannot move the floating tags in the wrong order.
+# One group per tag: a shared group keeps only one pending run and drops the others.
 concurrency:
-  group: release-relayer
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   IMAGE: azteclabs/oxide-relayer
 
 jobs:
-  release:
+  image:
     runs-on: ubuntu-latest
     environment: release
-    permissions:
-      contents: write # gh release create
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      previous: ${{ steps.version.outputs.previous }}
+      tags: ${{ steps.push.outputs.tags }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
-          fetch-depth: 0 # the guard below needs main's history, and the tag step needs all relayer tags
+          fetch-depth: 0 # all branches and tags: the main guard and the version step read them
+          persist-credentials: false
 
       - name: Require the tagged commit to be on main
-        run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      - name: Resolve version and image tags
+      - name: Resolve version
         id: version
         run: |
           version="${GITHUB_REF_NAME#relayer/v}"
@@ -45,28 +49,14 @@ jobs:
             echo "Tag $GITHUB_REF_NAME is not relayer/vX.Y.Z or relayer/vX.Y.Z-rc.N." >&2
             exit 1
           fi
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          tags="$version"
-          prerelease=true
-          if [[ "$version" != *-* ]]; then
-            prerelease=false
-            # A floating tag moves only when this release is the highest stable release in its line, so a patch
-            # to an older line does not move :latest or a newer line's tag back.
-            stable="$(git tag -l 'relayer/v*' | sed 's|^relayer/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-            highest() { printf '%s\n' "$stable" | grep -E "$1" | sort -V | tail -n 1; }
-            [[ "$(highest "^${major}\.${minor}\.")" == "$version" ]] && tags="$tags ${major}.${minor}"
-            [[ "$(highest "^${major}\.")" == "$version" ]] && tags="$tags ${major}"
-            [[ "$(highest '.')" == "$version" ]] && tags="$tags latest"
-          fi
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
           previous="$(git tag -l 'relayer/v*' | sort -V | grep -B 1 -xF "$GITHUB_REF_NAME" | grep -vxF "$GITHUB_REF_NAME" || true)"
           {
             echo "version=$version"
-            echo "tags=$tags"
             echo "prerelease=$prerelease"
             echo "previous=$previous"
           } >> "$GITHUB_OUTPUT"
-          echo "Version $version, image tags: $tags"
 
       - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
@@ -98,24 +88,52 @@ jobs:
       - name: Push image
         id: push
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-          TAGS: ${{ steps.version.outputs.tags }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
-          for tag in $TAGS; do
+          docker push "$IMAGE:$VERSION"
+          tags="$VERSION"
+          if [[ "$PRERELEASE" == false ]]; then
+            # Read the tags again now, not at checkout: a release that is no longer the highest stable release in a
+            # line does not move that line's tag, so a patch to an older line or a slower run cannot move a tag back.
+            stable="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/relayer/v" --jq '.[].ref' \
+              | sed 's|^refs/tags/relayer/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+            highest() { printf '%s\n' "$stable" | grep -E "$1" | sort -V | tail -n 1; }
+            major="${VERSION%%.*}"
+            minor="${VERSION#*.}"
+            minor="${minor%%.*}"
+            [[ "$(highest "^${major}\.${minor}\.")" == "$VERSION" ]] && tags="$tags ${major}.${minor}"
+            [[ "$(highest "^${major}\.")" == "$VERSION" ]] && tags="$tags ${major}"
+            [[ "$(highest '.')" == "$VERSION" ]] && tags="$tags latest"
+          fi
+          for tag in $tags; do
+            [[ "$tag" == "$VERSION" ]] && continue
             docker tag "$IMAGE:$VERSION" "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
-          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags=$tags"
+            echo "digest=${digest#*@}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE@${digest#*@} as: $tags"
 
+  github-release:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create
+    steps:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAGS: ${{ steps.version.outputs.tags }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
-          PREVIOUS: ${{ steps.version.outputs.previous }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.image.outputs.version }}
+          TAGS: ${{ needs.image.outputs.tags }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          PRERELEASE: ${{ needs.image.outputs.prerelease }}
+          PREVIOUS: ${{ needs.image.outputs.previous }}
         run: |
           args=(--verify-tag --title "oxide-relayer $VERSION" --generate-notes)
           [[ -n "$PREVIOUS" ]] && args+=(--notes-start-tag "$PREVIOUS")
