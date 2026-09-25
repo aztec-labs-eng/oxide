@@ -1,0 +1,20 @@
+[profile.default]
+src = "src"
+out = "../dist/l1_contracts/artifacts"
+cache_path = ".cache"
+build_info = false
+solc = "0.8.30"
+evm_version = "osaka"
+optimizer = true
+optimizer_runs = 1
+auto_detect_solc = false
+remappings = [
+  "@core/=src/core/",
+  "@periphery/=src/periphery/",
+  "@generated/=src/generated/",
+  "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
+  "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
+  "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  "@nitro-validator/=.deps/nitro-validator/src/",
+  "@solarity/libs/=.deps/solidity-lib/contracts/libs/"
+]

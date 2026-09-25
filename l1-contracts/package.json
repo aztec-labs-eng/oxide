@@ -1,0 +1,8 @@
+{
+  "name": "oxide-l1-build-dependencies",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@aztec/l1-artifacts": "5.2.0"
+  }
+}
