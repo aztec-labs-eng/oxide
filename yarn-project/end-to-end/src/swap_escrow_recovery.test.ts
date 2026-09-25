@@ -1,59 +1,36 @@
-import { startAnvil } from '@aztec/ethereum/test';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  CANONICAL_ENTRY_POINT_V08,
-  type PackedUserOperation,
   type SwapEscrowArgs,
   SwapEscrowFactoryAbi,
   SwapRoute,
   TestERC20Abi,
   TestERC20Bytecode,
   accountPersonalSignHash,
-  buildUserOp,
-  deployAccount,
   deployContract,
-  deployOxideAccountFactory,
   deploySwapEscrowFactory,
-  encodeAddAuthKey,
-  encodeExecuteBatch,
-  encodeR1UserOpSignature,
   encodeSwapEscrowRecoverERC20,
   encodeSwapEscrowRecoverETH,
-  getAccountNonce,
-  getAuthKeys,
-  getUserOpHash,
-  handleOps,
   predictSwapEscrowAddressLocally,
-  signK1UserOpHash,
   swapEscrowERC20RecoveryDigest,
   swapEscrowETHRecoveryDigest,
 } from '@oxide/l1-contracts';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
-  createPublicClient,
-  createWalletClient,
-  http,
-  keccak256,
-  parseEther,
-  toBytes,
-  toHex,
-} from 'viem';
+import { type Address, type PublicClient, type WalletClient, keccak256, parseEther, toBytes, toHex } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
-import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from './utils.js';
-
-const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
+import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
+import {
+  BOOTSTRAP_PRIVATE_KEY,
+  DEPLOYER_PRIVATE_KEY,
+  deployPasskeyAccount,
+  passkeySignature,
+} from './test_utils/l1/smart_account.js';
+import { P256_N, hashToScalar } from './utils.js';
 
 const FUNDED_AMOUNT = 1_000n;
 const ETH_AMOUNT = parseEther('0.5');
@@ -64,8 +41,7 @@ const ETH_RECOVERY_TARGET: Address = '0x4444444444444444444444444444444444444444
 const L1_RECIPIENT: Address = '0x5555555555555555555555555555555555555555';
 
 describe('swap escrow recovery', () => {
-  let rpcUrl: string;
-  let stopAnvil: () => Promise<void>;
+  let chain: L1Chain;
 
   let deployer: PrivateKeyAccount;
   let bootstrap: PrivateKeyAccount;
@@ -81,24 +57,12 @@ describe('swap escrow recovery', () => {
   const recoverySalt = Fr.random();
 
   beforeAll(async () => {
-    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0, hardfork: 'osaka' }));
-
+    chain = await startL1Chain({ hardfork: 'osaka' });
+    ({ publicClient, chainId } = chain);
     deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     bootstrap = privateKeyToAccount(BOOTSTRAP_PRIVATE_KEY);
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
-    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    chainId = BigInt(await publicClient.getChainId());
-
-    await deployCanonicalEntryPoint(deployerWallet, publicClient);
-    const accountFactory = await deployOxideAccountFactory(deployerWallet, publicClient);
-    ({ account } = await deployAccount(deployerWallet, publicClient, accountFactory, bootstrap.address, {
-      waitForReceipt: true,
-    }));
-    // The account pays for its own install op, so it needs a balance before the EntryPoint runs it.
-    await publicClient.waitForTransactionReceipt({
-      hash: await deployerWallet.sendTransaction({ to: account, value: parseEther('1') } as never),
-    });
-    await installR1Key();
+    deployerWallet = chain.walletFor(deployer);
+    account = await deployPasskeyAccount(chain, { deployer, bootstrap, r1Scalar });
 
     dai = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
       'Mock DAI',
@@ -120,7 +84,7 @@ describe('swap escrow recovery', () => {
   });
 
   afterAll(async () => {
-    await stopAnvil?.();
+    await chain?.stop();
   });
 
   it('recovers an ERC20 with a passkey signature', async () => {
@@ -147,7 +111,7 @@ describe('swap escrow recovery', () => {
         data: encodeSwapEscrowRecoverERC20({
           recoverySalt: recoverySalt.toString(),
           account,
-          signature: passkeySignature(accountPersonalSignHash(account, Number(chainId), digest)),
+          signature: passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest)),
           target: ERC20_RECOVERY_TARGET,
           token: dai,
           nonce,
@@ -180,7 +144,7 @@ describe('swap escrow recovery', () => {
         data: encodeSwapEscrowRecoverETH({
           recoverySalt: recoverySalt.toString(),
           account,
-          signature: passkeySignature(accountPersonalSignHash(account, Number(chainId), digest)),
+          signature: passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest)),
           target: ETH_RECOVERY_TARGET,
           nonce,
           deadline,
@@ -192,25 +156,6 @@ describe('swap escrow recovery', () => {
     expect(await publicClient.getBalance({ address: ETH_RECOVERY_TARGET })).toBe(ETH_AMOUNT);
     expect(await publicClient.getBalance({ address: escrow })).toBe(0n);
   });
-
-  async function installR1Key(): Promise<void> {
-    const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, account);
-    const userOp: PackedUserOperation = buildUserOp({
-      sender: account,
-      nonce,
-      callData: encodeExecuteBatch([
-        { target: account, value: 0n, data: encodeAddAuthKey(privateR1KeyToPublicKey(r1Scalar), '0x') },
-      ]),
-    });
-    userOp.signature = await signK1UserOpHash(
-      bootstrap,
-      await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, userOp),
-    );
-    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT_V08, [userOp], deployer.address, {
-      waitForReceipt: true,
-    });
-    expect((await getAuthKeys(publicClient, account)).length).toBe(1);
-  }
 
   async function deployEscrow(label: string): Promise<Address> {
     const args: SwapEscrowArgs = {
@@ -244,9 +189,5 @@ describe('swap escrow recovery', () => {
       functionName: 'balanceOf',
       args: [holder],
     }) as Promise<bigint>;
-  }
-
-  function passkeySignature(challenge: Hex): Hex {
-    return encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, challenge));
   }
 });

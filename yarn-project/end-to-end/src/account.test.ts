@@ -1,5 +1,3 @@
-import { startAnvil } from '@aztec/ethereum/test';
-
 import {
   CANONICAL_ENTRY_POINT_V08,
   type Call,
@@ -13,7 +11,6 @@ import {
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeOxidePaymasterData,
-  encodeR1UserOpSignature,
   encodeSetData,
   fundPaymaster,
   getAccountData,
@@ -36,22 +33,18 @@ import {
   type Hex,
   type PublicClient,
   type WalletClient,
-  createPublicClient,
-  createWalletClient,
-  http,
   keccak256,
   parseEther,
   stringToHex,
   toBytes,
 } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
-import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from './utils.js';
+import { BOOTSTRAP_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, passkeySignature } from './test_utils/l1/smart_account.js';
+import { P256_N, hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
-const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
 // Off-chain sponsor whose secp256k1 key the verifying paymaster trusts.
 const SPONSOR_PRIVATE_KEY = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
 describe('account e2e', () => {
@@ -60,25 +53,22 @@ describe('account e2e', () => {
   let sponsor: PrivateKeyAccount;
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
-  let rpcUrl: string;
-  let stopAnvil: () => Promise<void>;
+  let chain: L1Chain;
 
   beforeAll(async () => {
-    // WebAuthn assertions verify P256 signatures through the EIP-7951 precompile, which anvil provides from the osaka
-    // hardfork.
-    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0, hardfork: 'osaka' }));
+    chain = await startL1Chain({ hardfork: 'osaka' });
   });
 
   afterAll(async () => {
-    await stopAnvil?.();
+    await chain?.stop();
   });
 
   beforeEach(() => {
     deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     bootstrap = privateKeyToAccount(BOOTSTRAP_PRIVATE_KEY);
     sponsor = privateKeyToAccount(SPONSOR_PRIVATE_KEY);
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
-    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+    publicClient = chain.publicClient;
+    deployerWallet = chain.walletFor(deployer);
   });
 
   function k1Sign(userOpHash: Hex): Promise<Hex> {
@@ -87,7 +77,7 @@ describe('account e2e', () => {
 
   // Key index 0 + a WebAuthn assertion from `r1Scalar`.
   function r1Sign(r1Scalar: bigint): (userOpHash: Hex) => Hex {
-    return userOpHash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, userOpHash));
+    return userOpHash => passkeySignature(r1Scalar, userOpHash);
   }
 
   function addAuthKeyCall(account: Address, key: R1PublicKeyArg): Call {
