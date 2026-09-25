@@ -204,25 +204,17 @@ describe('managed environment generation on Anvil', () => {
 
   test('binds the resolver to a named verifier and deploys no verifier', async () => {
     const named = '0x0000000000000000000000000000000000000003';
-    const fresh = await graph('named-verifier');
-    const deployed = [...fresh.resources.byId.values()]
-      .filter(resource => resource.declaration.kind === 'l1-contract')
-      .map(resource => resource.declaration.id)
-      .sort();
-    expect(deployed).toEqual(
-      [
-        'nameRegistry',
-        'sipaFactory',
-        'accountFactory',
-        'accountMetadataRegistry',
-        'namePortal',
-        'sipaResolver',
-        'registrationController',
-      ]
-        .map(name => `environment/contracts/${name}`)
-        .sort(),
-    );
+    const spec = generation('named-verifier');
+    const fresh = await graph('named-verifier', spec);
     await applyResources(fresh.plan, fresh.resources, fresh.identity, () => {});
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    delete spec.contracts.resolverProofVerifier;
+    const { nodes } = predictEnvironment(spec);
+    for (const name of ['zkTranscriptLib', 'resolverRelationsLib', 'resolverProofVerifier']) {
+      expect(await client.getCode({ address: nodes[name].address })).toBeUndefined();
+    }
     const { resolverProofVerifier, sipaResolver } = fresh.context.contracts;
     expect(resolverProofVerifier).toEqual({ address: named });
     expect(fresh.context.contracts).not.toHaveProperty('zkTranscriptLib');
