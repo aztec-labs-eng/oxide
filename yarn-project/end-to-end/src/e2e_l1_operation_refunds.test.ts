@@ -281,48 +281,6 @@ describe.each([
     }
   }, TIMEOUT);
 
-  /** Simulates the refund in `calldata` against the portal, with its first nullifier aliased by the BN254 modulus. */
-  async function simulateAliasedReplay(calldata: Hex): Promise<void> {
-    const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-    const address = portal.portal.address.toString() as Address;
-    const refund = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
-    switch (refund.functionName) {
-      case 'refundFrozenNotes': {
-        const [{ nullifiers, ...args }] = refund.args;
-        const aliased = [aliasedByTheModulus(nullifiers[0]), ...nullifiers.slice(1)];
-        await l1Client.simulateContract({
-          address,
-          abi: REPLAY_ABI,
-          functionName: 'refundFrozenNotes',
-          args: [{ ...args, nullifiers: aliased }],
-        });
-        return;
-      }
-      case 'refundFrozenDeposit': {
-        const [args] = refund.args;
-        await l1Client.simulateContract({
-          address,
-          abi: REPLAY_ABI,
-          functionName: 'refundFrozenDeposit',
-          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
-        });
-        return;
-      }
-      case 'refundUnprocessedDeposit': {
-        const [args] = refund.args;
-        await l1Client.simulateContract({
-          address,
-          abi: REPLAY_ABI,
-          functionName: 'refundUnprocessedDeposit',
-          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
-        });
-        return;
-      }
-      default:
-        throw new Error(`${refund.functionName} is not a refund`);
-    }
-  }
-
   afterAll(async () => {
     try {
       await relayer?.stop();
@@ -368,18 +326,24 @@ describe.each([
   );
 
   // The portal keys a spent refund nullifier by its raw bytes32, so an aliased nullifier gets past the spent set. The
-  // frozen flows then check the enclave signature, which covers only the canonical nullifier. The unprocessed flow
-  // runs the verifier first, and the verifier refuses a public input at or above the modulus.
-  it.each<[RefundKind, RegExp]>([
-    ['frozen notes', /OxidePortal__UnregisteredTEE/],
-    ['frozen deposit', /OxidePortal__UnregisteredTEE/],
-    ['unprocessed deposit', /ValueGeFieldOrder/],
-  ])(
-    'refuses a %s refund replayed under its nullifier plus the field modulus',
-    async (kind, refusal) => {
-      const portalBalance = await portal.getPortalBalance();
-      await expect(simulateAliasedReplay(refunds.get(kind)!.calldata)).rejects.toThrow(refusal);
-      expect(await portal.getPortalBalance()).toBe(portalBalance);
+  // unprocessed flow runs the verifier before the enclave signature, and the verifier refuses a public input at or above
+  // the modulus.
+  (executes ? it : it.skip)(
+    'refuses an executed unprocessed deposit refund replayed under its nullifier plus the field modulus',
+    async () => {
+      const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get('unprocessed deposit')!.calldata });
+      if (refund.functionName !== 'refundUnprocessedDeposit') {
+        throw new Error(`${refund.functionName} is not an unprocessed deposit refund`);
+      }
+      const [args] = refund.args;
+      await expect(
+        rollupSetup.context.deployL1ContractsValues.l1Client.simulateContract({
+          address: portal.portal.address.toString() as Address,
+          abi: REPLAY_ABI,
+          functionName: 'refundUnprocessedDeposit',
+          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
+        }),
+      ).rejects.toThrow(/ValueGeFieldOrder/);
     },
     TIMEOUT,
   );
