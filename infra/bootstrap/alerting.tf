@@ -373,14 +373,13 @@ resource "aws_route53_health_check" "resolver_gateway" {
 }
 
 # A status-only check would accept an empty or unrelated object. Match the schema marker near the start of
-# the manifest so missing, inaccessible, and obviously corrupt documents all page. The path and marker follow the
-# document that deploys publish (`<deployment-env>.v4.json`, schema 4).
+# the manifest so missing, inaccessible, and obviously corrupt documents all page.
 resource "aws_route53_health_check" "deployment_env_manifest" {
   fqdn              = module.deployment_env_manifest_bucket.cloudfront_domain_name
   port              = 443
   type              = "HTTPS_STR_MATCH"
-  resource_path     = "/${var.deployment_env_name}.v4.json"
-  search_string     = "\"schemaVersion\": \"4\""
+  resource_path     = "/${local.deployment_env_manifest_key}"
+  search_string     = "\"schemaVersion\": \"${local.deployment_env_manifest_schema}\""
   request_interval  = 30
   failure_threshold = 3
   enable_sni        = true
