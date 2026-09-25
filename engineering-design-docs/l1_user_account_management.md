@@ -97,7 +97,7 @@ For a migration from a frozen rollup, the source refund uses the old deployment 
 
 A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the portal address, and the operator updates it.
 
-A same-rollup update keeps the rollup version and the L2 address. The old portal stays live, because only its owner can freeze a portal while its rollup is canonical. The account withdraws from the old portal to the destination metadata SIPA.
+A same-rollup update keeps the rollup version and the L2 address. The old portal stays live, because only its owner can freeze a portal while its rollup is canonical, and the deployment renounces the portal ownership. The account withdraws from the old portal to the destination metadata SIPA.
 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
