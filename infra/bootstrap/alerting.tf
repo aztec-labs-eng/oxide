@@ -156,6 +156,15 @@ locals {
       dashboard_label    = "TEE dashboard"
       first_step         = "Fund the version's L2 operator account with fee juice."
     }
+    tee_registrar_errors = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-registrar-errors"
+      title              = "TEE registrar failing"
+      impact             = "Launching enclave hosts are abandoned and replaced, which churns identities and gas. The fleet cannot grow while this lasts."
+      condition          = "The version's registrar Lambda returned 2 or more errors within 15 minutes."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Read the registrar Lambda logs and check the registrar ETH balance."
+    }
     tee_below_floor = {
       alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-below-floor"
       title              = "TEE fleet below its floor"

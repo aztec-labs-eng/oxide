@@ -112,7 +112,6 @@ const NOT_POSTED: Record<string, string> = {
   'oxide-tee-dev-v1-tee-routable': 'fires during a redeploy; tee-routable-critical posts a real outage',
   'oxide-resolver-watcher-sdn-screener-down-dev':
     'fires on missing data; watcher-stalled and the collector heartbeat post',
-  'oxide-tee-dev-v1-registrar-errors': 'posts once per burst; below-floor posts a sustained failure',
   'oxide-tee-dev-v1-discovery-stale': 'a Cloud Map fault outside our control; the router keeps its last enclave list',
   'oxide-resolver-gateway-throttled-dev': 'throttling is the intended protection; a bot burst would post',
   'oxide-relayer-l1-operation-blocked-dev': 'a compliance record, not a fault; the relayer store is the record',
