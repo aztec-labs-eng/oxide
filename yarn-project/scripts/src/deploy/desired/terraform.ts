@@ -5,6 +5,7 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -13,6 +14,9 @@ import type { DesiredContext } from './context.js';
 import { type Json, canonicalJson, digest } from './plan.js';
 
 const exec = promisify(execFile);
+const PLUGIN_CACHE = path.join(homedir(), '.terraform.d', 'plugin-cache');
+// Terraform does not lock its plugin cache, so two concurrent inits must not share it.
+let initQueue: Promise<unknown> = Promise.resolve();
 const TargetPin = z.strictObject({
   accountId: z.string().regex(/^[0-9]{12}$/),
   region: z.string(),
@@ -177,6 +181,7 @@ export function terraformRunner(target: TerraformTarget, root: string) {
     TF_DATA_DIR: path.join(root, '.terraform'),
     TF_IN_AUTOMATION: '1',
     TF_CLI_CONFIG_FILE: '/dev/null',
+    TF_PLUGIN_CACHE_DIR: PLUGIN_CACHE,
     TF_INPUT: '0',
     TF_WORKSPACE: 'default',
   };
@@ -185,8 +190,9 @@ export function terraformRunner(target: TerraformTarget, root: string) {
       delete env[key];
     }
   }
+  mkdirSync(PLUGIN_CACHE, { recursive: true });
   return async (args: string[]) => {
-    try {
+    const run = async () => {
       const credentials = await target.credentials();
       return (
         await exec('terraform', [`-chdir=${root}`, ...args], {
@@ -199,6 +205,14 @@ export function terraformRunner(target: TerraformTarget, root: string) {
           maxBuffer: 32 * 1024 * 1024,
         })
       ).stdout;
+    };
+    try {
+      if (args[0] !== 'init') {
+        return await run();
+      }
+      const result = initQueue.then(run);
+      initQueue = result.catch(() => undefined);
+      return await result;
     } catch {
       throw new Error(`Terraform ${args[0]} failed for ${path.basename(root)}. No replacement plan was applied.`);
     }
