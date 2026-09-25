@@ -108,7 +108,7 @@ locals {
     },
   )
 
-  # Each warning needs an operator action or records a compliance event, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
+  # Each warning needs an operator action, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
   # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
   warning_alerts = {
     resolver_fee_juice = {
@@ -164,15 +164,6 @@ locals {
       dashboard_url      = local.tee_dashboard_url
       dashboard_label    = "TEE dashboard"
       first_step         = "Check the version's Auto Scaling group and the host boot logs."
-    }
-    relayer_operation_blocked = {
-      alarm_name_pattern = "oxide-relayer-l1-operation-blocked-${var.deployment_env_name}"
-      title              = "Relayer blocked an L1 operation"
-      impact             = "A sanctioned address is a party of an L1 operation. This is a compliance event, not a fault."
-      condition          = "The relayer blocked an L1 operation after screening."
-      dashboard_url      = local.relayer_dashboard_url
-      dashboard_label    = "relayer dashboard"
-      first_step         = "Record the event. Read the relayer logs for the operation."
     }
     relayer_screening_error = {
       alarm_name_pattern = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
@@ -510,6 +501,7 @@ resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
 
 # These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
 # external health check supplies steady low-volume traffic, so a hard outage cannot hide behind missing data.
+# The errors alarm fires on one bad window and clears after 30 quiet minutes, so an ongoing fault stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
   alarm_name        = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
   alarm_description = "The resolver Lambda returned an unhandled error. Read its CloudWatch log group and correlate the timestamp with the resolver dashboard."
@@ -519,7 +511,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
 
   statistic           = "Sum"
   period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
-  evaluation_periods  = 1
+  evaluation_periods  = 2
+  datapoints_to_alarm = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.alert_thresholds.resolver_lambda_error_count
   treat_missing_data  = "notBreaching"
