@@ -71,13 +71,17 @@ jobs:
             comm -13 <(echo "$files") <(echo "$matrix") || true
             exit 1
           fi
-          rc=0
-          while IFS= read -r s; do
-            [ -n "$s" ] || continue
-            grep -qF "e2e: $s" "$req" \
-              || { echo "::error::ci-required.yml does not gate 'e2e: $s'"; rc=1; }
-          done <<< "$matrix"
-          exit $rc
+          # ci-required waits for every check it names, so a stale entry there
+          # hangs it until its timeout. Compare the two lists in both directions.
+          required=$(grep -oE "'e2e: [^']+'" "$req" | sed -E "s/^'e2e: (.*)'\$/\1/" | sort -u)
+          if [ "$matrix" != "$required" ]; then
+            echo "::error::ci-required.yml e2e checks are out of sync with the ci-e2e matrix."
+            echo "Only in matrix (add 'e2e: <suite>' to ci-required):"
+            comm -23 <(echo "$matrix") <(echo "$required") || true
+            echo "Only in ci-required (stale entry — suite renamed/deleted?):"
+            comm -13 <(echo "$matrix") <(echo "$required") || true
+            exit 1
+          fi
 
       - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
