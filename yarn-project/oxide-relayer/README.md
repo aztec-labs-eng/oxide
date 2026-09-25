@@ -31,7 +31,7 @@ A secret on the command line is visible to other processes on the host, so prefe
 
 Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. SQLite is the only state backend.
 
-These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--private-key-env`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database. If you used `--private-key-env`, put the key in `L1_PRIVATE_KEY`.
+These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database.
 
 Mainnet submissions use Flashbots Protect. Sepolia submissions use the public mempool through the configured read RPC, which must accept transaction submission. Give `--read-l1-rpc` a normal RPC that supports `eth_simulateV1` for L1 operations. `--flashbots-block-range` defaults to 5: it controls the Protect drop window on mainnet and the local transaction expiry on Sepolia. Expiry on Sepolia does not cancel a transaction or release its nonce.
 

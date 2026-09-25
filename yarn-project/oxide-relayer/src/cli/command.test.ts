@@ -40,16 +40,12 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each([
-    '--worker-id',
-    '--lease-ttl-ms',
-    '--sqlite-path',
-    '--private-key-env',
-    '--predicate-base-url',
-    '--predicate-timeout-ms',
-  ])('rejects removed option %s', async flag => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
-  });
+  it.each(['--worker-id', '--lease-ttl-ms', '--sqlite-path', '--predicate-base-url', '--predicate-timeout-ms'])(
+    'rejects removed option %s',
+    async flag => {
+      await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+    },
+  );
 
   it('accepts the SQLite backend and rejects unsupported backends', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
@@ -86,6 +82,16 @@ describe('createCliProgram', () => {
     expect(help).toContain('default: "https://eth.example"');
     expect(help).toContain('default: "https://aztec.example"');
     expect(help).toContain('default: "https://prover.example"');
+  });
+
+  it('reads the env signer key from L1_PRIVATE_KEY or the variable that --private-key-env names', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], { L1_PRIVATE_KEY: '0x' + '11'.repeat(32) });
+    expect(defaults.signer).toMatchObject({ backend: 'env', privateKeyEnvVar: 'L1_PRIVATE_KEY' }); // gitleaks:allow
+
+    const custom = await parseRunConfig([...REQUIRED_ARGS, '--private-key-env', 'RELAYER_KEY'], {
+      RELAYER_KEY: '0x' + '22'.repeat(32),
+    });
+    expect(custom.signer).toMatchObject({ backend: 'env', privateKeyEnvVar: 'RELAYER_KEY' }); // gitleaks:allow
   });
 
   it('reads the keystore password from the flag or the environment', async () => {

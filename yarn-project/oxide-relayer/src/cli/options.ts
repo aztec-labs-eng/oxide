@@ -34,6 +34,7 @@ export const RELAYER_ENV_VARS = [
   ...PROVER_ENV_VARS,
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
+  'OXIDE_RELAYER_PRIVATE_KEY_ENV',
   'OXIDE_RELAYER_KEYSTORE',
   'OXIDE_RELAYER_KEYSTORE_PASSWORD',
   'OXIDE_RELAYER_KEYSTORE_PASSWORD_FILE',
@@ -116,6 +117,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: `signer backend (${SIGNER_BACKENDS.join('|')})`,
     env: 'OXIDE_RELAYER_SIGNER',
     parseVal: parseEnum(SIGNER_BACKENDS, 'signer backend'),
+  },
+  {
+    flags: '--private-key-env <name>',
+    description: 'env var containing the raw L1 private key',
+    env: 'OXIDE_RELAYER_PRIVATE_KEY_ENV',
+    defaultValue: 'L1_PRIVATE_KEY',
   },
   { flags: '--keystore <path>', description: 'JSON keystore path', env: 'OXIDE_RELAYER_KEYSTORE' },
   {

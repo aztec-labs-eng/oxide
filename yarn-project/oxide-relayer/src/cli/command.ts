@@ -62,10 +62,9 @@ function aztecNodeApiKeyFromEnv(): string | undefined {
   return process.env.AZTEC_NODE_API_KEY?.trim() || process.env.OXIDE_AZTEC_NODE_API_KEY?.trim() || undefined;
 }
 
-const PRIVATE_KEY_ENV_VAR = 'L1_PRIVATE_KEY'; // gitleaks:allow
-
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
+  const privateKeyEnvVar = opts.privateKeyEnv!;
   const stateBackend = opts.stateBackend!;
   if (stateBackend !== 'sqlite') {
     throw new Error(`unsupported --state-backend '${stateBackend}'. Only sqlite is implemented in this package.`);
@@ -89,8 +88,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     ...prover,
     modes,
     signer: {
-      backend: opts.signer ?? defaultSignerBackend(PRIVATE_KEY_ENV_VAR),
-      privateKeyEnvVar: PRIVATE_KEY_ENV_VAR,
+      backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
+      privateKeyEnvVar,
       keystorePath: opts.keystore,
       keystorePassword: opts.keystorePassword,
       keystorePasswordFile: opts.keystorePasswordFile,

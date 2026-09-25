@@ -118,6 +118,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   aztecNode?: string;
   modes?: string;
   signer?: SignerBackend;
+  privateKeyEnv?: string;
   keystore?: string;
   keystorePassword?: string;
   keystorePasswordFile?: string;
