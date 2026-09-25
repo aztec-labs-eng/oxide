@@ -3,7 +3,7 @@ import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/
 import { TimeoutError } from '@aztec/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { MULTICALL3_ADDRESS, OperationExecutorAbi } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
@@ -75,6 +75,44 @@ function executorRevert(data: Hex): Error {
 type SimulatedCall =
   | { status: 'success'; result: bigint; logs?: Log[] }
   | { status: 'failure'; error: Error; logs?: Log[] };
+
+interface Aggregate3SubCall {
+  target: `0x${string}`;
+  allowFailure: boolean;
+  callData: Hex;
+}
+
+function subCall(allowFailure: boolean, callData: Hex): Aggregate3SubCall {
+  return { target: EthAddress.random().toChecksumString(), allowFailure, callData };
+}
+
+function aggregate3Operation(
+  calls: Aggregate3SubCall[],
+  target = EthAddress.fromString(MULTICALL3_ADDRESS),
+): PendingL1Operation {
+  const calldata = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] });
+  return { ...OPERATION, target, calldata: Buffer.from(calldata.slice(2), 'hex') };
+}
+
+const MULTICALL3_REVERT = encodeErrorResult({
+  abi: SOLIDITY_ERROR_ABI,
+  errorName: 'Error',
+  args: ['Multicall3: call failed'],
+});
+
+/** The executor call reverts with the Multicall3 reason; the split simulation of the sub-calls returns `split`. */
+function splitQuote(split: SimulatedCall[]) {
+  return jest.fn((request: unknown) => {
+    const { blocks } = request as { blocks: [{ calls: { functionName?: string }[] }] };
+    if (blocks[0].calls[0].functionName === 'execute') {
+      return Promise.resolve<SimulatedCall | SimulatedCall[]>({
+        status: 'failure',
+        error: executorRevert(MULTICALL3_REVERT),
+      });
+    }
+    return Promise.resolve<SimulatedCall | SimulatedCall[]>(split);
+  });
+}
 
 const OPERATION: PendingL1Operation = {
   operationId: OPERATION_ID,
@@ -397,50 +435,70 @@ describe('L1OperationSubmitter', () => {
   });
 
   it('keeps retrying a Multicall3 deploy+sweep whose sweep reverts on the portal global limit', async () => {
-    const deploy = { target: EthAddress.random().toChecksumString(), allowFailure: true, callData: '0x01' as Hex };
-    const sweep = { target: EthAddress.random().toChecksumString(), allowFailure: false, callData: '0x02' as Hex };
-    const aggregate3 = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [[deploy, sweep]] });
-    const operation = { ...OPERATION, calldata: Buffer.from(aggregate3.slice(2), 'hex') };
-    const multicallRevert = encodeErrorResult({
-      abi: SOLIDITY_ERROR_ABI,
-      errorName: 'Error',
-      args: ['Multicall3: call failed'],
-    });
+    const deploy = subCall(true, '0x01');
+    const sweep = subCall(false, '0x02');
 
-    await withStore(async store => {
-      const quote = jest.fn((request: unknown) => {
-        const { blocks } = request as { blocks: [{ calls: { data?: Hex }[] }] };
-        // The split simulation runs the sub-calls as separate calls; only the sweep reaches the portal.
-        if (blocks[0].calls.length === 2) {
-          return Promise.resolve([
-            { status: 'success' as const, result: 0n },
-            { status: 'failure' as const, error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
-          ]);
-        }
-        return Promise.resolve({ status: 'failure' as const, error: executorRevert(multicallRevert) });
-      });
-      const { submitter, sendTransaction } = buildSubmitter(store, { quote });
+    await withStore(
+      async store => {
+        const quote = splitQuote([
+          { status: 'success', result: 0n },
+          { status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
+        ]);
+        const { submitter, sendTransaction } = buildSubmitter(store, { quote });
 
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
 
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-        status: 'pending',
-        attempts: 0,
-      });
-      const split = quote.mock.calls[1][0] as { blocks: [{ calls: { to: Hex; data: Hex; from: string }[] }] };
-      expect(split.blocks[0].calls).toMatchObject([
-        { to: deploy.target, data: deploy.callData, from: TARGET.toString() },
-        { to: sweep.target, data: sweep.callData, from: TARGET.toString() },
-      ]);
-      expect(sendTransaction).not.toHaveBeenCalled();
-    }, operation);
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 0,
+        });
+        const split = quote.mock.calls[1][0] as { blocks: [{ calls: { to: Hex; data: Hex; from: string }[] }] };
+        expect(split.blocks[0].calls).toMatchObject([
+          { to: deploy.target, data: deploy.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
+          { to: sweep.target, data: sweep.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
+        ]);
+        expect(sendTransaction).not.toHaveBeenCalled();
+      },
+      aggregate3Operation([deploy, sweep]),
+    );
+  });
+
+  it('burns an attempt when an earlier required Multicall3 sub-call fails before the global limit', async () => {
+    await withStore(
+      async store => {
+        const { submitter } = buildSubmitter(store, {
+          quote: splitQuote([
+            { status: 'failure', error: executorRevert('0x') },
+            { status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
+          ]),
+        });
+
+        await submitter.runOnce();
+
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ attempts: 1 });
+      },
+      aggregate3Operation([subCall(false, '0x01'), subCall(false, '0x02')]),
+    );
+  });
+
+  it('does not split aggregate3 calldata sent to a target that is not Multicall3', async () => {
+    await withStore(
+      async store => {
+        const quote = splitQuote([{ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }]);
+        const { submitter } = buildSubmitter(store, { quote });
+
+        await submitter.runOnce();
+
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ attempts: 1 });
+        expect(quote).toHaveBeenCalledTimes(1);
+      },
+      aggregate3Operation([subCall(false, '0x01')], TARGET),
+    );
   });
 
   it('burns an attempt on a Multicall3 revert that is not the portal global limit', async () => {
-    const sweep = { target: EthAddress.random().toChecksumString(), allowFailure: false, callData: '0x02' as Hex };
-    const aggregate3 = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [[sweep]] });
-    const operation = { ...OPERATION, calldata: Buffer.from(aggregate3.slice(2), 'hex') };
+    const operation = aggregate3Operation([subCall(false, '0x02')]);
 
     await withStore(async store => {
       const { submitter } = buildSubmitter(store, {

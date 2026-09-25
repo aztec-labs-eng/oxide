@@ -1,8 +1,8 @@
-import type { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { MULTICALL3_ADDRESS, OperationExecutorAbi } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
@@ -490,7 +490,8 @@ export class L1OperationSubmitter {
 
   /**
    * Multicall3 replaces the revert of a sub-call with its own reason. This simulates the sub-calls as separate calls
-   * in one block, from the Multicall3 address, to read the revert of each sub-call.
+   * in one block, from the Multicall3 address, to read the revert of each sub-call. Multicall3 stops at the first
+   * required sub-call that fails, so only that sub-call decides the result.
    */
   private async aggregate3RevertsOnGlobalLimit(
     operation: PendingL1Operation,
@@ -498,6 +499,9 @@ export class L1OperationSubmitter {
     gasPrice: GasPrice,
     latestBlock: { number: bigint; baseFeePerGas: bigint | null },
   ): Promise<boolean> {
+    if (!operation.target.equals(EthAddress.fromString(MULTICALL3_ADDRESS))) {
+      return false;
+    }
     const calls = decodeAggregate3(calldata);
     if (calls === undefined) {
       return false;
@@ -516,9 +520,8 @@ export class L1OperationSubmitter {
         },
       ],
     });
-    return block.calls.some(
-      (call, i) => call.status === 'failure' && !calls[i].allowFailure && isGlobalLimitRevert(call.error),
-    );
+    const firstFailure = block.calls.find((call, i) => call.status === 'failure' && !calls[i].allowFailure);
+    return firstFailure?.status === 'failure' && isGlobalLimitRevert(firstFailure.error);
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
