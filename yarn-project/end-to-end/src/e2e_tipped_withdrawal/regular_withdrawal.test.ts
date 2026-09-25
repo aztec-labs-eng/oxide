@@ -59,7 +59,7 @@ describe('Regular withdrawal', () => {
     const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
     const messageHash = computeWithdrawMessageHash(
       {
-        l2Portal: portal.contract.address,
+        l2Token: portal.contract.address,
         l1Portal: portal.portal.address,
         rollupVersion: await portal.portal.getRollupVersion(),
         l1ChainId: portal.portal.getChainId(),

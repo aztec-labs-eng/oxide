@@ -1,9 +1,17 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
+import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
+import { type PortalDomain, PortalLink, type WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
-import { type EnclaveDispatcher, processFrame, startRpcServer } from './rpc.js';
+import { type EnclaveDispatcher, EnclaveSession, processFrame, startRpcServer } from './rpc.js';
+import { SignatureBudget } from './signature_budget.js';
+import { createEnclaveKeyMaterial } from './worker_data.js';
 
 // Round-trips one request frame through a real loopback server and returns the parsed response.
 function roundTrip(port: number, request: Buffer): Promise<unknown> {
@@ -58,4 +66,97 @@ describe('startRpcServer framing robustness', () => {
     const res = await roundTrip(port, Buffer.from(JSON.stringify({ method: 'getAttestation' })));
     expect(res).toEqual({ ok: true, result: { hello: 'world' } });
   });
+});
+
+describe('EnclaveSession portal link and disclosed-domain handling', () => {
+  const STUB_ATTESTATION_PROVIDER = {
+    attest: (userData: Buffer) => Promise.resolve(Buffer.concat([Buffer.from('stub-attestation:'), userData])),
+  };
+
+  const LINK = PortalLink.from({
+    l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+    l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+  });
+  const DOMAIN: PortalDomain = { ...LINK, l1ChainId: 31337n, rollupVersion: 1n };
+  const OTHER_PORTAL_DOMAIN: PortalDomain = {
+    ...DOMAIN,
+    l1Portal: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
+  };
+
+  const STUB_INPUT = {} as WithdrawalFinalizationInput;
+
+  it('refuses to sign without a portal link in the sealed request', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, {}, {});
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('requires a portal link') });
+  });
+
+  it('rejects a disclosed domain that does not name the sealed link', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(
+      session,
+      material,
+      { link: PortalLink.from(OTHER_PORTAL_DOMAIN) },
+      { domain: DOMAIN },
+      DOMAIN,
+    );
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('domain does not name') });
+  });
+
+  it('fails to open a payload whose disclosed domain was swapped in transit', async () => {
+    const { session, material } = await newSession();
+    const { outer, inner } = await dispatch(session, material, { link: LINK }, { domain: DOMAIN }, OTHER_PORTAL_DOMAIN);
+    expect(inner).toBeUndefined();
+    expect(outer.ok).toBe(false);
+  });
+
+  it("fails to open a payload whose disclosed domain's chain id was rewritten in transit", async () => {
+    const { session, material } = await newSession();
+    const { outer, inner } = await dispatch(
+      session,
+      material,
+      { link: LINK },
+      { domain: DOMAIN },
+      { ...DOMAIN, l1ChainId: DOMAIN.l1ChainId + 1n },
+    );
+    expect(inner).toBeUndefined();
+    expect(outer.ok).toBe(false);
+  });
+
+  it('dispatches to the method handler when disclosed domain, AAD, and sealed link agree', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, { link: LINK }, { domain: DOMAIN }, DOMAIN);
+    // The schema error on the stub params proves dispatch got past the disclosed-domain checks.
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('archiveRoot') });
+  });
+
+  it('dispatches a sealed request with no disclosed domain', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, { link: LINK }, {});
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('archiveRoot') });
+  });
+
+  async function newSession() {
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
+    return { session: new EnclaveSession(material, new SignatureBudget(10)), material };
+  }
+
+  // Run one sealed request through the full dispatch path, returning the outer envelope and the decrypted inner one.
+  async function dispatch(
+    session: EnclaveSession,
+    material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
+    inner: { link?: PortalLink },
+    seal: { domain?: PortalDomain },
+    disclosed?: PortalDomain,
+  ) {
+    const innerJson = encodeRequest('signWithdrawalFinalization', STUB_INPUT, inner.link);
+    const sealed = await sealRequest(material.encryptionKeypair.publicKey, Buffer.from(innerJson, 'utf8'), seal.domain);
+    const body = encodeEncryptedRequest(sealed.wirePayload, disclosed);
+    const outer = JSON.parse(await processFrame(session, Buffer.from(body, 'utf8')));
+    if (!outer.ok || !('ciphertext' in outer)) {
+      return { outer, inner: undefined };
+    }
+    const innerResponse = await sealed.openResponse(Buffer.from(outer.ciphertext, 'base64'));
+    return { outer, inner: JSON.parse(innerResponse.toString('utf8')) };
+  }
 });

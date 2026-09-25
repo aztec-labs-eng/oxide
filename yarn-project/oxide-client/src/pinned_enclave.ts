@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/stdlib/block';
+import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
@@ -7,16 +8,16 @@ import {
   type RpcParams,
   type RpcResult,
   decodeResponseEnvelope,
-  encodeEncryptedRequest,
-  encodeRequest,
   parseInnerResult,
+  sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, type SealedRequest, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
+  PortalDomain,
   SecpPublicKey,
   SignTokenOperationOutput,
   TeeSigner,
@@ -28,7 +29,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
-import { EnclaveRejected, EnclaveUnavailable } from './errors.js';
+import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -47,15 +48,19 @@ export interface SealedCall<M extends RpcMethod> {
  * change under a caller — hold this when you need one that stays put. A pinned enclave that dies stays
  * dead and its calls fail; recovering by moving to another enclave is `FleetSigner`'s job.
  *
- * Nothing here verifies anything. Build these through `FleetSigner.connect`, which checks the
+ * Nothing here verifies the enclave. Build these through `FleetSigner.connect`, which checks the
  * attestation against the portal's registration binding first; the constructor is public only for
- * flows that have already done that check themselves.
+ * flows that have already done that check themselves. The one local check is a fail-fast on request
+ * headers that name another chain than the portal's.
  */
 export class PinnedEnclave implements TeeSigner {
+  // TODO(benesjan): make yarn-project/oxide-client/src/fleet_signer.ts::verifyAndPin a static function
+  // on this class and make this constructor private and de-claudify the class docs.
   constructor(
     readonly url: string,
     readonly attestation: AttestationData,
     private readonly timeouts: Timeouts,
+    readonly portalDomain: PortalDomain,
   ) {}
 
   get publicKey(): SecpPublicKey {
@@ -105,13 +110,19 @@ export class PinnedEnclave implements TeeSigner {
    * to a different enclave requires preparing again.
    */
   async prepare<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<SealedCall<M>> {
-    const sealed = await sealRequest(this.encryptionPublicKey, Buffer.from(encodeRequest(method, params), 'utf8'));
-    const body = encodeEncryptedRequest(sealed.wirePayload);
+    this.assertHeaderChain(params);
+    const { body, openResponse } = await sealEncryptedRequest(
+      this.encryptionPublicKey,
+      method,
+      params,
+      this.portalDomain,
+      { discloseDomain: false },
+    );
     const address = this.ethAddress.toString();
     return {
       send: async () => {
         const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address);
-        return await this.unseal(method, sealed, replyJson);
+        return await this.unseal(method, openResponse, replyJson);
       },
     };
   }
@@ -120,11 +131,34 @@ export class PinnedEnclave implements TeeSigner {
     return await (await this.prepare(method, params)).send();
   }
 
+  /** Fail fast on a header that names another chain. */
+  private assertHeaderChain(params: unknown): void {
+    const { anchorBlockHeader, frozenTip } = (params ?? {}) as {
+      anchorBlockHeader?: BlockHeader;
+      frozenTip?: BlockHeader;
+    };
+    const header = anchorBlockHeader ?? frozenTip;
+    if (!header) {
+      return;
+    }
+    const globals = header.globalVariables;
+    if (globals.chainId.toBigInt() !== this.portalDomain.l1ChainId) {
+      throw new PermanentError(
+        `request header names chain id ${globals.chainId.toBigInt()}, but portal ${this.portalDomain.l1Portal} is on ${this.portalDomain.l1ChainId}`,
+      );
+    }
+    if (globals.version.toBigInt() !== this.portalDomain.rollupVersion) {
+      throw new PermanentError(
+        `request header names rollup version ${globals.version.toBigInt()}, but portal ${this.portalDomain.l1Portal} is on ${this.portalDomain.rollupVersion}`,
+      );
+    }
+  }
+
   /** Unwrap the host-visible outer envelope, then the HPKE-sealed inner one. Only an authenticated
    *  inner refusal is the enclave's verdict; anything outer is host-controlled transport. */
   private async unseal<M extends RpcMethod>(
     method: M,
-    sealed: SealedRequest,
+    openResponse: (responseCiphertext: Buffer) => Promise<Buffer>,
     replyJson: string,
   ): Promise<RpcResult<M>> {
     const outer = await decodeResponseEnvelope(replyJson);
@@ -136,7 +170,7 @@ export class PinnedEnclave implements TeeSigner {
           : `enclave proxy returned unauthenticated plaintext response for ${method}`,
       );
     }
-    const inner = await decodeResponseEnvelope((await sealed.openResponse(outer.ciphertext)).toString('utf8'));
+    const inner = await decodeResponseEnvelope((await openResponse(outer.ciphertext)).toString('utf8'));
     if (inner.kind === 'error') {
       throw new EnclaveRejected(`enclave refused ${method}: ${inner.error}`);
     }

@@ -3,8 +3,8 @@ import { type DeploymentEnv, requireDeploymentEnv } from '@oxide/deploy-lib/depl
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { sealEncryptedRequest } from '@oxide/oxide-lib/codec.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { fleetClients, fleetNames } from '../fleet/fleet_infra.js';
 import { loadCorpus } from './corpus.js';
 import { type PreparedRequest, type StepSpec, runLoadSteps } from './driver.js';
 import { assembleRequest } from './operation.js';
-import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.js';
+import { hydratePortalEnvFromAws, portalDomainFromEnv } from './portal_domain.js';
 
 function parseSteps(spec: string): StepSpec[] {
   return spec.split(',').map(part => {
@@ -105,26 +105,26 @@ async function main() {
   }
 
   const corpus = await loadCorpus(values.corpus);
-  // A corpus fabricated for a different portal context would only produce sealed inner-errors; fail fast instead.
+  // The enclave signs whatever portal link the request names, so fail fast on a corpus fabricated for another portal.
   if (values['deployment-env']) {
-    const { portalContext } = portalContextFromEnv();
-    const m = corpus.manifest.portalContext;
+    const { portalDomain } = portalDomainFromEnv();
+    const m = corpus.manifest.portalDomain;
     const mismatches = [
-      ['l1Portal', m.l1Portal?.toLowerCase(), portalContext.l1Portal.toString().toLowerCase()],
-      ['l1ChainId', m.l1ChainId, portalContext.l1ChainId.toString()],
-      ['l2Portal', m.l2Portal?.toLowerCase(), portalContext.l2Portal.toString().toLowerCase()],
-      ['rollupVersion', m.rollupVersion, portalContext.rollupVersion.toString()],
+      ['l1Portal', m.l1Portal?.toLowerCase(), portalDomain.l1Portal.toString().toLowerCase()],
+      ['l1ChainId', m.l1ChainId, portalDomain.l1ChainId.toString()],
+      ['l2Portal', m.l2Portal?.toLowerCase(), portalDomain.l2Token.toString().toLowerCase()],
+      ['rollupVersion', m.rollupVersion, portalDomain.rollupVersion.toString()],
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
       throw new Error(
-        `corpus portal context does not match ${values['deployment-env']}/${values.version}: ` +
+        `corpus portal domain does not match ${values['deployment-env']}/${values.version}: ` +
           mismatches.map(([k, a, b]) => `${k} corpus=${a} env=${b}`).join(', '),
       );
     }
   }
   console.log(
     `corpus: ${corpus.manifest.opClass}, ${corpus.histories.length} histories x ${corpus.manifest.variantsPerHistory} variants, ` +
-      `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
+      `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalDomain)}`,
   );
 
   const targets = deploymentEnv
@@ -139,12 +139,17 @@ async function main() {
     const variant = variants[Math.floor(cursor / corpus.histories.length) % variants.length];
     const target = targets[cursor % targets.length];
     cursor++;
-    const request = await assembleRequest(corpus.histories[historyIdx], variant);
-    const inner = encodeRequest(request.method, request.params as never);
-    const sealed = await sealRequest(target.encryptionKey, Buffer.from(inner, 'utf8'));
+    const history = corpus.histories[historyIdx];
+    const request = await assembleRequest(history, variant);
+    const { body, openResponse } = await sealEncryptedRequest(
+      target.encryptionKey,
+      request.method,
+      request.params as never,
+      history.portalDomain,
+    );
     return {
-      body: frame(encodeEncryptedRequest(sealed.wirePayload)),
-      open: sealed.openResponse,
+      body: frame(body),
+      open: openResponse,
       teeAddress: target.teeAddress,
     };
   };

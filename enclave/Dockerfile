@@ -189,20 +189,6 @@ ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001
 ENV OXIDE_TEE_VSOCK_LISTEN_PORT=5000
 
-# Bridge context — REQUIRED. Baked into the EIF at build time so it ends up inside PCR0;
-# the enclave reads these at boot to construct the BridgeContext it generates keys against.
-# Each bridge gets its own EIF (its own PCR0); rebuilds to switch bridges are required.
-# Names match scripts/.env so a single .env can drive both the enclave and the operator.
-# The protocol-wide constant secret is hardcoded in @oxide/oxide-lib/types.ts (not a build arg).
-ARG PORTAL_ADDRESS
-ARG L1_CHAIN_ID
-ARG L2_TOKEN_ADDRESS
-ARG ROLLUP_VERSION
-ENV PORTAL_ADDRESS=${PORTAL_ADDRESS}
-ENV L1_CHAIN_ID=${L1_CHAIN_ID}
-ENV L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}
-ENV ROLLUP_VERSION=${ROLLUP_VERSION}
-
 COPY enclave/start.sh /app/start.sh
 RUN chmod +x /app/start.sh
 CMD ["/app/start.sh"]

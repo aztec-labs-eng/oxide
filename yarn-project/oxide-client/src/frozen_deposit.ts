@@ -81,23 +81,15 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: portal.address,
-      l1ChainId: portal.getChainId(),
-      l2Portal,
-      rollupVersion,
-    },
-    {
-      sharedSecretSalt: args.sharedSecretSalt,
-      recipient: l2Recipient,
-      amount: args.amount,
-      messageLeafIndex: new Fr(args.messageLeafIndex),
-    },
-  );
+  const portalDomain = await portal.getPortalDomain();
+  const messageHash = await computeDepositMessageHash(portalDomain, {
+    sharedSecretSalt: args.sharedSecretSalt,
+    recipient: l2Recipient,
+    amount: args.amount,
+    messageLeafIndex: new Fr(args.messageLeafIndex),
+  });
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
-    l2Portal,
+    portalDomain.l2Token,
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );
@@ -127,8 +119,8 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
-  //    bound portal context, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. The signer rebinds the portal addresses from its own binding and the chain
+  //    claims from the frozen tip header, so the digest is implicitly bound to the right portal.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,

@@ -16,7 +16,7 @@ import {
   TEE_SIG_DOMAIN_WITHDRAWAL,
   TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
+import { type PortalDomain, TeeSignedData } from '@oxide/oxide-lib/types.js';
 
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
@@ -104,7 +104,7 @@ export function buildWithdrawalFinalDigest(input: {
 // ---------------------------------------------------------------------------
 
 export function buildFrozenNotesRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -121,10 +121,10 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   }
   const padded = input.nullifiers.concat(Array(MAX_FROZEN_NOTES_PER_REFUND - input.nullifiers.length).fill(Fr.zero()));
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
-    input.portal.l2Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
+    input.portalDomain.l2Token.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),
@@ -139,7 +139,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
 }
 
 export function buildFrozenDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -150,9 +150,9 @@ export function buildFrozenDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),
@@ -167,7 +167,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
 }
 
 export function buildUnprocessedDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -180,9 +180,9 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),

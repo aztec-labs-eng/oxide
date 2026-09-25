@@ -3,6 +3,8 @@
  * resend the same sealed bytes, which re-pin, and which stop.
  */
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
@@ -92,7 +94,7 @@ class FakeFleet {
 
     let replyJson = reply.json;
     if (replyJson === undefined && decoded.kind === 'encrypted') {
-      const opened = await openRequest(this.keypair, decoded.payload);
+      const opened = await openRequest(this.keypair, decoded.payload, decoded.domain);
       const sealed = await opened.sealResponse(Buffer.from(encodeErrorResponse(new Error('scripted refusal')), 'utf8'));
       replyJson = encodeEncryptedResponse(sealed);
     }
@@ -117,6 +119,13 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
   return {
     getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
+    address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+    getPortalDomain: async () => ({
+      l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+      l1ChainId: 31337n,
+      l2Token: await AztecAddress.random(),
+      rollupVersion: 1n,
+    }),
   } as unknown as OxidePortalContract;
 }
 

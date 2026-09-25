@@ -9,13 +9,6 @@ IMAGE_TAG="${IMAGE_TAG:-oxide-tee-enclave:latest}"
 EIF_PATH="${SCRIPT_DIR}/oxide-tee.eif"
 MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 
-# Portal context is baked into PCR0 — must be supplied via env, no defaults.
-# Names match scripts/.env so the operator can `source scripts/.env` and run this directly.
-: "${PORTAL_ADDRESS:?PORTAL_ADDRESS is required (e.g. 0xabc...)}"
-: "${L1_CHAIN_ID:?L1_CHAIN_ID is required (e.g. 11155111)}"
-: "${L2_TOKEN_ADDRESS:?L2_TOKEN_ADDRESS is required (AztecAddress hex)}"
-: "${ROLLUP_VERSION:?ROLLUP_VERSION is required}"
-
 # The exporter rewrites build-layer file mtimes to SOURCE_DATE_EPOCH (rewrite-timestamp below).
 # The rewrite only clamps timestamps newer than the epoch, so any epoch > 0 preserves
 # checkout-specific mtimes on context files edited before their commit.
@@ -29,18 +22,9 @@ docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
     || docker buildx inspect "${BUILDER_NAME}" >/dev/null
 
 echo "Building oxide-tee Docker image (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
-echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
-echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
-# Build-args listed in stable alphabetical order — a different order can affect
-# layer-cache lookup hashes on some buildkit versions, surfacing as spurious
-# "non-reproducible" diffs even when the underlying inputs are identical.
 docker buildx build \
     --builder "${BUILDER_NAME}" \
     --platform linux/amd64 \
-    --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \
-    --build-arg "L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}" \
-    --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
-    --build-arg "ROLLUP_VERSION=${ROLLUP_VERSION}" \
     --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
     --output "type=docker,rewrite-timestamp=true" \
     -t "${IMAGE_TAG}" \

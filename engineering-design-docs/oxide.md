@@ -138,14 +138,11 @@ The contract maintains an `approved_signers` map in the public data tree. Entrie
 
 ### Enclave
 
-The PCR0 (basically a code hash) of the enclave image binds to a specific deployment via build-time arguments:
+The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal link it wants signatures under.
 
-- L1 portal address
-- L2 token address
-- L1 chain id
-- L2 rollup version
+A **portal link** is the pair of an L1 portal address and its L2 token address. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
 
-Two consequences fall out of this: a single enclave image can only sign for one portal, and the L1 allow-list of PCR0 measurements implicitly fixes which deployment a given enclave can sign for.
+The L1 portal then verifies that the TEE signature was made for its own portal domain and it verifies it was done by an enclave with approved PCR0.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -165,6 +162,10 @@ Because the enclave operator is untrusted, every client-to-enclave message is HP
 Encryption hides content, not size. Sizes reveal the operation's note/withdrawal counts (public on L2 anyway - part of L2 TxEffect) plus two things that are not: which block created each spent note (requests embed the blob fields of that block and of the earlier blocks in its checkpoint), and how many nullifiers are note spends vs deposit spends.
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.
 Hence this is an information leak only if users run their own node but not their own enclave.
+
+A request may carry its portal domain as plaintext.
+This is done such that the enclave operator can decide whether he wants to serve a given ERC20 token.
+The enclave code asserts that the plaintext domain matches the sealed portal domain.
 
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 

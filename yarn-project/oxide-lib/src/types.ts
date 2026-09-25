@@ -420,25 +420,49 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   }),
 );
 
+/** Info that is not in the block header and that the enclave needs to be able to work with multiple tokens/portals. */
+export class PortalLink {
+  private constructor(
+    public readonly l1Portal: EthAddress,
+    public readonly l2Token: AztecAddress,
+  ) {}
+
+  static from({ l1Portal, l2Token }: { l1Portal: EthAddress; l2Token: AztecAddress }): PortalLink {
+    return new PortalLink(l1Portal, l2Token);
+  }
+
+  static readonly schema: ZodFor<PortalLink> = z
+    .object({
+      l1Portal: EthAddress.schema,
+      l2Token: aztecAddressSchema('portalLink.l2Token'),
+    })
+    .transform(o => PortalLink.from(o));
+
+  toBuffer(): Buffer {
+    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer()]);
+  }
+
+  equals(other: PortalLink): boolean {
+    return this.l1Portal.equals(other.l1Portal) && this.l2Token.equals(other.l2Token);
+  }
+}
+
 /**
- * Portal identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this portal, so callers cannot smuggle in a
- * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
- * token contract address used for note siloing and for the `tokenAddress` slot
- * in the signed preimage.
+ * Just like PortalLink but with extra info sourced from the block header. Optionally disclosed in plaintext to allow
+ * enclave operators to filter based on its info.
  */
-export interface PortalContext {
+export interface PortalDomain {
   l1Portal: EthAddress;
+  l2Token: AztecAddress;
   l1ChainId: bigint;
-  l2Portal: AztecAddress;
   rollupVersion: bigint;
 }
 
-export const PortalContextSchema = zodFor<PortalContext>()(
+export const PortalDomainSchema = zodFor<PortalDomain>()(
   z.object({
     l1Portal: EthAddress.schema,
+    l2Token: aztecAddressSchema('portalDomain.l2Token'),
     l1ChainId: schemas.BigInt,
-    l2Portal: aztecAddressSchema('portalContext.l2Portal'),
     rollupVersion: schemas.BigInt,
   }),
 );

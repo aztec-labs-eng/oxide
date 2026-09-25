@@ -27,6 +27,7 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { PortalLink } from '@oxide/oxide-lib/types.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type PendingL1Operation,
@@ -221,12 +222,9 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     relayerPromise = runRelayer(relayerConfig, {
       shutdownSignal: shutdownRelayer.signal,
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
-      teeSigner: LocalTeeSigner.random({
-        l1Portal: EthAddress.fromString(l1.portal),
-        l1ChainId: BigInt(l1Client.chain.id),
-        l2Portal: AztecAddress.ZERO,
-        rollupVersion,
-      }),
+      teeSigner: LocalTeeSigner.random(
+        PortalLink.from({ l1Portal: EthAddress.fromString(l1.portal), l2Token: AztecAddress.ZERO }),
+      ),
     }).catch(err => {
       relayerError = err;
     });

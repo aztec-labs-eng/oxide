@@ -154,10 +154,6 @@ beforeEach(() => {
     FAKE_LOG: path.join(work, 'aws.log'),
     FAKE_DOCKER_LOG: path.join(work, 'docker.log'),
     VERSION: 'v-test',
-    PORTAL_ADDRESS: '0x01',
-    L2_TOKEN_ADDRESS: '0x02',
-    L1_CHAIN_ID: '1',
-    ROLLUP_VERSION: '2',
     EIF_BUCKET: 'fixture-bucket',
     ENCLAVE_ARTIFACT: '',
   };
@@ -180,9 +176,9 @@ describe('artifact input identities', () => {
   });
 
   test.each(['PORTAL_ADDRESS', 'L2_TOKEN_ADDRESS', 'L1_CHAIN_ID', 'ROLLUP_VERSION'])(
-    '%s changes the enclave identity',
+    'ambient %s does not change the enclave identity',
     name => {
-      expect(snapshot('enclave', { [name]: 'different' })).not.toBe(snapshot());
+      expect(snapshot('enclave', { [name]: 'different' })).toBe(snapshot());
     },
   );
 

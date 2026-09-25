@@ -19,7 +19,7 @@ import {
 import {
   type K1NoteSignature,
   type OutboxWithdrawal,
-  type PortalContext,
+  type PortalDomain,
   type SecpPublicKey,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
@@ -89,7 +89,7 @@ async function daLog(tag: bigint, payload: Fr[], l2Portal: AztecAddress): Promis
  * The metadata anchors to `metadataAnchorHash`, which the history builder places in the anchor block's archive.
  */
 export async function buildCreationTx(args: {
-  portal: PortalContext;
+  portal: PortalDomain;
   creationTee: CreationTee;
   metadataAnchorHash: Fr;
   /** Owner of every note the tx creates. */
@@ -99,11 +99,11 @@ export async function buildCreationTx(args: {
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
   const { portal, creationTee, metadataAnchorHash, owner } = args;
-  const l2Portal = portal.l2Portal;
+  const l2Portal = portal.l2Token;
   const requestedWithdrawals = args.withdrawals ?? [];
   const withdrawalMessageHashes = requestedWithdrawals.map(w =>
     computeL2ToL1MessageHash({
-      l2Sender: portal.l2Portal,
+      l2Sender: portal.l2Token,
       l1Recipient: portal.l1Portal,
       content: getWithdrawContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness),
       rollupVersion: new Fr(portal.rollupVersion),
