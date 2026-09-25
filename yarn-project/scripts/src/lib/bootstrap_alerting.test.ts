@@ -117,8 +117,6 @@ const NOT_POSTED: Record<string, string> = {
   'oxide-resolver-gateway-throttled-dev': 'throttling is the intended protection; a bot burst would post',
   'oxide-resolver-watcher-sipa-blocked-dev':
     'anyone can trigger it by dusting a SIPA; the resolution store is the record',
-  'oxide-relayer-l1-operation-blocked-dev': 'anyone can trigger it; the relayer store is the record',
-  'oxide-relayer-l1-operation-screening-error-dev': 'decide with the fisherman relayer rollout',
 };
 
 describe('Slack routes', () => {

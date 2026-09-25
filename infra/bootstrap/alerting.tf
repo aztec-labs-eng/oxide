@@ -108,7 +108,7 @@ locals {
     },
   )
 
-  # Each warning needs an operator action, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
+  # Each warning needs an operator action or records a compliance event, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
   # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
   warning_alerts = {
     resolver_fee_juice = {
@@ -164,6 +164,24 @@ locals {
       dashboard_url      = local.tee_dashboard_url
       dashboard_label    = "TEE dashboard"
       first_step         = "Check the version's Auto Scaling group and the host boot logs."
+    }
+    relayer_operation_blocked = {
+      alarm_name_pattern = "oxide-relayer-l1-operation-blocked-${var.deployment_env_name}"
+      title              = "Relayer blocked an L1 operation"
+      impact             = "A sanctioned address is a party of an L1 operation. This is a compliance event, not a fault."
+      condition          = "The relayer blocked an L1 operation after screening."
+      dashboard_url      = local.relayer_dashboard_url
+      dashboard_label    = "relayer dashboard"
+      first_step         = "Record the event. Read the relayer logs for the operation."
+    }
+    relayer_screening_error = {
+      alarm_name_pattern = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
+      title              = "Relayer screening failing"
+      impact             = "The relayer cannot screen L1 operations, so it defers them."
+      condition          = "The relayer reported screening errors."
+      dashboard_url      = local.relayer_dashboard_url
+      dashboard_label    = "relayer dashboard"
+      first_step         = "Check the relayer logs for the Predicate policy call."
     }
   }
 
