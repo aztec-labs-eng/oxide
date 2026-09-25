@@ -16,7 +16,6 @@ import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
 import { run as ensStep } from './steps/ens.js';
 import { run as fundSubsidies } from './steps/fund_subsidies.js';
 import { run as l1Step } from './steps/l1.js';
-import { run as l1ObserverStep } from './steps/l1_observer.js';
 import { run as relayerStep } from './steps/relayer.js';
 import { run as resolverCutover } from './steps/resolver_cutover.js';
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
@@ -78,13 +77,7 @@ export async function runVersionStep(
   }
 }
 
-export const DEPLOYMENT_ENV_STEPS = [
-  '01-contracts',
-  '02-ens',
-  '03-resolver-signup',
-  '04-services',
-  '06-l1-observer',
-] as const;
+export const DEPLOYMENT_ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services'] as const;
 export type DeploymentEnvStep = (typeof DEPLOYMENT_ENV_STEPS)[number];
 
 /** One deployment env step, as `deploy-deployment-env` and a rehearsal run it. `deps.envState` is required. */
@@ -110,9 +103,6 @@ export async function runDeploymentEnvStep(
     case '04-services':
       // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
       await stageServices(state, { force: opts.force });
-      break;
-    case '06-l1-observer':
-      await l1ObserverStep(stepOpts);
       break;
   }
 }

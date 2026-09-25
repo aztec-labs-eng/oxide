@@ -647,7 +647,6 @@ async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
       '02-ens',
       '03-resolver-signup',
       '04-services',
-      '06-l1-observer',
       '02-l2',
       '03-enclave-fleet',
       '04-register',
