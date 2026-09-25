@@ -224,7 +224,7 @@ resource "aws_chatbot_slack_channel_configuration" "alerts" {
   iam_role_arn                = aws_iam_role.chatbot[0].arn
   slack_team_id               = var.slack_workspace_id
   slack_channel_id            = var.slack_channel_id
-  sns_topic_arns              = [aws_sns_topic.critical_alerts[0].arn]
+  sns_topic_arns              = [aws_sns_topic.critical_alerts[0].arn, aws_sns_topic.budget.arn]
   logging_level               = "ERROR"
   user_authorization_required = true
   guardrail_policy_arns       = ["arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess"]
