@@ -56,4 +56,9 @@ variable "fpc_funder_stuck_tokens" {
 variable "fpc_funder_stuck_hours" {
   description = "Hours the FPC funder balance must stay at or above the minimum before the stuck alarm is active."
   type        = number
+
+  validation {
+    condition     = var.fpc_funder_stuck_hours >= 1 && var.fpc_funder_stuck_hours <= 3
+    error_message = "fpc_funder_stuck_hours must be 1 to 3: a Metrics Insights alarm evaluates at most 3 hours of data."
+  }
 }

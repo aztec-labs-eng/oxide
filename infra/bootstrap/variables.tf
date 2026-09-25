@@ -186,7 +186,7 @@ variable "alert_thresholds" {
     l1_observer_deposit_subsidy_low_tokens    = optional(number, 25)
     l1_observer_withdrawal_subsidy_low_tokens = optional(number, 5)
     l1_observer_fpc_funder_stuck_tokens       = optional(number, 5)
-    l1_observer_fpc_funder_stuck_hours        = optional(number, 6)
+    l1_observer_fpc_funder_stuck_hours        = optional(number, 3)
   })
   default = {}
 
