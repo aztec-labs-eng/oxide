@@ -183,6 +183,10 @@ variable "alert_thresholds" {
     resolver_lambda_error_count               = optional(number, 3)
     resolver_lambda_throttle_count            = optional(number, 1)
     resolver_lambda_diagnostic_window_minutes = optional(number, 15)
+    l1_observer_deposit_subsidy_low_tokens    = optional(number, 25)
+    l1_observer_withdrawal_subsidy_low_tokens = optional(number, 5)
+    l1_observer_fpc_funder_stuck_tokens       = optional(number, 5)
+    l1_observer_fpc_funder_stuck_hours        = optional(number, 6)
   })
   default = {}
 
