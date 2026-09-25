@@ -81,7 +81,6 @@ The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The sc
 
 See [Relayer](../../engineering-design-docs/relayer.md).
 
-
 ### Priority fee floor
 
 A quiet chain prices the priority fee near zero, and no builder includes a transaction that tips that little. The relayer therefore applies a floor to the tip it computes. A market tip above the floor still wins. Set the floor with `--l1-min-priority-fee-gwei` (`OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI`).
