@@ -25,3 +25,6 @@ runtime_generations = ["next"]
 
 # The router log group exists because router tasks ran in this env.
 tee_router_log_group_exists = true
+
+# The portal token symbol that the L1 observer reads from the token contract.
+l1_observer_token_symbol = "TST"

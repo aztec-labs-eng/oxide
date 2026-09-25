@@ -8,6 +8,7 @@ locals {
   slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
   resolver_dashboard_url = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-resolver-${var.deployment_env_name}"
   tee_dashboard_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-tee-router-${var.deployment_env_name}"
+  observer_dashboard_url = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-l1-observer-${var.deployment_env_name}"
   relayer_dashboard_url  = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-relayer-${var.deployment_env_name}"
   alarm_console_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#alarmsV2:alarm/"
 
@@ -84,6 +85,33 @@ locals {
         dashboard_url      = local.tee_dashboard_url
         dashboard_label    = "TEE dashboard"
         first_step         = "Check target response outcomes, router logs, and TEE host health."
+      }
+      portal_frozen = {
+        alarm_name_pattern = "oxide-l1-observer-portal-frozen-${var.deployment_env_name}"
+        title              = "Portal frozen"
+        impact             = "Deposits and withdrawals on the portal stop. Users can only take refunds."
+        condition          = "A portal in the manifest reports $frozen() = true."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
+      }
+      escrow_drop = {
+        alarm_name_pattern = "oxide-l1-observer-escrow-drop-${var.deployment_env_name}"
+        title              = "Portal escrow draining"
+        impact             = "Escrowed tokens are leaving faster than the alarm threshold. This can be a drain."
+        condition          = "Portal escrow fell by more than ${var.alert_thresholds.l1_observer_escrow_drop_tokens} tokens from one hour to the next, net of deposits."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "List the portal's recent WithdrawalOrRefund and Transfer events on L1 and compare them with the TEE router logs."
+      }
+      observer_stopped = {
+        alarm_name_pattern = "oxide-l1-observer-stopped-${var.deployment_env_name}"
+        title              = "L1 observer stopped"
+        impact             = "The freeze, escrow and subsidy alarms cannot fire."
+        condition          = "No escrow balance from the observer for ${var.alert_thresholds.l1_observer_missing_minutes} minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Read the observer Lambda log group, then check the L1 RPC."
       }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
@@ -165,6 +193,33 @@ locals {
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check the resolver cache cluster and its AUTH token."
+      }
+      deposit_subsidy_low = {
+        alarm_name_pattern = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}"
+        title              = "Deposit subsidy low"
+        impact             = "Relayers lose the deposit sweep subsidy when the contract runs out."
+        condition          = "The deposit subsidy holds less than ${var.alert_thresholds.l1_observer_subsidy_low_tokens} tokens."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Fund the deposit subsidy contract."
+      }
+      withdrawal_subsidy_low = {
+        alarm_name_pattern = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}"
+        title              = "Withdrawal subsidy low"
+        impact             = "Relayers lose the withdrawal and refund subsidy when the contract runs out."
+        condition          = "The withdrawal subsidy holds less than ${var.alert_thresholds.l1_observer_subsidy_low_tokens} tokens."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Fund the withdrawal subsidy contract."
+      }
+      observer_errors = {
+        alarm_name_pattern = "oxide-l1-observer-errors-${var.deployment_env_name}"
+        title              = "L1 observer failing"
+        impact             = "Failed observer runs publish no metrics."
+        condition          = "At least ${var.alert_thresholds.l1_observer_error_count} observer Lambda errors within 15 minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Read the errors in the observer Lambda log group."
       }
       registrar_eth = {
         alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
