@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { resolverRecordUpdate } from './resolver_cutover.js';
+import { resolverRecordUpdate } from './cutover.js';
 
 const RECORD = {
   publicKey: { x: 1n, y: 2n },

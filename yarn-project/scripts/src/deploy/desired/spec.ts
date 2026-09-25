@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
-import { TUPLE_NODES } from '../steps/l1_tuple.js';
+import { TUPLE_NODES } from './l1_tuple.js';
 import { digest } from './plan.js';
 
 const Name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);

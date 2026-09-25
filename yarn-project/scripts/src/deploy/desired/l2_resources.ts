@@ -19,9 +19,9 @@ import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { Address, Hex } from 'viem';
 
-import { type L2Portal, applyL2Tuple, readL2Tuple, recordInstance } from '../steps/l2_tuple.js';
 import { bridgeAccount } from './bridge.js';
 import type { DesiredContext } from './context.js';
+import { type L2Portal, applyL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
 import type { Json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';

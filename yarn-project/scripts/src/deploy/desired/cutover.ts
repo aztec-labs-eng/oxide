@@ -1,11 +1,15 @@
 import { ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
-import { readAccountMetadataRegistry, readResolverOperator, setResolverOperator } from '@oxide/l1-contracts';
+import {
+  type ResolverOperatorArg,
+  readAccountMetadataRegistry,
+  readResolverOperator,
+  setResolverOperator,
+} from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, hexToBytes, zeroAddress } from 'viem';
 
-import { resolverRecordUpdate } from '../steps/resolver_cutover.js';
 import type { DesiredContext } from './context.js';
 import type { addL2Resources } from './l2_resources.js';
 import { type Observation, json } from './plan.js';
@@ -99,4 +103,21 @@ export async function addCutover(
       await setResolverOperator(signer.wallet, context.client, registry, target);
     },
   });
+}
+
+/** The record with the target fields applied, and which fields differ from the record as read. */
+export function resolverRecordUpdate(
+  record: ResolverOperatorArg,
+  target: Pick<ResolverOperatorArg, 'oxidePortal' | 'l2Address' | 'url'>,
+): { next: ResolverOperatorArg; changed: { field: string; from: string; to: string }[] } {
+  const changed: { field: string; from: string; to: string }[] = [];
+  for (const field of ['oxidePortal', 'l2Address', 'url'] as const) {
+    const from = record[field];
+    const to = target[field];
+    const equal = field === 'url' ? from === to : from.toLowerCase() === to.toLowerCase();
+    if (!equal) {
+      changed.push({ field, from, to });
+    }
+  }
+  return { next: { ...record, ...target }, changed };
 }
