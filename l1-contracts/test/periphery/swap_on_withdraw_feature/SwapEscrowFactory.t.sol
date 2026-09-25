@@ -4,6 +4,7 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {Errors} from "@periphery/Errors.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
@@ -20,7 +21,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertGt(escrow.code.length, 0);
     assertEq(SwapEscrow(escrow).route(), 1);
     assertEq(SwapEscrow(escrow).recipient(), alice);
-    assertEq(SwapEscrow(escrow).recoveryAddress(), recovery);
+    assertEq(SwapEscrow(escrow).recoveryCommitment(), _args(0).recoveryCommitment);
     assertEq(SwapEscrow(escrow).relayerTip(), TIP);
     assertEq(SwapEscrow(escrow).nonce(), NONCE);
   }
@@ -38,7 +39,8 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     address recipientEscrow = factory.predictEscrowAddress(changed);
 
     changed = base;
-    changed.recoveryAddress = makeAddr("other-recovery");
+    changed.recoveryCommitment =
+      RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256("other-salt"), address(account));
     address recoveryEscrow = factory.predictEscrowAddress(changed);
 
     changed = base;
@@ -180,7 +182,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
 
     assertEq(escrow, predicted);
     assertGt(escrow.code.length, 0);
-    assertEq(SwapEscrow(escrow).recoveryAddress(), recovery);
+    assertEq(SwapEscrow(escrow).recoveryCommitment(), _args(0).recoveryCommitment);
     assertEq(router.callCount(), 0);
     assertEq(dai.balanceOf(escrow), 0);
   }

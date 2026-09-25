@@ -35,6 +35,7 @@ export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
   broadcaster: AztecAddress;
+  payoutToken: EthAddress;
   supportedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
@@ -148,6 +149,15 @@ export class L1OperationSyncer {
     const pending: PendingL1Operation[] = [];
     for (const operation of operations) {
       const operationId = computeL1OperationId(operation, txHash);
+      // The broadcaster chooses the payout token, and a token it controls can report any payout.
+      if (!operation.payoutToken.equals(this.deps.payoutToken)) {
+        this.log.debug('Skipping L1 operation that pays out in a token this relayer does not accept', {
+          operationId,
+          payoutToken: operation.payoutToken.toString().toLowerCase(),
+          l2TxHash,
+        });
+        continue;
+      }
       if (
         operation.condition.kind === L1OperationConditionKind.Balance &&
         !this.watchesToken(operation.condition.token)

@@ -8,7 +8,7 @@ import {
   predictL2Tuple,
   readL2Tuple,
   recordInstance,
-} from '@oxide/scripts/deploy/steps/l2_tuple.js';
+} from '@oxide/scripts/deploy/desired/l2_tuple.js';
 
 import { afterAll, beforeAll, expect, jest, test } from '@jest/globals';
 

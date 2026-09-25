@@ -15,18 +15,12 @@ import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx'
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type {
-  OutboxWithdrawal,
-  SignTokenOperationOutput,
-  SpentDeposit,
-  TeeSigner,
-  TokenOperation,
-} from '@oxide/oxide-lib/types.js';
+import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
   buildNoteSignatureCapsule,
-  buildPlainExecutorUserPayloadCapsule,
+  buildPlainExecutorUserPayloadCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -193,21 +187,8 @@ export async function submit(
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
-  for (const op of operations) {
-    if (op.kind !== 'withdraw' || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
-      continue;
-    }
-    if (fpcFundingCut === undefined) {
-      throw new Error('Plain withdrawals require the current Portal funding cut.');
-    }
-    assertPlainWithdrawalTip(
-      op.amount,
-      op.proverTip,
-      decodePlainWithdrawalPayload(op.userPayload).relayerTip,
-      fpcFundingCut,
-      portalFrozen,
-    );
-  }
+  const withdrawOps = operations.filter(isWithdrawOperation);
+  assertPlainWithdrawals(withdrawOps, { plainWithdrawalExecutor, fpcFundingCut, portalFrozen });
   const { wallet, chain } = ctx;
 
   // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
@@ -331,11 +312,11 @@ export async function submit(
       buildWithdrawalSignatureCapsule(contract.address, withdrawal, signOutput.withdrawalSignatures[k]),
     ),
   );
-  // TEMPORARY: see the block at the bottom of this file.
+  // TEMPORARY: see the plain-executor user payload block in `capsules.ts`.
   const plainExecutorUserPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
     contract.address,
-    operations,
     tokenOperation.withdrawals,
+    withdrawOps.map(op => op.userPayload),
     plainWithdrawalExecutor,
   );
 
@@ -383,41 +364,38 @@ export async function submit(
   };
 }
 
-// ---------------------------------------------------------------------------------------------
-// TEMPORARY: plain-executor user payload recovery
-//
-// Remove this block with:
-// https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability
-// ---------------------------------------------------------------------------------------------
+/** The fields of a withdraw operation that the plain-withdrawal checks use. */
+export type PlainWithdrawalOperation = Pick<
+  Extract<Operation, { kind: 'withdraw' }>,
+  'executor' | 'userPayload' | 'amount' | 'proverTip'
+>;
 
-async function buildPlainExecutorUserPayloadCapsules(
-  contractAddress: AztecAddress,
-  operations: Operation[],
-  withdrawals: OutboxWithdrawal[],
-  plainWithdrawalExecutor: EthAddress | undefined,
-): Promise<Capsule[]> {
-  if (!plainWithdrawalExecutor) {
-    return [];
+/**
+ * Reject a plain withdrawal whose relayer tip is more than the executor gets. The executor call reverts on L1 for
+ * such a withdrawal, and nobody can release the burn. Withdrawals through other executors are not checked.
+ */
+export function assertPlainWithdrawals(
+  withdrawals: PlainWithdrawalOperation[],
+  args: { plainWithdrawalExecutor?: EthAddress; fpcFundingCut?: bigint; portalFrozen?: boolean },
+): void {
+  const { plainWithdrawalExecutor, fpcFundingCut, portalFrozen = false } = args;
+  for (const withdrawal of withdrawals) {
+    if (!plainWithdrawalExecutor || !withdrawal.executor.equals(plainWithdrawalExecutor)) {
+      continue;
+    }
+    if (fpcFundingCut === undefined) {
+      throw new Error('Plain withdrawals require the current Portal funding cut.');
+    }
+    assertPlainWithdrawalTip(
+      withdrawal.amount,
+      withdrawal.proverTip,
+      decodePlainWithdrawalPayload(withdrawal.userPayload).relayerTip,
+      fpcFundingCut,
+      portalFrozen,
+    );
   }
-  const withdrawOps = operations.filter(
-    (candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw',
-  );
-  const capsules = await Promise.all(
-    withdrawals.map((withdrawal, k) => {
-      const op = withdrawOps[k];
-      if (!op || !op.executor.equals(plainWithdrawalExecutor)) {
-        return Promise.resolve(undefined);
-      }
-      const payload = decodePlainWithdrawalPayload(op.userPayload);
-      return buildPlainExecutorUserPayloadCapsule(
-        contractAddress,
-        withdrawal,
-        payload.recipient.toField(),
-        payload.relayerTip,
-      );
-    }),
-  );
-  return capsules.filter((capsule): capsule is Capsule => capsule !== undefined);
 }
 
-// ----------------------------------- end TEMPORARY -------------------------------------------
+function isWithdrawOperation(op: Operation): op is Extract<Operation, { kind: 'withdraw' }> {
+  return op.kind === 'withdraw';
+}

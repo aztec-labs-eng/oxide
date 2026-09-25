@@ -6,8 +6,10 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import { SiloedTag, Tag } from '@aztec/stdlib/logs';
 import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
@@ -95,3 +97,35 @@ export async function fetchPublishedWithdrawals(
 
   return { withdrawals, anchorBlockHash: metadata.anchorBlockHash };
 }
+
+// ---------------------------------------------------------------------------------------------
+// TEMPORARY: plain-executor user payload recovery
+//
+// Remove this block with:
+// https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Rebuild the user payload of a published plain-executor withdrawal from its published recipient and relayer tip.
+ * The token does not constrain these two values against the committed user payload hash, so this function checks the
+ * hash.
+ */
+export function plainWithdrawalUserPayload(
+  withdrawal: PublishedWithdrawal,
+  plainWithdrawalExecutor: EthAddress,
+  txHash: TxHash,
+): Buffer {
+  if (!withdrawal.executor.equals(plainWithdrawalExecutor)) {
+    throw new PermanentError(`Tx ${txHash} withdraws through unknown executor ${withdrawal.executor}`);
+  }
+  const userPayload = encodePlainWithdrawalPayload({
+    recipient: withdrawal.recipient,
+    relayerTip: withdrawal.relayerTip,
+  });
+  if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
+    throw new PermanentError(`Tx ${txHash} published a user payload that does not match its user payload hash`);
+  }
+  return userPayload;
+}
+
+// ----------------------------------- end TEMPORARY -------------------------------------------

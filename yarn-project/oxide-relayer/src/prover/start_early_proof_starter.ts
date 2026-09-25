@@ -1,11 +1,9 @@
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 
-import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
-
-import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
-
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import { ProfitablePartialEpochProofStarter } from './prover_claim/profitable_partial_epoch_proof_starter.js';
 
 /**
  * Start the proof starter: it watches checkpoints and asks the prover node to prove the current epoch prefix

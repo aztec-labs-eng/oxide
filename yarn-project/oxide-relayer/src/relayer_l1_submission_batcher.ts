@@ -6,10 +6,8 @@ import type {
   L1SubmissionBatchSender,
   L1SubmissionBatcher,
   L1SubmissionType,
-  ProtectTxStatus,
-  RelayerL1TxUtils,
-  SentL1Tx,
-} from '@atlatl/atlatl-js';
+} from './l1_submission_batcher.js';
+import type { ProtectTxStatus, RelayerL1TxUtils, SentL1Tx } from './relayer_l1_tx_utils.js';
 
 const DEFAULT_STATUS_POLL_INTERVAL_MS = 1_000;
 

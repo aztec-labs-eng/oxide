@@ -95,6 +95,15 @@ pub contract OxideToken {
         pub meta: [Field; WITHDRAW_META_LEN],
     }
 
+    /// Minimum amount of info the recipient needs to find a SIPA and the corresponding deposit.
+    #[event]
+    pub struct SIPA {
+        pub shared_secret_salt: Field,
+        pub resweepable: bool,
+        pub intent_hash_hi: u128,
+        pub intent_hash_lo: u128,
+    }
+
     #[storage]
     struct Storage<Context> {
         portal_address: PublicImmutable<EthAddress, Context>,
@@ -222,6 +231,23 @@ pub contract OxideToken {
                 unsafe { emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i)) };
             }
         }
+    }
+
+    /// Notifies recipient of a SIPA and the corresponding deposit.
+    ///
+    /// Called by the resolver when he resolves a SIPA.
+    #[external("private")]
+    fn notify_sipa_recipient(
+        recipient: AztecAddress,
+        shared_secret_salt: Field,
+        resweepable: bool,
+        intent_hash_hi: u128,
+        intent_hash_lo: u128,
+    ) {
+        self.emit(SIPA { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo }).deliver_to(
+            recipient,
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE

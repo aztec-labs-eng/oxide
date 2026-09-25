@@ -27,6 +27,28 @@ oxide-relayer run \
 
 Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
 
+## Docker image
+
+The public image is [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). Mount `/data` to keep the SQLite state and the keystore:
+
+```bash
+docker run -v /srv/oxide-relayer:/data azteclabs/oxide-relayer:X.Y.Z run \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
+  ...
+```
+
+Use an exact version (`X.Y.Z`) in production. The tags `X.Y`, `X`, and `latest` move to the newest stable release in their line. Release candidates (`X.Y.Z-rc.N`) do not move a tag. `oxide-relayer --version` prints the version of the image. A build that is not a release prints `dev`.
+
+## Releases
+
+The relayer has its own semantic version, separate from the protocol labels. See [Releases](../../engineering-design-docs/relayer.md#releases) for the version rules.
+
+To release:
+
+1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`. Push one tag at a time. Releases run one after the other, and GitHub keeps only one waiting release, so a third tag cancels the waiting one. If a release shows as cancelled, re-run it.
+2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
+3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
+
 ## User flows
 
 The relayer runs one or more modes, selected with `--modes`. Each mode is one user flow.
@@ -40,6 +62,8 @@ A partial epoch proof covers the epoch from its first checkpoint to the most rec
 The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the prover the relayer is connected to via `--prover-node-url` becomes the first prover of those checkpoints.
 
 The relayer then automatically claims the prover tips.
+
+This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
 
 ### 2. L1 operations (`--modes l1-operations`)
 
@@ -94,8 +118,8 @@ The prover claim batch itself is priced the same way as every other batch: tips 
 
 ## L1 operations across deployments
 
-In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion` and `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped because older broadcasters can use incompatible condition values. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, transaction batcher, price oracle, and operating policy. Epoch-proof and FPC-funding services remain attached to the pinned deployment. The relayer reads the manifest only at startup; restart it to apply changes to the deployment list.
+In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion` and `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored because older broadcasters can use incompatible condition values. The relayer reads only the pinned entry and these historical entries. If a historical entry does not have a field that the relayer uses, the relayer logs a warning and does not watch that entry. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, transaction batcher, price oracle, and operating policy. Epoch-proof and FPC-funding services remain attached to the pinned deployment. The relayer refreshes the manifest every 5 minutes in this mode to add compatible workers and keeps existing workers active.
 
-Use a state path with `{portal}` when multiple workers need state, for example `/data/oxide-relayer-{portal}.sqlite3`. A single deployment can use a literal path. Each worker retains the existing operation cursors, screening, retries, and submission behavior. A fresh database starts discovery at the proven tip, since broadcast payloads have a limited lifetime. Preserve the databases across restarts to resume stored work. Completed operations are not submitted again.
+Use a state path with `{portal}` when multiple workers need state, for example `/data/oxide-relayer-{portal}.sqlite3`. A single deployment can use a literal path, but adding workers requires `{portal}`. Each worker retains the existing operation cursors, screening, retries, and submission behavior. A fresh database starts discovery at the proven tip, since broadcast payloads have a limited lifetime. Preserve the databases across restarts to resume stored work. Completed operations are not submitted again.
 
 A historical worker's startup failure does not stop the primary worker. Startup retries occur after 15 seconds, 60 seconds, and 300 seconds. After the fourth failure, the log reports that the portal is not watched until restart. Logs identify each deployment, and the existing backlog metrics count operations across all active workers. With submission disabled, workers continue discovery. Shutdown stops workers and cancels retries before it drains the shared batcher and closes the stores.

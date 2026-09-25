@@ -1,0 +1,204 @@
+{
+  "schema": 1,
+  "environment": "prod",
+  "aws": {
+    "accountId": "432342420910",
+    "region": "us-east-1"
+  },
+  "l1": {
+    "chainId": "1",
+    "rpc": {
+      "service": "secrets-manager",
+      "name": "oxide/prod/l1-rpc-url"
+    },
+    "deployer": {
+      "address": "0x8c5ee3f90ca6d24ed2e2c1817f0caee89e521601",
+      "key": {
+        "service": "secrets-manager",
+        "name": "oxide/prod/portal-deployer-key"
+      }
+    },
+    "token": {
+      "address": "0x6b175474e89094c44da98b954eedeac495271d0f",
+      "codeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7"
+    },
+    "certManager": {
+      "address": "0xdfe52fd98aa0cc8ce7778a2b00ac7b7dc9595875",
+      "codeHash": "0xe23b3d90bcb469fdf386af43b4f92d6ce094548bbfe1d6e6175689b2739f5a64"
+    },
+    "nitroValidator": {
+      "address": "0x0119bc52a09ac6e7998378badc16d0e9a866be56",
+      "codeHash": "0xc5ad057f0f0fab030d1bc48648556948b65ad2ab4155258b53c800f953a32c9c"
+    },
+    "priceFeed": {
+      "address": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+      "codeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d"
+    },
+    "aztecRegistry": {
+      "address": "0x35b22e09ee0390539439e24f06da43d83f90e298",
+      "codeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
+    },
+    "priorityFeeGwei": "0.01"
+  },
+  "contracts": {
+    "mode": "managed",
+    "generation": "edf0c",
+    "entryPoint": {
+      "address": "0x4337084d9e255ff0702461cf8895ce9e3b5ff108"
+    },
+    "resolverProofVerifier": {
+      "address": "0xbf058d54c5033f4cb45c6e1eba103caef232e451"
+    },
+    "registrationMin": "9500000000000000000",
+    "registrationFee": "5000000000000000000"
+  },
+  "services": {
+    "resolverImage": {
+      "kind": "source"
+    },
+    "gatewayMemoryMb": 3008,
+    "gatewayTimeoutSeconds": 29,
+    "gatewayConcurrency": 70,
+    "gatewayProverThreads": 2,
+    "accountImage": {
+      "kind": "source"
+    },
+    "resolverCircuitKey": {
+      "service": "secrets-manager",
+      "name": "oxide/prod/resolver-circuit-key"
+    },
+    "redisUrl": {
+      "service": "secrets-manager",
+      "name": "oxide/prod/resolver-redis-url"
+    },
+    "databaseUrl": {
+      "service": "secrets-manager",
+      "name": "oxide/prod/resolver-db-url"
+    },
+    "domainOwner": {
+      "address": "0x078987244486ff338f74db48530afbd3aba60fd5",
+      "key": {
+        "service": "secrets-manager",
+        "name": "oxide/prod/domain-owner-key"
+      }
+    },
+    "resolverRecordOwner": {
+      "address": "0x4748f1359c4dff0cfb7a36968c05cc314016b664",
+      "key": {
+        "service": "secrets-manager",
+        "name": "oxide/prod/resolver-record-owner-key"
+      }
+    },
+    "account": {
+      "sponsor": "pimlico",
+      "apiKey": {
+        "service": "secrets-manager",
+        "name": "oxide/prod/pimlico-api-key"
+      }
+    }
+  },
+  "activeLabel": "v6",
+  "manifest": {
+    "bucket": "oxide-deployment-env-manifest-prod",
+    "key": "prod.v4.json",
+    "distributionId": "E2O1Q9LTGRX5ZD",
+    "kmsKeyArn": "arn:aws:kms:us-east-1:432342420910:key/a59a7ce0-79d9-4fad-821b-cfe43ea7630b",
+    "publicUrl": "https://d1ylrbyes5g693.cloudfront.net/prod.v4.json",
+    "resolverGatewayUrl": "https://d2902nmtt32eo8.cloudfront.net",
+    "accountServiceUrl": "http://52.87.84.180:8082",
+    "ensDomain": "zk.money",
+    "ensRegistry": "0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e",
+    "ensVersion": "v1"
+  },
+  "labels": {
+    "v6": {
+      "mode": "managed",
+      "rollupVersion": "4248422647",
+      "aztecNodeUrl": "https://mainnet-v5.rpc2.aztec-labs.com",
+      "owner": "0x8c5ee3f90ca6d24ed2e2c1817f0caee89e521601",
+      "claimFpc": {
+        "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
+        "passwordHash": {
+          "service": "ssm",
+          "name": "/oxide/prod/shared/claim-fpc/password-hash"
+        },
+        "salt": "0x0000000000000000000000000000000000000000636c61696d5f6670635f7636"
+      },
+      "fpcFundingCut": "100000000000000000",
+      "caps": {
+        "rate": "578703703703703703",
+        "globalLimit": "50000000000000000000000"
+      },
+      "deposits": {
+        "approximateMinProfit": "100000000000000000",
+        "max": "12000000000000000000",
+        "minFee": "250000000000000000"
+      },
+      "pricing": {
+        "withdrawalSubsidyStartPriceWei": "130000000",
+        "refundSubsidyStartPriceWei": "100000000",
+        "maxSubsidyPerWithdrawal": "250000000000000000",
+        "maxSubsidyPerRefund": "1000000000000000000",
+        "subsidyPerProverClaim": "0"
+      },
+      "operator": {
+        "key": {
+          "service": "ssm",
+          "name": "/oxide/prod/versions/v3/l2-operator-account-secret",
+          "version": "1",
+          "jsonField": "secret"
+        },
+        "salt": "0x30056b875a99846fc0e797fb3ba8a4fd2cbe4e9a6d34d94749fe626aaa1c4d02",
+        "feeJuiceAmount": "10000000000000000000",
+        "fundingAttempt": 0
+      },
+      "resolver": {
+        "key": {
+          "service": "ssm",
+          "name": "/oxide/prod/versions/v3/l2-resolver-account-secret",
+          "version": "1",
+          "jsonField": "secret"
+        },
+        "salt": "0x17cf1926dd735f5185fa7291711266009c277a4e06b5fa644e0024ba8b442698",
+        "feeJuiceAmount": "10000000000000000000",
+        "fundingAttempt": 0
+      },
+      "registrar": {
+        "address": "0x82ecf8792f1d58b0ac7b23f7bbdae28c0bd365f4",
+        "key": {
+          "service": "secrets-manager",
+          "name": "oxide/prod/tee-registrar-key",
+          "version": "10fbeecd-f887-40f4-88bf-ccfd29b38ab5"
+        }
+      },
+      "fleet": {
+        "instanceType": "c5.4xlarge",
+        "minCapacity": 2,
+        "maxSize": 6,
+        "routerCount": 2,
+        "drainGraceSeconds": 240,
+        "deregisterSettleSeconds": 30,
+        "feeJuiceLowThreshold": 10,
+        "httpsRequired": true,
+        "proxy": {
+          "kind": "source"
+        },
+        "router": {
+          "kind": "source"
+        },
+        "registrar": {
+          "kind": "source"
+        }
+      },
+      "retired": false,
+      "aztecNodeApiKey": {
+        "service": "secrets-manager",
+        "name": "oxide/prod/aztec-node-api-key"
+      }
+    }
+  },
+  "registrationOwner": {
+    "address": "0x768001056e4d89fd45bf74df3d91809f9beb1ee1"
+  },
+  "runtimeGeneration": "edf0c"
+}

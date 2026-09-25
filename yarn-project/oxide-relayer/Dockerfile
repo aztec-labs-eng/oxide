@@ -52,8 +52,6 @@ COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
 COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
-COPY yarn-project/atlatl-js /repo/yarn-project/atlatl-js
-COPY yarn-project/atlatl-oxide /repo/yarn-project/atlatl-oxide
 COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/oxide-relayer /repo/yarn-project/oxide-relayer
 
@@ -73,8 +71,6 @@ RUN cd yarn-project && \
     yarn workspace @oxide/refund-proof build && \
     (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
-    yarn workspace @atlatl/atlatl-js build && \
-    yarn workspace @oxide/atlatl-oxide build && \
     yarn workspace @oxide/watcher-lib build && \
     yarn workspace @oxide/oxide-relayer build && \
     yarn workspaces focus @oxide/oxide-relayer --production
@@ -94,5 +90,13 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 # SQLite state and (typically) the operator's keystore live here.
 RUN mkdir /data
 VOLUME /data
+
+# The release workflow sets these; other builds keep the defaults.
+ARG OXIDE_RELAYER_VERSION=dev
+ARG GIT_SHA=unknown
+ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}
+LABEL org.opencontainers.image.title="oxide-relayer" \
+      org.opencontainers.image.version="${OXIDE_RELAYER_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
 
 ENTRYPOINT ["node", "oxide-relayer/dest/bin/oxide-relayer.js"]

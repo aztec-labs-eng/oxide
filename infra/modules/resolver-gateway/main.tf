@@ -175,7 +175,7 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_name        = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
-  alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests. Use the resolver outcome dashboard and Lambda logs to identify the dependency or proof failure."
+  alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests, but includes a resolve addressed to a module this gateway does not answer for, which means the ENS record and the deployment disagree. Use the resolver outcome dashboard and Lambda logs to identify the dependency, proof, or record failure."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.failed_request_threshold

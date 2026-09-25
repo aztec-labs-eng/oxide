@@ -1,5 +1,5 @@
 # Version-scoped alarms on the registrar Lambda, the ALB and the version's fee payer. The
-# tee-routable and below-floor alarms belong to 04-register: they page on an empty fleet, so they
+# tee-routable and below-floor alarms belong to the approve-pcr0 phase: they page on an empty fleet, so they
 # exist only after the floor is raised (yarn-project/scripts/src/fleet/fleet_infra.ts).
 #
 # Missing-data policy: the fee-juice gauge's last reading stands until a registrar runs again, so

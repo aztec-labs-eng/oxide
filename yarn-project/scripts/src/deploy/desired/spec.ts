@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
-import { TUPLE_NODES } from '../steps/l1_tuple.js';
+import { TUPLE_NODES } from './l1_tuple.js';
 import { digest } from './plan.js';
 
-const Name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
+export const NameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
 const Address = z
   .string()
   .regex(/^0x[0-9a-fA-F]{40}$/)
@@ -60,7 +60,7 @@ const EnvironmentContractsSchema = z.strictObject({
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
   mode: z.enum(['managed', 'mixed']),
-  generation: Name,
+  generation: NameSchema,
   transitions: z
     .strictObject({
       registrationController: ExistingContractSchema.optional(),
@@ -171,7 +171,7 @@ const AdoptedL2Schema = z.strictObject({
   address: AztecField,
   classId: AztecField,
   instanceSha256: Hash,
-  artifact: ArtifactFileSchema,
+  artifact: ArtifactFileSchema.optional(),
 });
 export const AdoptedLabelSchema = z.strictObject({
   mode: z.literal('adopted'),
@@ -180,17 +180,13 @@ export const AdoptedLabelSchema = z.strictObject({
   aztecNodeUrl: HttpUrl,
   aztecNodeApiKey: SecretRefSchema.optional(),
   rollup: NonzeroAddress,
-  capabilities: z.strictObject({
-    sipaRecovery: z.enum(['legacy-eoa', 'account']),
-    withdrawal: z.enum(['legacy', 'l1-operation']),
-  }),
   l1: z.record(
     z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
     ExistingContractSchema.extend({
       checks: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().regex(/^(0x[0-9a-fA-F]+|[0-9]+)$/)),
     }),
   ),
-  l2: z.strictObject({ token: AdoptedL2Schema, broadcaster: AdoptedL2Schema, claimFpc: AdoptedL2Schema }),
+  l2: z.strictObject({ token: AdoptedL2Schema, broadcaster: AdoptedL2Schema }),
 });
 export type AdoptedLabel = z.infer<typeof AdoptedLabelSchema>;
 
@@ -211,149 +207,6 @@ export const SharedServicesSchema = z.strictObject({
     z.strictObject({ sponsor: z.literal('local'), bundler: SignerSchema, paymasterSigner: SignerSchema }),
   ]),
 });
-
-export const FrontendClaimFpcSchema = z
-  .strictObject({
-    accountId: z.string().regex(/^[0-9]{12}$/),
-    password: SecretRefSchema.refine(ref => Boolean(ref.version), 'Pin the password to an exact version.'),
-    region: z.string().min(1),
-    feeJuiceAmount: Uint.refine(value => BigInt(value) > 0n),
-    fundingAttempt: z.number().int().min(0).default(0),
-  })
-  .optional();
-
-export const GenerationFrontendSchema = z
-  .strictObject({
-    ref: z.string().min(1),
-    domainOwnerPublicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/),
-    profileUrl: HttpUrl,
-    url: HttpUrl,
-    repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
-    revision: z.string().regex(/^[0-9a-f]{40}$/),
-    label: z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/),
-    profileSnapshot: z.string().min(1),
-    profileSnapshotSha256: Hash,
-    profileId: z.string().min(1),
-    versionId: z.string().min(1),
-    target: z.literal('staging'),
-    accountService: z.strictObject({
-      accountId: z.literal('482881544723'),
-      region: z.literal('eu-west-2'),
-      stateBucket: z.literal('obsidion-tfstate-staging'),
-      listenerPriority: z.number().int().min(1000).max(49999),
-      migrationAttempt: z.number().int().min(0).default(0),
-    }),
-    claimFpc: FrontendClaimFpcSchema,
-  })
-  .superRefine((config, ctx) => {
-    const expected = {
-      url: `https://wallet-gen-${config.label}.staging.zk.money/`,
-      profileId: `staging-gen-${config.label}`,
-      profileUrl: `https://cdn.staging.zk.money/profiles/staging-gen-${config.label}.json`,
-    };
-    for (const key of ['url', 'profileId', 'profileUrl'] as const) {
-      if (config[key] !== expected[key]) {
-        ctx.addIssue({ code: 'custom', path: [key], message: `Use the generation destination ${expected[key]}.` });
-      }
-    }
-  });
-
-const CanonicalStagingFrontendSchema = z.strictObject({
-  target: z.literal('canonical-staging'),
-  l1RpcOverrideSha256: Hash.optional(),
-  claimFpc: FrontendClaimFpcSchema,
-  supersedes: Hash.optional(),
-  artifacts: z.record(
-    AztecField,
-    z.strictObject({
-      url: HttpUrl.refine(value => value.startsWith('https://')),
-      sha256: Hash,
-      file: z.string().min(1).optional(),
-    }),
-  ),
-  ref: z.string().min(1),
-  repository: z.literal('aztec-labs-eng/obsidion-wallet'),
-  revision: z.string().regex(/^[0-9a-f]{40}$/),
-  label: Name,
-  url: z.literal('https://wallet.staging.zk.money/'),
-  profileUrl: z.literal('https://cdn.staging.zk.money/profiles/staging-v5.json'),
-  profileId: z.literal('staging-v5'),
-  versionId: z.string().regex(/^[A-Za-z0-9_.-]+$/),
-  profileSnapshot: z.string().min(1),
-  profileSnapshotSha256: Hash,
-  accountId: z.literal('482881544723'),
-  region: z.literal('eu-west-2'),
-  domainOwnerPublicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/),
-  nodeAuthorization: z
-    .strictObject({
-      url: HttpUrl,
-      name: z.literal('/obsidion/staging/common/AZTEC_NODE_API_KEY'),
-      version: z.number().int().positive(),
-    })
-    .optional(),
-  viewerAuthorization: z.union([
-    z.strictObject({
-      name: z.literal('/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
-      version: z.number().int().positive(),
-    }),
-    z.strictObject({
-      service: z.literal('cloudfront-kvs'),
-      arn: z.string().regex(/^arn:aws:cloudfront::482881544723:key-value-store\/[a-f0-9-]+$/),
-      key: z.literal('basic-auth'),
-      etag: z.string().min(1),
-      functionName: z.literal('obsidion-staging-web-wallet-viewer-request'),
-    }),
-  ]),
-  storage: z.strictObject({
-    walletBucket: z.string().min(3),
-    profileBucket: z.string().min(3),
-    walletDistribution: z.string().min(1),
-    profileDistribution: z.string().min(1),
-  }),
-  accountService: z.strictObject({
-    mode: z.literal('existing'),
-    url: z.literal('https://account.staging.zk.money'),
-    cluster: z.string().min(1),
-    service: z.string().min(1),
-    testMode: z.boolean(),
-    databaseParameter: z.literal('/obsidion/staging/account-service/DATABASE_URL'),
-  }),
-});
-const CanonicalProductionFrontendSchema = CanonicalStagingFrontendSchema.extend({
-  target: z.literal('canonical-production'),
-  ref: z.string().regex(/^v[0-9]+\.[0-9]+\.[0-9]+-desired$/),
-  url: z.literal('https://wallet.zk.money/'),
-  profileUrl: z.literal('https://cdn.zk.money/profiles/prod-v5.json'),
-  profileId: z.literal('prod-v5'),
-  accountId: z.literal('478111025638'),
-  nodeAuthorization: z
-    .strictObject({
-      url: HttpUrl,
-      name: z.literal('/obsidion/prod/common/AZTEC_NODE_API_KEY'),
-      version: z.number().int().positive(),
-    })
-    .optional(),
-  viewerAuthorization: z.union([
-    z.strictObject({
-      name: z.literal('/obsidion/prod/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
-      version: z.number().int().positive(),
-    }),
-    z.strictObject({
-      service: z.literal('cloudfront-kvs'),
-      arn: z.string().regex(/^arn:aws:cloudfront::478111025638:key-value-store\/[a-f0-9-]+$/),
-      key: z.literal('basic-auth'),
-      etag: z.string().min(1),
-      functionName: z.literal('obsidion-prod-web-wallet-viewer-request'),
-    }),
-  ]),
-  accountService: CanonicalStagingFrontendSchema.shape.accountService.extend({
-    url: z.literal('https://account.zk.money'),
-    testMode: z.literal(false),
-    databaseParameter: z.literal('/obsidion/prod/account-service/DATABASE_URL'),
-  }),
-});
-export const CanonicalFrontendSchema = z.union([CanonicalStagingFrontendSchema, CanonicalProductionFrontendSchema]);
-export const FrontendSchema = z.union([GenerationFrontendSchema, CanonicalFrontendSchema]);
 
 export const DesiredEnvironmentSchema = z
   .strictObject({
@@ -378,18 +231,10 @@ export const DesiredEnvironmentSchema = z
       aztecRegistry: ExternalContractSchema,
     }),
     contracts: z.union([EnvironmentContractsSchema, ManagedEnvironmentContractsSchema]),
-    registrationOwner: z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('secret'), signer: SignerSchema }),
-      z.strictObject({
-        kind: z.literal('kms'),
-        address: NonzeroAddress,
-        keyArn: z.string().regex(/^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key\/[a-f0-9-]+$/),
-        region: z.string().min(1),
-      }),
-    ]),
+    registrationOwner: z.strictObject({ address: NonzeroAddress }),
     services: SharedServicesSchema,
-    runtimeGeneration: Name.optional(),
-    activeLabel: Name,
+    runtimeGeneration: NameSchema.optional(),
+    activeLabel: NameSchema,
     manifest: z.strictObject({
       bucket: z.string().min(3),
       key: z.string().min(1),
@@ -399,9 +244,16 @@ export const DesiredEnvironmentSchema = z
       resolverGatewayUrl: z.string().url(),
       accountServiceUrl: HttpUrl,
       ensDomain: z.string(),
+      // The registry holding `ensDomain`, and so the contract the deploy converges onto the resolution module. An
+      // environment that names a domain must name its registry: ENS the deploy cannot see is ENS that drifts from
+      // the gateway, and a drifted record fails every resolve with `unexpected sender` while /health stays green.
+      ensRegistry: NonzeroAddress.optional(),
+      ensVersion: z.enum(['v1', 'v2']).optional(),
     }),
-    labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
-    zkMoney: FrontendSchema.optional(),
+    labels: z.record(
+      NameSchema,
+      z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema]),
+    ),
   })
   .superRefine((spec, ctx) => {
     if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {
@@ -451,44 +303,6 @@ export const DesiredEnvironmentSchema = z
     }
     if (!spec.labels[spec.activeLabel]) {
       ctx.addIssue({ code: 'custom', path: ['activeLabel'], message: 'The active label must be declared.' });
-    }
-    if (spec.zkMoney?.claimFpc && spec.labels[spec.zkMoney.label]?.mode !== 'managed') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['zkMoney', 'claimFpc'],
-        message: 'ClaimFPC writes require a managed label.',
-      });
-    }
-    if (spec.zkMoney && spec.zkMoney.label !== spec.activeLabel) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['zkMoney', 'label'],
-        message: 'The frontend must select the active label.',
-      });
-    }
-    if (spec.zkMoney && !spec.labels[spec.zkMoney.label]) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['zkMoney', 'label'],
-        message: 'The frontend label is absent from desired state.',
-      });
-    }
-    if (spec.zkMoney && spec.environment !== (spec.zkMoney.target === 'canonical-production' ? 'prod' : 'staging')) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['zkMoney', 'target'],
-        message: 'The frontend target must match its environment.',
-      });
-    }
-    if (
-      spec.zkMoney?.target === 'canonical-production' &&
-      (spec.l1.chainId !== '1' || spec.aws.accountId !== '432342420910' || spec.aws.region !== 'us-east-1')
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['zkMoney', 'target'],
-        message: 'Production requires Ethereum mainnet and the Oxide production account in us-east-1.',
-      });
     }
     for (const [label, config] of Object.entries(spec.labels)) {
       if (config.mode === 'managed' && config.owner !== spec.l1.deployer.address) {

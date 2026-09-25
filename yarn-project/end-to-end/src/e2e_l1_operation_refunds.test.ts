@@ -19,7 +19,6 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -29,10 +28,10 @@ import { foundry } from 'viem/chains';
 
 import { buildInboxSiblingPath } from './test_utils/inbox_sibling_path.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
+import { Portal, plainExecutorCall } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
-import { RelayerHarness } from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -80,7 +79,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -139,9 +138,7 @@ describe.each([
     const executor = await deployOperationExecutor(l1Client);
     // The OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
-      buildPlainExecutorCall({
-        executor: portal.plainWithdrawalExecutorAddress,
-        recipient,
+      plainExecutorCall(portal, recipient, {
         relayerTip: refundTip,
         tipRecipient: executor,
         withdrawalSubsidy: portal.withdrawalSubsidyAddress,
@@ -202,24 +199,10 @@ describe.each([
       tempDirPrefix: 'oxide-l1-operation-refunds-',
       relayerPrivateKey,
       teeSigner: portal.signer,
-      deployment: {
-        chainId: BigInt(l1Client.chain.id),
-        label: 'local',
-        portal: portal.portal.address.toString(),
-        l2Token: portal.contract.address.toString(),
-        rollupVersion: BigInt(rollupVersion),
-        nameRegistry: rollupSetup.nameRegistry.toString(),
-        accountMetadataRegistry: EthAddress.ZERO.toString(),
-        sipaFactory: rollupSetup.sipaFactory.toString(),
+      deployment: relayerDeploymentFor(portal, rollupSetup, {
         broadcaster: broadcaster.address.toString(),
-        enclaveUrl: '',
-        depositSubsidy: EthAddress.ZERO.toString(),
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-        proverSubsidy: portal.proverSubsidyAddress.toString(),
-        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: executor.toString(),
-        fpcFunder: portal.fpcFunderAddress.toString(),
-      },
+      }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -331,6 +314,16 @@ describe.each([
     },
     TIMEOUT,
   );
+
+  // The executor hands the tip recipient to WithdrawalSubsidy.paySubsidy, which refuses the zero address. There is no
+  // sensible payee to guess, so the helper refuses the call instead of the chain refusing it.
+  it('refuses a subsidy without a tip recipient', () => {
+    expect(() =>
+      plainExecutorCall(portal, EthAddress.fromString(relayerAddress), {
+        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
+      }),
+    ).toThrow(/non-zero tip recipient/);
+  });
 
   it('accounts for relayer refund funding', async () => {
     if (!executes) {

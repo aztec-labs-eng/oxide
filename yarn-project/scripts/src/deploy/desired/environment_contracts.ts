@@ -28,9 +28,9 @@ import {
   zeroAddress,
 } from 'viem';
 
-import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from '../steps/l1_tuple.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
+import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from './l1_tuple.js';
 import type { Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { DesiredEnvironment, EnvironmentContracts } from './spec.js';
@@ -41,8 +41,7 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     throw new Error('The environment contracts are external.');
   }
   const owner = spec.l1.deployer.address as Address;
-  const domainOwner =
-    spec.registrationOwner.kind === 'kms' ? spec.registrationOwner.address : spec.registrationOwner.signer.address;
+  const domainOwner = spec.registrationOwner.address;
   const nodes: Record<
     string,
     {

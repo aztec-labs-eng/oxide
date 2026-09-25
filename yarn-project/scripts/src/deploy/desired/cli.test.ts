@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { run } from './cli.js';
 import { DesiredEnvironmentSchema } from './spec.js';
 
-const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../deployments/staging.json');
+const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/staging.json');
 const base = ['--env', 'staging', '--file', fixture];
 
 test('applying without a saved plan fails before constructing cloud or chain clients', async () => {
@@ -23,7 +23,7 @@ test('adoption refuses graph selection and planning overrides', async () => {
   await expect(run(['adopt-environment', ...base, '--target', 'labels/v10'])).rejects.toThrow('does not accept');
 });
 
-test('old step and force flags are rejected', async () => {
+test('unknown flags are rejected', async () => {
   await expect(run(['apply', ...base, '--force'])).rejects.toThrow();
   await expect(run(['apply', ...base, '--from', '01-l1'])).rejects.toThrow();
 });

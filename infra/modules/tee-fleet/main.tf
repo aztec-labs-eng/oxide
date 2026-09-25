@@ -28,9 +28,9 @@ terraform {
 #   - the L1 send-lock table (a DynamoDB lease per sender EOA; registrars serialize their
 #     registration txs on it).
 #
-# It does NOT create any per-version resource. The per-version deploy (03-enclave-fleet) creates the
+# It does NOT create any per-version resource. The deploy's `infra/version` root creates the
 # launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
-# service, and registrar Lambda — and the version teardown deletes them.
+# service, and registrar Lambda.
 
 # ---------- VPC + subnets ----------
 
@@ -645,8 +645,7 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
 
 # ---------- Alarm topic + registrar balance alarm ----------
 
-# All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)
-# and teardown deletes.
+# All fleet alarms publish here: this one, and the per-version set the deploy creates.
 resource "aws_sns_topic" "fleet_alarms" {
   name = "oxide-tee-fleet-alarms-${var.deployment_env_name}"
   tags = var.tags
