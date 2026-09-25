@@ -68,8 +68,8 @@ const logger = getLogger();
  * | same   | none        | external   | none                           |
  * | same   | covers-fees | withdrawal | withdrawn to the SIPA          |
  *
- * Only the owner can freeze a portal on the canonical rollup, and the deployment renounces the portal ownership, so on
- * the same rollup the source portal stays live.
+ * Only its owner can freeze a portal on the canonical rollup, and each deployment renounces the ownership of its own
+ * portal, so on the same rollup the source portal stays live.
  */
 const CASES = [
   { rollup: 'new', schema: 'current', userFunds: 'none', accountIndex: 1 },
