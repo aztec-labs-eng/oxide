@@ -84,7 +84,7 @@ data "aws_iam_policy_document" "boundary" {
       # service-linked roles on first use, and the inline grant below pins the exact services.
       "autoscaling:*",
       "elasticloadbalancing:*",
-      # Per-version fleet alarms (infra/version/alarms.tf, 04-register). The inline grant below pins
+      # Per-version fleet alarms (infra/version/alarms.tf, the approve-pcr0 phase). The inline grant below pins
       # the oxide-tee-* alarm names.
       "cloudwatch:*",
       # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach
@@ -477,60 +477,6 @@ data "aws_iam_policy_document" "compute" {
         variable = "iam:PassedToService"
         values   = ["lambda.amazonaws.com"]
       }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.l1_observer_execution_role_arn != "" ? [1] : []
-    content {
-      sid    = "L1ObserverFunction"
-      effect = "Allow"
-      actions = [
-        "lambda:CreateFunction",
-        "lambda:GetFunction",
-        "lambda:GetFunctionConfiguration",
-        "lambda:UpdateFunctionCode",
-        "lambda:UpdateFunctionConfiguration",
-        "lambda:PutFunctionConcurrency",
-        "lambda:AddPermission",
-        "lambda:RemovePermission",
-        "lambda:GetPolicy",
-        "lambda:TagResource",
-        "lambda:ListTags",
-      ]
-      resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-l1-observer-*"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.l1_observer_execution_role_arn != "" ? [1] : []
-    content {
-      sid       = "PassL1ObserverRole"
-      effect    = "Allow"
-      actions   = ["iam:PassRole"]
-      resources = [var.l1_observer_execution_role_arn]
-      condition {
-        test     = "StringEquals"
-        variable = "iam:PassedToService"
-        values   = ["lambda.amazonaws.com"]
-      }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.l1_observer_execution_role_arn != "" ? [1] : []
-    content {
-      sid = "L1ObserverSchedule"
-      actions = [
-        "events:PutRule",
-        "events:DeleteRule",
-        "events:DescribeRule",
-        "events:PutTargets",
-        "events:RemoveTargets",
-        "events:ListTargetsByRule",
-        "events:TagResource",
-      ]
-      resources = ["arn:aws:events:${var.region}:${var.account_id}:rule/oxide-l1-observer-*"]
     }
   }
 }

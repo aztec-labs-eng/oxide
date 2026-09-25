@@ -11,12 +11,12 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Address, type Hex, parseAbi } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import { type Deployment, validateManifest } from '../../lib/deployment_env_manifest.js';
-import { predictL2Tuple, readL2Tuple, recordInstance } from '../steps/l2_tuple.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
+import { predictL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
 import { readManifest } from './manifest.js';
 import { digest, json } from './plan.js';
 import type { Resources } from './resources.js';
@@ -33,12 +33,8 @@ export function checkedFile(directory: string, file: string, sha256: string): Bu
 export function adoptedEntry(directory: string, version: string, config: AdoptedLabel): Deployment {
   const entry = JSON.parse(checkedFile(directory, config.snapshot, config.snapshotSha256).toString()) as Deployment;
   validateManifest({ schemaVersion: '4', deployments: [entry] });
-  if (
-    entry.label !== version ||
-    (entry.sipaRecoveryProtocol ?? 'legacy-eoa') !== config.capabilities.sipaRecovery ||
-    (entry.withdrawalProtocol ?? 'legacy') !== config.capabilities.withdrawal
-  ) {
-    throw new Error(`Adopted label ${version} differs from its recorded identity or capabilities.`);
+  if (entry.label !== version) {
+    throw new Error(`Adopted label ${version} differs from its recorded identity.`);
   }
   for (const [name, value] of Object.entries(entry)) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(String(value)) || BigInt(value) === 0n || name === 'relayerAddress') {
@@ -54,7 +50,6 @@ export function adoptedEntry(directory: string, version: string, config: Adopted
   for (const [kind, address] of [
     ['token', entry.l2Token],
     ['broadcaster', entry.l2Broadcaster ?? l2SipaBroadcaster],
-    ['claimFpc', entry.fpcBeneficiary],
   ] as const) {
     if (config.l2[kind].address !== address?.toLowerCase()) {
       throw new Error(`Adopted ${kind} address differs.`);
@@ -120,17 +115,19 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
     const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: apiKey?.value() });
     const artifacts = Object.fromEntries(
       await Promise.all(
-        Object.entries(config.l2).map(async ([kind, pin]) => {
-          const artifact = loadContractArtifact(
-            JSON.parse(
-              checkedFile(directory, pin.artifact.file, pin.artifact.sha256).toString(),
-            ) as NoirCompiledContract,
-          );
-          if ((await getContractClassFromArtifact(artifact)).id.toString() !== pin.classId) {
-            throw new Error(`Adopted ${kind} artifact has another class.`);
-          }
-          return [kind, artifact];
-        }),
+        Object.entries(config.l2)
+          .filter(([, pin]) => pin.artifact)
+          .map(async ([kind, pin]) => {
+            const artifact = loadContractArtifact(
+              JSON.parse(
+                checkedFile(directory, pin.artifact!.file, pin.artifact!.sha256).toString(),
+              ) as NoirCompiledContract,
+            );
+            if ((await getContractClassFromArtifact(artifact)).id.toString() !== pin.classId) {
+              throw new Error(`Adopted ${kind} artifact has another class.`);
+            }
+            return [kind, artifact];
+          }),
       ),
     );
     dependencies.push(
@@ -221,40 +218,10 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
           );
           const status = await readL2Tuple(node, portal, tuple);
           return {
-            state: json({ tuple, claimFpc: recordInstance(instances.claimFpc), status }),
+            state: json({ tuple, status }),
             complete: Object.values(status).every(Boolean),
             delta: { retain: version },
           };
-        },
-      }),
-    );
-    dependencies.push(
-      resources.add({
-        declaration: {
-          id: `adopted/${version}/capabilities`,
-          kind: 'external',
-          operation: 'read',
-          dependencies: [],
-          inputs: json(config.capabilities),
-        },
-        observe: async () => {
-          const recovery = config.capabilities.sipaRecovery === 'account' ? 'bytes32' : 'address';
-          const abi = parseAbi([
-            `function predictSIPA(address,bytes32,${recovery},uint256,bool) view returns (address)`,
-          ]);
-          await context.client.readContract({
-            address: entry.sipaFactory as Address,
-            abi,
-            functionName: 'predictSIPA',
-            args: [
-              (entry.depositSIPAImplementation ?? entry.sipaFactory) as Address,
-              `0x${'11'.repeat(32)}`,
-              (recovery === 'address' ? entry.accountFactory : `0x00${'22'.repeat(31)}`) as Hex,
-              1n,
-              true,
-            ],
-          });
-          return { state: json(config.capabilities), complete: true, delta: { retain: version } };
         },
       }),
     );

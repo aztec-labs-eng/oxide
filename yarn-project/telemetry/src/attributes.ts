@@ -111,6 +111,7 @@ export const RESOLVER_OUTCOME = defineAttribute({
   allowedValues: [
     'success',
     'invalid_request',
+    'unexpected_sender',
     'rate_limited',
     'limiter_unavailable',
     'watcher_unavailable',

@@ -6,7 +6,7 @@ However, we also need to be able to iterate rapidly with constantly changing req
 
 The one part that is extremely unlikely to ever change is the user -> domain name association storage. Everything else is metadata and pinned contracts that are subject to change. For example, when SIPA derivation uses different curve points, we'll want to change the user metadata structure, and have users migrate writing the new key format in a metadata registry.
 
-In order to achieve this, we use as the pinned contract that we expect never changes a NameRegistry. It's a glorified store of user -> domainName, domainOwner and some updatable contracts by the domainOwner (which would be ZK money for zk.money). All other user related contracts are subject to change in future migrations. As a note, we could in the future technically replace the NameRegistry, we'd just have to prefill the mapping of user->domainName. But it's extremely unlikely that we want to wipe the address -> domainName association.
+In order to achieve this, we use as the pinned contract that we expect never changes a `NameRegistry`. It's a glorified store of user -> domainName, domainOwner and some updatable contracts by the domainOwner (which would be ZK money for zk.money). All other user related contracts are subject to change in future migrations. As a note, we could in the future technically replace the `NameRegistry`, we'd just have to prefill the mapping of user->domainName. But it's extremely unlikely that we want to wipe the address -> domainName association.
 
 ## NameRegistry
 
@@ -40,7 +40,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
 
-This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
+This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
 Write methods for users:
 
@@ -58,15 +58,15 @@ Write methods for resolver operators:
 
 The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at. 
 
-The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
+The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
 
-The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
+The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
 
-The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The registry owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
+The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
 
 On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance. The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
 
@@ -76,16 +76,36 @@ The registration controller also holds the address of the current `NamePortal` a
 
 ## NamePortal
 
-The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports registry state.
+The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports `NameRegistry` state.
 
-The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
+The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The `NameRegistry` and `AccountMetadataRegistry` do not change.
+
+## Metadata updates
+
+An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+
+After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new `AccountMetadataRegistry`.
+
+The signature authorizes only that update and SIPA. The controller rejects the update if the `NameRegistry` no longer points to the destination `AccountMetadataRegistry` or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
+
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
+
+The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
+The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
+
+Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+
+Later deposits do not require another metadata update.
+
+When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
 
 ## Other contracts
 
-A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
+A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the registry names.
+Admission is the exception. The `SIPAFactory` answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
 
-That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
+That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`, and the pointers that the `NameRegistry` carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
-Every reader outside the chain takes the resolver address from the recorded deployment env state, which names the module clients must reach: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts.
+Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. The deploy owns the ENS record for this reason. It points the record at the module it deploys, and it configures the gateway with that same address, so the record and the gateway cannot disagree after a deploy completes. The operational scripts take the environment contracts from the published manifest entry whose resolution module the ENS record names, and they refuse when no entry names it.

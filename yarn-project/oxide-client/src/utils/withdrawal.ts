@@ -207,7 +207,7 @@ export async function computeProverClaimWitness(args: {
  * attest.
  */
 export async function signWithdrawFinalization(
-  { chain, signer, l2Token }: L1SubmitContext,
+  { chain, signer, l2Token }: Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'>,
   args: {
     /** Hash of the L2 burn tx; used to look up ancestry-effects hints. */
     txHash: TxHash;

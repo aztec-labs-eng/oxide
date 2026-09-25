@@ -19,13 +19,15 @@ import {
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster_calls.js';
+import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, createPublicClient, getContract, http } from 'viem';
@@ -45,7 +47,11 @@ import {
   waitForL1,
 } from './test_utils/l1.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
+import {
+  sdnFixtureUrl,
+  startSdnFixtureServer,
+  writeRelayerDeploymentEnvManifest,
+} from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -70,8 +76,8 @@ const USDT_RATE = 99n * 10n ** 16n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-/** Committed in the escrow address; never exercised here (the swap succeeds), so any nonzero address does. */
-const RECOVERY_ADDRESS = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
+/** Committed in the escrow address; never exercised here (the swap succeeds), so any address does. */
+const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_swap_on_withdraw', () => {
   let rollupSetup: RollupSetup;
@@ -165,10 +171,12 @@ describe('e2e_swap_on_withdraw', () => {
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
       let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let sdnServer: Server | undefined;
       let relayerError: unknown;
       let relayerPromise: Promise<void> | undefined;
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        sdnServer = await startSdnFixtureServer();
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           portal: portal.portal.address.toString(),
@@ -192,6 +200,7 @@ describe('e2e_swap_on_withdraw', () => {
           state: { backend: 'sqlite', sqlitePath: statePath },
           workerId: 'e2e-swap-withdrawal-relayer',
           leaseTtlMs: 30_000,
+          sdnUrl: sdnFixtureUrl(sdnServer),
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
           // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),
@@ -231,7 +240,7 @@ describe('e2e_swap_on_withdraw', () => {
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
-          recoveryAddress: RECOVERY_ADDRESS,
+          recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
         });
 
@@ -239,7 +248,7 @@ describe('e2e_swap_on_withdraw', () => {
         const escrowArgs = {
           route: SwapRoute.USDT,
           recipient: BOB_L1_RECIPIENT.toString(),
-          recoveryAddress: RECOVERY_ADDRESS.toString(),
+          recoveryCommitment: deriveRecoveryCommitment(swap.recoverySalt, RECOVERY_ACCOUNT).toString(),
           relayerTip: SWAP_TIP,
           nonce: swap.nonce,
         };
@@ -347,6 +356,7 @@ describe('e2e_swap_on_withdraw', () => {
         if (nodeHttpServer) {
           await stopAztecNodeRpcServer(nodeHttpServer);
         }
+        sdnServer?.close();
         await store.close();
         await rm(dir, { recursive: true, force: true });
       }

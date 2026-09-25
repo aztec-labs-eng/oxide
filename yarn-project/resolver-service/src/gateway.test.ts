@@ -7,7 +7,10 @@ import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem'
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
   type GatewayDeps,
+  GatewayError,
   type RunningGateway,
+  UnexpectedSenderError,
+  classifyResolveError,
   decodeNameHash,
   parseRequest,
   redactInfuraKeys,
@@ -103,6 +106,8 @@ describe('redactInfuraKeys', () => {
 type RoundTrip = {
   gateway: RunningGateway;
   limiterCalls: { ip: string; nameHash: string }[];
+  /** The outcome of each resolve, in the order the gateway records it. */
+  outcomes: string[];
   url: string;
 };
 
@@ -154,11 +159,16 @@ async function startStubbedGateway(opts: {
     },
   } as unknown as PublicClient;
 
+  const outcomes: string[] = [];
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
     now: opts.now ?? (() => HEARTBEAT),
+    telemetry: {
+      resolveCompleted: (outcome: string) => outcomes.push(outcome),
+      flushBounded: () => Promise.resolve(),
+    } as never,
   });
-  return { gateway, limiterCalls, url: `http://127.0.0.1:${gateway.port}` };
+  return { gateway, limiterCalls, outcomes, url: `http://127.0.0.1:${gateway.port}` };
 }
 
 const HEARTBEAT = new Date('2026-08-22T12:34:56.789Z');
@@ -216,9 +226,21 @@ describe('gateway HTTP round-trip', () => {
 
       const put = await fetch(t.url, { method: 'PUT' });
       expect(put.status).toBe(405);
+
+      // The metric, not just the status: the alarm counts outcomes, so a request path that fell back to a generic
+      // 4xx would still answer 400 here while going silent in CloudWatch.
+      expect(t.outcomes).toContain('unexpected_sender');
     } finally {
       await t.gateway.close();
     }
+  });
+
+  // A rejected sender is the one 4xx that means the deployment is broken rather than the caller: the sender comes
+  // from the record ENS names, so a mismatch fails every ENS-rooted resolve. It must not share an outcome with
+  // malformed input, which the `oxide-resolver-gateway-failed-requests` alarm excludes as caller error.
+  it('records a rejected sender as its own outcome, apart from malformed input', () => {
+    expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
+    expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
   });
 
   it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {

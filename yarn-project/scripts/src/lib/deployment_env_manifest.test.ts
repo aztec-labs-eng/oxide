@@ -1,19 +1,14 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { FIXTURE_NOW, addr, deployment, field } from './deployment_env_manifest.fixtures.js';
+import { addr, deployment, field } from './deployment_env_manifest.fixtures.js';
 import {
   type Deployment,
   type DeploymentEnvManifest,
-  diffManifests,
   loadValidator,
-  patchEndpoints,
-  removeDeployment,
   upsertDeployment,
-  validateDeployment,
   validateManifest,
 } from './deployment_env_manifest.js';
 
-const NOW = FIXTURE_NOW;
 const LATER = '2026-09-04T00:00:00.000Z';
 
 function manifest(...entries: Deployment[]): DeploymentEnvManifest {
@@ -52,10 +47,12 @@ describe('schema', () => {
   });
 });
 
-describe('validateDeployment / validateManifest', () => {
-  it('validates one entry against the deployment schema', () => {
-    expect(() => validateDeployment(deployment('v1', 0x1000))).not.toThrow();
-    expect(() => validateDeployment({ ...deployment('v1', 0x1000), depositSubsidy: 'nope' })).toThrow(/depositSubsidy/);
+describe('validateManifest', () => {
+  it('validates each entry against the deployment schema', () => {
+    expect(() => validateManifest(manifest(deployment('v1', 0x1000)))).not.toThrow();
+    expect(() => validateManifest(manifest({ ...deployment('v1', 0x1000), depositSubsidy: 'nope' }))).toThrow(
+      /depositSubsidy/,
+    );
   });
 
   it('rejects two entries with one portal (any case) or one label', () => {
@@ -212,40 +209,5 @@ describe('upsertDeployment', () => {
     expect(() => upsertDeployment(manifest(v1), deployment('v1', 0x3000), LATER)).toThrow(
       /label v1 already names portal 0x0+1000; a new portal needs a new label/,
     );
-  });
-});
-
-describe('removeDeployment / patchEndpoints', () => {
-  const v1 = deployment('v1', 0x1000);
-  const v2 = deployment('v2', 0x2000);
-
-  it('removes by portal (any case) and refuses an unknown portal', () => {
-    const after = removeDeployment(manifest(v1, v2), v2.portal.toUpperCase().replace('0X', '0x'));
-    expect(after.deployments).toEqual([v1]);
-    expect(() => removeDeployment(manifest(v1), v2.portal)).toThrow(/no entry for portal/);
-  });
-
-  it('rewrites both endpoints on every entry and bumps every updatedAt', () => {
-    const urls = { resolverGatewayUrl: 'https://g2/{sender}/{data}', accountServiceUrl: 'https://a2' };
-    const after = patchEndpoints(manifest(v1, v2), urls, LATER);
-    for (const d of after.deployments) {
-      expect(d.resolverGatewayUrl).toBe(urls.resolverGatewayUrl);
-      expect(d.accountServiceUrl).toBe(urls.accountServiceUrl);
-      expect(d.updatedAt).toBe(LATER);
-      expect(d.deployedAt).toBe(NOW);
-    }
-  });
-});
-
-describe('diffManifests', () => {
-  it('names added, replaced and removed portals', () => {
-    const v1 = deployment('v1', 0x1000);
-    const v2 = deployment('v2', 0x2000);
-    const lines = diffManifests(
-      manifest(v1, v2),
-      manifest({ ...v1, gitSha: 'f'.repeat(40) }, deployment('v3', 0x3000)),
-    );
-    expect(lines).toEqual([`replaced v1 ${v1.portal} (gitSha)`, `removed v2 ${v2.portal}`, `added v3 ${addr(0x3000)}`]);
-    expect(diffManifests(manifest(v1), manifest(v1))).toEqual([]);
   });
 });

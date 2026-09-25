@@ -1,6 +1,4 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
 import { waitForNode } from '@aztec/aztec.js/node';
@@ -10,10 +8,10 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
-import oxideTokenJson from '../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
@@ -33,7 +31,7 @@ export interface ScriptContext {
   /** OxidePortal handle (set when `portal: true`). */
   portal: OxidePortalContract;
   /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
-  l2Token: Contract;
+  l2Token: OxideTokenContract;
 }
 
 export interface SetupOptions {
@@ -107,16 +105,15 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
   }
 
-  let l2Token: Contract | undefined;
+  let l2Token: OxideTokenContract | undefined;
   if (opts.l2Token) {
     const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
     const l2TokenInstance = await node.getContract(l2TokenAddress);
     if (!l2TokenInstance) {
       throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
     }
-    const l2TokenArtifact = loadContractArtifact(oxideTokenJson as NoirCompiledContract);
-    await wallet.registerContract(l2TokenInstance, l2TokenArtifact);
-    l2Token = Contract.at(l2TokenAddress, l2TokenArtifact, wallet);
+    await wallet.registerContract(l2TokenInstance, OxideTokenContract.artifact);
+    l2Token = OxideTokenContract.at(l2TokenAddress, wallet);
     console.log(`L2 token: ${l2TokenAddress.toString()}`);
   }
 

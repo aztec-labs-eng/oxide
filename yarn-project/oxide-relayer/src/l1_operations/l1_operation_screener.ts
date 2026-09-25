@@ -1,12 +1,12 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import type { PredicateScreener } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import { type Hex, type Log, toEventSelector } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
+import type { PredicateScreener } from './predicate_screener.js';
 
 /** ERC-20 `Transfer` has three topics: the selector and the indexed `from` and `to`. */
 const TRANSFER_SELECTOR = toEventSelector('Transfer(address,address,uint256)');

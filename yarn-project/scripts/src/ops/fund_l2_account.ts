@@ -85,7 +85,7 @@ async function forRole(version: string): Promise<Target> {
 
   const secretPair = await readDevL2AccountSecret(deploymentEnv, version, role);
   if (!secretPair) {
-    throw new Error(`SSM has no L2 ${role} account for '${version}'. Run deploy:ensure-l2-account first.`);
+    throw new Error(`SSM has no L2 ${role} account for '${version}'. Create it with deploy/deploy seed-label.`);
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const ctx = await setupContext({ l1: true });

@@ -27,16 +27,7 @@ const EnclaveArtifact = z.strictObject({
   measurementsS3Key: z.string(),
 });
 export type EnclaveArtifact = z.infer<typeof EnclaveArtifact>;
-export type ArtifactKind =
-  | 'enclave'
-  | 'bundle'
-  | 'proxy'
-  | 'router'
-  | 'registrar'
-  | 'relayer'
-  | 'resolver'
-  | 'account'
-  | 'observer';
+export type ArtifactKind = 'enclave' | 'bundle' | 'proxy' | 'router' | 'registrar' | 'relayer' | 'resolver' | 'account';
 
 export function sourceHash(kind: ArtifactKind): string {
   return execFileSync(process.execPath, [path.join(REPO_ROOT, 'deploy/artifact-inputs.mjs'), kind, '-'], {
@@ -198,7 +189,7 @@ export async function addArtifactResources(
   };
   const uri = (kind: Exclude<ArtifactKind, 'enclave' | 'bundle'>) =>
     need(
-      `ecr/oxide-${{ proxy: 'tee-proxy', router: 'tee-router', registrar: 'tee-registrar', relayer: 'relayer', resolver: 'resolver-service', account: 'account-service', observer: 'l1-observer' }[kind]}-uri`,
+      `ecr/oxide-${{ proxy: 'tee-proxy', router: 'tee-router', registrar: 'tee-registrar', relayer: 'relayer', resolver: 'resolver-service', account: 'account-service' }[kind]}-uri`,
     );
   const stage = async (kind: ArtifactKind, hash: string, imageUri?: string) => {
     const child = exec('bash', [path.join(REPO_ROOT, 'deploy/fleet-stage.sh')], {
