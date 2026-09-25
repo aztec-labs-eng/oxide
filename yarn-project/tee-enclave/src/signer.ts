@@ -33,7 +33,7 @@ import {
   verifyNullifierNonMembership,
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
-import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
@@ -339,7 +339,7 @@ export class LocalTeeSigner implements TeeSigner {
     return { depositMessageNullifiers, amountDeposited };
   }
 
-  /** Compute each withdrawal's L2->L1 message hash and enforce the per-withdrawal cap. */
+  /** Compute each withdrawal's L2->L1 message hash and validate its executor and prover tip. */
   private validateWithdrawals(
     withdrawals: OutboxWithdrawal[],
     portalDomain: PortalDomain,
@@ -362,9 +362,6 @@ export class LocalTeeSigner implements TeeSigner {
       }
       if (withdrawal.proverTip > withdrawal.amount) {
         throw new Error('Withdrawal prover tip exceeds amount');
-      }
-      if (withdrawal.amount > TX_AMOUNT_CAP) {
-        throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
       withdrawalMessageHashes.push(
         computeL2ToL1MessageHash({
@@ -543,14 +540,7 @@ export class LocalTeeSigner implements TeeSigner {
     // Deposit-message nullifiers fold into `requiredNullifiers`, which every TEE signature commits to.
     const requiredNullifiers = [...spendNullifiers, ...depositMessageNullifiers];
 
-    const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
-      const amount = createdNote.amount;
-      // Assert that each note amount doesn't cross per tx limits.
-      if (amount > TX_AMOUNT_CAP) {
-        throw new Error(`Created note amount ${amount} exceeds cap ${TX_AMOUNT_CAP}`);
-      }
-      return acc + amount;
-    }, 0n);
+    const amountCreated = operation.createdNotes.reduce((acc, createdNote) => acc + createdNote.amount, 0n);
     // Unified balance invariant: sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
     if (amountSpent + amountDeposited !== amountCreated + amountWithdrawn) {
       throw new Error(
