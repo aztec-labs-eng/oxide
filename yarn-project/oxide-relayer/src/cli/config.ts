@@ -81,13 +81,15 @@ export interface StateConfig {
 const REDACTED = '<redacted>';
 
 /**
- * The config as a loggable object. Secrets are redacted. Only the origin of each RPC URL is kept, because RPC
- * providers put API keys in the path or the query.
+ * The config as a loggable object. Secrets are redacted. Only the origin of each URL is kept, because RPC
+ * providers and signed URLs put credentials in the path or the query.
  */
 export function redactRunConfig(config: RunConfig): Record<string, unknown> {
   const redacted = {
     ...config,
     portal: config.portal.toString(),
+    deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
+    sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
     aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
     aztecNodeApiKey: config.aztecNodeApiKey && REDACTED,
@@ -98,7 +100,7 @@ export function redactRunConfig(config: RunConfig): Record<string, unknown> {
   return JSON.parse(JSON.stringify(redacted, (_key, value) => (typeof value === 'bigint' ? value.toString() : value)));
 }
 
-function urlOrigin(url: string): string {
+export function urlOrigin(url: string): string {
   try {
     return new URL(url).origin;
   } catch {

@@ -16,6 +16,7 @@ interface ProverOptionSpec {
   description: string;
   env: (typeof PROVER_ENV_VARS)[number];
   parseVal?: (value: string | boolean) => unknown;
+  url?: boolean;
 }
 
 /** The `run` options of the epoch-proofs mode. */
@@ -24,6 +25,7 @@ export const PROVER_RUN_OPTIONS: readonly ProverOptionSpec[] = [
     flags: '--prover-node-url <url>',
     description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
+    url: true,
   },
   {
     flags: '--early-proof-min-profit <amount>',

@@ -76,6 +76,18 @@ describe('createCliProgram', () => {
     expect(help).toMatch(/--predicate-api-key <key>[\s\S]*default: <redacted>/);
   });
 
+  it('shows only the origin of env-set RPC URLs in help', async () => {
+    const help = await runHelpText({
+      READ_L1_RPC_URL: 'https://eth.example/v2/rpc-secret',
+      AZTEC_NODE_URL: 'https://aztec.example/node-secret',
+      OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example/?key=prover-secret',
+    });
+    expect(help).not.toMatch(/rpc-secret|node-secret|prover-secret/);
+    expect(help).toContain('default: "https://eth.example"');
+    expect(help).toContain('default: "https://aztec.example"');
+    expect(help).toContain('default: "https://prover.example"');
+  });
+
   it('reads the keystore password from the flag or the environment', async () => {
     const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--keystore-password', 'flag-secret'], {});
     expect(fromFlag.signer.keystorePassword).toBe('flag-secret');
@@ -104,6 +116,8 @@ describe('createCliProgram', () => {
     const redacted = redactRunConfig(config);
     expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
     expect(redacted.readL1RpcUrl).toBe('https://eth.example');
+    expect(redacted.deploymentEnvManifestUrl).toBe('https://manifest.example');
+    expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
     expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
     expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
   });

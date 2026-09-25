@@ -13,7 +13,7 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
-import { SIGNER_BACKENDS } from './config.js';
+import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
@@ -65,6 +65,8 @@ export interface CliOptionSpec {
   hidden?: boolean;
   /** `--help` shows `<redacted>` instead of the value that the environment sets. */
   secret?: boolean;
+  /** `--help` shows only the origin of the URL that the environment sets; RPC providers put API keys in the path. */
+  url?: boolean;
 }
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
@@ -79,6 +81,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'L1 read RPC; L1 operations require eth_simulateV1; Sepolia also submits here; must not be Protect',
     env: 'READ_L1_RPC_URL',
     fallback: ['L1_RPC_URL', 'ETHEREUM_HOST'],
+    url: true,
   },
   {
     flags: '--flashbots-block-range <blocks>',
@@ -99,6 +102,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'Aztec node URL',
     env: 'AZTEC_NODE_URL',
     fallback: ['OXIDE_AZTEC_NODE_URL'],
+    url: true,
   },
   ...PROVER_RUN_OPTIONS,
   {
@@ -216,10 +220,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
 /** Apply the relayer's declarative option table to a Commander command. */
 export function addOptions(command: Command, options: readonly CliOptionSpec[]): void {
   for (const opt of options) {
-    const option = new Option(opt.flags, optionDescription(opt)).default(
-      getDefaultOrEnvValue(opt),
-      opt.secret ? '<redacted>' : undefined,
-    );
+    const value = getDefaultOrEnvValue(opt);
+    const option = new Option(opt.flags, optionDescription(opt)).default(value, helpDefault(opt, value));
     if (opt.parseVal) {
       option.argParser(opt.parseVal);
     }
@@ -228,6 +230,16 @@ export function addOptions(command: Command, options: readonly CliOptionSpec[]):
     }
     command.addOption(option);
   }
+}
+
+function helpDefault(opt: CliOptionSpec, value: unknown): string | undefined {
+  if (opt.secret) {
+    return '<redacted>';
+  }
+  if (opt.url && typeof value === 'string') {
+    return JSON.stringify(urlOrigin(value));
+  }
+  return undefined;
 }
 
 function getDefaultOrEnvValue(opt: CliOptionSpec): unknown {
