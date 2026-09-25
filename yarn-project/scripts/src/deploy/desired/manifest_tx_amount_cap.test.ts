@@ -6,15 +6,9 @@ import * as fs from 'node:fs';
 import type { Hex } from 'viem';
 
 import type { Deployment, DeploymentEnvManifest } from '../../lib/deployment_env_manifest.js';
-import {
-  type PredictedTuple,
-  TUPLE_DEFAULTS,
-  type TupleInputs,
-  create2Address,
-  predictTuple,
-} from '../steps/l1_tuple.js';
 import type { DesiredContext } from './context.js';
 import { predictEnvironment } from './environment_contracts.js';
+import { type PredictedTuple, type TupleInputs, create2Address, predictTuple } from './l1_tuple.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
 import { DesiredEnvironmentSchema } from './spec.js';
@@ -52,9 +46,9 @@ const INPUTS: TupleInputs = {
   sipaFactory: A(0x8888),
   fpcBeneficiary: historic.fpcBeneficiary as Hex,
   fpcFundingCut: 10n ** 17n,
-  rate: TUPLE_DEFAULTS.rate,
-  globalLimit: TUPLE_DEFAULTS.globalLimit,
-  depositConfig: TUPLE_DEFAULTS.depositConfig,
+  rate: (50_000n * 10n ** 18n) / 86_400n,
+  globalLimit: 50_000n * 10n ** 18n,
+  depositConfig: { approximateMinProfit: 10n ** 17n, max: 12n * 10n ** 18n, minFee: 25n * 10n ** 16n },
   pricing: {
     withdrawalSubsidyStartPriceWei: 1n,
     refundSubsidyStartPriceWei: 2n,

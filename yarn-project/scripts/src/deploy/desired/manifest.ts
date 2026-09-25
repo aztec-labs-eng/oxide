@@ -18,10 +18,10 @@ import {
   upsertDeployment,
   validateManifest,
 } from '../../lib/deployment_env_manifest.js';
-import { type PredictedTuple, create2Address } from '../steps/l1_tuple.js';
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
 import type { addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
+import { type PredictedTuple, create2Address } from './l1_tuple.js';
 import { type SavedPlan, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
