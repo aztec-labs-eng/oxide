@@ -121,5 +121,5 @@ jobs:
           [[ -n "$PREVIOUS" ]] && args+=(--notes-start-tag "$PREVIOUS")
           [[ "$PRERELEASE" == true ]] && args+=(--prerelease --latest=false)
           [[ "$PRERELEASE" == false ]] && [[ " $TAGS " != *" latest "* ]] && args+=(--latest=false)
-          notes="$(printf 'Image: `%s@%s`\n\nTags: `%s`\n' "$IMAGE" "$DIGEST" "$TAGS")"
+          notes="$(printf 'Image: %s\n\nTags: %s\n' "\`$IMAGE@$DIGEST\`" "\`$TAGS\`")"
           gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes "$notes"
