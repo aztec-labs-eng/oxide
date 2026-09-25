@@ -1,8 +1,10 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { TimeoutError } from '@aztec/foundation/error';
+import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -12,9 +14,14 @@ import path from 'node:path';
 import {
   type Hex,
   type Log,
+  RawContractError,
   type TransactionReceipt,
   decodeFunctionData,
+  encodeErrorResult,
+  encodeFunctionData,
+  getContractError,
   maxUint256,
+  multicall3Abi,
   pad,
   toEventSelector,
 } from 'viem';
@@ -51,6 +58,19 @@ const RECIPIENT_TRANSFER_LOG = {
   topics: [TRANSFER, pad(TARGET.toString() as Hex, { size: 32 }), pad(RECIPIENT.toString() as Hex, { size: 32 })],
   data: '0x',
 } as unknown as Log;
+
+const GLOBAL_LIMIT_SURPASSED = encodeErrorResult({ abi: OxidePortalAbi, errorName: 'Caps__GlobalLimitSurpassed' });
+const SOLIDITY_ERROR_ABI = [{ type: 'error', name: 'Error', inputs: [{ name: 'message', type: 'string' }] }] as const;
+
+/** The error `simulateBlocks` returns for an `execute` call that reverts with `data`. */
+function executorRevert(data: Hex): Error {
+  return getContractError(new RawContractError({ data }), {
+    abi: OperationExecutorAbi,
+    address: EXECUTOR.toString() as Hex,
+    args: [],
+    functionName: 'execute',
+  });
+}
 
 type SimulatedCall =
   | { status: 'success'; result: bigint; logs?: Log[] }
@@ -129,8 +149,8 @@ const identityOracle = {
 function buildSubmitter(
   store: StateStore,
   overrides: {
-    /** The simulated call each quote resolves with; a successful `PAYOUT` quote when omitted. */
-    quote?: (request: unknown) => Promise<SimulatedCall>;
+    /** The simulated call, or calls, each quote resolves with; a successful `PAYOUT` quote when omitted. */
+    quote?: (request: unknown) => Promise<SimulatedCall | SimulatedCall[]>;
     /** Addresses the fake SDN list holds. */
     listed?: EthAddress[];
     predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
@@ -138,11 +158,12 @@ function buildSubmitter(
     gasPrice?: GasPrice;
     outcome?: FakeL1TxUtilsOpts['outcome'];
     allowUnprofitable?: boolean;
+    dateProvider?: DateProvider;
   } = {},
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
-  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
+  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)].flat() }]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
@@ -167,6 +188,7 @@ function buildSubmitter(
     },
     withdrawalCompletion: NO_WITHDRAWALS,
     allowUnprofitable: overrides.allowUnprofitable,
+    dateProvider: overrides.dateProvider,
   });
   return { submitter, ...l1, simulateBlocks, estimateGas };
 }
@@ -324,6 +346,114 @@ describe('L1OperationSubmitter', () => {
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
       expect(sendTransaction).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps retrying a direct sweep that reverts on the portal global limit', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        quote: () => Promise.resolve({ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }),
+      });
+
+      // `maxRetries` is 2, so a revert that burns attempts drops the operation on the second poll.
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+      });
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('doubles the global-limit backoff on each hit in a row, up to a maximum, and resets it on another cause', async () => {
+    await withStore(async store => {
+      const dateProvider = new TestDateProvider();
+      let error = executorRevert(GLOBAL_LIMIT_SURPASSED);
+      const { submitter } = buildSubmitter(store, {
+        quote: () => Promise.resolve({ status: 'failure', error }),
+        config: { retryBackoffMs: 30_000, maxRetries: 10 },
+        dateProvider,
+      });
+      const pollAndReadBackoffMs = async () => {
+        await submitter.runOnce();
+        const row = await store.getPendingL1Operation(OPERATION_ID);
+        const backoffMs = row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime();
+        dateProvider.advanceTime(backoffMs / 1000);
+        return backoffMs;
+      };
+
+      const backoffs: number[] = [];
+      for (let i = 0; i < 7; i++) {
+        backoffs.push(await pollAndReadBackoffMs());
+      }
+      expect(backoffs).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000]);
+
+      error = executorRevert('0x');
+      await expect(pollAndReadBackoffMs()).resolves.toBe(30_000);
+      error = executorRevert(GLOBAL_LIMIT_SURPASSED);
+      await expect(pollAndReadBackoffMs()).resolves.toBe(30_000);
+    });
+  });
+
+  it('keeps retrying a Multicall3 deploy+sweep whose sweep reverts on the portal global limit', async () => {
+    const deploy = { target: EthAddress.random().toChecksumString(), allowFailure: true, callData: '0x01' as Hex };
+    const sweep = { target: EthAddress.random().toChecksumString(), allowFailure: false, callData: '0x02' as Hex };
+    const aggregate3 = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [[deploy, sweep]] });
+    const operation = { ...OPERATION, calldata: Buffer.from(aggregate3.slice(2), 'hex') };
+    const multicallRevert = encodeErrorResult({
+      abi: SOLIDITY_ERROR_ABI,
+      errorName: 'Error',
+      args: ['Multicall3: call failed'],
+    });
+
+    await withStore(async store => {
+      const quote = jest.fn((request: unknown) => {
+        const { blocks } = request as { blocks: [{ calls: { data?: Hex }[] }] };
+        // The split simulation runs the sub-calls as separate calls; only the sweep reaches the portal.
+        if (blocks[0].calls.length === 2) {
+          return Promise.resolve([
+            { status: 'success' as const, result: 0n },
+            { status: 'failure' as const, error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
+          ]);
+        }
+        return Promise.resolve({ status: 'failure' as const, error: executorRevert(multicallRevert) });
+      });
+      const { submitter, sendTransaction } = buildSubmitter(store, { quote });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+      });
+      const split = quote.mock.calls[1][0] as { blocks: [{ calls: { to: Hex; data: Hex; from: string }[] }] };
+      expect(split.blocks[0].calls).toMatchObject([
+        { to: deploy.target, data: deploy.callData, from: TARGET.toString() },
+        { to: sweep.target, data: sweep.callData, from: TARGET.toString() },
+      ]);
+      expect(sendTransaction).not.toHaveBeenCalled();
+    }, operation);
+  });
+
+  it('burns an attempt on a Multicall3 revert that is not the portal global limit', async () => {
+    const sweep = { target: EthAddress.random().toChecksumString(), allowFailure: false, callData: '0x02' as Hex };
+    const aggregate3 = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [[sweep]] });
+    const operation = { ...OPERATION, calldata: Buffer.from(aggregate3.slice(2), 'hex') };
+
+    await withStore(async store => {
+      const { submitter } = buildSubmitter(store, {
+        quote: () => Promise.resolve({ status: 'failure', error: executorRevert('0x') }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 1,
+        lastReason: 'simulation_reverted',
+      });
+    }, operation);
   });
 
   it('defers an expired tx and re-sends it on the next poll', async () => {
@@ -503,11 +633,14 @@ describe('L1OperationSubmitter', () => {
   });
 });
 
-async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
+async function withStore(
+  fn: (store: StateStore) => Promise<void>,
+  operation: PendingL1Operation = OPERATION,
+): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-submit-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
-    await store.upsertPendingL1Operation(OPERATION);
+    await store.upsertPendingL1Operation(operation);
     await fn(store);
   } finally {
     await store.close();

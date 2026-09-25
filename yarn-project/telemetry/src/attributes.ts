@@ -89,6 +89,7 @@ export const RELAYER_DEFER_REASON = defineAttribute({
     'unprofitable',
     'screening_error',
     'simulation_reverted',
+    'global_limit',
     'completion_error',
     'broadcast_failed',
     'other',
