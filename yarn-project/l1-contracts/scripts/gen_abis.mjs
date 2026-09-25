@@ -21,6 +21,8 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
+  MetadataV2Registry: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Registry.json' },
+  MetadataV2Controller: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Controller.json' },
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
   PlainWithdrawalExecutor: {
     root: FOUNDRY_OUT,
@@ -89,7 +91,10 @@ const TARGETS = {
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   UpdateMetadataSIPA: { root: FOUNDRY_OUT, rel: 'UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json' },
-  AccountMetadataController: { root: FOUNDRY_OUT, rel: 'IAccountMetadataController.sol/IAccountMetadataController.json' },
+  AccountMetadataController: {
+    root: FOUNDRY_OUT,
+    rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',
+  },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

@@ -48,8 +48,6 @@ export interface RunConfig extends ProverRunConfig {
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
-  workerId: string;
-  leaseTtlMs: number;
   sdnUrl?: string;
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
@@ -74,10 +72,40 @@ export interface SignerConfig {
   keystorePasswordFile?: string;
 }
 
-/** State backend selection. SQLite is the public Docker/default backend for this ticket. */
+/** Persistent SQLite state for each deployment. */
 export interface StateConfig {
   backend: 'sqlite';
   sqlitePath: string;
+}
+
+const REDACTED = '<redacted>';
+
+/**
+ * The config as a loggable object. Secrets are redacted. Only the origin of each URL is kept, because RPC
+ * providers and signed URLs put credentials in the path or the query.
+ */
+export function redactRunConfig(config: RunConfig): Record<string, unknown> {
+  const redacted = {
+    ...config,
+    portal: config.portal.toString(),
+    deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
+    sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
+    readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
+    aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
+    aztecNodeApiKey: config.aztecNodeApiKey && REDACTED,
+    proverNodeUrl: config.proverNodeUrl && urlOrigin(config.proverNodeUrl),
+    signer: { ...config.signer, keystorePassword: config.signer.keystorePassword && REDACTED },
+    predicate: config.predicate && { ...config.predicate, apiKey: REDACTED, log: undefined },
+  };
+  return JSON.parse(JSON.stringify(redacted, (_key, value) => (typeof value === 'bigint' ? value.toString() : value)));
+}
+
+export function urlOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return REDACTED;
+  }
 }
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
@@ -96,9 +124,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   keystorePasswordFile?: string;
   stateBackend?: string;
   state?: string;
-  sqlitePath?: string;
-  workerId?: string;
-  leaseTtlMs?: number;
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
@@ -110,6 +135,4 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;
-  predicateBaseUrl?: string;
-  predicateTimeoutMs?: number;
 }
