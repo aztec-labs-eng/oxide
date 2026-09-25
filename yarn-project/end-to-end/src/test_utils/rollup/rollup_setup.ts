@@ -56,6 +56,13 @@ import { installPriceFeedStub } from '../l1/price_feed_stub.js';
 import { inboxCheckpointOf } from './inbox.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 
+/**
+ * How often the test-side L1 clients poll for a receipt in automine mode. Anvil mines each test tx at once there, so
+ * viem's default of 4 s adds up to 4 s to each L1 wait of a fixture. The pipelined and prover modes keep the default:
+ * with their interval-mined L1, this interval stalled L1 block production in the prover-mode suites.
+ */
+const AUTOMINE_L1_POLLING_INTERVAL_MS = 250;
+
 /** How the suite mines L2 blocks and settles epochs. */
 export type SequencerMode =
   /**
@@ -134,6 +141,7 @@ export class RollupSetup {
     const [schnorrAccount] = await generateSchnorrAccounts(1, 'schnorr');
     const mode = opts.mode ?? 'automine';
     const pipelined = mode !== 'automine';
+    const l1PollingIntervalMS = pipelined ? undefined : AUTOMINE_L1_POLLING_INTERVAL_MS;
     if (opts.setupOptions?.startProverNode !== undefined) {
       throw new Error("Do not set startProverNode; use `mode: 'prover'` to run with a prover node");
     }
@@ -165,6 +173,7 @@ export class RollupSetup {
       ctx.aztecNodeConfig.l1RpcUrls,
       privateKeyToAccount(`0x${directWriteKey.toString('hex')}`),
       ctx.deployL1ContractsValues.l1Client.chain,
+      l1PollingIntervalMS,
     );
     if (pipelined) {
       // Establish a clean baseline: advance past the current epoch and mark everything built so far
@@ -195,7 +204,7 @@ export class RollupSetup {
       180,
       5,
     );
-    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
+    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
     const rollupSetup = new RollupSetup(
       ctx,
@@ -211,9 +220,14 @@ export class RollupSetup {
 
   private static async deployNameRegistryStackFor(
     ctx: EndToEndContext,
+    pollingInterval: number | undefined,
   ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
+    const publicClient = createPublicClient({
+      chain: l1Client.chain,
+      transport: custom(l1Client.transport),
+      pollingInterval,
+    });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
