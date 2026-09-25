@@ -24,16 +24,9 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 ## 1. Deploy the portal
 
-Portal deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
-per-version tuple — the refund verifiers + `OxidePortal` on L1 (forge), then
-`OxideTokenContract` on L2 wired to the portal — stands up the enclave fleet, registers it,
-and writes every address to version-scoped SSM (`/oxide/<deployment-env>/versions/<version>/*`):
-
-```bash
-deploy/deploy seed --deployment-env dev --version v4 --aztec-node-url https://<node>/ \
-  --fpc-beneficiary 0x<bytes32 L2 address the FPCFunder deposits fee juice to>
-deploy/deploy --deployment-env dev --version v4
-```
+Portal deployment is the desired-state deploy: `deployments/<env>.json` names each label, and
+`deploy/<env>-upgrade` converges the environment and its labels onto it. See
+[`deploy/UPGRADE.md`](../../deploy/UPGRADE.md).
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /

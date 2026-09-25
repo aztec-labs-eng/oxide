@@ -75,7 +75,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     SwapEscrow.Args memory args = SwapEscrow.Args({
       route: _route,
       recipient: recipient,
-      recoveryAddress: makeAddr("recovery"),
+      recoveryCommitment: keccak256("recovery"),
       relayerTip: TIP,
       nonce: keccak256("fork-nonce")
     });

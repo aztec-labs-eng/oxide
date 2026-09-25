@@ -56,8 +56,8 @@ With no endpoint configured (local dev, external operators) the client is a no-o
 The collector config (`infra/modules/otel-collector/config.yaml.tftpl`) declares which attribute sets become CloudWatch dimensions. The catch-all gives every metric `[service.name, deployment.environment.name, service.version]`. Add a declaration only for a bounded attribute breakdown, or for a non-default set (example: the registrar ETH gauge gets a version-free set because its env-level alarm must not fragment per version).
 
 - CloudWatch alarms cannot use SEARCH. Each alarm binds to one exact dimension set.
-- Env-level alarms live in Terraform. Per-version alarms are created imperatively at deploy time, and deleted by teardown.
-- `yarn-project/scripts/src/fleet/fleet_infra.ts` is the TEE fleet's implementation of that, and the only one so far. A non-fleet component needs its own equivalent in its deploy step.
+- Env-level alarms live in Terraform. Per-version alarms are created imperatively at deploy time.
+- `yarn-project/scripts/src/fleet/fleet_infra.ts` is the TEE fleet's implementation of that, and the only one so far. A non-fleet component needs its own equivalent in the deploy.
 - Pick the treat-missing-data policy deliberately: `breaching` turns a periodically exported gauge into a missing-telemetry alert; `ignore` suits sparse gauges; `notBreaching` suits idle-quiet counters.
 - Dashboards can use SEARCH / Metrics Insights, so one env-stable Terraform dashboard covers all versions (see `infra/modules/tee-fleet/dashboard.tf`).
 

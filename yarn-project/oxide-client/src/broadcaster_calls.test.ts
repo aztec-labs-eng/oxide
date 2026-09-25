@@ -1,136 +1,145 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 
 import {
+  type BroadcastL1Operation,
   L1OperationCondition,
-  type L1OperationPairBroadcaster,
-  type SipaBroadcaster,
+  L1_OPERATION_BROADCAST_TIERS,
+  MAX_L1_OPERATION_CALLDATA_BYTES,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { expect, jest, test } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import {
-  type SipaNoteReader,
+  type L1OperationBroadcaster,
+  type L1OperationPairBroadcaster,
+  broadcastL1Operation,
   broadcastL1OperationPair,
-  broadcastLegacyL1Operation,
-  broadcastLegacySipa,
-  broadcastSipa,
-  fetchSipaNotes,
 } from './broadcaster_calls.js';
 
-test('note discovery retains the full registration intent hash across pages', async () => {
-  const recipient = AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000000001');
-  const hi = (1n << 128n) - 1n;
-  const lo = 0x1234n;
-  const pages: number[] = [];
-  const broadcaster: SipaNoteReader = {
-    methods: {
-      ['get_sipa_notes']: (address, offset) => {
-        expect(address).toEqual(recipient);
-        pages.push(offset);
-        return {
-          simulate: () =>
-            Promise.resolve({
-              result: {
-                len: offset === 0 ? 10 : 1,
-                storage: Array.from({ length: offset === 0 ? 10 : 1 }, () => ({
-                  ['shared_secret_salt']: new Fr(3n),
-                  resweepable: Fr.ZERO,
-                  ['intent_hash_hi']: new Fr(hi),
-                  ['intent_hash_lo']: new Fr(lo),
-                })),
-              },
-            }),
-        } as ContractFunctionInteraction;
-      },
-    },
-  };
-  const notes = await fetchSipaNotes(broadcaster, recipient);
-  expect(pages).toEqual([0, 10]);
-  expect(notes).toHaveLength(11);
-  for (const note of notes) {
-    expect(note).toEqual({
-      sharedSecretSalt: new Fr(3n),
-      resweepable: false,
-      intentHash: '0xffffffffffffffffffffffffffffffff00000000000000000000000000001234',
+type TierMethodName = keyof L1OperationBroadcaster['methods'];
+type TierMethod = L1OperationBroadcaster['methods'][TierMethodName];
+type PairMethod = L1OperationPairBroadcaster['methods']['broadcast_l1_operation_pair_2k'];
+
+const INTERACTION = {} as ContractFunctionInteraction;
+
+/** A hand-written Broadcaster slice with one mock per size tier. */
+function fakeBroadcaster() {
+  const methods = Object.fromEntries(
+    L1_OPERATION_BROADCAST_TIERS.map(tier => [tier.method, jest.fn<TierMethod>(() => INTERACTION)]),
+  ) as Record<TierMethodName, jest.Mock<TierMethod>>;
+  const broadcaster: L1OperationBroadcaster = { methods };
+  return { broadcaster, methods };
+}
+
+/** A hand-written Broadcaster slice with the paired 2k method. */
+function fakePairBroadcaster() {
+  const build = jest.fn<PairMethod>(() => INTERACTION);
+  const broadcaster: L1OperationPairBroadcaster = { methods: { ['broadcast_l1_operation_pair_2k']: build } };
+  return { broadcaster, build };
+}
+
+function operation(calldata: Buffer, condition = L1OperationCondition.immediate()): BroadcastL1Operation {
+  return { target: EthAddress.random(), payoutToken: EthAddress.random(), calldata, condition };
+}
+
+/** The field of a 31-byte big-endian chunk: one zero byte, then the chunk, then zero padding. */
+function chunkField(chunk: Buffer): Fr {
+  const buf = Buffer.alloc(32);
+  chunk.copy(buf, 1);
+  return Fr.fromBuffer(buf);
+}
+
+describe('broadcastL1Operation', () => {
+  it('calls the smallest tier that fits the calldata, at both edges of each tier', () => {
+    L1_OPERATION_BROADCAST_TIERS.forEach((tier, i) => {
+      const smallest = i === 0 ? 0 : L1_OPERATION_BROADCAST_TIERS[i - 1].fields * 31 + 1;
+      const largest = Math.min(tier.fields * 31, MAX_L1_OPERATION_CALLDATA_BYTES);
+      for (const bytesLen of [smallest, largest]) {
+        const { broadcaster, methods } = fakeBroadcaster();
+        const op = operation(
+          Buffer.alloc(bytesLen, 0xab),
+          L1OperationCondition.balance(EthAddress.random(), EthAddress.random()),
+        );
+
+        expect(broadcastL1Operation(broadcaster, op)).toBe(INTERACTION);
+
+        for (const other of L1_OPERATION_BROADCAST_TIERS) {
+          expect(methods[other.method]).toHaveBeenCalledTimes(other.method === tier.method ? 1 : 0);
+        }
+        const [target, payoutToken, len, fields, condition] = methods[tier.method].mock.calls[0];
+        expect(target).toBe(op.target);
+        expect(payoutToken).toBe(op.payoutToken);
+        expect(len).toBe(bytesLen);
+        expect(fields).toHaveLength(tier.fields);
+        expect(condition).toBe(op.condition);
+      }
     });
-  }
+  });
+
+  it('packs the calldata into big-endian 31-byte chunks and pads the tier with zero fields', () => {
+    const { broadcaster, methods } = fakeBroadcaster();
+    const calldata = Buffer.concat([Buffer.alloc(31, 0x11), Buffer.from('1234', 'hex')]);
+
+    broadcastL1Operation(broadcaster, operation(calldata));
+
+    const fields = methods.broadcast_l1_operation_2k.mock.calls[0][3];
+    expect(fields[0]).toEqual(chunkField(Buffer.alloc(31, 0x11)));
+    expect(fields[1]).toEqual(new Fr(0x1234n << 232n));
+    expect(fields.slice(2)).toEqual(Array(L1_OPERATION_BROADCAST_TIERS[0].fields - 2).fill(Fr.ZERO));
+  });
+
+  it('rejects calldata over the Ethereum maximum before it builds a call', () => {
+    const { broadcaster, methods } = fakeBroadcaster();
+
+    expect(() =>
+      broadcastL1Operation(broadcaster, operation(Buffer.alloc(MAX_L1_OPERATION_CALLDATA_BYTES + 1))),
+    ).toThrow(`(max ${MAX_L1_OPERATION_CALLDATA_BYTES})`);
+
+    for (const tier of L1_OPERATION_BROADCAST_TIERS) {
+      expect(methods[tier.method]).not.toHaveBeenCalled();
+    }
+  });
 });
 
-test('SIPA broadcasts accept the full 4k tier and reject the next byte before building a call', () => {
-  const build = jest.fn<SipaBroadcaster['methods']['broadcast_sipa']>();
-  const broadcaster = { methods: { ['broadcast_sipa']: build } };
-  const note = {
-    recipient: AztecAddress.ZERO,
-    sharedSecretSalt: Fr.ONE,
-    resweepable: false,
-    intentHash: `0x${'ff'.repeat(32)}` as const,
-  };
-  const operation = {
-    target: EthAddress.ZERO,
-    payoutToken: EthAddress.ZERO,
-    condition: L1OperationCondition.immediate(),
-    calldata: Buffer.alloc(133 * 31, 0xab),
-  };
-  broadcastSipa(broadcaster, note, operation);
-  expect(build).toHaveBeenCalledTimes(1);
-  expect(build.mock.calls[0][7]).toBe(133 * 31);
-  expect(build.mock.calls[0][8]).toHaveLength(133);
-  expect(() => broadcastSipa(broadcaster, note, { ...operation, calldata: Buffer.alloc(133 * 31 + 1) })).toThrow(
-    'over the 133-field capacity',
-  );
-  expect(build).toHaveBeenCalledTimes(1);
-});
+describe('broadcastL1OperationPair', () => {
+  it('packs both operations into the 2k tier and keeps their order', () => {
+    const { broadcaster, build } = fakePairBroadcaster();
+    const withdrawal = operation(Buffer.alloc(67 * 31, 0xab), L1OperationCondition.messageInOutbox());
+    const swap = operation(
+      Buffer.from('1234', 'hex'),
+      L1OperationCondition.balance(withdrawal.payoutToken, EthAddress.random()),
+    );
 
-test('paired broadcasts preserve both operations and reject an oversized member before constructing a call', () => {
-  const build = jest.fn<L1OperationPairBroadcaster['methods']['broadcast_l1_operation_pair_2k']>();
-  const broadcaster = { methods: { ['broadcast_l1_operation_pair_2k']: build } };
-  const withdrawal = {
-    target: EthAddress.random(),
-    payoutToken: EthAddress.random(),
-    condition: L1OperationCondition.messageInOutbox(),
-    calldata: Buffer.alloc(67 * 31, 0xab),
-  };
-  const swap = {
-    target: EthAddress.random(),
-    payoutToken: withdrawal.payoutToken,
-    condition: L1OperationCondition.balance(withdrawal.payoutToken, EthAddress.random()),
-    calldata: Buffer.from('1234', 'hex'),
-  };
-  broadcastL1OperationPair(broadcaster, [withdrawal, swap]);
-  expect(build.mock.calls[0][0]).toEqual([withdrawal.target, swap.target]);
-  expect(build.mock.calls[0][2]).toEqual([67 * 31, 2]);
-  expect(build.mock.calls[0][3].map(fields => fields.length)).toEqual([67, 67]);
-  expect(build.mock.calls[0][4]).toEqual([withdrawal.condition, swap.condition]);
-  expect(() =>
-    broadcastL1OperationPair(broadcaster, [withdrawal, { ...swap, calldata: Buffer.alloc(67 * 31 + 1) }]),
-  ).toThrow('capacity');
-  expect(build).toHaveBeenCalledTimes(1);
-});
+    expect(broadcastL1OperationPair(broadcaster, [withdrawal, swap])).toBe(INTERACTION);
 
-test('legacy broadcasts omit conditions while retaining calldata and note identity', () => {
-  const call = jest.fn((..._args: unknown[]) => ({}) as ContractFunctionInteraction);
-  const broadcaster = {
-    methods: { ['broadcast_sipa']: call, ['broadcast_l1_operation_2k']: call },
-  } as unknown as SipaBroadcaster & import('@oxide/oxide-lib/l1_operation_calldata.js').L1OperationBroadcaster;
-  const note = {
-    recipient: AztecAddress.fromStringUnsafe(`0x${'0'.repeat(63)}1`),
-    sharedSecretSalt: new Fr(2n),
-    resweepable: false,
-    intentHash: `0x${'11'.repeat(32)}` as `0x${string}`,
-  };
-  const operation = {
-    target: EthAddress.ZERO,
-    payoutToken: EthAddress.ZERO,
-    calldata: Buffer.from('1234', 'hex'),
-    condition: L1OperationCondition.balance(EthAddress.ZERO, EthAddress.ZERO),
-  };
-  broadcastLegacySipa(broadcaster, note, operation);
-  expect(call.mock.calls[0]).toHaveLength(9);
-  expect(call.mock.calls[0].slice(0, 3)).toEqual([note.recipient, note.sharedSecretSalt, false]);
-  broadcastLegacyL1Operation(broadcaster, operation);
-  expect(call.mock.calls[1]).toHaveLength(4);
-  broadcastSipa(broadcaster, note, operation);
-  expect(call.mock.calls[2]).toHaveLength(10);
+    expect(build).toHaveBeenCalledTimes(1);
+    const [targets, payoutTokens, bytesLens, fields, conditions] = build.mock.calls[0];
+    expect(targets).toEqual([withdrawal.target, swap.target]);
+    expect(payoutTokens).toEqual([withdrawal.payoutToken, swap.payoutToken]);
+    expect(bytesLens).toEqual([67 * 31, 2]);
+    expect(fields.map(f => f.length)).toEqual([67, 67]);
+    expect(fields[0]).toEqual(Array(67).fill(chunkField(Buffer.alloc(31, 0xab))));
+    expect(fields[1][0]).toEqual(new Fr(0x1234n << 232n));
+    expect(fields[1].slice(1)).toEqual(Array(66).fill(Fr.ZERO));
+    expect(conditions).toEqual([withdrawal.condition, swap.condition]);
+  });
+
+  it('rejects an operation over the 2k tier before it builds a call', () => {
+    const { broadcaster, build } = fakePairBroadcaster();
+    const small = operation(Buffer.from('1234', 'hex'));
+    const oversized = operation(Buffer.alloc(67 * 31 + 1));
+
+    expect(() => broadcastL1OperationPair(broadcaster, [small, oversized])).toThrow('over the 67-field capacity');
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('rejects a pair that does not hold exactly two operations', () => {
+    const { broadcaster, build } = fakePairBroadcaster();
+    const single = [operation(Buffer.from('1234', 'hex'))] as unknown as [BroadcastL1Operation, BroadcastL1Operation];
+
+    expect(() => broadcastL1OperationPair(broadcaster, single)).toThrow('exactly two operations');
+    expect(build).not.toHaveBeenCalled();
+  });
 });

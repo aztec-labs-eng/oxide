@@ -9,9 +9,13 @@ import { resolveBurnCheckpointArchive } from '@oxide/oxide-client/archive_ref.js
 import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { type PublishedWithdrawal, fetchPublishedWithdrawals } from '@oxide/oxide-client/published_withdrawal.js';
-import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import {
+  type PublishedWithdrawal,
+  fetchPublishedWithdrawals,
+  plainWithdrawalUserPayload,
+} from '@oxide/oxide-client/published_withdrawal.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { Hex } from 'viem';
@@ -102,17 +106,6 @@ export class WithdrawalCompletion {
     if (!withdrawal) {
       throw new PermanentError(`Tx ${txHash} published no withdrawal`);
     }
-    if (!withdrawal.executor.equals(this.plainWithdrawalExecutor)) {
-      throw new PermanentError(`Tx ${txHash} withdraws through unknown executor ${withdrawal.executor}`);
-    }
-    // The published recipient and relayer tip are not constrained against the committed payload hash.
-    const userPayload = encodePlainWithdrawalPayload({
-      recipient: withdrawal.recipient,
-      relayerTip: withdrawal.relayerTip,
-    });
-    if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
-      throw new PermanentError(`Tx ${txHash} published a user payload that does not match its user payload hash`);
-    }
-    return { ...withdrawal, userPayload };
+    return { ...withdrawal, userPayload: plainWithdrawalUserPayload(withdrawal, this.plainWithdrawalExecutor, txHash) };
   }
 }

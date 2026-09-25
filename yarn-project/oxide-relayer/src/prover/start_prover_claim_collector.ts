@@ -1,11 +1,12 @@
-import { OxideProverClaimRewardCollector } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
-
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
+import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_claim_reward_collector.js';
 
 /**
  * Start the prover-claim collector: it pools the prover tips this prover captured and submits them whenever they

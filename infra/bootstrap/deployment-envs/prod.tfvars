@@ -28,3 +28,5 @@ svc_host_instance_type = "t3.2xlarge"
 tee_fleet_container_insights = true
 
 geo_blocked_countries = []
+
+runtime_generations = ["next", "edf0c"]

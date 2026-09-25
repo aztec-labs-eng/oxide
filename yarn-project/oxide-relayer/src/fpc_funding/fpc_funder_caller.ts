@@ -4,19 +4,18 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import {
-  type ChainlinkPriceOracle,
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  type L1SubmissionBatchSender,
-  type L1SubmissionBatcher,
-  L1SubmissionType,
-  type RelayerL1TxUtils,
-  type SentL1Tx,
-  enqueueL1Submission,
-} from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
+import {
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  enqueueL1Submission,
+} from '../l1_submission_batcher.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils, SentL1Tx } from '../relayer_l1_tx_utils.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 

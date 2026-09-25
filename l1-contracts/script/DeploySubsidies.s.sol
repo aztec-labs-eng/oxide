@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Script} from "forge-std/Script.sol";
+import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
 import {Ownable} from "@oz/access/Ownable.sol";
@@ -10,7 +10,7 @@ import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 
-contract DeploySubsidies is Script {
+contract DeploySubsidies is OxideScript {
   struct BusinessParams {
     address postDeployOwner;
     address portal;
@@ -54,7 +54,7 @@ contract DeploySubsidies is Script {
   }
 
   function _writeManifest(address _withdrawalSubsidy, address _proverSubsidy) internal {
-    string memory manifestPath = vm.envOr("OXIDE_SUBSIDIES_MANIFEST_PATH", string("out/oxide-subsidies-manifest.json"));
+    string memory manifestPath = _envOr("OXIDE_SUBSIDIES_MANIFEST_PATH", string("out/oxide-subsidies-manifest.json"));
     string memory obj = "oxideSubsidiesManifest";
     vm.serializeAddress(obj, "withdrawalSubsidy", _withdrawalSubsidy);
     string memory json = vm.serializeAddress(obj, "proverSubsidy", _proverSubsidy);
@@ -62,19 +62,19 @@ contract DeploySubsidies is Script {
   }
 
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
-    p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
-    p.portal = vm.envAddress("OXIDE_PORTAL");
-    p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
-    p.plainWithdrawalExecutor = vm.envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
+    p.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", _envOr("OXIDE_OWNER", _deployer));
+    p.portal = _envAddress("OXIDE_PORTAL");
+    p.priceFeed = _envAddress("OXIDE_PRICE_FEED");
+    p.plainWithdrawalExecutor = _envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
 
     p.withdrawal = WithdrawalSubsidy.FlowPricing({
-      startPriceWei: vm.envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
-      maxSubsidy: vm.envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0))
+      startPriceWei: _envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      maxSubsidy: _envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0))
     });
     p.refund = WithdrawalSubsidy.FlowPricing({
-      startPriceWei: vm.envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
-      maxSubsidy: vm.envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0))
+      startPriceWei: _envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      maxSubsidy: _envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0))
     });
-    p.subsidyPerProverClaim = vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0));
+    p.subsidyPerProverClaim = _envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0));
   }
 }

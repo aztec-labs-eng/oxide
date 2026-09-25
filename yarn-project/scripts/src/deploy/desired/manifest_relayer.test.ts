@@ -21,7 +21,7 @@ const historic = JSON.parse(
   fs.readFileSync(new URL('deployments/snapshots/staging-v9.json', repo), 'utf8'),
 ) as Deployment & { l2SipaBroadcaster: string };
 const spec = DesiredEnvironmentSchema.parse(
-  JSON.parse(fs.readFileSync(new URL('deployments/staging.json', repo), 'utf8')),
+  JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
 );
 
 const publish = async (relayer: { signer: { address: string } } | undefined) => {
@@ -41,6 +41,7 @@ const publish = async (relayer: { signer: { address: string } } | undefined) => 
         proverSubsidy: '0x0000000000000000000000000000000000001236',
         plainWithdrawalExecutor: '0x0000000000000000000000000000000000001237',
         depositSubsidy: '0x0000000000000000000000000000000000001238',
+        updateMetadataSIPAImplementation: '0x0000000000000000000000000000000000001239',
         frozenNotes: historic.frozenNotesRefundVerifier,
         frozenDeposit: historic.frozenDepositRefundVerifier,
         unprocessedDeposit: historic.unprocessedDepositRefundVerifier,

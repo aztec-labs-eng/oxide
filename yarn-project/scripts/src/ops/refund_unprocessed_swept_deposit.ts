@@ -16,8 +16,8 @@ import {
   readAccountMetadataRegistry,
   readResolverOperator,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
@@ -34,7 +34,7 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * swept to `<recipient-alias>` whose L1→L2 message was posted to the inbox but never absorbed within frozen
  * history (its absorption block, if any, lies past the freeze checkpoint). The residual-JSON sibling
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
- * like `ops:refund-swept-deposit`: the Broadcaster notes carry each deposit's `shared_secret_salt`, and the
+ * like `ops:refund-swept-deposit`: the token contract's SIPA events carry each deposit's `shared_secret_salt`, and the
  * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
  * sibling path is recomputed from the Inbox's `MessageSent` events, and the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
@@ -95,7 +95,7 @@ async function main() {
   const masterNullifierHidingKey = recipientKeys.l2RecipientMasterNullifierHidingKey;
 
   // Same discovery path as ops:refund-swept-deposit: the metadata record names the resolver whose L2
-  // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
+  // account published the SIPA events; each event's shared_secret_salt identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
   const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
@@ -112,12 +112,11 @@ async function main() {
       (await readResolverOperator(publicClient, registry, user.resolverOperator)).l2Address,
     );
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
-  const broadcaster = await registerBroadcaster(node, wallet, env.broadcasterAddress());
-  const notes = await fetchSipaNotes(broadcaster, recipient);
-  if (notes.length === 0) {
-    throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
+  const events = await fetchSipaEvents(wallet, l2Token.address, recipient);
+  if (events.length === 0) {
+    throw new Error(`${alias} has no SIPA events — nothing to refund.`);
   }
-  console.log(`${alias}: ${notes.length} SIPA note(s); scanning portal Deposit events...`);
+  console.log(`${alias}: ${events.length} SIPA event(s); scanning portal Deposit events...`);
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks. The leaf's subtree filled at
   // sweep time, so the same window bounds the MessageSent scan.
@@ -133,8 +132,8 @@ async function main() {
   let refunded = 0n;
   let alreadyRefunded = 0;
   const failures: string[] = [];
-  for (const note of notes) {
-    const sharedSecretSalt = note.sharedSecretSalt;
+  for (const event of events) {
+    const sharedSecretSalt = event.sharedSecretSalt;
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,

@@ -3,8 +3,8 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@oxide/l1-contracts';
+import { priceFeedForChainId } from '@oxide/oxide-relayer/price_oracle/chainlink_price_oracle.js';
 
-import { priceFeedForChainId } from '@atlatl/atlatl-js';
 import { type Address, type Hex, numberToHex } from 'viem';
 
 /** What {@link ChainlinkPriceOracle} assumes every ETH/USD feed answers with; the stub must match. */

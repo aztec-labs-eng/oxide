@@ -18,7 +18,7 @@ import {
   readResolverOperator,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
-import { fetchSipaNotes, registerBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
@@ -26,20 +26,7 @@ import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
-/**
- * Rebuild `alias`'s unspent-deposit capsules from chain state. The wallet's PXE is ephemeral, so the deposit hints
- * the token reads (`balance_of` counts notes + unspent deposits) are gone on every boot. This re-derives them:
- *
- *   1. Read the account's AccountMetadataRegistry record (keyed by its L1 account) to learn its resolver.
- *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
- *   3. Page the recipient's SIPA notes off the Broadcaster; each carries the deposit's `shared_secret_salt` and
- *      the SIPA's `resweepable` flag.
- *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
- *   5. Record each swept-but-unspent deposit via the token's `store_deposit` utility.
- *
- * No-op for an alias with no AccountMetadataRegistry record (it can hold no SIPA deposits). Idempotent: the token rejects
- * deposits already spent or already recorded, which we treat as terminal skips.
- */
+/** Loads token's SIPA events and from that derives info about deposits and stores them in a capsule. */
 export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<void> {
   const { secret, address: recipient } = accountStore.load(alias);
 
@@ -60,15 +47,14 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const user = await getUserRecord(publicClient, registry, l1Account);
   const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
 
-  // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
+  // The SIPA events are delivered under the resolver→recipient tag, so the recipient must know the resolver's
   // L2 publishing account to discover them. Overridable by env variable, for the cases where the resolver has moved on.
   const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolverOperator.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
-  const broadcaster = await registerBroadcaster(ctx.node, ctx.wallet, env.broadcasterAddress());
-  const notes = await fetchSipaNotes(broadcaster, recipient);
-  if (notes.length === 0) {
-    console.log(`  [sync] ${alias}: no SIPA notes.`);
+  const events = await fetchSipaEvents(ctx.wallet, ctx.l2Token.address, recipient);
+  if (events.length === 0) {
+    console.log(`  [sync] ${alias}: no SIPA events.`);
     return;
   }
 
@@ -89,10 +75,10 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     SipaIntent.Deposit,
   );
   let recorded = 0;
-  for (const note of notes) {
-    const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
+  for (const event of events) {
+    const recipientCommitment = await computeRecipientCommitment(event.sharedSecretSalt, recipient);
     // The recovery commitment binds the salt and the locally derived `l1Account`, not registry state.
-    const recoveryCommitment = deriveRecoveryCommitment(note.sharedSecretSalt, EthAddress.fromString(l1Account));
+    const recoveryCommitment = deriveRecoveryCommitment(event.sharedSecretSalt, EthAddress.fromString(l1Account));
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
@@ -101,7 +87,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       intentHash,
       recoveryCommitment.toString() as Hex,
       rollupVersion,
-      note.resweepable,
+      event.resweepable,
     );
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
@@ -109,7 +95,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       const inboxIndex = new Fr(sweep.index);
       try {
         await ctx.l2Token.methods
-          .store_deposit(inboxIndex, sweep.amount, recipient, note.sharedSecretSalt)
+          .store_deposit(inboxIndex, sweep.amount, recipient, event.sharedSecretSalt)
           .simulate({ from: recipient });
         recorded++;
       } catch (err) {
@@ -119,5 +105,5 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       }
     }
   }
-  console.log(`  [sync] ${alias}: ${notes.length} SIPA note(s), recorded ${recorded} unspent deposit(s).`);
+  console.log(`  [sync] ${alias}: ${events.length} SIPA event(s), recorded ${recorded} unspent deposit(s).`);
 }

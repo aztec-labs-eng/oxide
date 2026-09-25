@@ -217,10 +217,10 @@ The rules:
 - `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal.
 - A publish is an upsert by portal. A republish can change `gitSha`, the fleet fields (`enclaveUrl`, `pcr0`), the endpoints, the relayer identity and `updatedAt`, and can set a field that was the zero address or empty. It cannot change any other field; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes.
 - Chain handles are frozen in the entry. A registry, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
-- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry (`05-manifest --remove <portal>`).
+- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry. The deploy does not retire a label, so an operator removes the entry by hand.
 - The document has one shape. A reader rejects any other `schemaVersion`. A breaking change to the entry is a new document `schemaVersion` and a republish of every env.
 
-`05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles in SSM at publish time. Its modes: publish (upsert), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
+The desired-state deploy is the only writer. Its publish phase composes each managed label's entry from the deployment spec and the resolved graph, and upserts it.
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
 
@@ -316,7 +316,7 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are skipped. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer reads the manifest at startup and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
+The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. It logs a warning for a historical entry that it cannot read and does not watch that entry. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer refreshes the manifest every 5 minutes in L1-operation mode and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 

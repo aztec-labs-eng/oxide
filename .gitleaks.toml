@@ -13,6 +13,7 @@ useDefault = true
 
 [allowlist]
 description = "Known-public oxide protocol constants and well-known test values."
+regexTarget = "match"
 paths = [
   # Vendored / submodule code — we trust upstream review there.
   '''^l1-contracts/lib/''',
@@ -33,6 +34,8 @@ paths = [
 ]
 
 regexes = [
+  # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
+  '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
 
   # Public token contract addresses retained in the staging deployment snapshots.
   '''0x0ae52caf03c6781b649286ea438790c11bde9b85326482fd670dbf1e62b4f15f''',

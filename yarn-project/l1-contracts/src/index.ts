@@ -243,6 +243,8 @@ export type {
   BuildSipaSweepOperationParams,
 } from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
+export * from './metadata_update.js';
+export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
 export {
   EMPTY_SIGNED_TERMS,
   encodeDepositIntentData,
@@ -271,3 +273,5 @@ export {
   depositPayoutTokenFor,
   depositTokensFor,
 } from './deposit_tokens.js';
+
+export { deployUpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_sipa_implementations.js';

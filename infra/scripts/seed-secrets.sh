@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 #
 # Seed the out-of-band values the bootstrap leaves empty: Secrets Manager
-# slots and the deployment-env manifest JSON object. Run after scripts/bootstrap.sh.
+# slots, the ClaimFPC password hash parameter and the deployment-env manifest JSON object.
+# Run after scripts/bootstrap.sh.
 #
 # Values are read from interactive prompts (never command-line args), so nothing
 # lands in shell history, and they are handed to the AWS CLI via a 0600 temp file
 # rather than argv, so they never appear in `ps`.
 #
 # Re-runnable: each secret prompt may be left blank to skip it (putting a value
-# just adds a new secret version). The deployment-env manifest object is only created if it
-# does not already exist — it accumulates per-version deploy data and must never
-# be clobbered.
+# just adds a new secret version). The ClaimFPC password hash is only created if it does not
+# already exist — the deploy derives the FPC beneficiary of every label from it. The
+# deployment-env manifest object is only created if it does not already exist — it accumulates
+# per-version deploy data and must never be clobbered.
 #
 # DEPLOYMENT_ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts — its deploy provisions
-# no ERC-4337 stack. The resolver's L2 account is not seeded here on any deployment env — the
-# resolver cutover generates it into version-scoped SSM, like the operator account.
+# no ERC-4337 stack. The L2 operator and resolver accounts are version-scoped: create them per
+# label with deploy/deploy seed-label.
 #
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
@@ -64,6 +66,7 @@ BUNDLER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
 TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
+CLAIM_FPC_PASSWORD_HASH_PARAM="/oxide/${DEPLOYMENT_ENV_NAME}/shared/claim-fpc/password-hash"
 MANIFEST_BUCKET="oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}"
 MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.v4.json"
 KMS_ALIAS="alias/oxide-${DEPLOYMENT_ENV_NAME}"
@@ -177,7 +180,27 @@ prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (se
 
 prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key (gas-only)"
 
-# ---------- 8. Deployment-env manifest seed object (create only; never clobber) ----------
+# ---------- 8. ClaimFPC password hash (create only; never overwrite) ----------
+
+read -rsp "ClaimFPC password hash for ${CLAIM_FPC_PASSWORD_HASH_PARAM} (0x field element): " password_hash; echo
+if [ -n "$password_hash" ]; then
+  [[ "$password_hash" =~ ^0x[0-9a-fA-F]{1,64}$ ]] || die "ClaimFPC password hash must be 0x followed by 1 to 64 hex chars."
+  tmp="$WORKDIR/password-hash"
+  printf '%s' "$password_hash" > "$tmp"
+  if put_err="$(aws ssm put-parameter --name "$CLAIM_FPC_PASSWORD_HASH_PARAM" --type SecureString \
+      --value "file://$tmp" --no-cli-pager 2>&1 >/dev/null)"; then
+    echo "  - ${CLAIM_FPC_PASSWORD_HASH_PARAM}: created"
+  elif [[ "$put_err" == *ParameterAlreadyExists* ]]; then
+    echo "  - ${CLAIM_FPC_PASSWORD_HASH_PARAM}: already exists, left untouched"
+  else
+    die "could not create ${CLAIM_FPC_PASSWORD_HASH_PARAM}: ${put_err}"
+  fi
+  rm -f "$tmp"
+else
+  echo "  - ${CLAIM_FPC_PASSWORD_HASH_PARAM}: skipped"
+fi
+
+# ---------- 9. Deployment-env manifest seed object (create only; never clobber) ----------
 
 if seed_err="$(printf '%s' '{"schemaVersion":"4","deployments":[]}' \
   | aws s3api put-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" --body /dev/stdin --if-none-match '*' \
@@ -192,4 +215,4 @@ fi
 
 echo
 echo "Done. (Fund the deployer, resolver record owner, and TEE registrar EOAs. Fund the bundler/paymaster only for self mode.)"
-echo "(Relayer L1 keys are version-scoped: seed one per version via deploy/deploy seed --relayer-key.)"
+echo "(Relayer L1 keys are version-scoped: create one per label with deploy/deploy seed-label.)"

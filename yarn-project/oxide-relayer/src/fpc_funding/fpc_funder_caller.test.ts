@@ -3,11 +3,13 @@ import type { Logger } from '@aztec/foundation/log';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData } from 'viem';
 
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
 import { LogRecorder } from '../log_recorder.js';
+import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { FpcFunderCaller } from './fpc_funder_caller.js';
 
 const SENDER = EthAddress.random();

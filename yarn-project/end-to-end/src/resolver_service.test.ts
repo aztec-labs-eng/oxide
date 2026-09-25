@@ -1,6 +1,6 @@
 import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { NO_FROM } from '@aztec/aztec.js/account';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
 import { BlockNumber } from '@aztec/foundation/branded-types';
@@ -11,6 +11,7 @@ import type { TxHash } from '@aztec/stdlib/tx';
 
 import {
   MULTICALL3_ADDRESS,
+  MockPortalAbi,
   OperationExecutorAbi,
   OperationExecutorBytecode,
   SIPAAbi,
@@ -21,6 +22,7 @@ import {
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import {
   type BroadcastL1Operation,
@@ -152,6 +154,24 @@ describe('resolver service e2e', () => {
         deployer,
         domainOwner,
       }));
+
+    // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
+    const { contract: l2Token } = await OxideTokenContract.deploy(
+      ctx.wallet,
+      EthAddress.fromString(portalAddress),
+      'Oxide Test                     ',
+      'OXT                            ',
+      18,
+    ).send({ from: ctx.accounts[0] });
+    const setL2PortalHash = await deployerWallet.writeContract({
+      account: deployer,
+      chain: foundry,
+      address: portalAddress,
+      abi: MockPortalAbi,
+      functionName: 'setL2Portal',
+      args: [l2Token.address.toString() as Hex],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: setL2PortalHash });
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -354,9 +374,9 @@ describe('resolver service e2e', () => {
       // resolution. A relayer never decodes the bundle; the SIPA commits to the intent's keccak.
       expect(await decodeSweep(operation)).toBe(resolvedSipa.toLowerCase());
 
-      // The recipient's SIPANote was inserted in the broadcasting tx.
+      // The recipient's SIPA event was emitted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);
-      expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
+      expect(txEffect?.data.privateLogs.length).toBeGreaterThan(0);
     },
     TIMEOUT,
   );

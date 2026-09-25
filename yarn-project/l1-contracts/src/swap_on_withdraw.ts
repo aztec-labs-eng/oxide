@@ -10,13 +10,14 @@ import {
   encodeFunctionData,
   getContractAddress,
   getCreate2Address,
+  keccak256,
   pad,
+  parseAbiParameters,
   size,
   toHex,
-  zeroAddress,
 } from 'viem';
 
-import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
+import { SwapEscrowAbi, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
 import { deployContract } from './deploy/deploy_contract.js';
 
 // Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
@@ -35,17 +36,20 @@ export enum SwapRoute {
 export interface SwapEscrowArgs {
   route: SwapRoute;
   recipient: Address;
-  /** Signs `recoverERC20` / `recoverETH` for funds the route cannot deliver. */
-  recoveryAddress: Address;
+  /**
+   * `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recoverERC20` / `recoverETH` for funds the
+   * route cannot deliver. The wallet-secret salt keeps the account hidden.
+   */
+  recoveryCommitment: Hex;
   relayerTip: bigint;
   /** Wallet randomness for per-withdrawal uniqueness/privacy. */
   nonce: Hex;
 }
 
-/** A zero recovery address has no key, so funds the route cannot deliver would be stuck at the escrow. */
+/** A zero recovery commitment opens to no account, so funds the route cannot deliver would be stuck at the escrow. */
 export function assertSwapEscrowArgs(args: SwapEscrowArgs): void {
-  if (args.recoveryAddress.toLowerCase() === zeroAddress) {
-    throw new Error('SwapEscrowArgs: recoveryAddress must be nonzero');
+  if (BigInt(args.recoveryCommitment) === 0n) {
+    throw new Error('SwapEscrowArgs: recoveryCommitment must be nonzero');
   }
 }
 
@@ -53,8 +57,8 @@ export function assertSwapEscrowArgs(args: SwapEscrowArgs): void {
 export function encodeSwapEscrowArgs(args: SwapEscrowArgs): Hex {
   assertSwapEscrowArgs(args);
   return encodeAbiParameters(
-    [{ type: 'uint8' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }],
-    [args.route, args.recipient, args.recoveryAddress, args.relayerTip, args.nonce],
+    [{ type: 'uint8' }, { type: 'address' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'bytes32' }],
+    [args.route, args.recipient, args.recoveryCommitment, args.relayerTip, args.nonce],
   );
 }
 
@@ -89,6 +93,73 @@ export function predictSwapEscrowAddressLocally(factory: Address, args: SwapEscr
 export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
   assertSwapEscrowArgs(args);
   return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
+}
+
+export interface SwapEscrowRecoveryArgs {
+  recoverySalt: Hex;
+  account: Address;
+  /**
+   * ERC-1271 signature over `accountPersonalSignHash` of the recovery digest if the account has code, else the EOA's
+   * `personal_sign` of the digest.
+   */
+  signature: Hex;
+  target: Address;
+  nonce: Hex;
+  deadline: bigint;
+}
+
+export function swapEscrowERC20RecoveryDigest(
+  escrow: Address,
+  chainId: bigint,
+  target: Address,
+  token: Address,
+  nonce: Hex,
+  deadline: bigint,
+): Hex {
+  return keccak256(
+    encodeAbiParameters(parseAbiParameters('address, uint256, address, address, bytes32, uint256'), [
+      escrow,
+      chainId,
+      target,
+      token,
+      nonce,
+      deadline,
+    ]),
+  );
+}
+
+export function swapEscrowETHRecoveryDigest(
+  escrow: Address,
+  chainId: bigint,
+  target: Address,
+  nonce: Hex,
+  deadline: bigint,
+): Hex {
+  return keccak256(
+    encodeAbiParameters(parseAbiParameters('address, uint256, address, bytes32, uint256'), [
+      escrow,
+      chainId,
+      target,
+      nonce,
+      deadline,
+    ]),
+  );
+}
+
+export function encodeSwapEscrowRecoverERC20(args: SwapEscrowRecoveryArgs & { token: Address }): Hex {
+  return encodeFunctionData({
+    abi: SwapEscrowAbi,
+    functionName: 'recoverERC20',
+    args: [args.recoverySalt, args.account, args.signature, args.target, args.token, args.nonce, args.deadline],
+  });
+}
+
+export function encodeSwapEscrowRecoverETH(args: SwapEscrowRecoveryArgs): Hex {
+  return encodeFunctionData({
+    abi: SwapEscrowAbi,
+    functionName: 'recoverETH',
+    args: [args.recoverySalt, args.account, args.signature, args.target, args.nonce, args.deadline],
+  });
 }
 
 export async function deploySwapEscrowFactory(

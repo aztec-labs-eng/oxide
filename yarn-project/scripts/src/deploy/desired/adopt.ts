@@ -69,7 +69,8 @@ export async function adoptEnvironment(context: DesiredContext, planOnly: boolea
       ['aws_instance.services', host],
       ['aws_eip_association.services', address.AssociationId],
       ['aws_lambda_function.gateway', name],
-      ['aws_lambda_permission.gateway_api', `${name}/apigateway-invoke`],
+      ['aws_lambda_alias.gateway_live', `${name}/live`],
+      ['aws_lambda_permission.gateway_api', `${name}:live/apigateway-invoke-live`],
     ];
     for (const [resource, id] of imports) {
       if (owned[resource] && owned[resource] !== id) {

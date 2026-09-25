@@ -1,11 +1,12 @@
 import { type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { L1SubmissionType, type ProtectTxStatus, type RelayerL1TxUtils, type SentL1Tx } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Hex, TransactionReceipt } from 'viem';
 
+import { L1SubmissionType } from './l1_submission_batcher.js';
 import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
+import type { ProtectTxStatus, RelayerL1TxUtils, SentL1Tx } from './relayer_l1_tx_utils.js';
 
 const REQUEST = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x' as Hex };
 const GAS_PRICE = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };

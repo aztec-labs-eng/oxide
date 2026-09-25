@@ -4,7 +4,6 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
-import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -14,6 +13,8 @@ import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import type { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { LogRecorder, OPERATOR_LEVELS } from './log_recorder.js';
+import type { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
+import type { RelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
 import type { StateStore } from './state/types.js';
@@ -142,6 +143,7 @@ describe('idle-cycle logging', () => {
         publicClient: fakePublicClient(),
         store,
         broadcaster: BROADCASTER,
+        payoutToken: TOKEN,
         supportedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,
