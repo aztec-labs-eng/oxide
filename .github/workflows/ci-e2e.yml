@@ -146,9 +146,8 @@ jobs:
         working-directory: yarn-project
         env:
           # The rehearsal forks Sepolia through a public endpoint. A private endpoint goes here when the public one
-          # rate-limits the job; the fixture in deploy/rehearsal/staging.json is public data and needs no secret.
+          # rate-limits the job; deployments/staging.json is public data and the test signs with a throwaway key.
           OXIDE_FORK_URL: https://ethereum-sepolia-rpc.publicnode.com
-        # The suite runs the built CLI (`dest/deploy/cli.js`) as a child process; the tarball carries the build.
         run: yarn workspace @oxide/scripts run test rehearse
 
   e2e:
