@@ -141,12 +141,6 @@ variable "budget_alert_email" {
   }
 }
 
-variable "tee_router_log_group_exists" {
-  description = "True when /oxide/<env>/tee-router already exists, because a router task created it. The apply then imports the group instead of creating it."
-  type        = bool
-  default     = false
-}
-
 variable "slack_workspace_id" {
   description = "Slack workspace ID authorized in Amazon Q Developer in chat applications. Set it with slack_channel_id to deliver critical alerts to Slack. Empty disables Slack delivery."
   type        = string

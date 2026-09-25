@@ -735,13 +735,6 @@ module "tee_fleet" {
   geo_blocked_countries = var.geo_blocked_countries
 }
 
-# The awslogs driver of the first router task created this group. Adopt it so Terraform can set its retention.
-import {
-  for_each = var.tee_router_log_group_exists ? toset(["existing"]) : toset([])
-  to       = module.tee_fleet.aws_cloudwatch_log_group.tee_router
-  id       = "/oxide/${var.deployment_env_name}/tee-router"
-}
-
 # =============================================================================
 #  Resolver gateway substrate (elastic CCIP proving)
 # =============================================================================

@@ -22,6 +22,3 @@ slack_channel_id   = "C0BUJHBDUF9"
 svc_host_instance_type = "t3.2xlarge"
 
 runtime_generations = ["next"]
-
-# The router log group exists because router tasks ran in this env.
-tee_router_log_group_exists = true
