@@ -67,7 +67,7 @@ The implementation will gitignore `dist/`. The artifact store for a release can 
 3. Generate its Solidity verifier with `bb write_solidity_verifier --scheme ultra_honk --disable_zk`.
 4. Record hashes of the circuit JSON, verification key, and Solidity file. Check that each generated verifier matches its committed `l1-contracts/src/generated/*RefundVerifier.sol` counterpart.
 
-The proof generator in `yarn-project/refund-proof/src/index.ts` uses the EVM no-ZK verifier target, so the verifier mode is a compatibility input, not an interchangeable formatting choice. The current Noir compiler emits a warning about an insufficiently constrained Brillig call in `noir-lang/sha256` v0.3.0 on a clean refund build. The refund and derived L1 manifests set `productionReady: false` until that warning is resolved and reviewed. A successful build is suitable for local integration work, not mainnet deployment approval.
+The proof generator in `yarn-project/refund-proof/src/index.ts` uses the EVM no-ZK verifier target, so the verifier mode is a compatibility input, not an interchangeable formatting choice. The current Noir compiler emits a warning about an insufficiently constrained Brillig call in the source snapshot's pinned `noir-lang/sha256` v0.2.1 on a clean refund build. The refund and derived L1 manifests set `productionReady: false` until that warning is resolved and reviewed. A successful build is suitable for local integration work, not mainnet deployment approval.
 
 ### L1 contracts
 

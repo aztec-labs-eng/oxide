@@ -84,7 +84,7 @@ pub fn assert_valid_webauthn_signature(passkey: PasskeyPublicKey, challenge: Fie
         "clientDataJSON challenge is not terminated",
     );
 
-    let client_data_json_hash: [u8; 32] = sha256_var(auth.client_data_json, auth.client_data_json_len as u32);
+    let client_data_json_hash: [u8; 32] = sha256_var(auth.client_data_json, auth.client_data_json_len as u64);
 
     let mut signed_data: [u8; WEBAUTHN_AUTHENTICATOR_DATA_LEN + 32] = [0; WEBAUTHN_AUTHENTICATOR_DATA_LEN + 32];
     for i in 0..WEBAUTHN_AUTHENTICATOR_DATA_LEN {
@@ -93,7 +93,7 @@ pub fn assert_valid_webauthn_signature(passkey: PasskeyPublicKey, challenge: Fie
     for i in 0..32 {
         signed_data[WEBAUTHN_AUTHENTICATOR_DATA_LEN + i] = client_data_json_hash[i];
     }
-    let hashed_data = sha256_var(signed_data, (WEBAUTHN_AUTHENTICATOR_DATA_LEN + 32) as u32);
+    let hashed_data = sha256_var(signed_data, (WEBAUTHN_AUTHENTICATOR_DATA_LEN + 32) as u64);
 
     assert(
         std::ecdsa_secp256r1::verify_signature(passkey.x, passkey.y, auth.signature, hashed_data),

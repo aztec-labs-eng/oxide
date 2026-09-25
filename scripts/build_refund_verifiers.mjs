@@ -48,6 +48,6 @@ const inputs = sourceFiles([
 manifest('refund_verifiers', {
   tools: { nargo, bb, node }, verifierTarget: 'evm-no-zk', contracts,
   productionReady: false,
-  diagnostics: ['Noir 1.0.0-beta.25 reports an insufficiently constrained Brillig call in noir-lang/sha256 v0.3.0 during a clean refund circuit compile.'],
+  diagnostics: ['Noir 1.0.0-beta.25 reports an insufficiently constrained Brillig call in noir-lang/sha256 v0.2.1 during a clean refund circuit compile.'],
 }, inputs);
 console.log('Built dist/refund_verifiers');
