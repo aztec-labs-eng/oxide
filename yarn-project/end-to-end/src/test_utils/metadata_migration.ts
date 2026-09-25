@@ -112,10 +112,10 @@ import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import { RollupSetup } from './rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
-/** The relayer tip that the refund or the withdrawal of the source note pays. */
+/** The relayer tip that the refund or the withdrawal of the user funds pays. */
 export const SOURCE_TIP = 1000n * 10n ** 18n;
-/** Less than the source tip alone, so this source note cannot fund a migration. */
-export const BELOW_FEES_SOURCE_DEPOSIT = SOURCE_TIP / 2n;
+/** Less than the source tip alone, so these user funds cannot pay for a migration. */
+export const BELOW_FEES_USER_FUNDS = SOURCE_TIP / 2n;
 export const FPC_CUT = 10n ** 17n;
 export const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
@@ -133,17 +133,17 @@ export interface MigrationScenario {
   rollup: 'new' | 'same';
   schema: 'current' | 'v2';
   /**
-   * The source note before the migration. It decides the funding: a `covers-fees` note funds the migration, through
-   * the frozen refund on a new rollup or through a withdrawal on the same rollup. Otherwise an external L1 transfer
-   * funds it, and a `below-fees` note stays in the source deployment.
+   * The user funds in the source deployment before the migration. They decide the funding: `covers-fees` funds pay for
+   * the migration, through the frozen refund on a new rollup or through a withdrawal on the same rollup. Otherwise an
+   * external L1 transfer pays for it, and `below-fees` funds stay in the source deployment.
    */
-  sourceDeposit: 'none' | 'below-fees' | 'covers-fees';
+  userFunds: 'none' | 'below-fees' | 'covers-fees';
   accountIndex: number;
 }
 
-const SOURCE_DEPOSIT_AMOUNTS: Record<MigrationScenario['sourceDeposit'], bigint> = {
+const USER_FUNDS_AMOUNTS: Record<MigrationScenario['userFunds'], bigint> = {
   none: 0n,
-  'below-fees': BELOW_FEES_SOURCE_DEPOSIT,
+  'below-fees': BELOW_FEES_USER_FUNDS,
   'covers-fees': AMOUNT,
 };
 
@@ -153,9 +153,9 @@ export interface MigrationFixture {
   bootstrap: PrivateKeyAccount;
   sourceRecipient: AztecAddress;
   recipient: AztecAddress;
-  /** How the SIPA gets its tokens: an external L1 transfer, or the refund or the withdrawal of the source note. */
+  /** How the SIPA gets its tokens: an external L1 transfer, or the refund or the withdrawal of the user funds. */
   funding: 'external' | 'refund' | 'withdrawal';
-  sourceDepositAmount: bigint;
+  userFundsAmount: bigint;
   externalFundingAmount: bigint;
   /** The rollup of the source deployment. */
   sourceRollup: RollupSetup;
@@ -397,16 +397,16 @@ export class MetadataMigrationHarness {
    * SIPA that moves the name's record to the destination deployment.
    */
   async prepareMigration(scenario: MigrationScenario): Promise<MigrationFixture> {
-    const { rollup, schema, sourceDeposit, accountIndex } = scenario;
+    const { rollup, schema, userFunds, accountIndex } = scenario;
     const sourceRollup = rollup === 'same' ? this.setup : this.sourceSetup;
     const funding: MigrationFixture['funding'] =
-      sourceDeposit !== 'covers-fees' ? 'external' : rollup === 'same' ? 'withdrawal' : 'refund';
+      userFunds !== 'covers-fees' ? 'external' : rollup === 'same' ? 'withdrawal' : 'refund';
     logger.info(`Starting ${schema} metadata migration on the ${rollup} rollup with ${funding} funding`);
     const recipient = this.setup.context.accounts[accountIndex];
-    const sourceDepositAmount = SOURCE_DEPOSIT_AMOUNTS[sourceDeposit];
+    const userFundsAmount = USER_FUNDS_AMOUNTS[userFunds];
     const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
     const source = await new PortalFactory(sourceRollup).deployPortal({
-      mintAmount: sourceDepositAmount + externalFundingAmount,
+      mintAmount: userFundsAmount + externalFundingAmount,
     });
     const destination = await new PortalFactory(this.setup).deployPortal({
       token: source.token,
@@ -449,7 +449,7 @@ export class MetadataMigrationHarness {
     return {
       recipient,
       funding,
-      sourceDepositAmount,
+      userFundsAmount,
       externalFundingAmount,
       sourceRollup,
       source,
@@ -517,24 +517,24 @@ export class MetadataMigrationHarness {
     });
   }
 
-  /** Deposits `sourceDepositAmount` into the source portal and gives it privately to the source recipient. */
+  /** Deposits `userFundsAmount` into the source portal and gives it privately to the source recipient. */
   async depositOnSource(fixture: MigrationFixture): Promise<void> {
-    const { sourceRollup, source, sourceRecipient, sourceDepositAmount } = fixture;
+    const { sourceRollup, source, sourceRecipient, userFundsAmount } = fixture;
     const depositSecret = Fr.random();
     const sender = sourceRollup.context.accounts[0];
-    const deposit = await source.deposit(sender, sourceDepositAmount, depositSecret);
+    const deposit = await source.deposit(sender, userFundsAmount, depositSecret);
     await sourceRollup.makeInboxMessageConsumable(deposit.event!.messageKey);
-    await source.storeDeposit(sender, sourceDepositAmount, depositSecret, deposit.event!.leafIndex);
-    const materialized = await source.transfer(sender, sourceRecipient, sourceDepositAmount);
+    await source.storeDeposit(sender, userFundsAmount, depositSecret, deposit.event!.leafIndex);
+    const materialized = await source.transfer(sender, sourceRecipient, userFundsAmount);
     await sourceRollup.waitForReceiptProven(materialized);
   }
 
   /**
-   * One L2 tx from the recipient: it withdraws the source note to the SIPA, broadcasts the withdrawal through the
+   * One L2 tx from the recipient: it withdraws the user funds to the SIPA, broadcasts the withdrawal through the
    * source broadcaster, and sends `calls`.
    */
   async sendWithdrawalMigration(fixture: MigrationFixture, calls: ContractFunctionInteraction[]) {
-    const { source, sourceBroadcaster, recipient, sipa, sourceDepositAmount } = fixture;
+    const { source, sourceBroadcaster, recipient, sipa, userFundsAmount } = fixture;
     if (!sourceBroadcaster) {
       throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
     }
@@ -546,7 +546,7 @@ export class MetadataMigrationHarness {
       condition: L1OperationCondition.messageInOutbox(),
     };
     const { receipt } = await source
-      .withdrawOps(recipient, EthAddress.fromString(sipa), sourceDepositAmount, SOURCE_TIP)
+      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP)
       .submit(recipient, [broadcastL1Operation(sourceBroadcaster, operation), ...calls]);
     return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
   }

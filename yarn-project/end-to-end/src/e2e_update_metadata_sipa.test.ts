@@ -57,29 +57,29 @@ const TIMEOUT = 600_000;
 const logger = getLogger();
 
 /**
- * On a new rollup: each schema with each source deposit. On the same rollup, only a new metadata registry makes the
- * account migrate, so those cases use the v2 schema. The rollup and the source deposit decide the funding:
+ * On a new rollup: each schema with each amount of user funds. On the same rollup, only a new metadata registry makes
+ * the account migrate, so those cases use the v2 schema. The rollup and the user funds decide the funding:
  *
- * | rollup | sourceDeposit | Funding    | Source note after migration      |
- * | ------ | ------------- | ---------- | -------------------------------- |
- * | new    | none          | external   | none                             |
- * | new    | below-fees    | external   | stays in the source deployment   |
- * | new    | covers-fees   | refund     | refunded to the SIPA             |
- * | same   | none          | external   | none                             |
- * | same   | covers-fees   | withdrawal | withdrawn to the SIPA            |
+ * | Rollup | User funds  | Funding    | User funds after migration     |
+ * | ------ | ----------- | ---------- | ------------------------------ |
+ * | new    | none        | external   | none                           |
+ * | new    | below-fees  | external   | stay in the source deployment  |
+ * | new    | covers-fees | refund     | refunded to the SIPA           |
+ * | same   | none        | external   | none                           |
+ * | same   | covers-fees | withdrawal | withdrawn to the SIPA          |
  *
  * Only the owner can freeze a portal on the canonical rollup, and the deployment renounces the portal ownership, so on
  * the same rollup the source portal stays live.
  */
 const CASES = [
-  { rollup: 'new', schema: 'current', sourceDeposit: 'none', accountIndex: 1 },
-  { rollup: 'new', schema: 'current', sourceDeposit: 'below-fees', accountIndex: 2 },
-  { rollup: 'new', schema: 'current', sourceDeposit: 'covers-fees', accountIndex: 3 },
-  { rollup: 'new', schema: 'v2', sourceDeposit: 'none', accountIndex: 4 },
-  { rollup: 'new', schema: 'v2', sourceDeposit: 'below-fees', accountIndex: 5 },
-  { rollup: 'new', schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 6 },
-  { rollup: 'same', schema: 'v2', sourceDeposit: 'none', accountIndex: 8 },
-  { rollup: 'same', schema: 'v2', sourceDeposit: 'covers-fees', accountIndex: 9 },
+  { rollup: 'new', schema: 'current', userFunds: 'none', accountIndex: 1 },
+  { rollup: 'new', schema: 'current', userFunds: 'below-fees', accountIndex: 2 },
+  { rollup: 'new', schema: 'current', userFunds: 'covers-fees', accountIndex: 3 },
+  { rollup: 'new', schema: 'v2', userFunds: 'none', accountIndex: 4 },
+  { rollup: 'new', schema: 'v2', userFunds: 'below-fees', accountIndex: 5 },
+  { rollup: 'new', schema: 'v2', userFunds: 'covers-fees', accountIndex: 6 },
+  { rollup: 'same', schema: 'v2', userFunds: 'none', accountIndex: 8 },
+  { rollup: 'same', schema: 'v2', userFunds: 'covers-fees', accountIndex: 9 },
 ] as const satisfies readonly MigrationScenario[];
 
 describe('e2e_update_metadata_sipa', () => {
@@ -101,7 +101,7 @@ describe('e2e_update_metadata_sipa', () => {
       const fixture = await harness.prepareMigration({
         rollup: 'new',
         schema: 'current',
-        sourceDeposit: 'none',
+        userFunds: 'none',
         accountIndex: 7,
       });
       const {
@@ -209,15 +209,15 @@ describe('e2e_update_metadata_sipa', () => {
     TIMEOUT,
   );
 
-  it.each(CASES)('migrates $schema on the $rollup rollup / source deposit $sourceDeposit', async scenario => {
-    const { rollup, schema, sourceDeposit, accountIndex } = scenario;
+  it.each(CASES)('migrates $schema on the $rollup rollup / user funds $userFunds', async scenario => {
+    const { rollup, schema, userFunds, accountIndex } = scenario;
     const { setup, publicClient, rollupVersion, nameRegistry, notification } = harness;
     const fixture = await harness.prepareMigration(scenario);
     const {
       sourceRecipient,
       recipient,
       funding,
-      sourceDepositAmount,
+      userFundsAmount,
       externalFundingAmount,
       source,
       destination,
@@ -245,11 +245,11 @@ describe('e2e_update_metadata_sipa', () => {
     const relayerBalanceBefore = await source.token.read.balanceOf([RELAYER_ADDRESS]);
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
 
-    if (sourceDeposit !== 'none') {
+    if (userFunds !== 'none') {
       await harness.depositOnSource(fixture);
     }
-    expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
-    expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
+    expect(await source.getPrivateBalance(sourceRecipient)).toBe(userFundsAmount);
+    expect(await source.getPortalBalance()).toBe(userFundsAmount);
     if (rollup === 'new') {
       await harness.freezeAsNonOwner(source);
     }
@@ -338,7 +338,7 @@ describe('e2e_update_metadata_sipa', () => {
       }
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
       expect(await source.token.read.balanceOf([DOMAIN_OWNER.address])).toBe(
-        balanceBefore - sourceDepositAmount - externalFundingAmount,
+        balanceBefore - userFundsAmount - externalFundingAmount,
       );
       expect(await source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(
         relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + sourceTip,
@@ -355,8 +355,8 @@ describe('e2e_update_metadata_sipa', () => {
       );
       expect(transfers[0].args.value).toBe(AMOUNT - sourceTip);
       if (funding === 'external') {
-        expect(await source.getPortalBalance()).toBe(sourceDepositAmount);
-        expect(await source.getPrivateBalance(sourceRecipient)).toBe(sourceDepositAmount);
+        expect(await source.getPortalBalance()).toBe(userFundsAmount);
+        expect(await source.getPrivateBalance(sourceRecipient)).toBe(userFundsAmount);
       }
       const notifications = await harness.nameNotifications(fixture);
       expect(notifications).toHaveLength(1);
