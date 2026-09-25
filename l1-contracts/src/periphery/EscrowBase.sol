@@ -33,6 +33,8 @@ abstract contract EscrowBase {
     _;
   }
 
+  function execute(address _tipRecipient) external virtual;
+
   function recoveryCommitment() external view returns (bytes32) {
     return _recoveryCommitment();
   }

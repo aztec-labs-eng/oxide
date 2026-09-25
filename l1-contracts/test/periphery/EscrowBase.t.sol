@@ -47,7 +47,7 @@ contract EscrowBaseTest is EscrowRecoveryTestBase {
     factory.execute(escrow);
 
     vm.expectRevert(EscrowBase.EscrowBase__NotFactory.selector);
-    TestEscrow(escrow).execute();
+    TestEscrow(escrow).execute(address(this));
   }
 
   function test_RecoverERC20RejectsReplayedNonce() external {
@@ -332,7 +332,7 @@ contract TestEscrow is EscrowBase {
     bytes32 recoveryCommitment;
   }
 
-  function execute() external onlyFactory {}
+  function execute(address) external override onlyFactory {}
 
   function _recoveryCommitment() internal view override returns (bytes32) {
     return abi.decode(_cloneArgs(), (Args)).recoveryCommitment;
@@ -347,6 +347,6 @@ contract TestEscrowFactory {
   }
 
   function execute(address _escrow) external {
-    TestEscrow(_escrow).execute();
+    TestEscrow(_escrow).execute(msg.sender);
   }
 }

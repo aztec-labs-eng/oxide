@@ -81,7 +81,7 @@ contract SwapEscrow is EscrowBase {
     return _args().nonce;
   }
 
-  function execute(address _tipRecipient) external onlyFactory {
+  function execute(address _tipRecipient) external override onlyFactory {
     Args memory args = _args();
 
     uint256 amountIn = DAI.balanceOf(address(this)) - args.relayerTip;
