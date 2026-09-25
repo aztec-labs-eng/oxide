@@ -1,0 +1,7 @@
+{
+  "name": "oxide-poc",
+  "private": true,
+  "devDependencies": {
+    "etherplan": "github:randyquaye/etherplan#v0.0.1-beta"
+  }
+}

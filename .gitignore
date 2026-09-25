@@ -1,4 +1,5 @@
 /dist/
+/node_modules/
 /l1-contracts/node_modules/
 /l1-contracts/.deps/
 /l1-contracts/.cache/
