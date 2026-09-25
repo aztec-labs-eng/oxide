@@ -3,7 +3,7 @@ import { schemas } from '@aztec/foundation/schemas';
 
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
-import { type Command, InvalidArgumentError } from 'commander';
+import { type Command, InvalidArgumentError, Option } from 'commander';
 
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import {
@@ -34,13 +34,11 @@ export const RELAYER_ENV_VARS = [
   ...PROVER_ENV_VARS,
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
-  'OXIDE_RELAYER_PRIVATE_KEY_ENV',
   'OXIDE_RELAYER_KEYSTORE',
   'OXIDE_RELAYER_KEYSTORE_PASSWORD',
   'OXIDE_RELAYER_KEYSTORE_PASSWORD_FILE',
   'OXIDE_RELAYER_STATE_BACKEND',
   'OXIDE_RELAYER_STATE_PATH',
-  'OXIDE_RELAYER_SQLITE_PATH',
   'OXIDE_RELAYER_SDN_URL',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
@@ -52,8 +50,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
-  'OXIDE_RELAYER_PREDICATE_BASE_URL',
-  'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
 ] as const;
 
 export type RelayerEnvVar = (typeof RELAYER_ENV_VARS)[number];
@@ -65,6 +61,10 @@ export interface CliOptionSpec {
   fallback?: RelayerEnvVar[];
   defaultValue?: unknown;
   parseVal?: (value: string | boolean) => unknown;
+  /** Accepted, but not shown in `--help`. */
+  hidden?: boolean;
+  /** `--help` shows `<redacted>` instead of the value that the environment sets. */
+  secret?: boolean;
 }
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
@@ -113,17 +113,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_SIGNER',
     parseVal: parseEnum(SIGNER_BACKENDS, 'signer backend'),
   },
-  {
-    flags: '--private-key-env <name>',
-    description: 'env var containing the raw L1 private key',
-    env: 'OXIDE_RELAYER_PRIVATE_KEY_ENV',
-    defaultValue: 'L1_PRIVATE_KEY',
-  },
   { flags: '--keystore <path>', description: 'JSON keystore path', env: 'OXIDE_RELAYER_KEYSTORE' },
   {
     flags: '--keystore-password <password>',
     description: 'JSON keystore password',
     env: 'OXIDE_RELAYER_KEYSTORE_PASSWORD',
+    secret: true,
   },
   {
     flags: '--keystore-password-file <path>',
@@ -136,17 +131,14 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_STATE_BACKEND',
     defaultValue: 'sqlite',
     parseVal: parseEnum(['sqlite'] as const, 'state backend'),
+    // Hidden while SQLite is the only backend.
+    hidden: true,
   },
   {
     flags: '--state <path>',
     description: "SQLite state path; {portal} expands to each worker's portal",
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
-  },
-  {
-    flags: '--sqlite-path <path>',
-    description: 'deprecated alias; use --state instead (this alias takes precedence)',
-    env: 'OXIDE_RELAYER_SQLITE_PATH',
   },
   {
     flags: '--sdn-url <url>',
@@ -207,6 +199,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     flags: '--predicate-api-key <key>',
     description: 'Predicate API key; with verification hash and chain, adds screening to the OFAC checks',
     env: 'OXIDE_RELAYER_PREDICATE_API_KEY',
+    secret: true,
   },
   {
     flags: '--predicate-verification-hash <hash>',
@@ -218,30 +211,22 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'Predicate chain name, e.g. ethereum-mainnet',
     env: 'OXIDE_RELAYER_PREDICATE_CHAIN',
   },
-  {
-    flags: '--predicate-base-url <url>',
-    description: 'Predicate API base URL (defaults to the public endpoint)',
-    env: 'OXIDE_RELAYER_PREDICATE_BASE_URL',
-  },
-  {
-    flags: '--predicate-timeout-ms <ms>',
-    description: 'per-request timeout for Predicate screening',
-    env: 'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
-    parseVal: value => parsePositiveInteger(value, 'predicate timeout'),
-  },
 ];
 
 /** Apply the relayer's declarative option table to a Commander command. */
 export function addOptions(command: Command, options: readonly CliOptionSpec[]): void {
   for (const opt of options) {
-    const defaultValue = getDefaultOrEnvValue(opt);
+    const option = new Option(opt.flags, optionDescription(opt)).default(
+      getDefaultOrEnvValue(opt),
+      opt.secret ? '<redacted>' : undefined,
+    );
     if (opt.parseVal) {
-      command.option(opt.flags, optionDescription(opt), opt.parseVal, defaultValue);
-    } else if (defaultValue !== undefined) {
-      command.option(opt.flags, optionDescription(opt), defaultValue as string | boolean | string[]);
-    } else {
-      command.option(opt.flags, optionDescription(opt));
+      option.argParser(opt.parseVal);
     }
+    if (opt.hidden) {
+      option.hideHelp();
+    }
+    command.addOption(option);
   }
 }
 

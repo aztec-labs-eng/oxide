@@ -25,11 +25,13 @@ oxide-relayer run \
   --modes l1-operations
 ```
 
-Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag. Set the Aztec node API key with `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`); this setting has no command-line flag.
+Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag. When a variable is set, help shows its value as the default, except for `--keystore-password` and `--predicate-api-key`, where help shows `<redacted>`. At startup, the relayer logs the resolved config. The log redacts secrets and shows only the origin of each RPC URL.
 
-Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. `--state-backend` (`OXIDE_RELAYER_STATE_BACKEND`) selects the state backend and defaults to `sqlite`, the only backend currently supported. `--sqlite-path` (`OXIDE_RELAYER_SQLITE_PATH`) is a deprecated alias that still takes precedence over `--state`, including when the alias is set through the environment. Move that value to `--state` or `OXIDE_RELAYER_STATE_PATH` and remove the alias without changing the database path.
+A secret on the command line is visible to other processes on the host, so prefer the environment or a file for secrets. The `--signer env` backend reads its key from `L1_PRIVATE_KEY`. For a keystore, use `--keystore-password-file` or `OXIDE_RELAYER_KEYSTORE_PASSWORD`. Set the Aztec node API key with `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`); this setting has no command-line flag.
 
-`--worker-id` and `--lease-ttl-ms` have been removed. Remove these flags from existing commands. Their former environment variables, `OXIDE_RELAYER_WORKER_ID` and `OXIDE_RELAYER_LEASE_TTL_MS`, are ignored. These settings did not provide state-store leases or coordinate separate relayer processes.
+Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. SQLite is the only state backend.
+
+These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--private-key-env`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database. If you used `--private-key-env`, put the key in `L1_PRIVATE_KEY`.
 
 Mainnet submissions use Flashbots Protect. Sepolia submissions use the public mempool through the configured read RPC, which must accept transaction submission. Give `--read-l1-rpc` a normal RPC that supports `eth_simulateV1` for L1 operations. `--flashbots-block-range` defaults to 5: it controls the Protect drop window on mainnet and the local transaction expiry on Sepolia. Expiry on Sepolia does not cancel a transaction or release its nonce.
 
@@ -88,7 +90,6 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 See [Relayer](../../engineering-design-docs/relayer.md).
-
 
 ### Priority fee floor
 

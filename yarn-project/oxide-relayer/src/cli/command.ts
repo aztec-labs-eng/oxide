@@ -62,9 +62,10 @@ function aztecNodeApiKeyFromEnv(): string | undefined {
   return process.env.AZTEC_NODE_API_KEY?.trim() || process.env.OXIDE_AZTEC_NODE_API_KEY?.trim() || undefined;
 }
 
+const PRIVATE_KEY_ENV_VAR = 'L1_PRIVATE_KEY'; // gitleaks:allow
+
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
-  const privateKeyEnvVar = opts.privateKeyEnv!;
   const stateBackend = opts.stateBackend!;
   if (stateBackend !== 'sqlite') {
     throw new Error(`unsupported --state-backend '${stateBackend}'. Only sqlite is implemented in this package.`);
@@ -88,15 +89,15 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     ...prover,
     modes,
     signer: {
-      backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
-      privateKeyEnvVar,
+      backend: opts.signer ?? defaultSignerBackend(PRIVATE_KEY_ENV_VAR),
+      privateKeyEnvVar: PRIVATE_KEY_ENV_VAR,
       keystorePath: opts.keystore,
       keystorePassword: opts.keystorePassword,
       keystorePasswordFile: opts.keystorePasswordFile,
     },
     state: {
       backend: 'sqlite',
-      sqlitePath: opts.sqlitePath ?? opts.state!,
+      sqlitePath: opts.state!,
     },
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
@@ -115,13 +116,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
  * are all required.
  */
 function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
-  const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
+  const { predicateApiKey, predicateVerificationHash, predicateChain } = opts;
   const configured =
-    predicateApiKey !== undefined ||
-    predicateVerificationHash !== undefined ||
-    predicateChain !== undefined ||
-    predicateBaseUrl !== undefined ||
-    predicateTimeoutMs !== undefined;
+    predicateApiKey !== undefined || predicateVerificationHash !== undefined || predicateChain !== undefined;
   if (!configured) {
     return undefined;
   }
@@ -135,8 +132,6 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
     apiKey: predicateApiKey,
     verificationHash: predicateVerificationHash,
     chain: predicateChain,
-    baseUrl: predicateBaseUrl,
-    timeoutMs: predicateTimeoutMs,
   };
 }
 

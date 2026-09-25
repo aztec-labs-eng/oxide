@@ -78,6 +78,34 @@ export interface StateConfig {
   sqlitePath: string;
 }
 
+const REDACTED = '<redacted>';
+
+/**
+ * The config as a loggable object. Secrets are redacted. Only the origin of each RPC URL is kept, because RPC
+ * providers put API keys in the path or the query.
+ */
+export function redactRunConfig(config: RunConfig): Record<string, unknown> {
+  const redacted = {
+    ...config,
+    portal: config.portal.toString(),
+    readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
+    aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
+    aztecNodeApiKey: config.aztecNodeApiKey && REDACTED,
+    proverNodeUrl: config.proverNodeUrl && urlOrigin(config.proverNodeUrl),
+    signer: { ...config.signer, keystorePassword: config.signer.keystorePassword && REDACTED },
+    predicate: config.predicate && { ...config.predicate, apiKey: REDACTED, log: undefined },
+  };
+  return JSON.parse(JSON.stringify(redacted, (_key, value) => (typeof value === 'bigint' ? value.toString() : value)));
+}
+
+function urlOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return REDACTED;
+  }
+}
+
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions extends ProverCommanderOptions {
   deploymentEnvManifest?: string;
@@ -88,13 +116,11 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   aztecNode?: string;
   modes?: string;
   signer?: SignerBackend;
-  privateKeyEnv?: string;
   keystore?: string;
   keystorePassword?: string;
   keystorePasswordFile?: string;
   stateBackend?: string;
   state?: string;
-  sqlitePath?: string;
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
@@ -106,6 +132,4 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;
-  predicateBaseUrl?: string;
-  predicateTimeoutMs?: number;
 }

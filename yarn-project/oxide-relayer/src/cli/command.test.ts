@@ -4,7 +4,8 @@ import { describe, expect, it } from '@jest/globals';
 
 import { DEFAULT_LOG_SCAN_WINDOW } from '../l1_operations/l1_operation_relayer.js';
 import { createCliProgram } from './command.js';
-import { REQUIRED_ARGS, parseRunConfig } from './test_run_config.js';
+import { redactRunConfig } from './config.js';
+import { REQUIRED_ARGS, parseRunConfig, runHelpText } from './test_run_config.js';
 
 describe('createCliProgram', () => {
   it('rejects the removed prover-claims mode', async () => {
@@ -39,7 +40,14 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each(['--worker-id', '--lease-ttl-ms'])('rejects removed lease option %s', async flag => {
+  it.each([
+    '--worker-id',
+    '--lease-ttl-ms',
+    '--sqlite-path',
+    '--private-key-env',
+    '--predicate-base-url',
+    '--predicate-timeout-ms',
+  ])('rejects removed option %s', async flag => {
     await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
   });
 
@@ -51,25 +59,60 @@ describe('createCliProgram', () => {
     );
   });
 
+  it('hides the state backend option from help', async () => {
+    const help = await runHelpText();
+    expect(help).toContain('--state <path>');
+    expect(help).not.toContain('--state-backend');
+  });
+
+  it('does not print secrets from the environment in help', async () => {
+    const help = await runHelpText({
+      OXIDE_RELAYER_KEYSTORE_PASSWORD: 'keystore-secret',
+      OXIDE_RELAYER_PREDICATE_API_KEY: 'predicate-secret',
+      AZTEC_NODE_API_KEY: 'aztec-secret',
+    });
+    expect(help).not.toMatch(/keystore-secret|predicate-secret|aztec-secret/);
+    expect(help).toMatch(/--keystore-password <password>[\s\S]*default: <redacted>/);
+    expect(help).toMatch(/--predicate-api-key <key>[\s\S]*default: <redacted>/);
+  });
+
+  it('reads the keystore password from the flag or the environment', async () => {
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--keystore-password', 'flag-secret'], {});
+    expect(fromFlag.signer.keystorePassword).toBe('flag-secret');
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_KEYSTORE_PASSWORD: 'env-secret' });
+    expect(fromEnv.signer.keystorePassword).toBe('env-secret');
+  });
+
+  it('redacts secrets and RPC URL paths in the loggable config', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--read-l1-rpc',
+        'https://eth.example/v2/rpc-secret',
+        '--predicate-verification-hash',
+        'x-managed-policy-abc',
+        '--predicate-chain',
+        'ethereum-mainnet',
+      ],
+      {
+        AZTEC_NODE_API_KEY: 'aztec-secret',
+        OXIDE_RELAYER_KEYSTORE_PASSWORD: 'keystore-secret',
+        OXIDE_RELAYER_PREDICATE_API_KEY: 'predicate-secret',
+      },
+    );
+    const redacted = redactRunConfig(config);
+    expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
+    expect(redacted.readL1RpcUrl).toBe('https://eth.example');
+    expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
+    expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
+  });
+
   it('uses the state flag before its environment default', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state', '/data/flag-{portal}.sqlite3'], {
       OXIDE_RELAYER_STATE_PATH: '/data/env-{portal}.sqlite3',
     });
     expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/flag-{portal}.sqlite3' });
-  });
-
-  it('preserves the deprecated SQLite path alias so an upgrade does not select a different database', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--state', '/data/new-{portal}.sqlite3'], {
-      OXIDE_RELAYER_STATE_BACKEND: 'sqlite',
-      OXIDE_RELAYER_SQLITE_PATH: '/data/existing-{portal}.sqlite3',
-    });
-    expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/existing-{portal}.sqlite3' });
-
-    const fromFlags = await parseRunConfig(
-      [...REQUIRED_ARGS, '--state-backend', 'sqlite', '--sqlite-path', '/data/existing-{portal}.sqlite3'],
-      {},
-    );
-    expect(fromFlags.state).toEqual(config.state);
   });
 
   it('requires --portal or OXIDE_PORTAL', async () => {
@@ -239,10 +282,6 @@ describe('createCliProgram', () => {
         'x-managed-policy-abc',
         '--predicate-chain',
         'ethereum-mainnet',
-        '--predicate-base-url',
-        'https://staging.predicate.test',
-        '--predicate-timeout-ms',
-        '2000',
       ],
       {},
     );
@@ -250,8 +289,6 @@ describe('createCliProgram', () => {
       apiKey: 'secret-key',
       verificationHash: 'x-managed-policy-abc',
       chain: 'ethereum-mainnet',
-      baseUrl: 'https://staging.predicate.test',
-      timeoutMs: 2000,
     });
   });
 
