@@ -18,10 +18,10 @@ import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
-import { type Portal, plainExecutorCall } from '../test_utils/portal.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { type Portal, plainExecutorCall } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { maybeExportFixture, verifyDirectly } from '../test_utils/portal/proof_validation.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 // Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
 // + freeze need well over the default hook budget on CI runners.

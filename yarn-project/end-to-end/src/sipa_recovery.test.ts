@@ -69,7 +69,7 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
+import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
 import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from './utils.js';
 
 const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';

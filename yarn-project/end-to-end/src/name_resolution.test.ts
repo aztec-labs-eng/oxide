@@ -50,7 +50,7 @@ import {
   USER_PUBLIC_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
-} from './test_utils/name_resolution.js';
+} from './test_utils/resolver/name_resolution.js';
 import { bytes32, expectOffchainLookup } from './utils.js';
 
 const RESOLVER_URL = 'https://gateway.example.com/resolve';

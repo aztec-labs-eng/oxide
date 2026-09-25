@@ -36,9 +36,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
-import { type Portal, plainExecutorCall } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
 // alone takes ~10 minutes, so this suite runs on a doubled budget.

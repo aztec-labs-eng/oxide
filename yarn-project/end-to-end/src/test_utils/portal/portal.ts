@@ -33,11 +33,11 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
-import { buildInboxSiblingPath } from './inbox_sibling_path.js';
-import { findPasskeyTestAccount } from './passkey_accounts.js';
+import { buildInboxSiblingPath } from '../rollup/inbox.js';
+import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
+import type { RollupSetup } from '../rollup/rollup_setup.js';
+import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
-import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
-import type { RollupSetup } from './rollup_setup.js';
 
 /**
  * Build the `(nullified) => SpendMetadata` callback the portal ops + helpers expect. Looks the

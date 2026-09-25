@@ -5,7 +5,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { expect } from '@jest/globals';
 import type { Address, Hex } from 'viem';
 
-import type { RollupSetup } from './rollup_setup.js';
+import type { RollupSetup } from '../rollup/rollup_setup.js';
 
 export function getL1RpcUrl(rollupSetup: RollupSetup): string {
   const url = rollupSetup.context.config.l1RpcUrls?.[0];

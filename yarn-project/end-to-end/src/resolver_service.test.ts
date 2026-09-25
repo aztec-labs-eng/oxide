@@ -69,8 +69,8 @@ import {
   USER_PRIVATE_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
-} from './test_utils/name_resolution.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+} from './test_utils/resolver/name_resolution.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const ERC20_ABI = parseAbi([
   'function mint(address to, uint256 amount)',

@@ -14,9 +14,9 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { Portal } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 

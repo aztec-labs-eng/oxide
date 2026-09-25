@@ -52,8 +52,8 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { installPriceFeedStub } from '../l1/price_feed_stub.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
-import { installPriceFeedStub } from './price_feed_stub.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
 export type SequencerMode =

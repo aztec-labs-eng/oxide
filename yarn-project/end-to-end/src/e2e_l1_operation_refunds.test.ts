@@ -26,13 +26,13 @@ import { type Address, type Hex, createTestClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { buildInboxSiblingPath } from './test_utils/inbox_sibling_path.js';
-import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
-import { Portal, plainExecutorCall } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
+import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
+import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
+import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { buildInboxSiblingPath } from './test_utils/rollup/inbox.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;

@@ -6,9 +6,9 @@ import { WithdrawInitiation } from '@oxide/oxide-client/l1_operations.js';
 
 import { jest } from '@jest/globals';
 
-import { Portal } from '../test_utils/portal.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 

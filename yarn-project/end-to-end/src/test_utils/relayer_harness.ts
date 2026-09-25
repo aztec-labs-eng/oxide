@@ -12,8 +12,8 @@ import path from 'node:path';
 import type { Hex } from 'viem';
 
 import { type AztecNodeRpcServer, startAztecNodeRpcServer, stopAztecNodeRpcServer } from './aztec_node_rpc.js';
-import type { Portal } from './portal.js';
-import type { RollupSetup } from './rollup_setup.js';
+import type { Portal } from './portal/portal.js';
+import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export interface RelayerHarnessDeployment {
   chainId: bigint;

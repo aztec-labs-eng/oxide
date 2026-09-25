@@ -4,8 +4,8 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 

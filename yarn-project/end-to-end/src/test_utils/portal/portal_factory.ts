@@ -26,11 +26,11 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import { deployTestCertManager } from './deploy_test_cert_manager.js';
-import { LOCAL_DEV_PCR0, generateTestCertChain } from './gen_test_attestation.js';
+import type { RollupSetup } from '../rollup/rollup_setup.js';
+import { deployTestCertManager } from '../tee/deploy_test_cert_manager.js';
+import { LOCAL_DEV_PCR0, generateTestCertChain } from '../tee/gen_test_attestation.js';
+import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import { Portal } from './portal.js';
-import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
-import type { RollupSetup } from './rollup_setup.js';
 
 /**
  * Deploys the TestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.

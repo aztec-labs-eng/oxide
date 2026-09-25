@@ -23,14 +23,14 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from '../test_utils/aztec_node_rpc.js';
-import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
+import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1/l1.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import {
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
 } from '../test_utils/relayer_harness.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
