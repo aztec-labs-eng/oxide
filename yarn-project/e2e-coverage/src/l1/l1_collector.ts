@@ -13,6 +13,9 @@ interface ParityTrace {
   transactionHash?: string;
 }
 
+/** A transaction to trace, as the meta lists the slowest ones. */
+type SlowTx = Omit<L1CollectorMeta['slowestTxs'][number], 'ms'>;
+
 /** The highest precompile address, P256VERIFY (0x100) included. */
 const MAX_PRECOMPILE = 0x1ffn;
 
@@ -112,7 +115,7 @@ export class L1Collector {
     const anchors = new Set<number>();
     try {
       const head = await blockNumber(this.rpcUrl, deadline);
-      const txs: { hash: string; call: string }[] = [];
+      const txs: SlowTx[] = [];
       for (let n = this.meta.fromBlock; n <= head; n++) {
         const traces = await rpc<ParityTrace[]>(this.rpcUrl, 'trace_block', [`0x${n.toString(16)}`], deadline);
         const byTx = new Map<string, ParityTrace[]>();
@@ -123,8 +126,9 @@ export class L1Collector {
         for (const [hash, actions] of byTx) {
           this.meta.txsSeen++;
           if (await this.needsTrace(actions, deadline)) {
-            const root = actions[0].action;
-            txs.push({ hash, call: `${root.to ?? 'create'}:${root.input?.slice(0, 10) ?? ''}` });
+            const root = actions[0];
+            const call = `${root.action.to ?? 'create'}:${root.action.input?.slice(0, 10) ?? ''}`;
+            txs.push({ hash, call, gasUsed: Number(root.result?.gasUsed ?? 0) });
           }
         }
         this.meta.blocksTraced++;
@@ -142,17 +146,13 @@ export class L1Collector {
   }
 
   /** Keeps the five slowest traces, so a budget problem names its transactions. */
-  private noteSlow(tx: { hash: string; call: string }, ms: number): void {
+  private noteSlow(tx: SlowTx, ms: number): void {
     const slowest = [...this.meta.slowestTxs, { ...tx, ms }].sort((a, b) => b.ms - a.ms);
     this.meta.slowestTxs = slowest.slice(0, 5);
   }
 
   /** Traces one transaction at a time: anvil serves `debug_traceTransaction` requests one after another. */
-  private async traceAll(
-    txs: { hash: string; call: string }[],
-    known: Record<string, 1>,
-    deadline: number,
-  ): Promise<TraceResult[]> {
+  private async traceAll(txs: SlowTx[], known: Record<string, 1>, deadline: number): Promise<TraceResult[]> {
     const results: TraceResult[] = [];
     for (const tx of txs) {
       const started = Date.now();

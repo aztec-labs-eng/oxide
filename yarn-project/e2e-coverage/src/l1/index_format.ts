@@ -84,8 +84,8 @@ export interface L1CollectorMeta {
   /** Clone creates, recognized by their template. */
   clones: number;
   ms: number;
-  /** The five slowest traces, with the root call as `<to>:<selector>`. */
-  slowestTxs: { hash: string; call: string; ms: number }[];
+  /** The five slowest traces, with the root call as `<to>:<selector>` and the execution gas of the root call. */
+  slowestTxs: { hash: string; call: string; gasUsed: number; ms: number }[];
   errors: string[];
 }
 
