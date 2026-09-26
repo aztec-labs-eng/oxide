@@ -1,0 +1,322 @@
+import { describe, expect, it } from '@jest/globals';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { L1CollectorMeta, L1Index } from '../l1/index_format.js';
+import { parseDiff } from './diff.mjs';
+import { parseGaps, writeGaps } from './gaps.mjs';
+import { toLcov } from './lcov.mjs';
+import { merge } from './merge.mjs';
+import { unitReports } from './status.mjs';
+import { annotations, renderSummary } from './summary.mjs';
+
+const INDEX: L1Index = {
+  version: 1,
+  hash: 'index-1',
+  inputs: { forgeCache: '', config: '' },
+  files: ['src/A.sol'],
+  anchors: [
+    [0, 10, 5, 3, 0],
+    [0, 20, 5, 4, 0],
+    [0, 30, 5, 5, 1],
+    [0, 40, 5, 8, 0],
+  ],
+  units: [
+    unit('src/A.sol:A.f()', 2, 6, [0, 1, 2]),
+    unit('src/A.sol:A.g()', 7, 9, [3]),
+    unit('src/A.sol:A.h()', 10, 11, []),
+    { ...unit('src/A.sol:A.v()', 12, 13, []), gated: false },
+  ],
+  codes: [],
+  errors: [],
+};
+
+function unit(id: string, startLine: number, endLine: number, anchors: number[]): L1Index['units'][number] {
+  return {
+    id,
+    file: 0,
+    contract: 'A',
+    name: id,
+    kind: 'function',
+    visibility: 'external',
+    startLine,
+    endLine,
+    gated: true,
+    anchors,
+    statements: 1,
+    unmappedStatements: 0,
+  };
+}
+
+function collector(overrides: Partial<L1CollectorMeta> = {}): L1CollectorMeta {
+  return {
+    id: 'l1-0',
+    rpcUrl: 'http://127.0.0.1:1/',
+    complete: true,
+    fromBlock: 5,
+    toBlock: 9,
+    blocksTraced: 5,
+    txsSeen: 3,
+    txsTraced: 2,
+    bad: 0,
+    unknownCode: 0,
+    droppedHits: 0,
+    clones: 0,
+    ms: 10,
+    slowestTxs: [],
+    errors: [],
+    ...overrides,
+  };
+}
+
+interface ShardSpec {
+  suite: string;
+  outcome?: 'passed' | 'failed';
+  anchors?: number[];
+  collectors?: L1CollectorMeta[];
+  indexHash?: string;
+  noMeta?: boolean;
+  noHits?: boolean;
+}
+
+function shards(...specs: ShardSpec[]): string {
+  const root = mkdtempSync(join(tmpdir(), 'e2e-coverage-merge-'));
+  specs.forEach((spec, i) => {
+    const dir = join(root, `e2e-coverage-shard-${i}`);
+    mkdirSync(dir);
+    writeFileSync(
+      join(dir, 'shard.json'),
+      JSON.stringify({ suite: spec.suite, testOutcome: spec.outcome ?? 'passed' }),
+    );
+    if (!spec.noMeta) {
+      writeFileSync(join(dir, 'l1-meta.json'), JSON.stringify({ collectors: spec.collectors ?? [collector()] }));
+    }
+    if (!spec.noHits) {
+      writeFileSync(
+        join(dir, 'l1-hits.json'),
+        JSON.stringify({ indexHash: spec.indexHash ?? INDEX.hash, anchors: spec.anchors ?? [] }),
+      );
+    }
+  });
+  return root;
+}
+
+const NO_GAPS = parseGaps('');
+
+function run(dir: string, suites: string[], options: { gaps?: string; reportOnly?: boolean } = {}) {
+  return merge({
+    shardsDir: dir,
+    index: INDEX,
+    suites,
+    gaps: parseGaps(options.gaps ?? ''),
+    reportOnly: options.reportOnly ?? false,
+  }).report;
+}
+
+const statusOf = (report: ReturnType<typeof run>, id: string) => report.units.find(u => u.id === id)?.status;
+
+describe('unit status', () => {
+  it('reads covered, partial, uncovered and unmapped from the anchors', () => {
+    const byId = (hits: number[]) => Object.fromEntries(unitReports(INDEX, new Set(hits)).map(u => [u.id, u]));
+    expect(byId([0, 1])['src/A.sol:A.f()']).toMatchObject({ status: 'covered', unreachedLines: [] });
+    expect(byId([0])['src/A.sol:A.f()']).toMatchObject({ status: 'partial', unreachedLines: [4] });
+    expect(byId([2])['src/A.sol:A.f()']).toMatchObject({ status: 'partial', unreachedLines: [3, 4] });
+    expect(byId([])['src/A.sol:A.f()']).toMatchObject({ status: 'uncovered', unreachedLines: [3, 4] });
+    expect(byId([])['src/A.sol:A.h()'].status).toBe('unmapped');
+  });
+});
+
+describe('collection validity', () => {
+  it('merges the hits of valid shards', () => {
+    const report = run(shards({ suite: 'a', anchors: [0, 1] }, { suite: 'b', anchors: [3] }), ['a', 'b'], {
+      reportOnly: true,
+    });
+    expect(report.collectionFailures).toEqual([]);
+    expect(statusOf(report, 'src/A.sol:A.f()')).toBe('covered');
+    expect(statusOf(report, 'src/A.sol:A.g()')).toBe('covered');
+  });
+
+  it.each([
+    ['a missing shard', [{ suite: 'a' }], /^b: no shard record$/],
+    ['a duplicate shard', [{ suite: 'a' }, { suite: 'b' }, { suite: 'b' }], /^b: 2 shard records$/],
+    ['an unexpected suite', [{ suite: 'a' }, { suite: 'b' }, { suite: 'c' }], /^shard of unexpected suite c$/],
+    ['no meta', [{ suite: 'a' }, { suite: 'b', noMeta: true }], /^b: no l1-meta\.json$/],
+    ['no hits', [{ suite: 'a' }, { suite: 'b', noHits: true }], /^b: no l1-hits\.json$/],
+    ['no collector', [{ suite: 'a' }, { suite: 'b', collectors: [] }], /never wrapped its anvil/],
+    [
+      'an unfinished flush',
+      [{ suite: 'a' }, { suite: 'b', collectors: [collector({ complete: false })] }],
+      /did not finish/,
+    ],
+    ['bad frames', [{ suite: 'a' }, { suite: 'b', collectors: [collector({ bad: 1 })] }], /1 bad frames/],
+    [
+      'untraced blocks',
+      [{ suite: 'a' }, { suite: 'b', collectors: [collector({ blocksTraced: 4 })] }],
+      /traced 4 of 5 blocks/,
+    ],
+    [
+      'a collector error',
+      [{ suite: 'a' }, { suite: 'b', collectors: [collector({ errors: ['unmatched create: x'] })] }],
+      /unmatched create/,
+    ],
+    ['another index', [{ suite: 'a' }, { suite: 'b', indexHash: 'index-0' }], /not index-1/],
+  ] as [string, ShardSpec[], RegExp][])('fails the run on %s, even when report-only', (_, specs, message) => {
+    const report = run(shards(...specs), ['a', 'b'], { reportOnly: true });
+    expect(report.collectionFailures).toEqual([expect.stringMatching(message)]);
+    expect(report.exitCode).toBe(1);
+  });
+
+  it('reports a shard whose tests failed without failing the run, and does not enforce the gap list', () => {
+    const report = run(shards({ suite: 'a' }, { suite: 'b', outcome: 'failed', noHits: true }), ['a', 'b']);
+    expect(report.collectionFailures).toEqual([]);
+    expect(report.testsPassed).toBe(false);
+    expect(report.enforced).toBe(false);
+    expect(report.exitCode).toBe(0);
+    expect(renderSummary(report)).toContain('no data: the tests failed');
+  });
+});
+
+describe('gap list', () => {
+  const allHit = () => shards({ suite: 'a', anchors: [0, 1, 3] });
+
+  it('requires every gated unit without an entry to be covered', () => {
+    const report = run(allHit(), ['a']);
+    expect(report.enforced).toBe(true);
+    expect(report.gate.failures.map(f => `${f.unit} ${f.message}`)).toEqual([
+      'src/A.sol:A.h() is unmapped, allowed covered',
+    ]);
+    expect(report.exitCode).toBe(1);
+  });
+
+  it('accepts a unit that is no worse than its entry, and gives a notice when it is better', () => {
+    const gaps = ['src/A.sol:A.h() unmapped  # removed by the optimizer', 'src/A.sol:A.g() partial  # was flaky'].join(
+      '\n',
+    );
+    const report = run(allHit(), ['a'], { gaps });
+    expect(report.gate.failures).toEqual([]);
+    expect(report.gate.notices.map(n => n.unit)).toEqual(['src/A.sol:A.g()']);
+    expect(report.exitCode).toBe(0);
+  });
+
+  it('fails a unit that is worse than its entry', () => {
+    const report = run(shards({ suite: 'a', anchors: [0] }), ['a'], {
+      gaps: 'src/A.sol:A.h() unmapped  # removed\nsrc/A.sol:A.g() partial  # later',
+    });
+    expect(report.gate.failures.map(f => `${f.unit} ${f.message}`)).toEqual([
+      'src/A.sol:A.f() is partial, allowed covered',
+      'src/A.sol:A.g() is uncovered, allowed partial',
+    ]);
+  });
+
+  it('pins a canary to its exact status', () => {
+    const report = run(allHit(), ['a'], {
+      gaps: 'src/A.sol:A.h() unmapped  # removed\nsrc/A.sol:A.f() partial  # canary: runs only on chain id 1',
+    });
+    expect(report.gate.failures.map(f => f.message)).toEqual(['canary is covered, pinned to partial']);
+  });
+
+  it('fails stale entries, entries for units that are not gated, and missing or TODO reasons', () => {
+    const gaps = [
+      'src/A.sol:A.h() unmapped',
+      'src/A.sol:A.gone() uncovered  # renamed',
+      'src/A.sol:A.v() uncovered  # a view',
+      'src/A.sol:A.g() partial  # TODO: reason',
+      'not a line',
+    ].join('\n');
+    const messages = run(allHit(), ['a'], { gaps }).gate.failures.map(f => f.message);
+    expect(messages).toEqual([
+      'gap list line 1: src/A.sol:A.h() needs a reason',
+      'gap list line 4: src/A.sol:A.g() needs a reason',
+      'gap list line 5: expected "<unit> <partial|uncovered|unmapped>  # <reason>"',
+      'gap list line 2: no such unit; remove the entry',
+      'gap list line 3: the unit is not gated; remove the entry',
+    ]);
+  });
+
+  it('lists would-be failures but passes when report-only', () => {
+    const report = run(allHit(), ['a'], { reportOnly: true });
+    expect(report.enforced).toBe(false);
+    expect(report.gate.failures).toHaveLength(1);
+    expect(report.exitCode).toBe(0);
+    expect(annotations(report)).toEqual([]);
+  });
+});
+
+describe('writeGaps', () => {
+  it('keeps the worst status and existing reasons, marks unstable units, and asks for new reasons', () => {
+    const runA = unitReports(INDEX, new Set([0, 1, 3]));
+    const runB = unitReports(INDEX, new Set([0, 3]));
+    const current = parseGaps(
+      'src/A.sol:A.h() unmapped  # removed by the optimizer\nsrc/A.sol:A.g() partial  # canary: pin',
+    );
+    const text = writeGaps([runA, runB], current);
+    const entries = text.split('\n').filter(l => l.startsWith('src/'));
+    expect(entries).toEqual([
+      'src/A.sol:A.f() partial  # unstable: covered, partial',
+      'src/A.sol:A.g() partial  # canary: pin',
+      'src/A.sol:A.h() unmapped  # removed by the optimizer',
+    ]);
+    const fresh = writeGaps([unitReports(INDEX, new Set([3]))], NO_GAPS);
+    expect(fresh).toContain('src/A.sol:A.f() uncovered  # TODO: reason');
+    expect(parseGaps(fresh).problems).toEqual([
+      'gap list line 10: src/A.sol:A.f() needs a reason',
+      'gap list line 11: src/A.sol:A.h() needs a reason',
+    ]);
+  });
+});
+
+describe('diff section', () => {
+  it('parses changed lines, marking the line before a pure deletion', () => {
+    const lines = parseDiff(
+      [
+        'diff --git a/src/A.sol b/src/A.sol',
+        '--- a/src/A.sol',
+        '+++ b/src/A.sol',
+        '@@ -3 +3 @@',
+        '@@ -10,2 +11,0 @@',
+        '@@ -20,0 +21,2 @@',
+        '+++ /dev/null',
+      ].join('\n'),
+    );
+    expect([...lines.get('src/A.sol')!]).toEqual([3, 11, 21, 22]);
+  });
+
+  it('lists changed units that are not fully reached, and gap entries the change adds or loosens', () => {
+    const report = merge({
+      shardsDir: shards({ suite: 'a', anchors: [0, 3] }),
+      index: INDEX,
+      suites: ['a'],
+      gaps: parseGaps('src/A.sol:A.h() unmapped  # removed\nsrc/A.sol:A.f() uncovered  # later'),
+      reportOnly: true,
+      diff: {
+        mergeBase: 'abc',
+        lines: new Map([['src/A.sol', new Set([4, 8, 11])]]),
+        baseGaps: 'src/A.sol:A.f() partial  # later',
+      },
+    }).report;
+    expect(report.diff?.changedUnits.map(u => `${u.id} ${u.status} ${u.unreachedLines}`)).toEqual([
+      'src/A.sol:A.f() partial 4',
+      'src/A.sol:A.h() unmapped ',
+    ]);
+    expect(report.diff?.gapChanges).toEqual([
+      { unit: 'src/A.sol:A.h()', status: 'unmapped', reason: 'removed' },
+      { unit: 'src/A.sol:A.f()', status: 'uncovered', reason: 'later', from: 'partial' },
+    ]);
+    expect(annotations(report)).toEqual([
+      '::warning file=src/A.sol,line=2,title=E2E reach::src/A.sol:A.f() is partial; lines 4 did not run',
+      '::warning file=src/A.sol,line=10,title=E2E reach::src/A.sol:A.h() is unmapped',
+    ]);
+    const summary = renderSummary(report);
+    expect(summary).toContain('Changed units that the e2e suites do not fully reach');
+    expect(summary).toContain('loosened from partial');
+  });
+});
+
+describe('toLcov', () => {
+  it('writes one DA line per anchor line', () => {
+    expect(toLcov(INDEX, new Set([0, 2]))).toBe(
+      'SF:src/A.sol\nDA:3,1\nDA:4,0\nDA:5,1\nDA:8,0\nLF:4\nLH:2\nend_of_record\n',
+    );
+  });
+});
