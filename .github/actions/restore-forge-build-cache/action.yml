@@ -1,0 +1,25 @@
+name: Restore forge build cache
+description: Restores the l1-contracts forge outputs built from the same tracked sources and toolchain.
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      # `git ls-files -s` prints each tracked path with its blob hash, and the nitro-validator submodule as its gitlink
+      # commit, so the key changes on an edit, a rename or a submodule bump. `hashFiles` hashes contents only.
+      run: |
+        set -euo pipefail
+        digest=$(git ls-files -s -- l1-contracts aztec-toolchain.sh .github/actions/setup-aztec-toolchain/action.yml \
+          .github/actions/restore-forge-build-cache/action.yml | sha256sum | cut -d' ' -f1)
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v5
+      with:
+        # Exact key only, so a restore never brings back the artifact of a deleted or renamed source for
+        # `gen_abis.mjs` to read from its fixed `out/` paths. Forge still checks each source's content hash, so the
+        # verifiers that `generate` rewrites from new vks recompile.
+        path: |
+          l1-contracts/out
+          l1-contracts/cache/solidity-files-cache.json
+        key: forge-build-${{ runner.os }}-${{ steps.key.outputs.digest }}

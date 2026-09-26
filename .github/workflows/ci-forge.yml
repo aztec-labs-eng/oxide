@@ -66,6 +66,9 @@ jobs:
         # `src/generated/*Verifier.sol`.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
 
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
       - name: l1-contracts bootstrap (generate verifier + aztec-forge build)
         env:
           NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}

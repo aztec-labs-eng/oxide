@@ -95,6 +95,9 @@ jobs:
         id: noir-build-cache
         uses: ./.github/actions/restore-noir-build-cache
 
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
       - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
         # and lint and jest type-check against the same outputs.
