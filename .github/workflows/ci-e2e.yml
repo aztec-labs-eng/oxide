@@ -88,6 +88,7 @@ jobs:
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules
+        id: node-modules
         uses: ./.github/actions/restore-node-modules
 
       - name: Restore Noir build cache
@@ -98,6 +99,7 @@ jobs:
         # The e2e suite imports compiled contract bindings + codegen output,
         # and lint and jest type-check against the same outputs.
         env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
