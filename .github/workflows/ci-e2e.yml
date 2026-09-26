@@ -92,6 +92,13 @@ jobs:
             comm -13 <(echo "$matrix") <(echo "$required") || true
             exit 1
           fi
+          # The e2e coverage merge needs L2 data from every suite that its config does not list as without Noir.
+          stale=$(comm -13 <(echo "$matrix") <(jq -r '.l2.notApplicable[]' yarn-project/end-to-end/e2e-coverage.config.json | sort -u))
+          if [ -n "$stale" ]; then
+            echo "::error::e2e-coverage.config.json l2.notApplicable names suites that are not in the ci-e2e matrix:"
+            echo "$stale"
+            exit 1
+          fi
 
       - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
@@ -151,7 +158,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-coverage-index
-          path: yarn-project/end-to-end/coverage/l1-index.json
+          path: yarn-project/end-to-end/coverage/index.json
           retention-days: 7
           if-no-files-found: error
 
@@ -469,7 +476,7 @@ jobs:
           yq '.jobs.e2e.strategy.matrix.suite[]' .github/workflows/ci-e2e.yml > "$RUNNER_TEMP/suites.txt"
           args=(
             --shards "$RUNNER_TEMP/e2e-coverage-shards"
-            --index "$RUNNER_TEMP/e2e-coverage-index/l1-index.json"
+            --index "$RUNNER_TEMP/e2e-coverage-index/index.json"
             --suites "$RUNNER_TEMP/suites.txt"
             --gaps yarn-project/end-to-end/e2e-coverage-gaps.txt
             --out "$RUNNER_TEMP/e2e-coverage-merged"
