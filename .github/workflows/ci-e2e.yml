@@ -12,12 +12,21 @@ name: ci-e2e
 # `@aztec/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
 # rollup) in `beforeAll`, so this is wall-clock parallelism without paying
 # bootstrap N times.
+#
+# Each shard also records which production code its suite reaches (`test:e2e:coverage`, see
+# yarn-project/e2e-coverage). The `e2e coverage` job merges the shards into a report. It is report only: it fails only
+# when the collection is not valid.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
   workflow_dispatch:
+    inputs:
+      diff_base:
+        description: The PR base commit, for the changed-code section of the e2e coverage report.
+        required: false
+        default: ""
   push:
     branches: [main, next]
 
@@ -101,10 +110,16 @@ jobs:
       - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
         # and lint and jest type-check against the same outputs.
+        # FOUNDRY_AST adds the AST to the forge artifacts for the e2e coverage index. It does not change the bytecode.
         env:
           NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+          FOUNDRY_AST: "true"
         run: ./bootstrap.sh
+
+      - name: Build the e2e coverage index
+        # One index for every shard and the merge. It is in the packed workspace, and the merge job downloads it.
+        run: node yarn-project/e2e-coverage/bin/e2e_coverage.mjs index --config yarn-project/end-to-end/e2e-coverage.config.json
 
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
@@ -130,6 +145,14 @@ jobs:
           name: e2e-workspace
           path: ${{ runner.temp }}/e2e-workspace.tzst
           retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload the e2e coverage index
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-coverage-index
+          path: yarn-project/end-to-end/coverage/l1-index.json
+          retention-days: 7
           if-no-files-found: error
 
   # eslint's typescript resolver needs the build: cross-workspace imports of the form `@oxide/<pkg>/<path>.js` resolve
@@ -366,13 +389,102 @@ jobs:
       - name: Unpack bootstrapped workspace
         run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
 
-      - name: yarn workspace @oxide/end-to-end run test:e2e (${{ matrix.suite }})
+      - name: yarn workspace @oxide/end-to-end run test:e2e:coverage (${{ matrix.suite }})
+        id: e2e
         working-directory: yarn-project
         env:
           # Keep logs compact but still surface meaningful info; the test
           # script default is `info`.
           LOG_LEVEL: warn
+          E2E_COVERAGE_DIR: ${{ runner.temp }}/e2e-coverage-shard
+          SUITE: ${{ matrix.suite }}
         # Trailing positional is jest's testPathPattern — runs just this
         # shard's file. node_modules + artifacts came from the tarball, so
-        # this neither installs nor rebuilds.
-        run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
+        # this neither installs nor rebuilds. The step records the test outcome in shard.json for the coverage merge,
+        # and the last step of the job fails with it.
+        run: |
+          set +e
+          yarn workspace @oxide/end-to-end run test:e2e:coverage "$SUITE"
+          code=$?
+          mkdir -p "$E2E_COVERAGE_DIR"
+          outcome=passed
+          [ "$code" -eq 0 ] || outcome=failed
+          jq -n --arg suite "$SUITE" --arg outcome "$outcome" '{suite: $suite, testOutcome: $outcome}' \
+            > "$E2E_COVERAGE_DIR/shard.json"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the e2e coverage shard
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-coverage-shard-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/e2e-coverage-shard
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Fail when the suite failed
+        if: steps.e2e.outputs.code != '0'
+        env:
+          CODE: ${{ steps.e2e.outputs.code }}
+        run: exit "${CODE:-1}"
+
+  coverage:
+    name: e2e coverage
+    needs: [build, e2e]
+    # Runs when shards failed too: the report marks their suites, and the job still checks every other shard.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The merge-base with the PR base needs the history.
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-aztec: "false"
+
+      - name: Download the e2e coverage index
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-coverage-index
+          path: ${{ runner.temp }}/e2e-coverage-index
+
+      - name: Download the e2e coverage shards
+        uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-coverage-shard-*
+          path: ${{ runner.temp }}/e2e-coverage-shards
+          merge-multiple: false
+
+      - name: Merge the e2e coverage (report only)
+        # The diff base is the PR base: from the pull_request event, or from ci-draft's dispatch input. A push has none.
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || inputs.diff_base }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/e2e-coverage-shards"
+          yq '.jobs.e2e.strategy.matrix.suite[]' .github/workflows/ci-e2e.yml > "$RUNNER_TEMP/suites.txt"
+          args=(
+            --shards "$RUNNER_TEMP/e2e-coverage-shards"
+            --index "$RUNNER_TEMP/e2e-coverage-index/l1-index.json"
+            --suites "$RUNNER_TEMP/suites.txt"
+            --gaps yarn-project/end-to-end/e2e-coverage-gaps.txt
+            --out "$RUNNER_TEMP/e2e-coverage-merged"
+            --report-only
+          )
+          if [ -n "$DIFF_BASE" ]; then
+            args+=(--diff-base "$DIFF_BASE")
+          fi
+          node yarn-project/e2e-coverage/bin/e2e_coverage.mjs merge "${args[@]}"
+
+      - name: Upload the merged e2e coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-coverage-merged
+          path: ${{ runner.temp }}/e2e-coverage-merged
+          retention-days: 14
+          if-no-files-found: ignore

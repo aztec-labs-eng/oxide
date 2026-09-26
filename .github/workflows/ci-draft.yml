@@ -66,5 +66,7 @@ jobs:
             const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
             for (const workflow_id of selected) {
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });
+              // Only ci-e2e declares an input, and a dispatch with an undeclared input fails.
+              const inputs = workflow_id === 'ci-e2e.yml' ? { diff_base: pr.base.sha } : undefined;
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref, inputs });
             }
