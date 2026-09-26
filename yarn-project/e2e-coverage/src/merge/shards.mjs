@@ -19,6 +19,7 @@ import { join } from 'node:path';
  * @property {ShardResult[]} shards One per expected suite.
  * @property {string[]} problems Problems that no suite owns, for example a shard of an unexpected suite.
  * @property {Set<number>} anchors The anchors that ran, from the valid shards.
+ * @property {Set<number>} entries The units whose dispatcher entry point ran, from the valid shards.
  */
 
 /**
@@ -34,7 +35,7 @@ function readJson(path) {
  * error, no bad frame, and a trace of every block in its interval, and when its hits come from `indexHash`.
  * @param {string} dir
  * @param {string} indexHash
- * @returns {{ problems: string[], collectors: L1CollectorMeta[], anchors: number[] }}
+ * @returns {{ problems: string[], collectors: L1CollectorMeta[], anchors: number[], entries: number[] }}
  */
 function checkShard(dir, indexHash) {
   /** @type {string[]} */
@@ -45,6 +46,8 @@ function checkShard(dir, indexHash) {
   let collectors = [];
   /** @type {number[]} */
   let anchors = [];
+  /** @type {number[]} */
+  let entries = [];
   if (!existsSync(metaPath)) {
     problems.push('no l1-meta.json');
   } else {
@@ -74,8 +77,9 @@ function checkShard(dir, indexHash) {
       problems.push(`the hits come from index ${hits.indexHash || '(none)'}, not ${indexHash}`);
     }
     anchors = hits.anchors;
+    entries = hits.entries ?? [];
   }
-  return { problems, collectors, anchors };
+  return { problems, collectors, anchors, entries };
 }
 
 /**
@@ -127,6 +131,8 @@ export function readShards(root, suites, indexHash) {
   }
   /** @type {Set<number>} */
   const anchors = new Set();
+  /** @type {Set<number>} */
+  const entries = new Set();
   const shards = suites.map(suite => {
     const found = bySuite.get(suite) ?? [];
     if (found.length !== 1) {
@@ -145,6 +151,7 @@ export function readShards(root, suites, indexHash) {
     const valid = checked.problems.length === 0;
     if (valid) {
       checked.anchors.forEach(a => anchors.add(a));
+      checked.entries.forEach(u => entries.add(u));
     }
     /** @type {ShardResult} */
     const result = {
@@ -157,5 +164,5 @@ export function readShards(root, suites, indexHash) {
     };
     return result;
   });
-  return { shards, problems, anchors };
+  return { shards, problems, anchors, entries };
 }

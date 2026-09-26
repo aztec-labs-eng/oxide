@@ -71,4 +71,32 @@ contract Target is ITarget {
   function neverCalled(uint256 x) internal pure returns (uint256) {
     return x * 3 + 1;
   }
+
+  function checkA(bytes32 digest, uint8 v, bytes32 r, bytes32 s) external {
+    address signer = ecrecover(keccak256(abi.encodePacked("a", digest)), v, r, s);
+    _assertKnown(signer);
+  }
+
+  function checkB(bytes32 digest, uint8 v, bytes32 r, bytes32 s) external {
+    address signer = ecrecover(keccak256(abi.encodePacked("b", digest)), v, r, s);
+    _assertKnown(signer);
+  }
+
+  function _assertKnown(address signer) internal {
+    total += uint160(signer) % 7;
+  }
+
+  function tailA(uint256 x) external {
+    total = x;
+    _record(x);
+  }
+
+  function tailB(uint256 x) external {
+    total = x + 2;
+    _record(x);
+  }
+
+  function _record(uint256 x) internal {
+    emit Seen(x);
+  }
 }

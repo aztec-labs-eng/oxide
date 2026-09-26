@@ -20,21 +20,63 @@ export const STATUS_ORDER = /** @type {const} */ ({ covered: 0, partial: 1, unco
 /** @type {readonly UnitStatus[]} */
 export const STATUSES = ['covered', 'partial', 'uncovered', 'unmapped'];
 
+/** Units that run with no caller: a constructor runs from creation code, which no other unit shares. */
+const ROOT_KINDS = new Set(['constructor', 'fallback', 'receive']);
+
 /**
- * The status of one unit. `unmapped`: the unit has no anchors. `uncovered`: no anchor ran, error constructions
- * included. `covered` / `partial`: every / some anchor that is not an error construction ran.
+ * The units that ran. The optimizer shares code blocks between functions, and the source map names only one of
+ * them, so an anchor that ran does not prove that its unit ran. A unit ran when:
+ * - its dispatcher entry point ran (external and public functions);
+ * - one of its anchors ran and it is a constructor, fallback or receive; or it has no dispatcher entry point and it
+ *   is an external or public function (the index could not find the entry), an override, or a unit that no measured
+ *   unit refers to (so any caller is outside the measured code);
+ * - one of its anchors ran and a unit that ran refers to it.
+ * @param {L1Index} index
+ * @param {Set<number>} hits The anchors that ran.
+ * @param {Set<number>} entries The units whose dispatcher entry point ran.
+ * @returns {Set<number>}
+ */
+export function reachedUnits(index, hits, entries) {
+  const anchorRan = index.units.map(unit => unit.anchors.some(a => hits.has(a)));
+  /** @type {Set<number>} */
+  const reached = new Set();
+  index.units.forEach((unit, i) => {
+    const root =
+      ROOT_KINDS.has(unit.kind) ||
+      (unit.entries === 0 && (unit.selector !== undefined || unit.overrides || unit.callers.length === 0));
+    if (entries.has(i) || (anchorRan[i] && root)) {
+      reached.add(i);
+    }
+  });
+  for (let changed = true; changed; ) {
+    changed = false;
+    index.units.forEach((unit, i) => {
+      if (!reached.has(i) && anchorRan[i] && unit.callers.some(c => reached.has(c))) {
+        reached.add(i);
+        changed = true;
+      }
+    });
+  }
+  return reached;
+}
+
+/**
+ * The status of one unit. `unmapped`: the unit has no anchors and did not run. `uncovered`: the unit did not run
+ * (see {@link reachedUnits}). `covered` / `partial`: it ran, and every / some anchor that is not an error
+ * construction ran.
  * @param {L1Index} index
  * @param {L1Unit} unit
  * @param {Set<number>} hits
+ * @param {boolean} reached
  * @returns {{ status: UnitStatus, unreachedLines: number[] }}
  */
-export function unitStatus(index, unit, hits) {
+export function unitStatus(index, unit, hits, reached) {
   if (unit.anchors.length === 0) {
-    return { status: 'unmapped', unreachedLines: [] };
+    return { status: reached ? 'covered' : 'unmapped', unreachedLines: [] };
   }
   const missing = unit.anchors.filter(a => index.anchors[a][4] === 0 && !hits.has(a));
   const unreachedLines = [...new Set(missing.map(a => index.anchors[a][3]))].sort((a, b) => a - b);
-  if (!unit.anchors.some(a => hits.has(a))) {
+  if (!reached) {
     return { status: 'uncovered', unreachedLines };
   }
   return { status: missing.length === 0 ? 'covered' : 'partial', unreachedLines };
@@ -43,17 +85,19 @@ export function unitStatus(index, unit, hits) {
 /**
  * The report of every unit.
  * @param {L1Index} index
- * @param {Set<number>} hits
+ * @param {Set<number>} hits The anchors that ran.
+ * @param {Set<number>} entries The units whose dispatcher entry point ran.
  * @returns {UnitReport[]}
  */
-export function unitReports(index, hits) {
-  return index.units.map(unit => ({
+export function unitReports(index, hits, entries) {
+  const reached = reachedUnits(index, hits, entries);
+  return index.units.map((unit, i) => ({
     id: unit.id,
     file: index.files[unit.file],
     startLine: unit.startLine,
     endLine: unit.endLine,
     gated: unit.gated,
-    ...unitStatus(index, unit, hits),
+    ...unitStatus(index, unit, hits, reached.has(i)),
     statements: unit.statements,
     unmappedStatements: unit.unmappedStatements,
   }));

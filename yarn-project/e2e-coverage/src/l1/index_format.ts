@@ -1,9 +1,15 @@
 /**
+ * The format of the index. Change it with every change to the index format: the index CLI rebuilds an index of
+ * another format, and the merge rejects one. The merge keeps its own copy in `src/merge/merge.mjs`.
+ */
+export const INDEX_VERSION = 2;
+
+/**
  * The L1 index: everything the collector and the merge need from one forge build, in a compact file that the build
  * writes once. Paths are relative to the repository root.
  */
 export interface L1Index {
-  version: 1;
+  version: typeof INDEX_VERSION;
   /** sha256 of the content: everything except `hash` and `inputs`. It is the build identity of every shard. */
   hash: string;
   /** Hashes of the inputs, so the index CLI can skip a rebuild when nothing changed. */
@@ -35,6 +41,17 @@ export interface L1Unit {
   endLine: number;
   /** False for external or public view and pure functions, which the suites mostly reach through eth_call. */
   gated: boolean;
+  /** The 4-byte selector of an external or public function, as hex without `0x`. */
+  selector?: string;
+  /** The dispatcher entry points that run this unit, in all production code. */
+  entries: number;
+  /** True when the unit overrides a base function, so code outside the measured files can call it. */
+  overrides: boolean;
+  /**
+   * The units whose code refers to this unit by name: calls, modifier uses and function pointers. The match is by
+   * name, so it can list a unit that does not call this one; it never misses one.
+   */
+  callers: number[];
   /** Anchors inside the unit. */
   anchors: number[];
   /** Statements in the unit body, error constructions not counted. */
@@ -51,7 +68,10 @@ export interface L1Code {
   contributor: boolean;
   /** The CBOR metadata of the runtime code, as the tracer reports it. */
   runtimeTail?: string;
-  /** Flat `[pc, anchor, pc, anchor, ...]` pairs of the runtime code. Anchor -1 is a structural range. */
+  /**
+   * Flat `[pc, value, pc, value, ...]` pairs of the runtime code. A value of 0 or more is an anchor, -1 is a structural
+   * range, and -2 - u is the dispatcher entry point of unit u.
+   */
   runtimePcs?: number[];
   /** The creation bytecode object, with link placeholders kept. */
   creation?: string;
@@ -59,10 +79,12 @@ export interface L1Code {
   creationPcs?: number[];
 }
 
-/** Which anchors a shard reached. The merge reads one per shard. */
+/** Which anchors and dispatcher entries a shard reached. The merge reads one per shard. */
 export interface L1Hits {
   indexHash: string;
   anchors: number[];
+  /** The units whose dispatcher entry point ran. */
+  entries: number[];
 }
 
 /** What one collector (one anvil) did. */

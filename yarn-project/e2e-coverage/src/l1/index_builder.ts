@@ -4,8 +4,15 @@ import { dirname, join, relative } from 'node:path';
 
 import type { E2ECoverageConfig } from '../config.js';
 import { pathMatcher } from '../glob.js';
-import type { L1Code, L1Index, L1Unit } from './index_format.js';
-import { bytecodeToBytes, decodeSourceMap, instructionOffsets, metadataLength, metadataTail } from './source_map.js';
+import { INDEX_VERSION, type L1Code, type L1Index, type L1Unit } from './index_format.js';
+import {
+  bytecodeToBytes,
+  decodeSourceMap,
+  dispatcherEntries,
+  instructionOffsets,
+  metadataLength,
+  metadataTail,
+} from './source_map.js';
 
 interface ForgeArtifactRef {
   path: string;
@@ -25,6 +32,7 @@ interface ForgeBytecode {
 interface ForgeArtifact {
   bytecode?: ForgeBytecode;
   deployedBytecode?: ForgeBytecode;
+  methodIdentifiers?: Record<string, string>;
   ast?: AstNode;
 }
 
@@ -42,10 +50,12 @@ interface ArtifactEntry {
 }
 
 /** A unit found in the AST, before the anchors are known. */
-interface RawUnit extends Omit<L1Unit, 'anchors' | 'statements' | 'unmappedStatements'> {
+interface RawUnit extends Omit<L1Unit, 'anchors' | 'statements' | 'unmappedStatements' | 'entries' | 'callers'> {
   start: number;
   end: number;
   statements: [number, number][];
+  /** Names of the functions and modifiers that the unit refers to. */
+  refs: Set<string>;
 }
 
 /** What the index needs from the AST of one measured file. */
@@ -56,6 +66,8 @@ interface FileAst {
   /** `[start, end)` ranges that construct an error. */
   errorRanges: [number, number][];
   units: RawUnit[];
+  /** The direct base contracts of each contract, by name. */
+  bases: Map<string, string[]>;
 }
 
 /**
@@ -192,6 +204,23 @@ function statementsOf(body: AstNode | null | undefined, errorRanges: [number, nu
   return statements;
 }
 
+/** The names of the functions and modifiers that `node` calls, applies or refers to. */
+function refsOf(node: AstNode): Set<string> {
+  const refs = new Set<string>();
+  walk(node, child => {
+    if (child.nodeType === 'ModifierInvocation') {
+      const name = (child.modifierName as { name: string }).name;
+      refs.add(name.split('.').pop()!);
+    } else if (child.nodeType === 'Identifier' || child.nodeType === 'MemberAccess') {
+      const type = (child.typeDescriptions as { typeString?: string } | undefined)?.typeString ?? '';
+      if (type.startsWith('function')) {
+        refs.add((child.nodeType === 'Identifier' ? child.name : child.memberName) as string);
+      }
+    }
+  });
+  return refs;
+}
+
 function unitOf(
   node: AstNode,
   file: number,
@@ -225,9 +254,12 @@ function unitOf(
     startLine: lineOf(fileAst.lineStarts, start),
     endLine: lineOf(fileAst.lineStarts, start + length - 1),
     gated: !((visibility === 'external' || visibility === 'public') && readOnly),
+    selector: node.functionSelector as string | undefined,
+    overrides: !!node.overrides,
     start,
     end: start + length,
     statements: statementsOf(body, fileAst.errorRanges),
+    refs: refsOf(node),
   };
 }
 
@@ -242,6 +274,7 @@ function fileAstOf(ast: AstNode, file: number, path: string, text: Buffer): File
     }
   });
   const units: RawUnit[] = [];
+  const bases = new Map<string, string[]>();
   const base = { lineStarts, errorRanges };
   for (const node of ast.nodes as AstNode[]) {
     if (node.nodeType === 'FunctionDefinition') {
@@ -250,6 +283,11 @@ function fileAstOf(ast: AstNode, file: number, path: string, text: Buffer): File
         units.push(unit);
       }
     } else if (node.nodeType === 'ContractDefinition') {
+      const baseContracts = node.baseContracts as { baseName: { name: string } }[];
+      bases.set(
+        node.name as string,
+        baseContracts.map(b => b.baseName.name.split('.').pop()!),
+      );
       for (const member of node.nodes as AstNode[]) {
         if (member.nodeType === 'FunctionDefinition' || member.nodeType === 'ModifierDefinition') {
           const unit = unitOf(member, file, path, node, base);
@@ -260,7 +298,7 @@ function fileAstOf(ast: AstNode, file: number, path: string, text: Buffer): File
       }
     }
   }
-  return { lineStarts, structural, errorRanges, units };
+  return { lineStarts, structural, errorRanges, units, bases };
 }
 
 function artifactEntries(cache: ForgeCache): ArtifactEntry[] {
@@ -308,6 +346,41 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     return fileAstOf(ast, i, toRoot(source), readFileSync(join(project, source)));
   });
 
+  const rawUnits = fileAsts.flatMap(fileAst => fileAst?.units ?? []);
+  const entryCounts = rawUnits.map(() => 0);
+  const bases = new Map(fileAsts.flatMap(fileAst => [...(fileAst?.bases ?? [])]));
+  /** Distance from `contract` to each of its bases, by name: 0 for itself. */
+  const lineage = (contract: string): Map<string, number> => {
+    const depth = new Map([[contract, 0]]);
+    const queue = [contract];
+    while (queue.length > 0) {
+      const name = queue.shift()!;
+      for (const parent of bases.get(name) ?? []) {
+        if (!depth.has(parent)) {
+          depth.set(parent, depth.get(name)! + 1);
+          queue.push(parent);
+        }
+      }
+    }
+    return depth;
+  };
+  /** The unit that implements `selector` in `contract`: the candidate in the most derived contract. */
+  const implementer = (contract: string, selector: string): number | undefined => {
+    const depth = lineage(contract);
+    let best: number | undefined;
+    rawUnits.forEach((unit, i) => {
+      const d = unit.contract === undefined ? undefined : depth.get(unit.contract);
+      if (
+        unit.selector === selector &&
+        d !== undefined &&
+        (best === undefined || d < depth.get(rawUnits[best].contract!)!)
+      ) {
+        best = i;
+      }
+    });
+    return best;
+  };
+
   const buildInfos = new Map<string, Map<number, string>>();
   const sourceIds = (buildId: string) => {
     let ids = buildInfos.get(buildId);
@@ -336,7 +409,13 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     return id;
   };
 
-  const mapPcs = (code: Uint8Array, end: number, sourceMap: string | undefined, ids: Map<number, string>) => {
+  const mapPcs = (
+    code: Uint8Array,
+    end: number,
+    sourceMap: string | undefined,
+    ids: Map<number, string>,
+    entryPcs = new Map<number, number>(),
+  ) => {
     const pairs: number[] = [];
     const entries = decodeSourceMap(sourceMap ?? '');
     const offsets = instructionOffsets(code, end);
@@ -347,8 +426,14 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
       if (measuredFile === undefined || !fileAsts[measuredFile]) {
         continue;
       }
+      if (entryPcs.has(offsets[i])) {
+        continue;
+      }
       const structural = fileAsts[measuredFile].structural.has(`${start}:${length}`);
       pairs.push(offsets[i], structural ? -1 : anchorOf(measuredFile, start, length));
+    }
+    for (const [pc, unit] of entryPcs) {
+      pairs.push(pc, -2 - unit);
     }
     return pairs;
   };
@@ -368,9 +453,19 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     const ids = contributor ? sourceIds(entry.buildId) : new Map<number, string>();
     if (hasRuntime) {
       const bytes = bytecodeToBytes(runtime.object);
+      const end = bytes.length - (metadataLength(bytes) ?? 0);
       code.runtimeTail = metadataTail(bytes);
       if (contributor) {
-        code.runtimePcs = mapPcs(bytes, bytes.length - (metadataLength(bytes) ?? 0), runtime.sourceMap, ids);
+        const selectors = new Set(Object.values(artifact.methodIdentifiers ?? {}));
+        const entryPcs = new Map<number, number>();
+        for (const [selector, pc] of dispatcherEntries(bytes, end, selectors)) {
+          const unit = implementer(entry.contract, selector);
+          if (unit !== undefined) {
+            entryPcs.set(pc, unit);
+            entryCounts[unit]++;
+          }
+        }
+        code.runtimePcs = mapPcs(bytes, end, runtime.sourceMap, ids, entryPcs);
       }
     }
     if (hasCreation) {
@@ -382,27 +477,29 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     codes.push(code);
   }
 
-  const units: L1Unit[] = [];
-  for (const fileAst of fileAsts) {
-    if (!fileAst) {
-      continue;
-    }
-    for (const raw of fileAst.units) {
-      const unitAnchors: number[] = [];
-      anchors.forEach(([file, start, length], id) => {
-        if (file === raw.file && start >= raw.start && start + length <= raw.end) {
-          unitAnchors.push(id);
-        }
-      });
-      const starts = unitAnchors.map(id => anchors[id][1]);
-      const unmapped = raw.statements.filter(([s, e]) => !starts.some(start => start >= s && start < e)).length;
-      const { start: _start, end: _end, statements, ...unit } = raw;
-      units.push({ ...unit, anchors: unitAnchors, statements: statements.length, unmappedStatements: unmapped });
-    }
-  }
+  const units: L1Unit[] = rawUnits.map((raw, i) => {
+    const unitAnchors: number[] = [];
+    anchors.forEach(([file, start, length], id) => {
+      if (file === raw.file && start >= raw.start && start + length <= raw.end) {
+        unitAnchors.push(id);
+      }
+    });
+    const starts = unitAnchors.map(id => anchors[id][1]);
+    const unmapped = raw.statements.filter(([s, e]) => !starts.some(start => start >= s && start < e)).length;
+    const callers = rawUnits.flatMap((other, j) => (j !== i && other.refs.has(raw.name) ? [j] : []));
+    const { start: _start, end: _end, statements, refs: _refs, ...unit } = raw;
+    return {
+      ...unit,
+      entries: entryCounts[i],
+      callers,
+      anchors: unitAnchors,
+      statements: statements.length,
+      unmappedStatements: unmapped,
+    };
+  });
 
   const content: Omit<L1Index, 'hash' | 'inputs'> = {
-    version: 1,
+    version: INDEX_VERSION,
     files: measured.map(toRoot),
     anchors,
     units,
@@ -422,8 +519,8 @@ export function readL1Index(path: string): L1Index {
 }
 
 /**
- * Writes the index to `config.l1.index`. Skips the build when the index on disk came from the same forge cache and
- * config, unless `force` is set. Returns the index and whether it was built.
+ * Writes the index to `config.l1.index`. Skips the build when the index on disk has this format and came from the same
+ * forge cache and config, unless `force` is set. Returns the index and whether it was built.
  */
 export function writeL1Index(config: E2ECoverageConfig, force = false): { index: L1Index; built: boolean } {
   const path = config.l1.index;
@@ -431,7 +528,9 @@ export function writeL1Index(config: E2ECoverageConfig, force = false): { index:
     const current = readL1Index(path);
     const cacheText = readFileSync(join(config.l1.project, 'cache', 'solidity-files-cache.json'), 'utf8');
     const configText = readFileSync(config.configPath, 'utf8');
-    if (current.inputs?.forgeCache === sha256(cacheText) && current.inputs?.config === sha256(configText)) {
+    const sameInputs =
+      current.inputs?.forgeCache === sha256(cacheText) && current.inputs?.config === sha256(configText);
+    if (current.version === INDEX_VERSION && sameInputs) {
       return { index: current, built: false };
     }
   }

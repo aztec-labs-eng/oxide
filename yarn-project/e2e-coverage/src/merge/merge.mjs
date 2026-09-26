@@ -2,6 +2,9 @@ import { evaluateGaps, parseGaps } from './gaps.mjs';
 import { readShards } from './shards.mjs';
 import { STATUS_ORDER, unitReports } from './status.mjs';
 
+/** The index format this merge reads: `INDEX_VERSION` in `src/l1/index_format.ts`. */
+const INDEX_VERSION = 2;
+
 /**
  * @typedef {import('../l1/index_format.js').L1Index} L1Index
  * @typedef {import('./status.mjs').UnitReport} UnitReport
@@ -73,6 +76,18 @@ function diffReport(units, gaps, diff) {
  * @returns {{ report: MergeReport, hits: Set<number> }}
  */
 export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
+  if (index.version !== INDEX_VERSION) {
+    const found = `index format ${index.version}, but this merge reads format ${INDEX_VERSION}`;
+    const hint = 'rebuild it with `e2e_coverage.mjs index --force` and rerun the suites';
+    return merge({
+      shardsDir,
+      index: { ...index, version: INDEX_VERSION, units: [], anchors: [], errors: [`${found}; ${hint}`] },
+      suites,
+      gaps,
+      reportOnly,
+      diff,
+    });
+  }
   const shardSet = readShards(shardsDir, suites, index.hash);
   const collectionFailures = [
     ...index.errors.map(e => `index: ${e}`),
@@ -82,7 +97,7 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
       .map(s => `${s.suite}: ${s.problems.join('; ')}`),
   ];
   const testsPassed = shardSet.shards.every(s => s.testOutcome === 'passed');
-  const units = unitReports(index, shardSet.anchors);
+  const units = unitReports(index, shardSet.anchors, shardSet.entries);
   const gate = evaluateGaps(units, gaps);
   const enforced = !reportOnly && collectionFailures.length === 0 && testsPassed;
   const exitCode = collectionFailures.length > 0 || (enforced && gate.failures.length > 0) ? 1 : 0;

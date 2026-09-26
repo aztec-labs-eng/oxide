@@ -12,7 +12,7 @@ import { unitReports } from './status.mjs';
 import { annotations, renderSummary } from './summary.mjs';
 
 const INDEX: L1Index = {
-  version: 1,
+  version: 2,
   hash: 'index-1',
   inputs: { forgeCache: '', config: '' },
   files: ['src/A.sol'],
@@ -32,6 +32,7 @@ const INDEX: L1Index = {
   errors: [],
 };
 
+/** An external function whose dispatcher entry the index did not find, so an anchor that ran counts as reach. */
 function unit(id: string, startLine: number, endLine: number, anchors: number[]): L1Index['units'][number] {
   return {
     id,
@@ -43,6 +44,10 @@ function unit(id: string, startLine: number, endLine: number, anchors: number[])
     startLine,
     endLine,
     gated: true,
+    selector: '00000000',
+    entries: 0,
+    overrides: false,
+    callers: [],
     anchors,
     statements: 1,
     unmappedStatements: 0,
@@ -95,7 +100,7 @@ function shards(...specs: ShardSpec[]): string {
     if (!spec.noHits) {
       writeFileSync(
         join(dir, 'l1-hits.json'),
-        JSON.stringify({ indexHash: spec.indexHash ?? INDEX.hash, anchors: spec.anchors ?? [] }),
+        JSON.stringify({ indexHash: spec.indexHash ?? INDEX.hash, anchors: spec.anchors ?? [], entries: [] }),
       );
     }
   });
@@ -118,12 +123,80 @@ const statusOf = (report: ReturnType<typeof run>, id: string) => report.units.fi
 
 describe('unit status', () => {
   it('reads covered, partial, uncovered and unmapped from the anchors', () => {
-    const byId = (hits: number[]) => Object.fromEntries(unitReports(INDEX, new Set(hits)).map(u => [u.id, u]));
+    const byId = (hits: number[]) =>
+      Object.fromEntries(unitReports(INDEX, new Set(hits), new Set()).map(u => [u.id, u]));
     expect(byId([0, 1])['src/A.sol:A.f()']).toMatchObject({ status: 'covered', unreachedLines: [] });
     expect(byId([0])['src/A.sol:A.f()']).toMatchObject({ status: 'partial', unreachedLines: [4] });
     expect(byId([2])['src/A.sol:A.f()']).toMatchObject({ status: 'partial', unreachedLines: [3, 4] });
     expect(byId([])['src/A.sol:A.f()']).toMatchObject({ status: 'uncovered', unreachedLines: [3, 4] });
     expect(byId([])['src/A.sol:A.h()'].status).toBe('unmapped');
+  });
+});
+
+describe('reach', () => {
+  // f and x are external with a dispatcher entry. g is internal and only f refers to it; k only g; h only x. o is an
+  // override that only x refers to, and u is internal with no measured caller.
+  const internal = { visibility: 'internal', selector: undefined };
+  const units = [
+    { ...unit('src/A.sol:A.f()', 2, 3, [0]), selector: '11111111', entries: 1 },
+    { ...unit('src/A.sol:A.g()', 4, 5, [1]), ...internal, callers: [0] },
+    { ...unit('src/A.sol:A.k()', 6, 7, [2]), ...internal, callers: [1] },
+    { ...unit('src/A.sol:A.h()', 8, 9, [3]), ...internal, callers: [5] },
+    { ...unit('src/A.sol:A.constructor()', 10, 11, [4]), kind: 'constructor' as const, selector: undefined },
+    { ...unit('src/A.sol:A.x()', 12, 13, [5]), selector: '22222222', entries: 1 },
+    { ...unit('src/A.sol:A.o()', 14, 15, [6]), ...internal, overrides: true, callers: [5] },
+    { ...unit('src/A.sol:A.u()', 16, 17, [7]), ...internal, callers: [] },
+  ];
+  const index: L1Index = {
+    ...INDEX,
+    anchors: [0, 1, 2, 3, 4, 5, 6, 7].map(i => [0, i * 10, 5, i + 2, 0]),
+    units,
+  };
+  const statuses = (hits: number[], entries: number[]) =>
+    unitReports(index, new Set(hits), new Set(entries)).map(u => `${u.id.slice('src/A.sol:A.'.length)} ${u.status}`);
+
+  it('needs the entry of an external function, and a caller that ran for an internal one', () => {
+    expect(statuses([0, 1, 2, 3, 4], [0])).toEqual([
+      'f() covered',
+      'g() covered',
+      'k() covered',
+      'h() uncovered',
+      'constructor() covered',
+      'x() uncovered',
+      'o() uncovered',
+      'u() uncovered',
+    ]);
+  });
+
+  it('does not count an external function whose anchors ran without its entry, nor its callees', () => {
+    expect(statuses([0, 1, 2], []).slice(0, 3)).toEqual(['f() uncovered', 'g() uncovered', 'k() uncovered']);
+  });
+
+  it('counts the anchors of an override or of a unit that no measured unit refers to', () => {
+    expect(statuses([6, 7], []).slice(6)).toEqual(['o() covered', 'u() covered']);
+  });
+
+  it('counts an entry that ran for a unit with no anchors', () => {
+    const noAnchors: L1Index = { ...index, units: [{ ...units[0], anchors: [] }] };
+    expect(unitReports(noAnchors, new Set(), new Set([0]))[0].status).toBe('covered');
+    expect(unitReports(noAnchors, new Set(), new Set())[0].status).toBe('unmapped');
+  });
+});
+
+describe('index format', () => {
+  it('fails the run on an index of another format instead of reading it', () => {
+    const old = { ...INDEX, version: 1 } as unknown as L1Index;
+    const report = merge({
+      shardsDir: shards({ suite: 'a' }),
+      index: old,
+      suites: ['a'],
+      gaps: NO_GAPS,
+      reportOnly: true,
+    }).report;
+    expect(report.collectionFailures).toEqual([
+      expect.stringMatching(/^index: index format 1, but this merge reads format 2/),
+    ]);
+    expect(report.exitCode).toBe(1);
   });
 });
 
@@ -245,8 +318,8 @@ describe('gap list', () => {
 
 describe('writeGaps', () => {
   it('keeps the worst status and existing reasons, marks unstable units, and asks for new reasons', () => {
-    const runA = unitReports(INDEX, new Set([0, 1, 3]));
-    const runB = unitReports(INDEX, new Set([0, 3]));
+    const runA = unitReports(INDEX, new Set([0, 1, 3]), new Set());
+    const runB = unitReports(INDEX, new Set([0, 3]), new Set());
     const current = parseGaps(
       'src/A.sol:A.h() unmapped  # removed by the optimizer\nsrc/A.sol:A.g() partial  # canary: pin',
     );
@@ -257,7 +330,7 @@ describe('writeGaps', () => {
       'src/A.sol:A.g() partial  # canary: pin',
       'src/A.sol:A.h() unmapped  # removed by the optimizer',
     ]);
-    const fresh = writeGaps([unitReports(INDEX, new Set([3]))], NO_GAPS);
+    const fresh = writeGaps([unitReports(INDEX, new Set([3]), new Set())], NO_GAPS);
     expect(fresh).toContain('src/A.sol:A.f() uncovered  # TODO: reason');
     expect(parseGaps(fresh).problems).toEqual([
       'gap list line 10: src/A.sol:A.f() needs a reason',

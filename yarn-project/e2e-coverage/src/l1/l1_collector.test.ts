@@ -7,11 +7,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import { loadConfig } from '../config.js';
-import { unitStatus } from '../merge/status.mjs';
+import { unitReports } from '../merge/status.mjs';
 import { CodeLookup } from './code_lookup.js';
 import { buildL1Index } from './index_builder.js';
 import type { L1Index } from './index_format.js';
-import { L1Collector } from './l1_collector.js';
+import { L1Collector, type L1Reached } from './l1_collector.js';
 import { blockNumber } from './rpc.js';
 
 const ANVIL_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -67,7 +67,7 @@ describe('L1Collector on anvil', () => {
   async function collect(
     actions: () => Promise<void>,
     options: { index?: L1Index; codeBlock?: number } = {},
-  ): Promise<{ collector: L1Collector; hits: Set<number> }> {
+  ): Promise<{ collector: L1Collector; hits: L1Reached }> {
     const head = await blockNumber(rpcUrl);
     const collector = new L1Collector(rpcUrl, head + 1, options.codeBlock ?? 0, 'test');
     await actions();
@@ -75,7 +75,8 @@ describe('L1Collector on anvil', () => {
     return { collector, hits };
   }
 
-  const status = (hits: Set<number>, id: string) => unitStatus(index, unit(id), hits);
+  const status = (hits: L1Reached, id: string) =>
+    unitReports(index, hits.anchors, hits.entries).find(report => report.id === unit(id).id)!;
 
   beforeAll(async () => {
     ({ rpcUrl, stop } = await startAnvil({ port: 0, hardfork: 'osaka' }));
@@ -171,6 +172,25 @@ describe('L1Collector on anvil', () => {
     expect(status(hits, 'src/Factory.sol:Factory.makeAndBump(uint256)').status).toBe('covered');
     expect(status(hits, 'src/Factory.sol:Factory.cloneAndBump(address)').status).toBe('covered');
     expect(status(hits, 'src/Factory.sol:Factory.makeNestedAndBump(uint256)').status).toBe('covered');
+  }, 60_000);
+
+  it('does not count a function whose code the optimizer shares with a function that ran', async () => {
+    const { collector, hits } = await collect(async () => {
+      await send(target, 'Target.sol/Target.json', 'checkB', [
+        `0x${'11'.repeat(32)}`,
+        27,
+        `0x${'22'.repeat(32)}`,
+        `0x${'33'.repeat(32)}`,
+      ]);
+      await send(target, 'Target.sol/Target.json', 'tailB', [5n]);
+    });
+    expect(collector.meta).toMatchObject({ complete: true, bad: 0, errors: [] });
+    expect(status(hits, 'src/Target.sol:Target.checkB(bytes32,uint8,bytes32,bytes32)').status).toBe('covered');
+    expect(status(hits, 'src/Target.sol:Target._assertKnown(address)').status).toBe('covered');
+    expect(status(hits, 'src/Target.sol:Target.checkA(bytes32,uint8,bytes32,bytes32)').status).toBe('uncovered');
+    expect(status(hits, 'src/Target.sol:Target.tailB(uint256)').status).toBe('covered');
+    expect(status(hits, 'src/Target.sol:Target._record(uint256)').status).toBe('covered');
+    expect(status(hits, 'src/Target.sol:Target.tailA(uint256)').status).toBe('uncovered');
   }, 60_000);
 
   it('attributes calls through clones to the implementation', async () => {

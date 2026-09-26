@@ -67,6 +67,37 @@ export function metadataTail(code: Uint8Array): string | undefined {
 }
 
 /**
+ * The dispatcher entry point of each selector in `selectors` (hex without `0x`): the jump target of the
+ * `PUSH4 <selector> ... EQ PUSHn <target> JUMPI` sequence that solc emits for each external function.
+ */
+export function dispatcherEntries(code: Uint8Array, end: number, selectors: ReadonlySet<string>): Map<string, number> {
+  const entries = new Map<string, number>();
+  const offsets = instructionOffsets(code, end);
+  for (let i = 0; i < offsets.length; i++) {
+    const pc = offsets[i];
+    if (code[pc] !== 0x63) {
+      continue;
+    }
+    const selector = Buffer.from(code.subarray(pc + 1, pc + 5)).toString('hex');
+    if (!selectors.has(selector)) {
+      continue;
+    }
+    for (let j = i + 1; j < Math.min(i + 5, offsets.length - 2); j++) {
+      if (code[offsets[j]] !== 0x14) {
+        continue;
+      }
+      const push = code[offsets[j + 1]];
+      if (push >= 0x60 && push <= 0x62 && code[offsets[j + 2]] === 0x57) {
+        const target = code.subarray(offsets[j + 1] + 1, offsets[j + 1] + 1 + push - 0x5f);
+        entries.set(selector, parseInt(Buffer.from(target).toString('hex'), 16));
+      }
+      break;
+    }
+  }
+  return entries;
+}
+
+/**
  * The program counter of each instruction of `code`, in order, up to byte `end`. PUSH1 to PUSH32 skip their
  * immediates. PUSH0 has none.
  */

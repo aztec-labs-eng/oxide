@@ -19,6 +19,12 @@ type SlowTx = Omit<L1CollectorMeta['slowestTxs'][number], 'ms'>;
 /** The highest precompile address, P256VERIFY (0x100) included. */
 const MAX_PRECOMPILE = 0x1ffn;
 
+/** What a flush found: the anchors that ran, and the units whose dispatcher entry point ran. */
+export interface L1Reached {
+  anchors: Set<number>;
+  entries: Set<number>;
+}
+
 /** Normalizes an RPC URL so that two spellings of one endpoint compare equal. */
 export function endpointKey(url: string): string {
   return new URL(url).href;
@@ -26,7 +32,8 @@ export function endpointKey(url: string): string {
 
 /**
  * Records the L1 code that one anvil ran. It traces nothing while the tests run. {@link flush} traces every block
- * from `fromBlock` to the current head once, then maps the executed program counters to anchors.
+ * from `fromBlock` to the current head once, then maps the executed program counters to anchors and to dispatcher
+ * entry points.
  *
  * Code that already existed at `codeBlock` is not measured: for a suite that wraps its anvil after the Aztec setup,
  * that is the whole Aztec L1 deployment. A transaction is traced unless every action is a call to such code, to a
@@ -109,10 +116,13 @@ export class L1Collector {
     return false;
   }
 
-  /** Traces the blocks and returns the anchors that ran. Every failure goes into the meta. */
-  async flush(lookup: CodeLookup, externalCreates: ExternalCreate[], deadline: number): Promise<Set<number>> {
+  /**
+   * Traces the blocks and returns the anchors that ran and the units whose dispatcher entry point ran. Every failure
+   * goes into the meta.
+   */
+  async flush(lookup: CodeLookup, externalCreates: ExternalCreate[], deadline: number): Promise<L1Reached> {
     const started = Date.now();
-    const anchors = new Set<number>();
+    const reached: L1Reached = { anchors: new Set(), entries: new Set() };
     try {
       const head = await blockNumber(this.rpcUrl, deadline);
       const txs: SlowTx[] = [];
@@ -135,14 +145,14 @@ export class L1Collector {
         this.meta.toBlock = n;
       }
       const results = await this.traceAll(txs, lookup.contributorTails(), deadline);
-      this.map(results, lookup, externalCreates, anchors);
+      this.map(results, lookup, externalCreates, reached);
       this.meta.complete = true;
     } catch (err) {
       this.fail(`flush: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       this.meta.ms = Date.now() - started;
     }
-    return anchors;
+    return reached;
   }
 
   /** Keeps the five slowest traces, so a budget problem names its transactions. */
@@ -164,7 +174,7 @@ export class L1Collector {
     return results;
   }
 
-  private map(results: TraceResult[], lookup: CodeLookup, externalCreates: ExternalCreate[], anchors: Set<number>) {
+  private map(results: TraceResult[], lookup: CodeLookup, externalCreates: ExternalCreate[], reached: L1Reached) {
     const allowed = new Set(externalCreates.map(c => c.codeHash));
     const createdBy = new Map<string, L1Code>();
     const clones = new Set<string>();
@@ -175,10 +185,12 @@ export class L1Collector {
         if (anchor === undefined) {
           continue;
         }
-        if (anchor < 0) {
+        if (anchor === -1) {
           this.meta.droppedHits++;
+        } else if (anchor < -1) {
+          reached.entries.add(-2 - anchor);
         } else {
-          anchors.add(anchor);
+          reached.anchors.add(anchor);
         }
       }
     };

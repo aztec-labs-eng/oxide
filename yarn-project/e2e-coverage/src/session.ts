@@ -50,6 +50,7 @@ export class CoverageSession {
     }
     this.finished = true;
     const anchors = new Set<number>();
+    const entries = new Set<number>();
     let indexHash = '';
     let lookup: CodeLookup | undefined;
     try {
@@ -68,15 +69,16 @@ export class CoverageSession {
     for (const collector of this.collectors) {
       try {
         if (lookup) {
-          for (const anchor of await collector.flush(lookup, this.config.l1.externalCreates, deadline)) {
-            anchors.add(anchor);
-          }
+          const reached = await collector.flush(lookup, this.config.l1.externalCreates, deadline);
+          reached.anchors.forEach(a => anchors.add(a));
+          reached.entries.forEach(u => entries.add(u));
         }
       } finally {
         await collector.stop().catch(err => collector.fail(`anvil stop: ${String(err)}`));
       }
     }
-    const hits: L1Hits = { indexHash, anchors: [...anchors].sort((a, b) => a - b) };
+    const sorted = (values: Set<number>) => [...values].sort((a, b) => a - b);
+    const hits: L1Hits = { indexHash, anchors: sorted(anchors), entries: sorted(entries) };
     this.write(SHARD_FILES.l1Hits, hits);
     this.writeMeta();
   }

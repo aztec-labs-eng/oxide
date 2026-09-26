@@ -1,10 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { keccak256 } from 'viem';
 
 import { loadConfig } from '../config.js';
 import { cloneImplementation, creationCodeHash } from './code_lookup.js';
-import { buildL1Index, normalizeType } from './index_builder.js';
+import { buildL1Index, normalizeType, readL1Index, writeL1Index } from './index_builder.js';
 
 const config = loadConfig(new URL('../../fixtures/forge-project/e2e-coverage.config.json', import.meta.url));
 const index = buildL1Index(config);
@@ -85,11 +87,46 @@ describe('buildL1Index on the fixture project', () => {
     expect(unit('src/Target.sol:Target.branch(uint256)')).toMatchObject({ statements: 4, unmappedStatements: 0 });
   });
 
+  it('finds the dispatcher entry of each external function, in production code only', () => {
+    expect(unit('src/Target.sol:Target.branch(uint256)')).toMatchObject({ selector: '1c13c0f4', entries: 1 });
+    expect(unit('src/Factory.sol:Child.bump()').entries).toBe(1);
+    expect(unit('src/Target.sol:ChainLib.onlyOnMainnet(uint256)')).toMatchObject({ selector: undefined, entries: 0 });
+    const entryValues = index.codes.flatMap(c =>
+      (c.runtimePcs ?? []).filter((_, i) => i % 2 === 1 && c.runtimePcs![i] < -1),
+    );
+    expect(entryValues.length).toBe(index.units.reduce((sum, u) => sum + u.entries, 0));
+  });
+
+  it('lists the callers of each unit by name, modifiers included', () => {
+    const idOf = (i: number) => index.units[i].id;
+    expect(unit('src/Target.sol:ChainLib.onlyOnMainnet(uint256)').callers.map(idOf)).toEqual([
+      'src/Target.sol:Target.chained(uint256)',
+    ]);
+    expect(unit('src/Target.sol:Target.nonZero(uint256)').callers.map(idOf)).toEqual([
+      'src/Target.sol:Target.guarded(uint256)',
+    ]);
+    expect(unit('src/Target.sol:Target._assertKnown(address)').callers.map(idOf)).toEqual([
+      'src/Target.sol:Target.checkA(bytes32,uint8,bytes32,bytes32)',
+      'src/Target.sol:Target.checkB(bytes32,uint8,bytes32,bytes32)',
+    ]);
+  });
+
   it('identifies test contracts but gives them no pc map', () => {
     const harness = index.codes.find(c => c.artifact === 'test/Harness.sol:Harness');
     expect(harness).toMatchObject({ contributor: false });
     expect(harness?.runtimeTail).toMatch(/^0xa2/);
     expect(harness?.runtimePcs).toBeUndefined();
+  });
+});
+
+describe('writeL1Index', () => {
+  it('keeps an index with the same inputs, and rebuilds one of another format', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'e2e-coverage-index-')), 'index.json');
+    const target = { ...config, l1: { ...config.l1, index: path } };
+    expect(writeL1Index(target).built).toBe(true);
+    expect(writeL1Index(target).built).toBe(false);
+    writeFileSync(path, JSON.stringify({ ...readL1Index(path), version: 1 }));
+    expect(writeL1Index(target).built).toBe(true);
   });
 });
 

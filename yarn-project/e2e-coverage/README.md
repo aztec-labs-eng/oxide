@@ -10,12 +10,18 @@ This package records which production code the e2e suites reach. The CI report s
 
 ## Status of a unit
 
+The optimizer shares identical code blocks between functions, and the source map names only one of them. So an anchor that ran does not prove that its unit ran. A unit ran when:
+
+- its dispatcher entry point ran. Each external or public function has its own entry point, the jump target of its selector in the dispatcher;
+- one of its anchors ran, and it is a constructor, fallback or receive, or a unit with no entry point that is an override or that no measured unit refers to (any caller is outside the measured code);
+- one of its anchors ran, and a unit that ran refers to it by name.
+
 | Status | Meaning |
 |---|---|
-| covered | Every anchor that does not construct an error ran. |
-| partial | Some anchors ran and some did not. This is an inference: the optimizer can move code between ranges. |
-| uncovered | No anchor ran, error constructions included. |
-| unmapped | The unit has no anchor, for example because the optimizer removed it. This is no evidence either way. |
+| covered | The unit ran, and every anchor that does not construct an error ran. |
+| partial | The unit ran, and some of its anchors did not. This is an inference: the optimizer can move code between ranges. |
+| uncovered | The unit did not run. |
+| unmapped | The unit has no anchor and did not run, for example because the optimizer removed it. This is no evidence either way. |
 
 External and public `view` and `pure` functions are not gated, because the suites mostly reach them through `eth_call`, which the collector does not see.
 
