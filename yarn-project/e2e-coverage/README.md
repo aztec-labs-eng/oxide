@@ -7,6 +7,7 @@ This package records which production code the e2e suites reach. The CI report s
 - **Solidity (L1).** The collector traces the transactions that each suite sends to its anvil, and maps each executed program counter through the forge source map to a source range. It measures the normal optimized build that the suites deploy.
 - A **unit** is a function, constructor, fallback, receive or modifier of a measured file, for example `l1-contracts/src/periphery/ThreePoolLib.sol:ThreePoolLib.swapToDai(address)`. The inventory comes from the AST, so a contract that no suite deploys is in the report.
 - An **anchor** is a source range that the optimized bytecode maps to. The index ignores the ranges of contracts, functions and blocks. It marks the anchors that construct an error (a revert, or the error argument of `require`).
+- **TypeScript (report only).** jest collects V8 coverage of the services that the suites load in their process: the relayer, the resolver service, the snapshot service, oxide-client, oxide-lib, the enclave, l1-contracts, resolver-lib and `scripts/src/lib`. The source maps take the lines from `dest` back to `src`. A file that no suite loads is in the report with no line run. Code in worker threads is not measured, and a test that calls a production helper directly counts as reach.
 
 ## Status of a unit
 
@@ -49,13 +50,14 @@ From `yarn-project`, run `yarn workspace @oxide/e2e-coverage run test`. This com
 
 1. `wrapAnvil(anvil, rpcUrl)` starts a collector. Code that exists at that moment is not measured. The suites call it through `RollupSetup` (after the Aztec setup) and `test_utils/anvil.ts`.
 2. The anvil stop is deferred. After the last hook of the test file, the jest environment traces every block once, maps the hits to anchors, stops anvil, and writes `l1-hits.json` and `l1-meta.json`.
-3. The merge unions the anchors of the valid shards and writes `lcov.info`, `report.json` and the job summary.
+3. jest writes the TS coverage to `ts/lcov.info` in the same directory.
+4. The merge unions the anchors and the TS lines of the valid shards and writes `lcov.info` (L1 and TS, repo-relative paths), `report.json` and the job summary.
 
 ## Validity
 
 The merge fails when the data of a suite whose tests passed is not complete. Missing data never reads as "not reached". A shard is valid when:
 
-- it has one `shard.json`, `l1-hits.json` from the same index, and at least one collector;
+- it has one `shard.json`, `l1-hits.json` from the same index, `ts/lcov.info`, and at least one collector;
 - each collector finished, traced every block of its interval, and saw no bad frame;
 - each create matches an artifact, a supported clone template, the code of a forge project in `l1.externalProjects` (by its solc metadata), or an entry in `l1.externalCreates`;
 - each contract that a matched create made runs the runtime of the same artifact;
@@ -70,4 +72,5 @@ The merge fails when the data of a suite whose tests passed is not complete. Mis
 - The collector does not see `eth_call`.
 - The partial status is an inference, not a branch analysis.
 - A new branch in a unit that the gap list allows as partial does not fail. The changed-units section of the summary shows it.
+- The TS report is never gated. The summary lists the TS files that run no line, and the changed TS lines that no suite runs.
 - Reach is not assertion: a function can run while no test checks its result.
