@@ -1,0 +1,63 @@
+# @oxide/e2e-coverage
+
+This package records which production code the e2e suites reach. The CI report shows the production code that no e2e test runs. It does not measure if a test checks the result.
+
+## What it measures
+
+- **Solidity (L1).** The collector traces the transactions that each suite sends to its anvil, and maps each executed program counter through the forge source map to a source range. It measures the normal optimized build that the suites deploy.
+- A **unit** is a function, constructor, fallback, receive or modifier of a measured file, for example `l1-contracts/src/periphery/ThreePoolLib.sol:ThreePoolLib.swapToDai(address)`. The inventory comes from the AST, so a contract that no suite deploys is in the report.
+- An **anchor** is a source range that the optimized bytecode maps to. The index ignores the ranges of contracts, functions and blocks. It marks the anchors that construct an error (a revert, or the error argument of `require`).
+
+## Status of a unit
+
+| Status | Meaning |
+|---|---|
+| covered | Every anchor that does not construct an error ran. |
+| partial | Some anchors ran and some did not. This is an inference: the optimizer can move code between ranges. |
+| uncovered | No anchor ran, error constructions included. |
+| unmapped | The unit has no anchor, for example because the optimizer removed it. This is no evidence either way. |
+
+External and public `view` and `pure` functions are not gated, because the suites mostly reach them through `eth_call`, which the collector does not see.
+
+The report also gives, for each unit, the statements that have no anchor ("k of n statements unmapped").
+
+## Run it locally
+
+The index needs the AST in the forge artifacts, so build with `FOUNDRY_AST=true`. It does not change the bytecode.
+
+```sh
+FOUNDRY_AST=true ./bootstrap.sh
+cd yarn-project
+yarn workspace @oxide/end-to-end run test:e2e:coverage sipa_recovery
+node e2e-coverage/bin/e2e_coverage.mjs merge --shards <dir> --index end-to-end/coverage/l1-index.json \
+  --suites sipa_recovery --out /tmp/e2e-coverage --report-only
+```
+
+`test:e2e:coverage` builds the index (`e2e_coverage.mjs index`) when the forge build or the config changed. Then it runs one suite with the coverage test environment. It writes the shard files to `$E2E_COVERAGE_DIR` (default `end-to-end/coverage/shard`). The merge reads the directories below `--shards` that contain a `shard.json` (`{"suite": ..., "testOutcome": "passed" | "failed"}`). CI writes that file.
+
+## How it runs
+
+1. `wrapAnvil(anvil, rpcUrl)` starts a collector. Code that exists at that moment is not measured. The suites call it through `RollupSetup` (after the Aztec setup) and `test_utils/anvil.ts`.
+2. The anvil stop is deferred. After the last hook of the test file, the jest environment traces every block once, maps the hits to anchors, stops anvil, and writes `l1-hits.json` and `l1-meta.json`.
+3. The merge unions the anchors of the valid shards and writes `lcov.info`, `report.json` and the job summary.
+
+## Validity
+
+The merge fails when the data of a suite whose tests passed is not complete. Missing data never reads as "not reached". A shard is valid when:
+
+- it has one `shard.json`, `l1-hits.json` from the same index, and at least one collector;
+- each collector finished, traced every block of its interval, and saw no bad frame;
+- each create matches an artifact, a supported clone template, or an entry in `l1.externalCreates`;
+- each contract that a matched create made runs the runtime of the same artifact;
+- no cheat code reorged L1. The collector does not support reorgs.
+
+## Gap list
+
+`--gaps` names a list of units that may be worse than covered: `<unit> <partial|uncovered|unmapped>  # <reason>`. `write-gaps` builds it from the `report.json` of several complete runs. The gap list decides the result only without `--report-only`.
+
+## Limits
+
+- The collector does not see `eth_call`.
+- The partial status is an inference, not a branch analysis.
+- A new branch in a unit that the gap list allows as partial does not fail. The changed-units section of the summary shows it.
+- Reach is not assertion: a function can run while no test checks its result.
