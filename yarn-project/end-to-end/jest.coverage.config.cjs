@@ -20,6 +20,12 @@ const TARGETS = [
   'scripts/dest/lib',
 ];
 
+/**
+ * Generated sources in the targets. A module that imports one runs all of its lines, so they tell nothing about
+ * reach and would hide the real numbers of their package.
+ */
+const GENERATED = ['l1-contracts/dest/abis/**', '**/*.gen.js', '**/generated/**'];
+
 module.exports = {
   ...base,
   rootDir: '..',
@@ -36,7 +42,10 @@ module.exports = {
   testEnvironment: '<rootDir>/end-to-end/e2e_coverage.environment.mjs',
   collectCoverage: true,
   coverageProvider: 'v8',
-  collectCoverageFrom: TARGETS.flatMap(target => [`${target}/**/*.js`, `!${target}/**/*.test.js`]),
+  collectCoverageFrom: [
+    ...TARGETS.flatMap(target => [`${target}/**/*.js`, `!${target}/**/*.test.js`]),
+    ...GENERATED.map(glob => `!${glob}`),
+  ],
   // The source maps take the report from dest/*.js to src/*.ts, and projectRoot makes the paths repo-relative.
   coverageReporters: [['lcovonly', { projectRoot: path.resolve(__dirname, '../..') }]],
   coverageDirectory: path.resolve(process.env.E2E_COVERAGE_DIR ?? 'coverage/shard', 'ts'),
