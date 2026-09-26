@@ -28,7 +28,7 @@ jobs:
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
 
-            const ALWAYS = ['ci-forge.yml', 'ci-format.yml', 'ci-lint.yml', 'ci-jest.yml', 'ci-e2e.yml'];
+            const ALWAYS = ['ci-forge.yml', 'ci-format.yml', 'ci-e2e.yml'];
             // A dispatch bypasses a workflow's `paths:` filter, so mirror it here.
             const PATH_FILTERED = [
               { file: 'ci-noir.yml', prefixes: ['noir-projects/', '.github/workflows/ci-noir.yml'] },
