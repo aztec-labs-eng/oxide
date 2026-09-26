@@ -3,7 +3,8 @@
   "compilerOptions": {
     "outDir": "dest",
     "rootDir": "src",
-    "declaration": true
+    "declaration": true,
+    "sourceMap": true
   },
   "include": ["src"]
 }
