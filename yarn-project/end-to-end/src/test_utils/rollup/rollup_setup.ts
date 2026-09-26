@@ -36,7 +36,7 @@ import {
   buildPasskeyTestSpendMetadata,
   generatePasskeyTestAccounts,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { wrapAnvil } from '@oxide/e2e-coverage';
+import { flushL2, wrapAnvil } from '@oxide/e2e-coverage';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
@@ -596,6 +596,8 @@ export class RollupSetup {
 
   /** Tears down the prover node started under `mode: 'prover'` (if any), then the upstream Aztec environment and its anvil. */
   async teardown(): Promise<void> {
+    // Resolves the Noir public calls of the e2e coverage while the node still runs. It does nothing when coverage is off.
+    await flushL2(this.context.aztecNode);
     await this.proverNode?.stop();
     await this.context.teardown();
   }

@@ -1,9 +1,9 @@
 {
   "root": "../..",
   "gaps": "yarn-project/end-to-end/e2e-coverage-gaps.txt",
+  "index": "yarn-project/end-to-end/coverage/index.json",
   "l1": {
     "project": "l1-contracts",
-    "index": "yarn-project/end-to-end/coverage/l1-index.json",
     "sources": ["src/**"],
     "include": ["src/**/*.sol"],
     "exclude": [
@@ -38,5 +38,12 @@
         "reason": "Legacy DepositSIPA from test_utils/fixtures/legacy_sipa.json: a frozen earlier release."
       }
     ]
+  },
+  "l2": {
+    "artifacts": [
+      "noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json",
+      "noir-projects/broadcaster_contract/target/broadcaster_contract-Broadcaster.json"
+    ],
+    "notApplicable": ["account", "name_resolution", "sipa_recovery", "swap_escrow_recovery"]
   }
 }
