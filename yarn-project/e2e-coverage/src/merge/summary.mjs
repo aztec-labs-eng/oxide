@@ -91,6 +91,14 @@ export function renderSummary(report) {
       }
       out += '\n';
     }
+    if (report.diff.tsChanges.length > 0) {
+      out += 'Changed TS lines that no suite runs (report only):\n\n| File | Lines |\n|---|---|\n';
+      for (const t of report.diff.tsChanges) {
+        const note = t.loaded ? '' : ' (no suite loads the file)';
+        out += `| ${code(t.path)} | ${lineList(t.unhitLines)}${note} |\n`;
+      }
+      out += '\n';
+    }
     if (report.diff.gapChanges.length > 0) {
       out += 'Gap-list entries that this change adds or loosens:\n\n';
       for (const g of report.diff.gapChanges) {
@@ -128,6 +136,15 @@ export function renderSummary(report) {
     `Unmapped units (${unmapped.length})`,
     unmapped.map(u => `- ${code(u.id)} (${loc(u)})`),
   );
+  const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
+  const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
+  const notLoaded = report.ts.filter(f => f.hit === 0);
+  out += `## E2E reach coverage (TS, report only)\n\n`;
+  out += `${report.ts.length} files, ${tsHit} of ${tsLines} lines run. ${notLoaded.length} files run no line.\n\n`;
+  out += details(
+    `Files that run no line (${notLoaded.length})`,
+    notLoaded.map(f => `- ${code(f.path)}`),
+  );
   const collectorRows = report.shards.flatMap(s =>
     s.collectors.map(
       c =>
@@ -154,6 +171,10 @@ export function annotations(report) {
   /** @param {string} text */
   const escape = text => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   const lines = report.collectionFailures.map(f => `::error title=E2E coverage collection::${escape(f)}`);
+  for (const t of report.diff?.tsChanges ?? []) {
+    const text = `lines ${lineList(t.unhitLines)} did not run in any e2e suite`;
+    lines.push(`::warning file=${t.path},line=${t.unhitLines[0]},title=E2E reach (TS)::${escape(text)}`);
+  }
   for (const u of report.diff?.changedUnits ?? []) {
     const unreached = u.unreachedLines.length > 0 ? `; lines ${lineList(u.unreachedLines)} did not run` : '';
     lines.push(

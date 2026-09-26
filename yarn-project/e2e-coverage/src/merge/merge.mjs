@@ -11,6 +11,15 @@ const INDEX_VERSION = 3;
  * @typedef {import('./gaps.mjs').GapList} GapList
  * @typedef {import('./gaps.mjs').GapFinding} GapFinding
  * @typedef {import('./shards.mjs').ShardResult} ShardResult
+ * @typedef {import('./lcov.mjs').LineHits} LineHits
+ * @typedef {object} TsFile
+ * @property {string} path
+ * @property {number} lines Lines with code.
+ * @property {number} hit Lines that ran.
+ * @typedef {object} TsChange
+ * @property {string} path
+ * @property {number[]} unhitLines Changed lines with code that did not run.
+ * @property {boolean} loaded False when no line of the file ran.
  * @typedef {object} GapChange
  * @property {string} unit
  * @property {string} status
@@ -24,6 +33,7 @@ const INDEX_VERSION = 3;
  * @property {string} mergeBase
  * @property {UnitReport[]} changedUnits Changed gated units that are not covered or have unmapped statements.
  * @property {GapChange[]} gapChanges Gap-list entries that the diff adds or loosens.
+ * @property {TsChange[]} tsChanges Changed TS files with changed lines that did not run.
  * @typedef {object} MergeReport
  * @property {string} indexHash
  * @property {ShardResult[]} shards
@@ -33,6 +43,7 @@ const INDEX_VERSION = 3;
  * @property {boolean} enforced True when the gap list decides the verdict.
  * @property {UnitReport[]} units
  * @property {{ failures: GapFinding[], notices: GapFinding[] }} gate
+ * @property {TsFile[]} ts The TS files of the report, which is not gated.
  * @property {DiffReport} [diff]
  * @property {number} exitCode
  */
@@ -40,10 +51,11 @@ const INDEX_VERSION = 3;
 /**
  * @param {UnitReport[]} units
  * @param {GapList} gaps
+ * @param {LineHits} tsLines
  * @param {DiffInput} diff
  * @returns {DiffReport}
  */
-function diffReport(units, gaps, diff) {
+function diffReport(units, gaps, tsLines, diff) {
   const changedUnits = units.filter(unit => {
     const lines = diff.lines.get(unit.file);
     const touched = !!lines && [...lines].some(n => n >= unit.startLine && n <= unit.endLine);
@@ -62,7 +74,19 @@ function diffReport(units, gaps, diff) {
       gapChanges.push({ unit: entry.unit, status: entry.status, reason: entry.reason, from: old.status });
     }
   }
-  return { mergeBase: diff.mergeBase, changedUnits, gapChanges };
+  /** @type {TsChange[]} */
+  const tsChanges = [];
+  for (const [path, changed] of diff.lines) {
+    const lines = tsLines.get(path);
+    if (!lines) {
+      continue;
+    }
+    const unhitLines = [...changed].filter(n => lines.get(n) === 0).sort((a, b) => a - b);
+    if (unhitLines.length > 0) {
+      tsChanges.push({ path, unhitLines, loaded: [...lines.values()].some(count => count > 0) });
+    }
+  }
+  return { mergeBase: diff.mergeBase, changedUnits, gapChanges, tsChanges };
 }
 
 /**
@@ -76,7 +100,7 @@ function diffReport(units, gaps, diff) {
  * @param {GapList} input.gaps
  * @param {boolean} input.reportOnly
  * @param {DiffInput} [input.diff]
- * @returns {{ report: MergeReport, hits: Set<number> }}
+ * @returns {{ report: MergeReport, hits: Set<number>, tsLines: LineHits }}
  */
 export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
   if (index.version !== INDEX_VERSION) {
@@ -110,6 +134,9 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
       }
     }
   }
+  const ts = [...shardSet.tsLines]
+    .map(([path, lines]) => ({ path, lines: lines.size, hit: [...lines.values()].filter(c => c > 0).length }))
+    .sort((a, b) => a.path.localeCompare(b.path));
   const gate = evaluateGaps(units, gaps);
   const enforced = !reportOnly && collectionFailures.length === 0 && testsPassed;
   const exitCode = collectionFailures.length > 0 || (enforced && gate.failures.length > 0) ? 1 : 0;
@@ -123,8 +150,9 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
     enforced,
     units,
     gate,
-    diff: diff ? diffReport(units, gaps, diff) : undefined,
+    ts,
+    diff: diff ? diffReport(units, gaps, shardSet.tsLines, diff) : undefined,
     exitCode,
   };
-  return { report, hits: shardSet.anchors };
+  return { report, hits: shardSet.anchors, tsLines: shardSet.tsLines };
 }

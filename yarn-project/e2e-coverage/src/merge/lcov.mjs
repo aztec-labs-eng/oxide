@@ -1,5 +1,6 @@
 /**
  * @typedef {import('../l1/index_format.js').L1Index} L1Index
+ * @typedef {Map<string, Map<number, number>>} LineHits Hit count per line, per repo-relative path.
  */
 
 /**
@@ -29,6 +30,64 @@ export function toLcov(index, hits, complete = true) {
       out += `DA:${line},${hit}\n`;
     }
     out += `LF:${sorted.length}\nLH:${sorted.filter(([, hit]) => hit > 0).length}\nend_of_record\n`;
+  }
+  return out;
+}
+
+/**
+ * The `DA` records of an lcov file.
+ * @param {string} text
+ * @returns {LineHits}
+ */
+export function parseLcov(text) {
+  /** @type {LineHits} */
+  const files = new Map();
+  /** @type {Map<number, number> | undefined} */
+  let lines;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('SF:')) {
+      const path = line.slice(3).trim();
+      lines = files.get(path) ?? new Map();
+      files.set(path, lines);
+    } else if (line.startsWith('DA:') && lines) {
+      const [n, count] = line.slice(3).split(',').map(Number);
+      lines.set(n, (lines.get(n) ?? 0) + count);
+    } else if (line.startsWith('end_of_record')) {
+      lines = undefined;
+    }
+  }
+  return files;
+}
+
+/**
+ * Adds the hits of `from` to `into`.
+ * @param {LineHits} into
+ * @param {LineHits} from
+ */
+export function mergeLineHits(into, from) {
+  for (const [path, lines] of from) {
+    const target = into.get(path) ?? new Map();
+    into.set(path, target);
+    for (const [n, count] of lines) {
+      target.set(n, (target.get(n) ?? 0) + count);
+    }
+  }
+}
+
+/**
+ * Lcov with `DA` records only.
+ * @param {LineHits} files
+ * @returns {string}
+ */
+export function lineHitsToLcov(files) {
+  let out = '';
+  for (const [path, lines] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    const sorted = [...lines].sort(([a], [b]) => a - b);
+    out += `SF:${path}\n`;
+    for (const [n, count] of sorted) {
+      out += `DA:${n},${count}\n`;
+    }
+    out += `LF:${sorted.length}\nLH:${sorted.filter(([, count]) => count > 0).length}\nend_of_record\n`;
   }
   return out;
 }

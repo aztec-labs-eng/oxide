@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 
 import { changedLines, fileAt } from './diff.mjs';
 import { parseGaps, writeGaps } from './gaps.mjs';
-import { toLcov } from './lcov.mjs';
+import { lineHitsToLcov, toLcov } from './lcov.mjs';
 import { merge } from './merge.mjs';
 import { annotations, renderSummary } from './summary.mjs';
 
@@ -27,7 +27,7 @@ function readSuites(value) {
 }
 
 /**
- * `merge`: combines the shards of one run, writes `lcov.info` and `report.json` to `--out`, the summary to
+ * `merge`: combines the shards of one run, writes `lcov.info` (L1 and TS) and `report.json` to `--out`, the summary to
  * `--summary` or `$GITHUB_STEP_SUMMARY`, and annotations to stdout. Returns the exit code.
  * @param {string[]} argv
  * @returns {number}
@@ -61,7 +61,7 @@ export function runMergeCli(argv) {
     const baseGaps = gapsPath ? fileAt(root, mergeBase, relative(root, gapsPath)) : undefined;
     diff = { mergeBase, lines, baseGaps };
   }
-  const { report, hits } = merge({
+  const { report, hits, tsLines } = merge({
     shardsDir: values.shards,
     index,
     suites: readSuites(values.suites),
@@ -70,7 +70,7 @@ export function runMergeCli(argv) {
     diff,
   });
   mkdirSync(values.out, { recursive: true });
-  writeFileSync(join(values.out, 'lcov.info'), toLcov(index, hits, report.collectionComplete));
+  writeFileSync(join(values.out, 'lcov.info'), toLcov(index, hits, report.collectionComplete) + lineHitsToLcov(tsLines));
   writeFileSync(join(values.out, 'report.json'), JSON.stringify(report, null, 2));
   const summary = renderSummary(report);
   const summaryPath = values.summary ?? process.env.GITHUB_STEP_SUMMARY;

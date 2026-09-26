@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { L1CollectorMeta, L1Index } from '../l1/index_format.js';
 import { parseDiff } from './diff.mjs';
 import { parseGaps, writeGaps } from './gaps.mjs';
-import { toLcov } from './lcov.mjs';
+import { lineHitsToLcov, mergeLineHits, parseLcov, toLcov } from './lcov.mjs';
 import { merge } from './merge.mjs';
 import { unitReports } from './status.mjs';
 import { annotations, renderSummary } from './summary.mjs';
@@ -84,7 +84,11 @@ interface ShardSpec {
   indexHash?: string;
   noMeta?: boolean;
   noHits?: boolean;
+  tsLcov?: string;
+  noTs?: boolean;
 }
+
+const TS_LCOV = 'SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,0\nend_of_record\n';
 
 function shards(...specs: ShardSpec[]): string {
   const root = mkdtempSync(join(tmpdir(), 'e2e-coverage-merge-'));
@@ -97,6 +101,10 @@ function shards(...specs: ShardSpec[]): string {
     );
     if (!spec.noMeta) {
       writeFileSync(join(dir, 'l1-meta.json'), JSON.stringify({ collectors: spec.collectors ?? [collector()] }));
+    }
+    if (!spec.noTs) {
+      mkdirSync(join(dir, 'ts'));
+      writeFileSync(join(dir, 'ts', 'lcov.info'), spec.tsLcov ?? TS_LCOV);
     }
     if (!spec.noHits) {
       writeFileSync(
@@ -235,6 +243,7 @@ describe('collection validity', () => {
       /unmatched create/,
     ],
     ['another index', [{ suite: 'a' }, { suite: 'b', indexHash: 'index-0' }], /not index-1/],
+    ['no TS coverage', [{ suite: 'a' }, { suite: 'b', noTs: true }], /^b: no ts\/lcov\.info$/],
   ] as [string, ShardSpec[], RegExp][])('fails the run on %s, even when report-only', (_, specs, message) => {
     const report = run(shards(...specs), ['a', 'b'], { reportOnly: true });
     expect(report.collectionFailures).toEqual([expect.stringMatching(message)]);
@@ -416,6 +425,44 @@ describe('diff section', () => {
     const summary = renderSummary(report);
     expect(summary).toContain('Changed units that the e2e suites do not fully reach');
     expect(summary).toContain('loosened from partial');
+  });
+});
+
+describe('TS report', () => {
+  it('lists the TS files that run no line, and the changed TS lines that did not run', () => {
+    const never = 'SF:yarn-project/x/src/never.ts\nDA:1,0\nDA:2,0\nend_of_record\n';
+    const report = merge({
+      shardsDir: shards({ suite: 'a', tsLcov: TS_LCOV + never }, { suite: 'b', tsLcov: TS_LCOV }),
+      index: INDEX,
+      suites: ['a', 'b'],
+      gaps: NO_GAPS,
+      reportOnly: true,
+      diff: {
+        mergeBase: 'abc',
+        lines: new Map([
+          ['yarn-project/x/src/a.ts', new Set([1, 2, 3])],
+          ['yarn-project/x/src/never.ts', new Set([2])],
+        ]),
+        baseGaps: undefined,
+      },
+    }).report;
+    expect(report.ts).toEqual([
+      { path: 'yarn-project/x/src/a.ts', lines: 2, hit: 1 },
+      { path: 'yarn-project/x/src/never.ts', lines: 2, hit: 0 },
+    ]);
+    expect(report.diff?.tsChanges).toEqual([
+      { path: 'yarn-project/x/src/a.ts', unhitLines: [2], loaded: true },
+      { path: 'yarn-project/x/src/never.ts', unhitLines: [2], loaded: false },
+    ]);
+    const summary = renderSummary(report);
+    expect(summary).toContain('Files that run no line (1)');
+    expect(summary).toContain('(no suite loads the file)');
+  });
+
+  it('merges lcov line hits', () => {
+    const merged = parseLcov(TS_LCOV);
+    mergeLineHits(merged, parseLcov('SF:yarn-project/x/src/a.ts\nDA:2,3\nend_of_record\n'));
+    expect(lineHitsToLcov(merged)).toBe('SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,3\nLF:2\nLH:2\nend_of_record\n');
   });
 });
 

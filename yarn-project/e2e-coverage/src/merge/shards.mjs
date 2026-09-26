@@ -1,10 +1,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { mergeLineHits, parseLcov } from './lcov.mjs';
+
 /**
  * @typedef {import('../l1/index_format.js').L1Hits} L1Hits
  * @typedef {import('../l1/index_format.js').L1Meta} L1Meta
  * @typedef {import('../l1/index_format.js').L1CollectorMeta} L1CollectorMeta
+ * @typedef {import('./lcov.mjs').LineHits} LineHits
  * @typedef {object} ShardRecord
  * @property {string} suite
  * @property {'passed' | 'failed'} testOutcome
@@ -20,6 +23,7 @@ import { join } from 'node:path';
  * @property {string[]} problems Problems that no suite owns, for example a shard of an unexpected suite.
  * @property {Set<number>} anchors The anchors that ran, from the valid shards.
  * @property {Set<number>} entries The units whose dispatcher entry point ran, from the valid shards.
+ * @property {LineHits} tsLines The TS line hits, from the valid shards.
  */
 
 /**
@@ -32,10 +36,12 @@ function readJson(path) {
 
 /**
  * Checks one shard directory and returns its problems. A shard is valid when every L1 collector finished with no
- * error, no bad frame, and a trace of every block in its interval, and when its hits come from `indexHash`.
+ * error, no bad frame, and a trace of every block in its interval, when its hits come from `indexHash`, and when jest
+ * wrote its TS coverage.
  * @param {string} dir
  * @param {string} indexHash
- * @returns {{ problems: string[], collectors: L1CollectorMeta[], anchors: number[], entries: number[] }}
+ * @returns {{ problems: string[], collectors: L1CollectorMeta[], anchors: number[], entries: number[],
+ *   tsLines: LineHits }}
  */
 function checkShard(dir, indexHash) {
   /** @type {string[]} */
@@ -79,7 +85,15 @@ function checkShard(dir, indexHash) {
     anchors = hits.anchors;
     entries = hits.entries ?? [];
   }
-  return { problems, collectors, anchors, entries };
+  const tsPath = join(dir, 'ts', 'lcov.info');
+  /** @type {LineHits} */
+  let tsLines = new Map();
+  if (!existsSync(tsPath)) {
+    problems.push('no ts/lcov.info');
+  } else {
+    tsLines = parseLcov(readFileSync(tsPath, 'utf8'));
+  }
+  return { problems, collectors, anchors, entries, tsLines };
 }
 
 /**
@@ -133,6 +147,8 @@ export function readShards(root, suites, indexHash) {
   const anchors = new Set();
   /** @type {Set<number>} */
   const entries = new Set();
+  /** @type {LineHits} */
+  const tsLines = new Map();
   const shards = suites.map(suite => {
     const found = bySuite.get(suite) ?? [];
     if (found.length !== 1) {
@@ -152,6 +168,7 @@ export function readShards(root, suites, indexHash) {
     if (valid) {
       checked.anchors.forEach(a => anchors.add(a));
       checked.entries.forEach(u => entries.add(u));
+      mergeLineHits(tsLines, checked.tsLines);
     }
     /** @type {ShardResult} */
     const result = {
@@ -164,5 +181,5 @@ export function readShards(root, suites, indexHash) {
     };
     return result;
   });
-  return { shards, problems, anchors, entries };
+  return { shards, problems, anchors, entries, tsLines };
 }
