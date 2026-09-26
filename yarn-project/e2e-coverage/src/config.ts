@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** A create that no forge artifact matches, but that the suites deploy on purpose. */
+export interface ExternalCreate {
+  /** The code hash that an unmatched create reports: keccak256 of the initcode without constructor arguments. */
+  codeHash: string;
+  /** Why the suites deploy this code. */
+  reason: string;
+}
+
+/**
+ * The shape of `e2e-coverage.config.json`. `root` is relative to the config file. All other paths are relative to
+ * `root`, except the L1 globs, which are relative to the forge project.
+ */
+export interface E2ECoverageConfigFile {
+  /** The repository root. Report paths and unit ids are relative to it. */
+  root: string;
+  /** The gap list. */
+  gaps: string;
+  l1: {
+    /** The forge project directory. */
+    project: string;
+    /** Where the index CLI writes the L1 index. */
+    index: string;
+    /** Globs of the production sources. Only artifacts from these sources give anchors and hits. */
+    sources: string[];
+    /** Globs of the sources whose functions are measured. */
+    include: string[];
+    exclude?: string[];
+    externalCreates?: ExternalCreate[];
+    /** The time limit for tracing all L1 blocks of one test file. */
+    flushBudgetMs?: number;
+  };
+}
+
+/** A loaded config with absolute paths. */
+export interface E2ECoverageConfig {
+  configPath: string;
+  root: string;
+  gaps: string;
+  l1: {
+    project: string;
+    index: string;
+    sources: string[];
+    include: string[];
+    exclude: string[];
+    externalCreates: ExternalCreate[];
+    flushBudgetMs: number;
+  };
+}
+
+const DEFAULT_FLUSH_BUDGET_MS = 20 * 60 * 1000;
+
+/** Reads the config file at `path` and resolves its paths. */
+export function loadConfig(path: string | URL): E2ECoverageConfig {
+  const configPath = typeof path === 'string' ? resolve(path) : fileURLToPath(path);
+  const file = JSON.parse(readFileSync(configPath, 'utf8')) as E2ECoverageConfigFile;
+  const root = resolve(dirname(configPath), file.root);
+  return {
+    configPath,
+    root,
+    gaps: resolve(root, file.gaps),
+    l1: {
+      project: resolve(root, file.l1.project),
+      index: resolve(root, file.l1.index),
+      sources: file.l1.sources,
+      include: file.l1.include,
+      exclude: file.l1.exclude ?? [],
+      externalCreates: (file.l1.externalCreates ?? []).map(c => ({ ...c, codeHash: c.codeHash.toLowerCase() })),
+      flushBudgetMs: file.l1.flushBudgetMs ?? DEFAULT_FLUSH_BUDGET_MS,
+    },
+  };
+}

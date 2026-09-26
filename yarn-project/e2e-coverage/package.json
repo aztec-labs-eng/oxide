@@ -1,0 +1,38 @@
+{
+  "name": "@oxide/e2e-coverage",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dest/index.js",
+  "types": "./dest/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dest/index.d.ts",
+      "import": "./dest/index.js"
+    },
+    "./jest-environment": {
+      "types": "./dest/jest_environment.d.ts",
+      "import": "./dest/jest_environment.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.build.json",
+    "lint": "../node_modules/.bin/eslint --cache ./src ./bin",
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src ./bin",
+    "test": "tsc -p tsconfig.json --noEmit && NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --forceExit"
+  },
+  "dependencies": {
+    "@aztec/ethereum": "5.2.0",
+    "viem": "npm:@aztec/viem@2.38.2"
+  },
+  "devDependencies": {
+    "@aztec/foundation": "5.2.0",
+    "@jest/globals": "^30.0.0",
+    "@swc/core": "^1.10.12",
+    "@swc/jest": "^0.2.36",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.15.17",
+    "jest": "^30.0.0",
+    "typescript": "^5.3.3"
+  }
+}
