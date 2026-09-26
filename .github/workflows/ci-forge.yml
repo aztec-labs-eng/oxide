@@ -61,7 +61,16 @@ jobs:
         working-directory: l1-contracts
         run: yarn install
 
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          # The step below builds only the circuits whose vks the verifiers need, so this job must not save them under
+          # the key of every package.
+          save: "false"
+
       - name: Build noir circuits (produce vks)
+        if: steps.noir-build-cache.outputs.cache-hit != 'true'
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
         # `src/generated/*Verifier.sol`.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
