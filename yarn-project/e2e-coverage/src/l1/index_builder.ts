@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import type { E2ECoverageConfig } from '../config.js';
 import { pathMatcher } from '../glob.js';
 import { creationMetadata } from './code_lookup.js';
-import { INDEX_VERSION, type L1Code, type L1Index, type L1Unit } from './index_format.js';
+import type { L1Code, L1IndexContent, L1Unit } from './index_format.js';
 import {
   bytecodeToBytes,
   decodeSourceMap,
@@ -94,10 +93,6 @@ const STRUCTURAL_TYPES = new Set([
   'Block',
   'UncheckedBlock',
 ]);
-
-function sha256(data: string): string {
-  return createHash('sha256').update(data).digest('hex');
-}
 
 function parseSrc(src: string): [number, number] {
   const [start, length] = src.split(':').map(Number);
@@ -306,11 +301,6 @@ function readCacheText(project: string): string {
   return readFileSync(join(project, 'cache', 'solidity-files-cache.json'), 'utf8');
 }
 
-/** sha256 of the forge caches of the external projects, so a new version of one rebuilds the index. */
-function externalProjectsHash(config: E2ECoverageConfig): string {
-  return sha256(config.l1.externalProjects.map(({ project }) => sha256(readCacheText(project))).join(','));
-}
-
 /** The last solc metadata of each creation object in the external projects. */
 function externalTailsOf(config: E2ECoverageConfig): string[] {
   const tails = new Set<string>();
@@ -347,10 +337,9 @@ function artifactEntries(cache: ForgeCache): ArtifactEntry[] {
  * Builds the L1 index from a forge project that was built with `FOUNDRY_AST=true`. Every source id is resolved
  * through the build info of the artifact's own build, because an incremental build leaves several build infos.
  */
-export function buildL1Index(config: E2ECoverageConfig): L1Index {
+export function buildL1Index(config: E2ECoverageConfig): L1IndexContent {
   const project = config.l1.project;
-  const cacheText = readCacheText(project);
-  const cache = JSON.parse(cacheText) as ForgeCache;
+  const cache = JSON.parse(readCacheText(project)) as ForgeCache;
   const outDir = join(project, cache.paths.artifacts);
   const buildInfoDir = join(project, cache.paths.build_infos);
   const isSource = pathMatcher(config.l1.sources);
@@ -422,7 +411,7 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     return ids;
   };
 
-  const anchors: L1Index['anchors'] = [];
+  const anchors: L1IndexContent['anchors'] = [];
   const anchorIds = new Map<string, number>();
   const anchorOf = (file: number, start: number, length: number): number => {
     const key = `${file}:${start}:${length}`;
@@ -526,51 +515,5 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     };
   });
 
-  const content: Omit<L1Index, 'hash' | 'inputs'> = {
-    version: INDEX_VERSION,
-    files: measured.map(toRoot),
-    anchors,
-    units,
-    codes,
-    externalTails: externalTailsOf(config),
-    errors,
-  };
-  return {
-    ...content,
-    hash: sha256(JSON.stringify(content)),
-    inputs: {
-      forgeCache: sha256(cacheText),
-      config: sha256(readFileSync(config.configPath, 'utf8')),
-      externalProjects: externalProjectsHash(config),
-    },
-  };
-}
-
-/** Reads an index that the index CLI wrote. */
-export function readL1Index(path: string): L1Index {
-  return JSON.parse(readFileSync(path, 'utf8')) as L1Index;
-}
-
-/**
- * Writes the index to `config.l1.index`. Skips the build when the index on disk has this format and came from the same
- * forge cache and config, unless `force` is set. Returns the index and whether it was built.
- */
-export function writeL1Index(config: E2ECoverageConfig, force = false): { index: L1Index; built: boolean } {
-  const path = config.l1.index;
-  if (!force && existsSync(path)) {
-    const current = readL1Index(path);
-    const cacheText = readCacheText(config.l1.project);
-    const configText = readFileSync(config.configPath, 'utf8');
-    const sameInputs =
-      current.inputs?.forgeCache === sha256(cacheText) &&
-      current.inputs?.config === sha256(configText) &&
-      current.inputs?.externalProjects === externalProjectsHash(config);
-    if (current.version === INDEX_VERSION && sameInputs) {
-      return { index: current, built: false };
-    }
-  }
-  const index = buildL1Index(config);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(index));
-  return { index, built: true };
+  return { files: measured.map(toRoot), anchors, units, codes, externalTails: externalTailsOf(config), errors };
 }

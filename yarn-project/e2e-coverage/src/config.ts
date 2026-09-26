@@ -27,11 +27,11 @@ export interface E2ECoverageConfigFile {
   root: string;
   /** The gap list. */
   gaps: string;
+  /** Where the index CLI writes the index. */
+  index: string;
   l1: {
     /** The forge project directory. */
     project: string;
-    /** Where the index CLI writes the L1 index. */
-    index: string;
     /** Globs of the production sources. Only artifacts from these sources give anchors and hits. */
     sources: string[];
     /** Globs of the sources whose functions are measured. */
@@ -42,6 +42,12 @@ export interface E2ECoverageConfigFile {
     /** The time limit for tracing all L1 blocks of one test file. */
     flushBudgetMs?: number;
   };
+  l2?: {
+    /** The compiled Noir contract artifacts whose entrypoints are measured. */
+    artifacts: string[];
+    /** The suites that start no Aztec node, so they have no L2 data. */
+    notApplicable?: string[];
+  };
 }
 
 /** A loaded config with absolute paths. */
@@ -49,15 +55,19 @@ export interface E2ECoverageConfig {
   configPath: string;
   root: string;
   gaps: string;
+  index: string;
   l1: {
     project: string;
-    index: string;
     sources: string[];
     include: string[];
     exclude: string[];
     externalCreates: ExternalCreate[];
     externalProjects: ExternalProject[];
     flushBudgetMs: number;
+  };
+  l2?: {
+    artifacts: string[];
+    notApplicable: string[];
   };
 }
 
@@ -72,15 +82,19 @@ export function loadConfig(path: string | URL): E2ECoverageConfig {
     configPath,
     root,
     gaps: resolve(root, file.gaps),
+    index: resolve(root, file.index),
     l1: {
       project: resolve(root, file.l1.project),
-      index: resolve(root, file.l1.index),
       sources: file.l1.sources,
       include: file.l1.include,
       exclude: file.l1.exclude ?? [],
       externalCreates: (file.l1.externalCreates ?? []).map(c => ({ ...c, codeHash: c.codeHash.toLowerCase() })),
       externalProjects: (file.l1.externalProjects ?? []).map(p => ({ ...p, project: resolve(root, p.project) })),
       flushBudgetMs: file.l1.flushBudgetMs ?? DEFAULT_FLUSH_BUDGET_MS,
+    },
+    l2: file.l2 && {
+      artifacts: file.l2.artifacts.map(artifact => resolve(root, artifact)),
+      notApplicable: file.l2.notApplicable ?? [],
     },
   };
 }

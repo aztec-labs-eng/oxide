@@ -1,9 +1,9 @@
 {
   "root": ".",
   "gaps": "gaps.txt",
+  "index": "out/index.json",
   "l1": {
     "project": ".",
-    "index": "out/l1-index.json",
     "sources": ["src/**"],
     "include": ["src/**/*.sol"],
     "exclude": ["src/Excluded.sol"]

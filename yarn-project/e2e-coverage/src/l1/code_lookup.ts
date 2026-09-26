@@ -1,6 +1,6 @@
 import { keccak256 } from 'viem';
 
-import type { L1Code, L1Index } from './index_format.js';
+import type { L1Code, L1IndexContent } from './index_format.js';
 
 /** What a create's initcode is. */
 export type CreationMatch = { kind: 'artifact'; code: L1Code } | { kind: 'clone'; implementation: string };
@@ -81,7 +81,7 @@ export class CodeLookup {
   private readonly pcMaps = new Map<string, Map<number, number>>();
   private readonly externalTails: Set<string>;
 
-  constructor(readonly index: L1Index) {
+  constructor(readonly index: L1IndexContent) {
     this.externalTails = new Set(index.externalTails);
     for (const code of index.codes) {
       if (code.runtimeTail) {

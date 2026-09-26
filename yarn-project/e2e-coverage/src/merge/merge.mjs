@@ -1,12 +1,12 @@
 import { evaluateGaps, parseGaps } from './gaps.mjs';
 import { readShards } from './shards.mjs';
-import { STATUS_ORDER, unitReports } from './status.mjs';
+import { STATUS_ORDER, l2UnitReports, unitReports } from './status.mjs';
 
-/** The index format this merge reads: `INDEX_VERSION` in `src/l1/index_format.ts`. */
-const INDEX_VERSION = 3;
+/** The index format this merge reads: `INDEX_VERSION` in `src/coverage_index.ts`. */
+const INDEX_VERSION = 4;
 
 /**
- * @typedef {import('../l1/index_format.js').L1Index} L1Index
+ * @typedef {import('../coverage_index.js').CoverageIndex} CoverageIndex
  * @typedef {import('./status.mjs').UnitReport} UnitReport
  * @typedef {import('./gaps.mjs').GapList} GapList
  * @typedef {import('./gaps.mjs').GapFinding} GapFinding
@@ -95,7 +95,7 @@ function diffReport(units, gaps, tsLines, diff) {
  * the collection is valid, every suite passed, and `reportOnly` is false.
  * @param {object} input
  * @param {string} input.shardsDir
- * @param {L1Index} input.index
+ * @param {CoverageIndex} input.index
  * @param {string[]} input.suites
  * @param {GapList} input.gaps
  * @param {boolean} input.reportOnly
@@ -108,14 +108,14 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
     const hint = 'rebuild it with `e2e_coverage.mjs index --force` and rerun the suites';
     return merge({
       shardsDir,
-      index: { ...index, version: INDEX_VERSION, units: [], anchors: [], errors: [`${found}; ${hint}`] },
+      index: { ...index, version: INDEX_VERSION, units: [], anchors: [], l2: undefined, errors: [`${found}; ${hint}`] },
       suites,
       gaps,
       reportOnly,
       diff,
     });
   }
-  const shardSet = readShards(shardsDir, suites, index.hash);
+  const shardSet = readShards(shardsDir, suites, index);
   const collectionFailures = [
     ...index.errors.map(e => `index: ${e}`),
     ...shardSet.problems,
@@ -124,7 +124,10 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
       .map(s => `${s.suite}: ${s.problems.join('; ')}`),
   ];
   const testsPassed = shardSet.shards.every(s => s.testOutcome === 'passed');
-  const units = unitReports(index, shardSet.anchors, shardSet.entries);
+  const units = [
+    ...unitReports(index, shardSet.anchors, shardSet.entries),
+    ...(index.l2 ? l2UnitReports(index.l2, shardSet.l2Units) : []),
+  ];
   const ts = [...shardSet.tsLines]
     .map(([path, lines]) => ({ path, lines: lines.size, hit: [...lines.values()].filter(c => c > 0).length }))
     .sort((a, b) => a.path.localeCompare(b.path));

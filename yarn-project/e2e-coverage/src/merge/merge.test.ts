@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { L1CollectorMeta, L1Index } from '../l1/index_format.js';
+import type { CoverageIndex } from '../coverage_index.js';
+import type { L1CollectorMeta } from '../l1/index_format.js';
+import type { L2Meta } from '../l2/l2_format.js';
 import { parseDiff } from './diff.mjs';
 import { parseGaps, writeGaps } from './gaps.mjs';
 import { lineHitsToLcov, mergeLineHits, parseLcov, toLcov } from './lcov.mjs';
@@ -11,10 +13,10 @@ import { merge } from './merge.mjs';
 import { unitReports } from './status.mjs';
 import { annotations, renderSummary } from './summary.mjs';
 
-const INDEX: L1Index = {
-  version: 3,
+const INDEX: CoverageIndex = {
+  version: 4,
   hash: 'index-1',
-  inputs: { forgeCache: '', config: '', externalProjects: '' },
+  inputs: { forgeCache: '', noirArtifacts: '', config: '', externalProjects: '' },
   files: ['src/A.sol'],
   anchors: [
     [0, 10, 5, 3, 0],
@@ -34,7 +36,7 @@ const INDEX: L1Index = {
 };
 
 /** An external function whose dispatcher entry the index did not find, so an anchor that ran counts as reach. */
-function unit(id: string, startLine: number, endLine: number, anchors: number[]): L1Index['units'][number] {
+function unit(id: string, startLine: number, endLine: number, anchors: number[]): CoverageIndex['units'][number] {
   return {
     id,
     file: 0,
@@ -86,6 +88,7 @@ interface ShardSpec {
   noHits?: boolean;
   tsLcov?: string;
   noTs?: boolean;
+  l2?: { units: string[]; meta?: Partial<L2Meta> };
 }
 
 const TS_LCOV = 'SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n';
@@ -105,6 +108,19 @@ function shards(...specs: ShardSpec[]): string {
     if (!spec.noTs) {
       mkdirSync(join(dir, 'ts'));
       writeFileSync(join(dir, 'ts', 'lcov.info'), spec.tsLcov ?? TS_LCOV);
+    }
+    if (spec.l2) {
+      const meta: L2Meta = {
+        complete: true,
+        txsSent: 1,
+        txsCounted: 1,
+        txsNotCounted: 0,
+        unknownCalls: 0,
+        errors: [],
+        ...spec.l2.meta,
+      };
+      writeFileSync(join(dir, 'l2-meta.json'), JSON.stringify(meta));
+      writeFileSync(join(dir, 'l2-hits.json'), JSON.stringify({ indexHash: INDEX.hash, units: spec.l2.units }));
     }
     if (!spec.noHits) {
       writeFileSync(
@@ -156,7 +172,7 @@ describe('reach', () => {
     { ...unit('src/A.sol:A.o()', 14, 15, [6]), ...internal, overrides: true, callers: [5] },
     { ...unit('src/A.sol:A.u()', 16, 17, [7]), ...internal, callers: [] },
   ];
-  const index: L1Index = {
+  const index: CoverageIndex = {
     ...INDEX,
     anchors: [0, 1, 2, 3, 4, 5, 6, 7].map(i => [0, i * 10, 5, i + 2, 0]),
     units,
@@ -186,7 +202,7 @@ describe('reach', () => {
   });
 
   it('counts an entry that ran for a unit with no anchors', () => {
-    const noAnchors: L1Index = { ...index, units: [{ ...units[0], anchors: [] }] };
+    const noAnchors: CoverageIndex = { ...index, units: [{ ...units[0], anchors: [] }] };
     expect(unitReports(noAnchors, new Set(), new Set([0]))[0].status).toBe('covered');
     expect(unitReports(noAnchors, new Set(), new Set())[0].status).toBe('unmapped');
   });
@@ -194,7 +210,7 @@ describe('reach', () => {
 
 describe('index format', () => {
   it('fails the run on an index of another format instead of reading it', () => {
-    const old = { ...INDEX, version: 1 } as unknown as L1Index;
+    const old = { ...INDEX, version: 1 } as unknown as CoverageIndex;
     const report = merge({
       shardsDir: shards({ suite: 'a' }),
       index: old,
@@ -203,7 +219,7 @@ describe('index format', () => {
       reportOnly: true,
     }).report;
     expect(report.collectionFailures).toEqual([
-      expect.stringMatching(/^index: index format 1, but this merge reads format 3/),
+      expect.stringMatching(/^index: index format 1, but this merge reads format 4/),
     ]);
     expect(report.exitCode).toBe(1);
   });
@@ -435,6 +451,46 @@ describe('diff section', () => {
     const summary = renderSummary(report);
     expect(summary).toContain('Changed units that the e2e suites do not fully reach');
     expect(summary).toContain('loosened from partial');
+  });
+});
+
+describe('Noir entrypoints', () => {
+  const L2_INDEX: CoverageIndex = {
+    ...INDEX,
+    l2: {
+      contracts: [{ name: 'T', artifact: 'noir/t.json', classId: '0x1', publicSelectors: {} }],
+      units: [
+        { id: 'noir:T.a', contract: 'T', name: 'a', kind: 'private', gated: true },
+        { id: 'noir:T.b', contract: 'T', name: 'b', kind: 'utility', gated: true },
+        { id: 'noir:T.v', contract: 'T', name: 'v', kind: 'public', gated: false },
+      ],
+      notApplicable: ['direct'],
+    },
+  };
+  const runL2 = (dir: string, suites: string[], gaps = '') =>
+    merge({ shardsDir: dir, index: L2_INDEX, suites, gaps: parseGaps(gaps), reportOnly: false }).report;
+
+  it('reads a reached entrypoint as covered and the rest as uncovered; a direct suite needs no L2 data', () => {
+    const report = runL2(
+      shards({ suite: 'a', anchors: [0, 1, 3], l2: { units: ['noir:T.a'] } }, { suite: 'direct', anchors: [3] }),
+      ['a', 'direct'],
+      'src/A.sol:A.h() unmapped  # removed',
+    );
+    expect(report.collectionFailures).toEqual([]);
+    expect(statusOf(report, 'noir:T.a')).toBe('covered');
+    expect(statusOf(report, 'noir:T.b')).toBe('uncovered');
+    expect(report.gate.failures.map(f => `${f.unit} ${f.message}`)).toEqual(['noir:T.b is uncovered, allowed covered']);
+    expect(annotations(report)).toEqual(['::error title=E2E gap list::noir:T.b is uncovered, allowed covered']);
+    expect(renderSummary(report)).toContain('1 of 2 gated entrypoints ran');
+  });
+
+  it.each([
+    ['no L2 data', { suite: 'a' }, /^a: no l2-meta\.json or l2-hits\.json/],
+    ['an unresolved flush', { suite: 'a', l2: { units: [], meta: { complete: false } } }, /flushL2 did not run/],
+    ['an L2 error', { suite: 'a', l2: { units: [], meta: { errors: ['flush: down'] } } }, /l2: flush: down/],
+  ] as [string, ShardSpec, RegExp][])('fails the run on %s for a suite where Noir applies', (_, spec, message) => {
+    const report = runL2(shards(spec, { suite: 'direct' }), ['a', 'direct']);
+    expect(report.collectionFailures).toEqual([expect.stringMatching(message)]);
   });
 });
 

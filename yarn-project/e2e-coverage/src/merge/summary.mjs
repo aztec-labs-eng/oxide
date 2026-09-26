@@ -51,7 +51,8 @@ function verdict(report) {
  * @returns {string}
  */
 export function renderSummary(report) {
-  const gated = report.units.filter(u => u.gated);
+  const l1 = report.units.filter(u => u.layer === 'l1');
+  const gated = l1.filter(u => u.gated);
   /** @param {UnitReport['status']} status */
   const withStatus = status => gated.filter(u => u.status === status);
   const uncovered = withStatus('uncovered');
@@ -64,13 +65,17 @@ export function renderSummary(report) {
   out += `| Uncovered: no mapped anchor ran | ${uncovered.length} |\n`;
   out += `| Unknown: collection is incomplete | ${withStatus('unknown').length} |\n`;
   out += `| Unmapped: no anchors, no evidence either way | ${unmapped.length} |\n`;
-  out += `\nNot gated (external or public view and pure): ${report.units.length - gated.length}.\n\n`;
+  out += `\nNot gated (external or public view and pure): ${l1.length - gated.length}.\n\n`;
 
   const valid = report.shards.filter(s => s.valid).length;
   out += `### Collection\n\n${valid} of ${report.shards.length} shards are valid.\n\n`;
   const invalid = report.shards.filter(s => !s.valid);
-  if (invalid.length > 0 || report.collectionFailures.length > 0) {
-    out += '| Suite | Tests | Problems |\n|---|---|---|\n';
+  const runProblems = report.collectionFailures.filter(f => !report.shards.some(s => f.startsWith(`${s.suite}: `)));
+  for (const problem of runProblems) {
+    out += `- ${problem}\n`;
+  }
+  if (invalid.length > 0) {
+    out += `${runProblems.length > 0 ? '\n' : ''}| Suite | Tests | Problems |\n|---|---|---|\n`;
     for (const shard of invalid) {
       const note = shard.testOutcome === 'failed' ? ' (no data: the tests failed)' : '';
       out += `| ${shard.suite} | ${shard.testOutcome} | ${shard.problems.join('; ')}${note} |\n`;
@@ -136,6 +141,19 @@ export function renderSummary(report) {
     `Unmapped units (${unmapped.length})`,
     unmapped.map(u => `- ${code(u.id)} (${loc(u)})`),
   );
+  const l2 = report.units.filter(u => u.layer === 'l2');
+  if (l2.length > 0) {
+    const l2Gated = l2.filter(u => u.gated);
+    const l2Uncovered = l2Gated.filter(u => u.status === 'uncovered');
+    out += '## E2E reach coverage (Noir entrypoints)\n\n';
+    out += `${l2Gated.length - l2Uncovered.length} of ${l2Gated.length} gated entrypoints ran. `;
+    out += `Not gated (public view): ${l2.length - l2Gated.length}. A public function counts only when a transaction `;
+    out += 'enqueued it and succeeded; nested public calls are not seen.\n\n';
+    out += details(
+      `Entrypoints that no suite runs (${l2Uncovered.length})`,
+      l2Uncovered.map(u => `- ${code(u.id)} (${u.file})`),
+    );
+  }
   const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
   const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
   const notLoaded = report.collectionComplete ? report.ts.filter(f => f.hit === 0) : [];
@@ -185,7 +203,7 @@ export function annotations(report) {
   }
   if (report.enforced) {
     for (const f of report.gate.failures) {
-      const where = f.report ? ` file=${f.report.file},line=${f.report.startLine},` : ' ';
+      const where = f.report && f.report.startLine > 0 ? ` file=${f.report.file},line=${f.report.startLine},` : ' ';
       lines.push(`::error${where}title=E2E gap list::${escape(`${f.unit} ${f.message}`.trim())}`);
     }
   }

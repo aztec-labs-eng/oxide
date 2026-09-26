@@ -1,12 +1,12 @@
 /**
- * @typedef {import('../l1/index_format.js').L1Index} L1Index
+ * @typedef {import('../l1/index_format.js').L1IndexContent} L1IndexContent
  * @typedef {Map<string, Map<number, number>>} LineHits Hit count per line, per repo-relative path.
  */
 
 /**
  * Lcov of the anchors, for display only: a line is hit when an anchor that starts on it ran. The status of a unit
  * comes from its anchors, because one line can hold several anchors.
- * @param {L1Index} index
+ * @param {L1IndexContent} index
  * @param {Set<number>} hits
  * @param {boolean} [complete] Whether absent hits prove that a line did not run.
  * @returns {string}

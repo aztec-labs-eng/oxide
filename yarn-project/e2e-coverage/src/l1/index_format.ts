@@ -1,19 +1,8 @@
 /**
- * The format of the index. Change it with every change to the index format: the index CLI rebuilds an index of
- * another format, and the merge rejects one. The merge keeps its own copy in `src/merge/merge.mjs`.
+ * The L1 part of the index: everything the collector and the merge need from one forge build. Paths are relative to
+ * the repository root.
  */
-export const INDEX_VERSION = 3;
-
-/**
- * The L1 index: everything the collector and the merge need from one forge build, in a compact file that the build
- * writes once. Paths are relative to the repository root.
- */
-export interface L1Index {
-  version: typeof INDEX_VERSION;
-  /** sha256 of the content: everything except `hash` and `inputs`. It is the build identity of every shard. */
-  hash: string;
-  /** Hashes of the inputs, so the index CLI can skip a rebuild when nothing changed. */
-  inputs: { forgeCache: string; config: string; externalProjects: string };
+export interface L1IndexContent {
   /** The measured source files. Anchors and units refer to them by position. */
   files: string[];
   /**

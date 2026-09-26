@@ -1,10 +1,13 @@
 /**
- * @typedef {import('../l1/index_format.js').L1Index} L1Index
+ * @typedef {import('../l1/index_format.js').L1IndexContent} L1IndexContent
  * @typedef {import('../l1/index_format.js').L1Unit} L1Unit
+ * @typedef {import('../l2/l2_format.js').L2Index} L2Index
  * @typedef {'covered' | 'partial' | 'uncovered' | 'unmapped'} UnitStatus
  * @typedef {object} UnitReport
  * @property {string} id
- * @property {string} file
+ * @property {'l1' | 'l2'} layer
+ * @property {string} file For a Noir entrypoint, the artifact.
+ * @property {number} startLine 0 for a Noir entrypoint.
  * @property {number} startLine
  * @property {number} endLine
  * @property {boolean} gated
@@ -31,7 +34,7 @@ const ROOT_KINDS = new Set(['constructor', 'fallback', 'receive']);
  *   is an external or public function (the index could not find the entry), an override, or a unit that no measured
  *   unit refers to (so any caller is outside the measured code);
  * - one of its anchors ran and a unit that ran refers to it.
- * @param {L1Index} index
+ * @param {L1IndexContent} index
  * @param {Set<number>} hits The anchors that ran.
  * @param {Set<number>} entries The units whose dispatcher entry point ran.
  * @returns {Set<number>}
@@ -64,7 +67,7 @@ export function reachedUnits(index, hits, entries) {
  * The status of one unit. `unmapped`: the unit has no anchors and did not run. `uncovered`: the unit did not run
  * (see {@link reachedUnits}). `covered` / `partial`: it ran, and every / some anchor that is not an error
  * construction ran.
- * @param {L1Index} index
+ * @param {L1IndexContent} index
  * @param {L1Unit} unit
  * @param {Set<number>} hits
  * @param {boolean} reached
@@ -84,7 +87,7 @@ export function unitStatus(index, unit, hits, reached) {
 
 /**
  * The report of every unit.
- * @param {L1Index} index
+ * @param {L1IndexContent} index
  * @param {Set<number>} hits The anchors that ran.
  * @param {Set<number>} entries The units whose dispatcher entry point ran.
  * @returns {UnitReport[]}
@@ -93,6 +96,7 @@ export function unitReports(index, hits, entries) {
   const reached = reachedUnits(index, hits, entries);
   return index.units.map((unit, i) => ({
     id: unit.id,
+    layer: /** @type {const} */ ('l1'),
     file: index.files[unit.file],
     startLine: unit.startLine,
     endLine: unit.endLine,
@@ -100,5 +104,27 @@ export function unitReports(index, hits, entries) {
     ...unitStatus(index, unit, hits, reached.has(i)),
     statements: unit.statements,
     unmappedStatements: unit.unmappedStatements,
+  }));
+}
+
+/**
+ * The report of every Noir entrypoint: covered when a shard reached it, uncovered otherwise.
+ * @param {L2Index} index
+ * @param {Set<string>} hits
+ * @returns {UnitReport[]}
+ */
+export function l2UnitReports(index, hits) {
+  const artifacts = new Map(index.contracts.map(c => [c.name, c.artifact]));
+  return index.units.map(unit => ({
+    id: unit.id,
+    layer: /** @type {const} */ ('l2'),
+    file: artifacts.get(unit.contract) ?? '',
+    startLine: 0,
+    endLine: 0,
+    gated: unit.gated,
+    status: hits.has(unit.id) ? 'covered' : 'uncovered',
+    unreachedLines: [],
+    statements: 0,
+    unmappedStatements: 0,
   }));
 }

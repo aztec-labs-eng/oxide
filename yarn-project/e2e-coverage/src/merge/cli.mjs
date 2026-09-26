@@ -9,7 +9,7 @@ import { merge } from './merge.mjs';
 import { annotations, renderSummary } from './summary.mjs';
 
 /**
- * @typedef {import('../l1/index_format.js').L1Index} L1Index
+ * @typedef {import('../coverage_index.js').CoverageIndex} CoverageIndex
  * @typedef {import('./merge.mjs').MergeReport} MergeReport
  */
 
@@ -52,7 +52,7 @@ export function runMergeCli(argv) {
     return 2;
   }
   const root = resolve(values.root ?? '.');
-  const index = /** @type {L1Index} */ (JSON.parse(readFileSync(values.index, 'utf8')));
+  const index = /** @type {CoverageIndex} */ (JSON.parse(readFileSync(values.index, 'utf8')));
   const gapsPath = values.gaps ? resolve(values.gaps) : undefined;
   const gaps = parseGaps(gapsPath && existsSync(gapsPath) ? readFileSync(gapsPath, 'utf8') : '');
   let diff;

@@ -10,7 +10,7 @@ import { loadConfig } from '../config.js';
 import { unitReports } from '../merge/status.mjs';
 import { CodeLookup, creationMetadata } from './code_lookup.js';
 import { buildL1Index } from './index_builder.js';
-import type { L1Index } from './index_format.js';
+import type { L1IndexContent } from './index_format.js';
 import { L1Collector, type L1Reached } from './l1_collector.js';
 import { blockNumber } from './rpc.js';
 
@@ -66,7 +66,7 @@ describe('L1Collector on anvil', () => {
    */
   async function collect(
     actions: () => Promise<void>,
-    options: { index?: L1Index; codeBlock?: number } = {},
+    options: { index?: L1IndexContent; codeBlock?: number } = {},
   ): Promise<{ collector: L1Collector; hits: L1Reached }> {
     const head = await blockNumber(rpcUrl);
     const collector = new L1Collector(rpcUrl, head + 1, options.codeBlock ?? 0, 'test');
@@ -259,7 +259,7 @@ describe('L1Collector on anvil', () => {
   }, 60_000);
 
   it('fails on a create that matches no artifact', async () => {
-    const withoutChild: L1Index = {
+    const withoutChild: L1IndexContent = {
       ...index,
       codes: index.codes.filter(c => !c.artifact.endsWith(':Child')),
     };
@@ -274,7 +274,7 @@ describe('L1Collector on anvil', () => {
 
   it('accepts a listed external create, whatever its constructor arguments', async () => {
     const { bytecode } = artifact('Factory.sol/Child.json');
-    const withoutChild: L1Index = { ...index, codes: index.codes.filter(c => !c.artifact.endsWith(':Child')) };
+    const withoutChild: L1IndexContent = { ...index, codes: index.codes.filter(c => !c.artifact.endsWith(':Child')) };
     const collector = new L1Collector(rpcUrl, (await blockNumber(rpcUrl)) + 1, 0, 'test');
     await deploy('Factory.sol/Child.json', [11n]);
     await deploy('Factory.sol/Child.json', [12n]);
@@ -285,7 +285,7 @@ describe('L1Collector on anvil', () => {
 
   it('accepts a create of code from an external project, from a contract or a transaction', async () => {
     const { bytecode } = artifact('Factory.sol/Child.json');
-    const external: L1Index = {
+    const external: L1IndexContent = {
       ...index,
       codes: index.codes.filter(c => !c.artifact.endsWith(':Child')),
       externalTails: [creationMetadata(bytecode)!],
@@ -301,7 +301,7 @@ describe('L1Collector on anvil', () => {
   }, 60_000);
 
   it('fails when a created contract runs code that its artifact does not match', async () => {
-    const renamedRuntime: L1Index = {
+    const renamedRuntime: L1IndexContent = {
       ...index,
       codes: index.codes.map(c => (c.artifact.endsWith(':Child') ? { ...c, runtimeTail: '0xdead' } : c)),
     };

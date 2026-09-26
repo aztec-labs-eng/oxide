@@ -11,7 +11,7 @@ const [command, ...args] = process.argv.slice(2);
 
 if (command === 'index') {
   const { runIndexCli } = await import(new URL('../dest/index_cli.js', import.meta.url).href);
-  process.exitCode = runIndexCli(args);
+  process.exitCode = await runIndexCli(args);
 } else if (command === 'merge') {
   const { runMergeCli } = await import('../src/merge/cli.mjs');
   process.exitCode = runMergeCli(args);

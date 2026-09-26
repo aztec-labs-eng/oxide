@@ -12,8 +12,8 @@ import { foundry } from 'viem/chains';
 
 import { loadConfig } from './config.js';
 import { type CoverageHook, RUN_FINISH_HOOK, TEARDOWN_HOOK } from './hooks.js';
+import { writeIndex } from './index_builder.js';
 import { withE2ECoverage } from './jest_environment.js';
-import { writeL1Index } from './l1/index_builder.js';
 import type { L1Hits, L1Meta } from './l1/index_format.js';
 import { configureE2ECoverage } from './session.js';
 import { wrapAnvil } from './wrap_anvil.js';
@@ -40,15 +40,12 @@ describe('coverage session', () => {
   let dir: string;
   let configPath: string;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'e2e-coverage-'));
     configPath = join(dir, 'config.json');
     const fixture = JSON.parse(readFileSync(join(project, 'e2e-coverage.config.json'), 'utf8'));
-    writeFileSync(
-      configPath,
-      JSON.stringify({ ...fixture, root: project, l1: { ...fixture.l1, index: join(dir, 'l1-index.json') } }),
-    );
-    writeL1Index(loadConfig(configPath));
+    writeFileSync(configPath, JSON.stringify({ ...fixture, root: project, index: join(dir, 'index.json') }));
+    await writeIndex(loadConfig(configPath));
   });
 
   afterAll(() => {
@@ -57,7 +54,7 @@ describe('coverage session', () => {
 
   it('does nothing when E2E_COVERAGE_DIR is not set', async () => {
     delete process.env.E2E_COVERAGE_DIR;
-    configureE2ECoverage(configPath);
+    await configureE2ECoverage(configPath);
     const anvil = { stop: () => Promise.resolve() };
     const stop = anvil.stop;
     await wrapAnvil(anvil, 'http://127.0.0.1:1');
@@ -68,7 +65,7 @@ describe('coverage session', () => {
   it('defers the anvil stop, then traces and writes the shard files on run_finish', async () => {
     const shard = join(dir, 'shard');
     process.env.E2E_COVERAGE_DIR = shard;
-    configureE2ECoverage(configPath);
+    await configureE2ECoverage(configPath);
     const { anvil, rpcUrl } = await startAnvil({ port: 0, hardfork: 'osaka' });
     await wrapAnvil(anvil, rpcUrl);
     const initial = JSON.parse(readFileSync(join(shard, 'l1-meta.json'), 'utf8')) as L1Meta;
@@ -98,7 +95,7 @@ describe('coverage session', () => {
     const meta = JSON.parse(readFileSync(join(shard, 'l1-meta.json'), 'utf8')) as L1Meta;
     expect(meta.collectors).toEqual([expect.objectContaining({ complete: true, bad: 0, errors: [], txsTraced: 2 })]);
     const hits = JSON.parse(readFileSync(join(shard, 'l1-hits.json'), 'utf8')) as L1Hits;
-    const index = JSON.parse(readFileSync(join(dir, 'l1-index.json'), 'utf8'));
+    const index = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
     expect(hits.indexHash).toBe(index.hash);
     const idle = index.units.find((u: { id: string }) => u.id === 'src/Target.sol:Target.idle(uint256)');
     expect(hits.anchors).toEqual(expect.arrayContaining(idle.anchors));
@@ -107,7 +104,7 @@ describe('coverage session', () => {
   it('marks the collector not valid when a cheat code reorgs L1', async () => {
     const shard = join(dir, 'reorg');
     process.env.E2E_COVERAGE_DIR = shard;
-    configureE2ECoverage(configPath);
+    await configureE2ECoverage(configPath);
     const { anvil, rpcUrl } = await startAnvil({ port: 0 });
     await wrapAnvil(anvil, rpcUrl);
     const cheats = new EthCheatCodes([`${rpcUrl}/`], new DateProvider());
@@ -120,7 +117,7 @@ describe('coverage session', () => {
 
   it('stops a deferred anvil on teardown when run_finish never ran', async () => {
     process.env.E2E_COVERAGE_DIR = join(dir, 'teardown');
-    configureE2ECoverage(configPath);
+    await configureE2ECoverage(configPath);
     const { anvil, rpcUrl } = await startAnvil({ port: 0 });
     await wrapAnvil(anvil, rpcUrl);
     await anvil.stop();

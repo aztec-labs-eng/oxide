@@ -2,10 +2,10 @@ import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { loadConfig } from './config.js';
-import { writeL1Index } from './l1/index_builder.js';
+import { writeIndex } from './index_builder.js';
 
-/** `e2e_coverage.mjs index --config <file> [--force]`: writes the L1 index. Returns the exit code. */
-export function runIndexCli(argv: string[]): number {
+/** `e2e_coverage.mjs index --config <file> [--force]`: writes the index. Returns the exit code. */
+export async function runIndexCli(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
     options: { config: { type: 'string' }, force: { type: 'boolean', default: false } },
@@ -15,11 +15,12 @@ export function runIndexCli(argv: string[]): number {
     return 2;
   }
   const config = loadConfig(values.config);
-  const { index, built } = writeL1Index(config, values.force);
+  const { index, built } = await writeIndex(config, values.force);
   const gated = index.units.filter(u => u.gated).length;
   console.log(
-    `${built ? 'Wrote' : 'Kept'} ${relative(process.cwd(), config.l1.index)}: ${index.files.length} files, ` +
-      `${index.units.length} units (${gated} gated), ${index.anchors.length} anchors, ${index.codes.length} codes`,
+    `${built ? 'Wrote' : 'Kept'} ${relative(process.cwd(), config.index)}: ${index.files.length} Solidity files, ` +
+      `${index.units.length} units (${gated} gated), ${index.anchors.length} anchors, ${index.codes.length} codes, ` +
+      `${index.l2?.units.length ?? 0} Noir entrypoints`,
   );
   for (const error of index.errors) {
     console.error(`error: ${error}`);

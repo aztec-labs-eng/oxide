@@ -22,7 +22,10 @@
     "test": "tsc -p tsconfig.json --noEmit && ./fixtures/forge-project/build.sh && NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --forceExit"
   },
   "dependencies": {
+    "@aztec/aztec-node": "5.2.0",
     "@aztec/ethereum": "5.2.0",
+    "@aztec/simulator": "5.2.0",
+    "@aztec/stdlib": "5.2.0",
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {

@@ -1,12 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { keccak256 } from 'viem';
 
 import { loadConfig } from '../config.js';
 import { cloneImplementation, creationCodeHash, creationMetadata } from './code_lookup.js';
-import { buildL1Index, normalizeType, readL1Index, writeL1Index } from './index_builder.js';
+import { buildL1Index, normalizeType } from './index_builder.js';
 
 const config = loadConfig(new URL('../../fixtures/forge-project/e2e-coverage.config.json', import.meta.url));
 const index = buildL1Index(config);
@@ -126,17 +125,6 @@ describe('buildL1Index on the fixture project', () => {
     const child = JSON.parse(readFileSync(join(config.l1.project, 'out/Factory.sol/Child.json'), 'utf8'));
     expect(index.externalTails).toEqual([]);
     expect(buildL1Index(external).externalTails).toContain(creationMetadata(child.bytecode.object));
-  });
-});
-
-describe('writeL1Index', () => {
-  it('keeps an index with the same inputs, and rebuilds one of another format', () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'e2e-coverage-index-')), 'index.json');
-    const target = { ...config, l1: { ...config.l1, index: path } };
-    expect(writeL1Index(target).built).toBe(true);
-    expect(writeL1Index(target).built).toBe(false);
-    writeFileSync(path, JSON.stringify({ ...readL1Index(path), version: 1 }));
-    expect(writeL1Index(target).built).toBe(true);
   });
 });
 
