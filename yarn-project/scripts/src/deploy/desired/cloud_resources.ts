@@ -287,6 +287,7 @@ export async function addEnvironmentCloud(
         ['gateway_memory_mb']: spec.services.gatewayMemoryMb,
         ['gateway_timeout_seconds']: spec.services.gatewayTimeoutSeconds,
         ['gateway_concurrency']: spec.services.gatewayConcurrency,
+        ['gateway_provisioned_concurrency']: spec.services.gatewayProvisionedConcurrency ?? 0,
       }
     : undefined;
   let planned: TerraformPlan | undefined;
@@ -356,6 +357,7 @@ export async function addEnvironmentCloud(
         memory: spec.services.gatewayMemoryMb,
         timeout: spec.services.gatewayTimeoutSeconds,
         concurrency: spec.services.gatewayConcurrency,
+        provisionedConcurrency: spec.services.gatewayProvisionedConcurrency ?? 0,
         kmsKeyArn: spec.manifest.kmsKeyArn,
         imageResource: options.artifacts.shared.resolver.id,
       },
