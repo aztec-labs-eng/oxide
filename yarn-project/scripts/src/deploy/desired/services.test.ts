@@ -5,8 +5,8 @@ import type { DesiredContext } from './context.js';
 import { predictEnvironment } from './environment_contracts.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
-import { addLabelServices } from './services.js';
-import { type DesiredEnvironment, DesiredEnvironmentSchema } from './spec.js';
+import { addAccountService, addLabelServices } from './services.js';
+import { type DesiredEnvironment, DesiredEnvironmentSchema, runtimeEnvironmentName } from './spec.js';
 
 const spec = DesiredEnvironmentSchema.parse(
   JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
@@ -79,10 +79,38 @@ test('a resolver watcher outside a runtime generation reports the deployment env
   );
 });
 
+test('the resolver watcher ships its container logs to the watcher log group, one stream for each label', async () => {
+  const { watcher } = await serviceValues({});
+
+  expect(watcher.OXIDE_HOST_LOG_GROUP).toBe('/oxide/staging/resolver-watcher');
+  expect(watcher.OXIDE_HOST_LOG_STREAM).toBe(spec.activeLabel);
+});
+
 test('a missing collector endpoint does not block the service deployment', async () => {
   const { relayer, watcher } = await serviceValues({});
 
   expect(relayer).not.toHaveProperty('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
   expect(watcher).not.toHaveProperty('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
   expect(watcher).not.toHaveProperty('OTEL_RESOURCE_ATTRIBUTES');
+});
+
+test('the account service ships its container logs to the account log group, one stream for each runtime generation', async () => {
+  const context = {
+    spec,
+    contracts: predictEnvironment(spec).contracts,
+    signer: () => Promise.resolve({ identity: {}, account: { address: ADDRESS } }),
+    secret: () => Promise.resolve({ identity: {}, value: () => 'secret' }),
+  } as unknown as DesiredContext;
+  const read = () => Promise.resolve(null);
+  const artifacts = { shared: { account: { id: 'artifacts/account', read } } } as unknown as Parameters<
+    typeof addAccountService
+  >[2];
+  const cloud = { id: 'environment/infrastructure', read } as unknown as Parameters<typeof addAccountService>[3];
+
+  const resources = new Resources();
+  const id = await addAccountService(resources, context, artifacts, cloud);
+  const { values } = resources.byId.get(id)!.declaration.inputs as { values: Record<string, string> };
+
+  expect(values.OXIDE_HOST_LOG_GROUP).toBe('/oxide/staging/account-service');
+  expect(values.OXIDE_HOST_LOG_STREAM).toBe(runtimeEnvironmentName(spec));
 });
