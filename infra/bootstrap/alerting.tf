@@ -107,7 +107,7 @@ locals {
       }
     },
     local.resolver_alerts,
-    var.deployment_env_name == "prod" ? {} : {
+    var.relayer_enabled ? {
       labs_relayer = {
         alarm_name_pattern = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
         title              = "Labs relayer stopped"
@@ -117,7 +117,7 @@ locals {
         dashboard_label    = "relayer dashboard"
         first_step         = "Check the collector heartbeat, relayer host, service unit, and logs."
       }
-    },
+    } : {},
   )
 }
 
@@ -358,7 +358,7 @@ resource "aws_cloudwatch_composite_alarm" "resolver_watcher_stalled" {
 }
 
 resource "aws_cloudwatch_composite_alarm" "labs_relayer_stopped" {
-  count = var.deployment_env_name == "prod" ? 0 : 1
+  count = var.relayer_enabled ? 1 : 0
 
   alarm_name        = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
   alarm_description = "No Labs relayer telemetry has been observed for ${var.alert_thresholds.labs_relayer_missing_minutes} minutes while the telemetry collector remains healthy."

@@ -24,6 +24,9 @@ slack_channel_id   = "C0BV1RX5W2D"
 
 svc_host_instance_type = "t3.2xlarge"
 
+# The prod labels run no relayer.
+relayer_enabled = false
+
 # Resolver gateway throttle. At 5 requests/s and an 8 s worst-case resolve, the throttle admits 40 concurrent
 # resolves plus the 50-request burst, inside the `gatewayConcurrency` of 100 in `deployments/prod.json`.
 resolver_api_throttle_rate = 5

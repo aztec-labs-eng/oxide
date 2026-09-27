@@ -361,7 +361,7 @@ module "ecr" {
   # Tag values disallow most punctuation (allowed: letters / digits / spaces /
   # + - = . _ : / @). The module copies `description` into oxide:purpose, so
   # stick to plain ASCII.
-  repositories = {
+  repositories = merge({
     (local.ecr_tee_repo) = {
       description = "Nitro EIF wrapper image. PCR0 appears in the tag suffix."
     }
@@ -377,16 +377,17 @@ module "ecr" {
     (local.ecr_resolver_service_repo) = {
       description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
     }
-    (local.ecr_relayer_repo) = {
-      description = "relayer image: L1 operation executor including deposit sweeps + tipped withdrawal processor."
-    }
     (local.ecr_tee_router_repo) = {
       description = "TEE fleet identity router image. Runs as a Fargate service per version."
     }
     (local.ecr_tee_registrar_repo) = {
       description = "TEE fleet registrar Lambda image. One function per version."
     }
-  }
+    }, var.relayer_enabled ? {
+    (local.ecr_relayer_repo) = {
+      description = "relayer image: L1 operation executor including deposit sweeps + tipped withdrawal processor."
+    }
+  } : {})
 
   kms_key_arn = module.app_kms.arn
 }
@@ -644,9 +645,11 @@ module "service_host" {
 # two versions run side by side during a migration. Destroying the version's root
 # terminates it. The relayer signs with a version-scoped L1 key seeded into the
 # version's SSM scope; its address is published in the deployment env manifest entry so it
-# can be looked up and funded.
+# can be looked up and funded. `relayer_enabled = false` removes the substrate, its ECR
+# repository and its alarms from an environment whose labels run no relayer.
 
 module "relayer_host" {
+  count    = var.relayer_enabled ? 1 : 0
   source   = "../modules/relayer-host"
   name     = local.relayer_host_name
   key_name = var.ec2_key_name
@@ -664,6 +667,11 @@ module "relayer_host" {
   telemetry_missing_minutes = var.alert_thresholds.labs_relayer_missing_minutes
 
   root_volume_kms_key_id = module.app_kms.arn
+}
+
+moved {
+  from = module.relayer_host
+  to   = module.relayer_host[0]
 }
 
 # =============================================================================
@@ -964,13 +972,12 @@ module "otel_collector" {
   # The fleet's private tier: no public address, egress via its NAT.
   subnet_ids = module.tee_fleet.private_subnet_ids
 
-  producer_security_group_ids = {
+  producer_security_group_ids = merge({
     tee-router    = module.tee_fleet.router_security_group_id
     tee-registrar = module.tee_fleet.registrar_security_group_id
     l1-observer   = module.l1_observer.security_group_id
     svc-host      = module.service_host.security_group_id
-    relayer-host  = module.relayer_host.security_group_id
-  }
+  }, var.relayer_enabled ? { relayer-host = module.relayer_host[0].security_group_id } : {})
 
   peer_vpcs = {
     resolver = {
@@ -998,11 +1005,24 @@ module "otel_collector" {
 #     infra/version, and `deploy/deploy seed-label` writes each label's secrets beside it.
 # Terraform managing those would fight the deploy's put-parameter writes.
 
+locals {
+  relayer_parameters = var.relayer_enabled ? {
+    "shared/ecr/oxide-relayer-uri" = {
+      description = "ECR repo URI for the relayer image."
+      value       = module.ecr.repository_urls[local.ecr_relayer_repo]
+    }
+    "shared/relayer-host/launch-template-id" = {
+      description = "Relayer host launch template ID. The per-version relayer step's RunInstances launches one host per version from this."
+      value       = module.relayer_host[0].launch_template_id
+    }
+  } : {}
+}
+
 module "shared_config" {
   source              = "../modules/ssm-params"
   deployment_env_name = var.deployment_env_name
 
-  parameters = {
+  parameters = merge({
     "l1/chain-id" = {
       description = "L1 chain ID for this env (e.g. 11155111 = Sepolia, 31337 = local anvil). Shared across versions."
       value       = local.l1_chain_id
@@ -1030,10 +1050,6 @@ module "shared_config" {
       description = "ECR repo URI for the resolver-service image."
       value       = module.ecr.repository_urls[local.ecr_resolver_service_repo]
     }
-    "shared/ecr/oxide-relayer-uri" = {
-      description = "ECR repo URI for the relayer image."
-      value       = module.ecr.repository_urls[local.ecr_relayer_repo]
-    }
 
     "shared/deployment-env-manifest-url" = {
       description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
@@ -1052,11 +1068,6 @@ module "shared_config" {
     "shared/svc-host/eip-allocation-id" = {
       description = "Allocation ID of the service host's stable EIP. The per-env service deploy associates it to the launched instance; account-service is reached at this IP."
       value       = aws_eip.svc_host.id
-    }
-
-    "shared/relayer-host/launch-template-id" = {
-      description = "Relayer host launch template ID. The per-version relayer step's RunInstances launches one host per version from this."
-      value       = module.relayer_host.launch_template_id
     }
 
     "shared/ecr/oxide-tee-router-uri" = {
@@ -1189,7 +1200,7 @@ module "shared_config" {
       description = "Full OTLP/HTTP metrics URL of the env's private OTel collector. Set OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to this verbatim. Resolvable only inside the default VPC and the peered resolver VPC."
       value       = module.otel_collector.metrics_endpoint_url
     }
-  }
+  }, local.relayer_parameters)
 }
 
 
@@ -1228,7 +1239,9 @@ data "aws_iam_policy_document" "relayer_runtime" {
   }
 }
 resource "aws_iam_role_policy" "relayer_runtime" {
+  count = var.relayer_enabled ? 1 : 0
+
   name   = "desired-runtime"
-  role   = module.relayer_host.host_role_name
+  role   = module.relayer_host[0].host_role_name
   policy = data.aws_iam_policy_document.relayer_runtime.json
 }

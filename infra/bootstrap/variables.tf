@@ -53,6 +53,12 @@ variable "svc_host_instance_type" {
   }
 }
 
+variable "relayer_enabled" {
+  description = "Creates the relayer host substrate, the relayer ECR repository and the relayer alarms. A label that sets `relayer` needs it."
+  type        = bool
+  default     = true
+}
+
 variable "tee_fleet_container_insights" {
   description = "Enable Container Insights on the TEE fleet ECS cluster. On in prod for always-on router metrics; off in dev/staging, where it is toggled by hand around load tests."
   type        = bool

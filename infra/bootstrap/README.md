@@ -46,6 +46,8 @@ re-applied, always by hand by an SSO Admin.
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
     each version's `infra/version` root launches one small host
     (`oxide-relayer-<deployment-env>-<version>-host`); destroying that root terminates it.
+    `relayer_enabled = false` removes this substrate, the `oxide-relayer` ECR repository and the
+    relayer alarms. Prod sets it, because the prod labels run no relayer.
 - **Operational alerting** — public Route 53 checks for the resolver and deployment environment manifest,
   CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
   plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
