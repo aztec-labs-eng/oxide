@@ -18,8 +18,8 @@ terraform {
 #     var (--config=env:OTEL_CONFIG), so config changes are plain Terraform diffs and no image is built,
 #   - no load balancer: a Cloud Map private DNS namespace gives producers a stable name, OTLP exporter
 #     retries absorb the brief DNS gap on task replacement, and one task needs no target failover,
-#   - the collector stamps deployment.environment.name authoritatively and bounds CloudWatch dimensions
-#     to service.name / deployment.environment.name / service.version (see config.yaml.tftpl),
+#   - the collector inserts deployment.environment.name when a producer omits it, and it bounds CloudWatch
+#     dimensions to service.name / deployment.environment.name / service.version (see config.yaml.tftpl),
 #   - self-observability is one heartbeat metric (otelcol_process_uptime) in Oxide/Collector, watched by
 #     a missing-data alarm — a dead task, broken exporter, or delivery failure all stop the heartbeat.
 
