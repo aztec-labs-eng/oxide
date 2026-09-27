@@ -11,17 +11,14 @@ terraform {
 # Private S3 + CloudFront (Origin Access Control) origin. Serves two shapes,
 # selected by inputs:
 #   - A routed SPA: spa_fallback = true rewrites 403/404 to the default root
-#     object with a 200 so deep links resolve, and the writer syncs assets
-#     (allow_writer_delete = true). Vite + React want default_root_object =
-#     `index.html`.
+#     object with a 200 so deep links resolve. Vite + React want
+#     default_root_object = `index.html`.
 #   - A path-served origin (e.g. the deployment-env manifest's `<deployment-env>.v4.json`): spa_fallback
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
-#     silently 200-ing, and allow_writer_delete = false to withhold DeleteObject
-#     from the writer in the bucket policy.
+#     silently 200-ing.
 # The bucket is private in both cases: no public access, and the bucket policy
-# grants read to CloudFront through the OAC alone. Objects are SSE-KMS encrypted
-# by the bucket default encryption; the bucket-policy write grant below is
-# additionally conditional on the caller sending the aws:kms header.
+# grants read to CloudFront through the OAC alone. Writers use their own identity
+# policies. Objects are SSE-KMS encrypted by the bucket default encryption.
 
 module "bucket" {
   source          = "../secure-bucket"
@@ -65,7 +62,7 @@ resource "aws_cloudfront_distribution" "this" {
     allowed_methods        = var.cors ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true
-    # AWS-managed "CachingOptimized" policy. The writer invalidates the
+    # AWS-managed "CachingOptimized" policy. The publisher invalidates the
     # distribution after every publish, so longer TTLs are fine.
     cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
     # CORS mode: the AWS-managed "CORS-S3Origin" origin-request policy forwards Origin +
@@ -125,7 +122,7 @@ resource "aws_s3_bucket_cors_configuration" "this" {
   }
 }
 
-# ---------- Bucket policy: CloudFront reads + writer-role writes ----------
+# ---------- Bucket policy: CloudFront reads ----------
 
 data "aws_iam_policy_document" "bucket" {
   # CloudFront (via the OAC) gets s3:GetObject. Scoped to the specific
@@ -143,61 +140,6 @@ data "aws_iam_policy_document" "bucket" {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
       values   = [aws_cloudfront_distribution.this.arn]
-    }
-  }
-
-  # The writer role uploads the site content. This statement grants PutObject
-  # only; the optional DeleteObject grant is the separate block below. The SSE
-  # condition attaches to PutObject alone — DeleteObject carries no SSE header,
-  # and AWS rejects the condition + action pairing. `s3:PutObjectAcl` is dropped
-  # because secure-bucket sets BucketOwnerEnforced (ACLs disabled).
-  statement {
-    sid     = "AllowWriterPut"
-    effect  = "Allow"
-    actions = ["s3:PutObject"]
-    principals {
-      type        = "AWS"
-      identifiers = [var.writer_role_arn]
-    }
-    resources = ["${module.bucket.arn}/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "s3:x-amz-server-side-encryption"
-      values   = ["aws:kms"]
-    }
-  }
-
-  # A sync-style writer (SPA assets) needs DeleteObject; the deployment-env manifest
-  # writer (allow_writer_delete = false) does not. The bucket policy is one of two
-  # inputs to the effective permission — an identity policy on the writer role can
-  # grant DeleteObject independently.
-  dynamic "statement" {
-    for_each = var.allow_writer_delete ? [1] : []
-    content {
-      sid     = "AllowWriterDelete"
-      effect  = "Allow"
-      actions = ["s3:DeleteObject"]
-      principals {
-        type        = "AWS"
-        identifiers = [var.writer_role_arn]
-      }
-      resources = ["${module.bucket.arn}/*"]
-    }
-  }
-
-  statement {
-    sid     = "AllowWriterList"
-    effect  = "Allow"
-    actions = ["s3:ListBucket"]
-    principals {
-      type        = "AWS"
-      identifiers = [var.writer_role_arn]
-    }
-    resources = [module.bucket.arn]
-    condition {
-      test     = "Bool"
-      variable = "aws:SecureTransport"
-      values   = ["true"]
     }
   }
 }

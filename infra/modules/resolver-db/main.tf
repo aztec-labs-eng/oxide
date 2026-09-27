@@ -205,7 +205,7 @@ data "aws_iam_policy_document" "proxy_secret_read" {
   }
 }
 
-# Minted here because the deploy role can never create IAM roles.
+# Minted here, so that all IAM roles are bootstrap-owned.
 resource "aws_iam_role" "proxy" {
   name               = "oxide-${var.name}-proxy"
   description        = "RDS Proxy role for the resolver store. Reads the master credential secret."

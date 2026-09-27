@@ -38,7 +38,6 @@ module "github_oidc" {
 - A subject pattern ending in `:*` is refused at plan time. Forks-from-PRs already happen via `repo:OWNER/REPO:pull_request`; ref-scoped patterns require an exact branch/tag.
 - Roles default to `managed_policy_arns = []`. An empty role is harmless but useless — supply a managed policy or inline policy explicitly.
 - `max_session_duration` defaults to 1h. Bump only with a reason.
-- Each role may carry an optional `permissions_boundary` ARN (default none, as the read-only CI roles are). The scoped per-version deploy role (`modules/deploy-role`) builds its role through this module and passes its boundary here.
 
 ## Verifying a deployed role from CI
 

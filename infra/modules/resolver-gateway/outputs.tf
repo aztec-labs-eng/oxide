@@ -34,7 +34,7 @@ output "function_name" {
 }
 
 output "execution_role_arn" {
-  description = "Execution role ARN. The deploy role's iam:PassRole is scoped to this."
+  description = "Execution role ARN."
   value       = aws_iam_role.execution.arn
 }
 

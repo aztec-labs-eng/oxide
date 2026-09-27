@@ -48,11 +48,6 @@ variable "private_subnets" {
   }
 }
 
-variable "deploy_role_arn" {
-  description = "Scoped deploy role ARN, allowed to read the registrar key slot."
-  type        = string
-}
-
 variable "vpc_id" {
   description = "VPC for the fleet SGs and subnet discovery. Empty selects the default VPC."
   type        = string

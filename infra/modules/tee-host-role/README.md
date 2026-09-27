@@ -8,9 +8,7 @@ The EC2 host identity every oxide-tee Nitro host runs under, and nothing else:
 
 The role is the extension point: `tee-fleet` attaches the fleet's own inline policy
 (EIF read from S3, Cloud Map registration, lifecycle and instance-health calls) to
-it, and the fleet's per-version launch template carries the instance profile. The
-deploy role therefore needs only a scoped `iam:PassRole` on the role — never
-`iam:CreateRole`.
+it, and the fleet's per-version launch template carries the instance profile.
 
 Launch template, security group and boot config live with the fleet, which builds
 its own per version.

@@ -2,7 +2,7 @@
 
 The resolver's shared SQL store: a single-AZ Postgres instance in private subnets, fronted by RDS Proxy so a scaling gateway fleet multiplexes onto a handful of backend connections instead of one per instance. Reachable only from the gateway's security group and from `peer_cidr_block` (the peered VPC carrying the singleton watcher host — VPC peering gives no cross-VPC security-group references, so that side is admitted by CIDR).
 
-Also mints the RDS Proxy IAM role: the deploy role can never create roles, so it has to be bootstrap-owned.
+Also mints the RDS Proxy IAM role, so that all IAM roles are bootstrap-owned.
 
 Clients must issue **unnamed** statements only. A named prepared statement pins the proxy's client connection to one backend connection for the session, degrading pooling to 1:1.
 
@@ -16,7 +16,7 @@ A dedicated least-privilege app role would need a manual `CREATE ROLE` per deplo
 
 The password transits Terraform state. The real controls are SSE-KMS state, private subnets, and security-group scoping to the gateway SG plus the peer CIDR — not the secrecy of state. Changing the password is a manual procedure: `ALTER ROLE` on the instance, then update both the credential secret and the composed connection-URL secret.
 
-This store holds sender↔recipient linkage. If the credential surface widens — more consumers, a non-peered reader, state shared beyond the deploy role — revisit least-privilege first. Do not relax its SG or KMS scoping by analogy to the cache, whose contents are throwaway counters.
+This store holds sender↔recipient linkage. If the credential surface widens — more consumers, a non-peered reader, state shared beyond the deploy — revisit least-privilege first. Do not relax its SG or KMS scoping by analogy to the cache, whose contents are throwaway counters.
 
 ## Inputs
 

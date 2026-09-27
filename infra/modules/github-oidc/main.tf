@@ -86,9 +86,6 @@ resource "aws_iam_role" "this" {
   description          = each.value.description
   assume_role_policy   = data.aws_iam_policy_document.trust[each.key].json
   max_session_duration = each.value.max_session_seconds
-  # Optional permissions boundary. Null (the default) leaves the role unbounded,
-  # as the read-only CI roles are; the scoped deploy role passes its boundary ARN.
-  permissions_boundary = each.value.permissions_boundary
 }
 
 resource "aws_iam_role_policy_attachment" "managed" {

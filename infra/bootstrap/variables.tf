@@ -206,7 +206,7 @@ variable "github_owner" {
 }
 
 variable "oxide_repo" {
-  description = "Repo name (without owner) holding the per-version deploy workflow (assumes the scoped deploy role) and the plan-only infra CI (assumes ci-readonly)."
+  description = "Repo name (without owner) holding the plan-only infra CI (assumes ci-readonly)."
   type        = string
   default     = "oxide"
 }

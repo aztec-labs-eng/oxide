@@ -4,8 +4,7 @@
 #   bucket = oxide-infra-tfstate-<account-id>
 #   key    = oxide-infra/<deployment-env>/versions/<version>/terraform.tfstate
 #
-# The lock is the S3 conditional-write lockfile beside the state object, so the deploy role needs no
-# DynamoDB grant.
+# The lock is the S3 conditional-write lockfile beside the state object.
 terraform {
   backend "s3" {
     encrypt      = true

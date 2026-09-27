@@ -48,7 +48,6 @@ modules/                   # reusable modules (most copied from oxide/terraform)
                            #   SGs (incl. the TEE hosts' only ingress)
   otel-collector           # the env's private OTel collector: Fargate task + Cloud Map private DNS,
                            #   forwards OTLP metrics to CloudWatch (awsemf), missing-heartbeat alarm
-  deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
   bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)
   seed-secrets.sh          # seed the out-of-band secret values + deployment-env manifest object
@@ -65,10 +64,11 @@ uses are covered by `ci-forge.yml` (aztec-forge test + coverage) and `ci-format.
 
 The bootstrap mutates IAM, so it is applied **by hand** by an SSO Admin (a human, MFA-gated, short-lived session), never by a workflow.
 
-The bootstrap mints a GitHub OIDC provider and two roles, both non-admin:
+The bootstrap reads the account's GitHub OIDC provider and mints one non-admin role:
 
-- **`oxide-deploy`** — the scoped per-version-deploy role assumed by the deploy workflow. It can push images, upload EIF artifacts, stand up a version's TEE fleet (ASG + ALB + router service + registrar Lambda, with `iam:PassRole` scoped to the pre-minted fleet roles), launch relayer/service hosts from the shared launch templates, drive hosts over SSM, read the deployer key, and sync the registry — but a **permissions boundary denies every IAM-write action** (`iam:CreateServiceLinkedRole` for ecs/elb/autoscaling being the one deliberate exception), so a deploy can never mint or widen a role.
 - **`oxide-ci-readonly`** — read-only. Used by the plan-only infra CI; it can produce a `terraform plan` but never apply.
+
+The deploy (`deploy/deploy`) runs locally with the operator's SSO credentials.
 
 ## Getting started
 

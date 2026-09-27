@@ -16,11 +16,9 @@ re-applied, always by hand by an SSO Admin.
   (`../modules/oxide-account`). Account-LEVEL settings (EBS default encryption,
   the S3 account public-access block, the GitHub OIDC provider) are owned
   outside oxide-infra by whoever owns the account — see Prerequisites.
-- **IAM** — `oxide-deploy` (the scoped deploy role + a permissions boundary that
-  denies every IAM-write but `iam:CreateServiceLinkedRole` for ecs/elb/autoscaling);
-  `oxide-ci-readonly` (read-only, for plan-only CI); the
+- **IAM** — `oxide-ci-readonly` (read-only, for plan-only CI); the
   `oxide-tee-<deployment-env>-host`, `oxide-svc-<deployment-env>-host`, and `oxide-relayer-<deployment-env>-host` roles +
-  instance profiles. Both OIDC roles trust the account's pre-existing GitHub OIDC provider
+  instance profiles. The OIDC role trusts the account's pre-existing GitHub OIDC provider
   (read via a data source, never created here). There is
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<deployment-env>` — encrypts the S3 buckets, ECR repos,
@@ -29,8 +27,8 @@ re-applied, always by hand by an SSO Admin.
 - **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
   `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
 - **Deployment-env manifest static site** — `oxide-deployment-env-manifest-<deployment-env>`,
-  private behind CloudFront with OAC; `oxide-deploy` is the writer.
-- **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
+  private behind CloudFront with OAC.
+- **Secret slots** — seeded out-of-band, read through identity policies:
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
   `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
@@ -56,12 +54,11 @@ re-applied, always by hand by an SSO Admin.
 - **Shared SSM** — `/oxide/<deployment-env>/l1/chain-id` plus the `/oxide/<deployment-env>/shared/*` handles
   the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
   the resolver/account service URLs, bucket names, the svc/relayer host launch-template
-  ids, the svc-host EIP allocation id, the TEE host AMI id, instance-profile arns,
-  deploy-role arn.
+  ids, the svc-host EIP allocation id, the TEE host AMI id, instance-profile arns.
 
 ## What it does NOT manage
 
-Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
+Runtime-owned SSM stays out of Terraform so the deploy's `put-parameter`
 writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
@@ -232,8 +229,7 @@ aws ssm put-parameter --profile $AWS_PROFILE --type SecureString \
 
 The deploy needs service signing keys
 (`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`).
-Generate them straight into Secrets Manager with admin creds (the deploy role can't write
-secrets); it prints each derived address to fund:
+Generate them straight into Secrets Manager with admin creds; it prints each derived address to fund:
 
 ```bash
 # from yarn-project/
@@ -280,8 +276,7 @@ With the shared L1 handles in place and the deployment env signing keys seeded a
    the account's GitHub OIDC provider exists (Prerequisites above).
 2. Create `bootstrap/deployment-envs/<deployment-env>.tfvars` (account id, `deployment_env_name`, `ec2_key_name`,
    `l1_chain_id`) and the EC2 key pair.
-3. Add `<deployment-env>` to the `env` choices in `infra-bootstrap.yml` and add the
-   matching GitHub Environment for the deploy role's subject.
+3. Add `<deployment-env>` to the `env` choices in `infra-bootstrap.yml`.
 4. Run the first apply locally against the new account (state goes to that
    account's own `oxide-infra-tfstate-<account-id>` bucket; `scripts/bootstrap.sh`
    reads the account id and region from the tfvars, so the backend needs no edit).

@@ -683,5 +683,5 @@ module "registrar_key" {
   description = "TEE fleet registrar EOA private key. 32-byte hex. Funded for registration gas only; registration is permissionless so it holds no other authority. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = var.kms_key_arn
 
-  allowed_reader_arns = [var.deploy_role_arn, aws_iam_role.registrar.arn]
+  allowed_reader_arns = [aws_iam_role.registrar.arn]
 }

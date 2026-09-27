@@ -30,15 +30,6 @@ variable "kms_key_arn" {
   type        = string
 }
 
-variable "writer_role_arn" {
-  description = "IAM role ARN the bucket policy grants write access. That grant is conditional on `s3:x-amz-server-side-encryption = aws:kms`; a request that carries no encryption choice is covered by the bucket default encryption instead."
-  type        = string
-  validation {
-    condition     = can(regex("^arn:aws:iam::[0-9]{12}:role/", var.writer_role_arn))
-    error_message = "writer_role_arn must be a fully-qualified IAM role ARN."
-  }
-}
-
 variable "aliases" {
   description = "Custom DNS names attached to the CloudFront distribution. Default empty = use the auto-generated `*.cloudfront.net` domain. Setting aliases requires an ACM cert in us-east-1."
   type        = list(string)
@@ -59,12 +50,6 @@ variable "default_root_object" {
 
 variable "spa_fallback" {
   description = "When true (default), 403/404 from S3 are rewritten to 200 + default_root_object so client-side routing works for deep links. Set false for sites that genuinely want 404 pages (e.g. doc generators)."
-  type        = bool
-  default     = true
-}
-
-variable "allow_writer_delete" {
-  description = "When true (default), the writer role may DeleteObject (sync-style uploads of SPA assets). Set false to withhold the DeleteObject grant from the writer (e.g. the deployment-env manifest). The bucket policy is one of two inputs to the effective permission; an identity policy on the writer role can still grant DeleteObject."
   type        = bool
   default     = true
 }

@@ -35,16 +35,6 @@ output "oidc_role_arns" {
   value       = module.github_oidc.role_arns
 }
 
-output "deploy_role_arn" {
-  description = "Scoped per-version deploy role ARN. Plug into the oxide repo's per-version deploy workflow's role-to-assume."
-  value       = module.deploy_role.role_arn
-}
-
-output "deploy_boundary_policy_arn" {
-  description = "Permissions boundary capping the deploy role."
-  value       = module.deploy_role.boundary_policy_arn
-}
-
 # ---------- KMS ----------
 
 output "app_kms_key_arn" {

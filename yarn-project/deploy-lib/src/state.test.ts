@@ -90,7 +90,7 @@ describe('VersionState param naming', () => {
   it('builds version/l1/shared parameter paths', () => {
     expect(st.versionParam('portal')).toBe('/oxide/dev/versions/v9/portal');
     expect(st.l1Param('chain-id')).toBe('/oxide/dev/l1/chain-id');
-    expect(st.sharedParam('deploy-role-arn')).toBe('/oxide/dev/shared/deploy-role-arn');
+    expect(st.sharedParam('kms-alias')).toBe('/oxide/dev/shared/kms-alias');
     expect(st.l2AccountParam('operator')).toBe('/oxide/dev/versions/v9/l2-operator-account');
     expect(st.l2AccountSecretParam('operator')).toBe('/oxide/dev/versions/v9/l2-operator-account-secret');
     expect(st.l2AccountParam('resolver')).toBe('/oxide/dev/versions/v9/l2-resolver-account');

@@ -14,8 +14,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { runAsScript } from '../lib/entrypoint.js';
 
 /**
- * ADMIN script (run with admin creds, like infra/scripts/seed-secrets.sh — NOT the deploy role,
- * which only reads secrets). Generates the deployment-env-level signing keys and writes them to Secrets Manager
+ * ADMIN script (run with admin creds, like infra/scripts/seed-secrets.sh). Generates the deployment-env-level signing keys and writes them to Secrets Manager
  * under `oxide/<deployment-env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
  * never rotate a live key. Prints each derived EOA address so you can fund them and set the ENS name
  * owner. In self mode, also fund the generated bundler and Paymaster sponsor; Pimlico mode does not

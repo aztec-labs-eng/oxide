@@ -62,24 +62,12 @@ locals {
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
-  # The scoped deploy role's ARN is constructable from account + name, so the
-  # buckets and secrets can reference it as a writer/reader without a dependency
-  # cycle (the deploy-role module creates the actual role).
-  deploy_role_arn = "arn:aws:iam::${var.account_id}:role/oxide-deploy"
-
   # ---------- GitHub OIDC subjects ----------
   #
   # There is deliberately no Admin OIDC role: the bootstrap is applied by hand
   # (SSO Admin) because it mutates IAM, and a standing GitHub-assumable
   # AdministratorAccess role is the exact blast radius this design removes. CI
   # only ever plans (read-only), via ci-readonly.
-
-  # The oxide repo's per-version deploy workflow references the `<deployment-env>` GitHub
-  # Environment, which mints this sub for any triggering ref — what lets a deploy
-  # run from a version branch.
-  deploy_subjects = [
-    "repo:${local.oxide_repo_full}:environment:${var.deployment_env_name}",
-  ]
 
   # Plan-only infra CI (.github/workflows/infra-bootstrap.yml): PR validation,
   # plus dispatch-from-main for a manual plan. A dispatch from a feature branch
@@ -260,7 +248,7 @@ moved {
 # Attached as a standalone key policy so it can reference the distribution ARNs
 # without a create cycle (key → buckets/distributions → this policy). The root
 # statement is retained — dropping it would lock IAM-based access (ECR, Secrets
-# Manager, the writer roles) out of the key.
+# Manager, the host roles) out of the key.
 data "aws_iam_policy_document" "app_kms" {
   # checkov:skip=CKV_AWS_109:KMS key policies must grant kms:* to :root so IAM-based delegation works (AWS-documented pattern). Trust is bounded by the account boundary.
   # checkov:skip=CKV_AWS_111:Same as CKV_AWS_109 — the kms:* on :root is the canonical KMS key-policy idiom.
@@ -306,7 +294,7 @@ resource "aws_kms_key_policy" "app" {
 # applied by hand (SSO Admin) — see README. The account's GitHub OIDC provider
 # is account-level provisioning owned outside oxide-infra (it must exist before
 # the first apply — see README prerequisites); this root only reads it, and the
-# scoped deploy role (deploy_role below) and this ci-readonly role both trust it.
+# ci-readonly role trusts it.
 
 module "github_oidc" {
   source       = "../modules/github-oidc"
@@ -414,22 +402,18 @@ module "ecr" {
 # =============================================================================
 #
 # Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.v4.json` — the
-# deployment list every consumer pins into. The scoped deploy role (constructed ARN) is the
-# writer, and its bucket-policy grant carries the SSE-KMS condition. Uses the
-# shared static-site module in its path-served mode: a single well-known file
-# fetched by explicit path, no SPA fallback, no default root object, and a
-# bucket policy that withholds DeleteObject from the writer.
+# deployment list every consumer pins into. The deploy writes it with the operator's own
+# credentials. Uses the shared static-site module in its path-served mode: a single
+# well-known file fetched by explicit path, no SPA fallback, and no default root object.
 module "deployment_env_manifest_bucket" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
   purpose             = "deployment-env-manifest"
   bucket_name         = "oxide-deployment-env-manifest-${var.deployment_env_name}"
   kms_key_arn         = module.app_kms.arn
-  writer_role_arn     = local.deploy_role_arn
 
   spa_fallback        = false
   default_root_object = ""
-  allow_writer_delete = false
   cors                = true
 }
 
@@ -468,8 +452,8 @@ moved {
 # =============================================================================
 #
 # Secret slots. Values are seeded out-of-band (`aws secretsmanager
-# put-secret-value`) so key material never lands in state or plan output. The
-# scoped deploy role (constructed ARN) is the only allowed reader.
+# put-secret-value`) so key material never lands in state or plan output. Identity
+# policies govern the reads.
 
 # The per-version deploy (state.ts deployerKey) and the shared L1 deploy read this same slot. An env
 # applied while the slot was named bridge-deployer-key must have its value copied to the new name
@@ -479,8 +463,6 @@ module "portal_deployer_key" {
   name        = "${local.secrets_prefix}/portal-deployer-key"
   description = "L1 deployer EOA private key. 32-byte hex. Funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 moved {
@@ -499,21 +481,18 @@ module "l1_rpc_url" {
   description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
-  allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
+  allowed_reader_arns = [module.l1_observer.execution_role_arn]
 }
 
 # Etherscan V2 API key (one key authorizes every chain). Both L1 deploys verify
 # their contracts' source on the block explorer at broadcast time: the shared L1
 # deploy verifies the token + cert manager + validator; the per-version deploy
-# verifies the portal + escape-door verifiers. Stored per-deployment-env
-# so the deploy role's read stays scoped to oxide/<deployment-env>/*.
+# verifies the portal + escape-door verifiers. Stored per-deployment-env.
 module "etherscan_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/etherscan-api-key"
   description = "Etherscan V2 API key. One key across all chains. Authorizes block-explorer source verification of deployed L1 contracts. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 # ---------- Off-chain service signer keys + accounts ----------
@@ -535,8 +514,6 @@ module "domain_owner_key" {
   name        = "${local.secrets_prefix}/domain-owner-key"
   description = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 # Empty slot = every oxide service calls the anonymous endpoint, where the rate limit counts each
@@ -546,8 +523,6 @@ module "aztec_node_api_key" {
   name        = "${local.secrets_prefix}/aztec-node-api-key"
   description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "pimlico_api_key" {
@@ -555,8 +530,6 @@ module "pimlico_api_key" {
   name        = "${local.secrets_prefix}/pimlico-api-key"
   description = "Optional Pimlico API key. When populated, account-service uses Pimlico for both verifying-paymaster sponsorship and bundling. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "pimlico_sponsorship_policy_id" {
@@ -564,8 +537,6 @@ module "pimlico_sponsorship_policy_id" {
   name        = "${local.secrets_prefix}/pimlico-sponsorship-policy-id"
   description = "Optional Pimlico sponsorship policy id. Used only when pimlico-api-key is populated. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "paymaster_signer_key" {
@@ -573,8 +544,6 @@ module "paymaster_signer_key" {
   name        = "${local.secrets_prefix}/paymaster-signer-key"
   description = "account-service paymaster signer EOA private key. 32-byte hex. Signs verifying-paymaster sponsorships. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "bundler_key" {
@@ -582,8 +551,6 @@ module "bundler_key" {
   name        = "${local.secrets_prefix}/bundler-key"
   description = "account-service bundler EOA private key. 32-byte hex. Broadcasts bootstrap + bundle txs and receives the gas refund. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "resolver_record_owner_key" {
@@ -591,8 +558,6 @@ module "resolver_record_owner_key" {
   name        = "${local.secrets_prefix}/resolver-record-owner-key"
   description = "resolver-service record owner EOA private key. 32-byte hex. Owns the on-chain resolver record. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "resolver_circuit_key" {
@@ -600,8 +565,6 @@ module "resolver_circuit_key" {
   name        = "${local.secrets_prefix}/resolver-circuit-key"
   description = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "prover_node_url" {
@@ -609,8 +572,6 @@ module "prover_node_url" {
   name        = "${local.secrets_prefix}/prover-node-url"
   description = "oxide-relayer ProverNode JSON-RPC endpoint URL for early withdrawal proofs. Populated out-of-band."
   kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 # =============================================================================
@@ -730,7 +691,6 @@ module "tee_fleet" {
   kms_key_arn           = module.app_kms.arn
   vpc_id                = data.aws_vpc.default.id
   host_role_name        = module.tee_host.host_role_name
-  deploy_role_arn       = local.deploy_role_arn
   container_insights    = var.tee_fleet_container_insights
   geo_blocked_countries = var.geo_blocked_countries
 }
@@ -801,8 +761,7 @@ resource "aws_route" "fleet_private_to_resolver" {
 # the endpoints Terraform manages. The secret and its value are separate resources so the gateway can depend on the ARN
 # while the store depends on the gateway's security group.
 #
-# Reads are governed by identity policies: the deploy role's grant over `oxide/<deployment-env>/*`, and the gateway execution
-# role's explicit grant on exactly these ARNs.
+# Reads are governed by identity policies: the gateway execution role has an explicit grant on exactly these ARNs.
 resource "aws_secretsmanager_secret" "resolver_db_url" {
   # checkov:skip=CKV2_AWS_57:No rotation — the credential behind this URL is deliberately static (see modules/resolver-db/README.md).
   name        = "${local.secrets_prefix}/resolver-db-url"
@@ -1042,81 +1001,6 @@ module "otel_collector" {
 }
 
 # =============================================================================
-#  Scoped deploy role
-# =============================================================================
-#
-# The scoped per-version deploy role + its permissions boundary. Assumed by
-# the oxide repo's per-version deploy workflow via GitHub OIDC. No IAM-write, no
-# terraform-admin — see modules/deploy-role.
-#
-# Its role name (oxide-deploy) is also referenced as a constructed ARN by the buckets (writer) and
-# secrets (reader); that string is local.deploy_role_arn, which must stay in sync with this module's
-# `name`.
-
-module "deploy_role" {
-  source            = "../modules/deploy-role"
-  name              = "deploy"
-  description       = "Scoped per-version deploy role for ${var.deployment_env_name}. No IAM-write, no terraform-admin."
-  account_id        = var.account_id
-  region            = var.region
-  oidc_provider_arn = local.oidc_provider_arn
-  subject_patterns  = local.deploy_subjects
-
-  # The nightly migration's single OIDC session must outlive its ~2h run; the 1h default expires mid-run.
-  max_session_seconds = 21600
-
-  ssm_path_prefix     = local.ssm_path_prefix
-  secrets_name_prefix = local.secrets_prefix
-
-  ecr_repository_arns = values(module.ecr.repository_arns)
-
-  # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
-  # host EIP. account-service is reached at the EIP directly; the resolver watcher takes no inbound.
-  service_host_role_arn       = module.service_host.host_role_arn
-  service_launch_template_arn = module.service_host.launch_template_arn
-
-  # Per-version relayer hosts: launch from the relayer template, PassRole its host role.
-  relayer_host_role_arn       = module.relayer_host.host_role_arn
-  relayer_launch_template_arn = module.relayer_host.launch_template_arn
-
-  # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
-  # create/update it and PassRole its bootstrap-minted execution role.
-  resolver_gateway_execution_role_arn    = module.resolver_gateway.execution_role_arn
-  generation_gateway_execution_role_arns = [for gateway in module.generation_gateway : gateway.execution_role_arn]
-
-  manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
-  cloudfront_distribution_arns = [
-    module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
-  ]
-
-  host_role_arn = module.tee_host.host_role_arn
-  kms_key_arn   = module.app_kms.arn
-
-  # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
-  # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
-  # plan time.
-  fleet_enabled             = true
-  fleet_bucket_arn          = module.tee_fleet.eif_bucket_arn
-  tfstate_bucket_arn        = module.tfstate_bucket.arn
-  tfstate_key_prefix        = "oxide-infra/${var.deployment_env_name}/versions"
-  tfstate_kms_key_arn       = module.tfstate_kms.arn
-  fleet_route53_zone_arn    = var.fleet_dns_enabled ? "arn:aws:route53:::hostedzone/${nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)}" : ""
-  router_task_role_arn      = module.tee_fleet.router_task_role_arn
-  router_execution_role_arn = module.tee_fleet.router_execution_role_arn
-  registrar_role_arn        = module.tee_fleet.registrar_role_arn
-}
-
-# Guard the deploy-role-arn / module-name coupling: if someone renames the
-# module's role, this fails at plan time instead of silently breaking the bucket
-# and secret policies that trust the constructed ARN.
-check "deploy_role_arn_matches" {
-  assert {
-    condition     = module.deploy_role.role_arn == local.deploy_role_arn
-    error_message = "local.deploy_role_arn (${local.deploy_role_arn}) != module.deploy_role.role_arn (${module.deploy_role.role_arn}). Keep the constructed ARN in sync with the deploy-role module name."
-  }
-}
-
-# =============================================================================
 #  Shared SSM handles
 # =============================================================================
 #
@@ -1129,7 +1013,7 @@ check "deploy_role_arn_matches" {
 #     cert-manager,nitro-validator,price-feed,aztec-registry}.
 #   - The desired deploy records /oxide/<deployment-env>/versions/<version>/desired-runtime through
 #     infra/version, and `deploy/deploy seed-label` writes each label's secrets beside it.
-# Terraform managing those would fight the deploy role's put-parameter writes.
+# Terraform managing those would fight the deploy's put-parameter writes.
 
 module "shared_config" {
   source              = "../modules/ssm-params"
@@ -1194,7 +1078,7 @@ module "shared_config" {
       value       = module.tee_host.instance_profile_arn
     }
     "shared/tee-host/role-arn" = {
-      description = "TEE host EC2 role ARN. The deploy role's iam:PassRole is scoped to this."
+      description = "TEE host EC2 role ARN."
       value       = module.tee_host.host_role_arn
     }
 
@@ -1228,7 +1112,7 @@ module "shared_config" {
       value       = module.relayer_host.instance_profile_arn
     }
     "shared/relayer-host/role-arn" = {
-      description = "Relayer EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
+      description = "Relayer EC2 host role ARN."
       value       = module.relayer_host.host_role_arn
     }
 
@@ -1384,11 +1268,6 @@ module "shared_config" {
     "shared/account-service-url" = {
       description = "Public base URL for account-service. Plain HTTP on the host's stable EIP — testnet-only (no TLS, no real value at stake)."
       value       = "http://${aws_eip.svc_host.public_ip}:${local.account_service_port}"
-    }
-
-    "shared/deploy-role-arn" = {
-      description = "Scoped per-version deploy role ARN. The oxide repo's per-version deploy workflow assumes this."
-      value       = local.deploy_role_arn
     }
 
     "shared/otel/collector-endpoint" = {

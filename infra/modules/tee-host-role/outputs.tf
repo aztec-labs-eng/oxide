@@ -4,7 +4,7 @@ output "host_role_name" {
 }
 
 output "host_role_arn" {
-  description = "EC2 host role ARN. The deploy role's `iam:PassRole` is scoped to this."
+  description = "EC2 host role ARN."
   value       = aws_iam_role.host.arn
 }
 
