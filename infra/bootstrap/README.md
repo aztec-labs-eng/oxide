@@ -44,7 +44,7 @@ re-applied, always by hand by an SSO Admin.
   plus a stable Elastic IP. **No running instance** — the deployment env deploy launches one host
   and associates the EIP. The host SG admits the resolver port from CloudFront origin
   ranges only and the account port publicly (testnet posture).
-- **Relayer host substrate** — a third launch template + security group (egress-only + SSH)
+- **Relayer host substrate** — a third launch template + security group (egress only)
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
     each version's `infra/version` root launches one small host
     (`oxide-relayer-<deployment-env>-<version>-host`); destroying that root terminates it.

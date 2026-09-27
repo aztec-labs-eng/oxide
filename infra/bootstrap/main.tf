@@ -1220,7 +1220,7 @@ module "shared_config" {
       value       = module.relayer_host.launch_template_id
     }
     "shared/relayer-host/security-group-id" = {
-      description = "Security group for launched relayer hosts (egress-only + SSH)."
+      description = "Security group for launched relayer hosts (egress only)."
       value       = module.relayer_host.security_group_id
     }
     "shared/relayer-host/instance-profile-arn" = {
