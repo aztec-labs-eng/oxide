@@ -77,7 +77,7 @@ output "operational_alerting" {
     slack_enabled                    = local.slack_alerting_enabled
     slack_configuration_arn          = local.slack_alerting_enabled ? aws_chatbot_slack_channel_configuration.alerts[0].chat_configuration_arn : null
     critical_alert_topic_arn         = local.slack_alerting_enabled ? aws_sns_topic.critical_alerts[0].arn : null
-    resolver_health_check_id         = aws_route53_health_check.resolver_gateway.id
+    resolver_health_check_ids        = { for generation, check in aws_route53_health_check.resolver_gateway : generation => check.id }
     deployment_manifest_health_check = aws_route53_health_check.deployment_env_manifest.id
   }
 }
