@@ -59,6 +59,7 @@
     "gatewayMemoryMb": 3008,
     "gatewayTimeoutSeconds": 29,
     "gatewayConcurrency": 100,
+    "gatewayProvisionedConcurrency": 14,
     "gatewayProverThreads": 2,
     "accountImage": {
       "kind": "source"

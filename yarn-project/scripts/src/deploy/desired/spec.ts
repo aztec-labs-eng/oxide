@@ -195,6 +195,7 @@ export const SharedServicesSchema = z.strictObject({
   gatewayMemoryMb: z.number().int().min(128).max(10240),
   gatewayTimeoutSeconds: z.number().int().min(1).max(30),
   gatewayConcurrency: z.number().int().min(1),
+  gatewayProvisionedConcurrency: z.number().int().min(0).optional(),
   gatewayProverThreads: z.number().int().min(1).max(6),
   accountImage: ImageSchema,
   resolverCircuitKey: SecretRefSchema,
@@ -256,6 +257,13 @@ export const DesiredEnvironmentSchema = z
     ),
   })
   .superRefine((spec, ctx) => {
+    if ((spec.services.gatewayProvisionedConcurrency ?? 0) > spec.services.gatewayConcurrency) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['services', 'gatewayProvisionedConcurrency'],
+        message: 'The provisioned concurrency of the gateway must fit in its reserved concurrency.',
+      });
+    }
     if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {
       ctx.addIssue({
         code: 'custom',

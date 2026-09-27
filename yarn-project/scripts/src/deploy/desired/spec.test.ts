@@ -19,3 +19,15 @@ test('a managed label parses with and without a relayer block', () => {
   });
   expect(withoutRelayer.labels[managed[0]]).not.toHaveProperty('relayer');
 });
+
+test('the provisioned concurrency of the gateway fits in its reserved concurrency', () => {
+  const fixture = staging as unknown as { services: { gatewayConcurrency: number } };
+  const withProvisioned = (provisioned: number) =>
+    DesiredEnvironmentSchema.safeParse({
+      ...fixture,
+      services: { ...fixture.services, gatewayProvisionedConcurrency: provisioned },
+    });
+
+  expect(withProvisioned(fixture.services.gatewayConcurrency).success).toBe(true);
+  expect(withProvisioned(fixture.services.gatewayConcurrency + 1).success).toBe(false);
+});
