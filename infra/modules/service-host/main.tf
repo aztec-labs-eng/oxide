@@ -88,15 +88,21 @@ resource "aws_cloudwatch_log_group" "resolver_watcher" {
   tags              = var.tags
 }
 
+resource "aws_cloudwatch_log_group" "account_service" {
+  name              = "/oxide/${var.deployment_env_name}/account-service"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 data "aws_iam_policy_document" "logs" {
   statement {
-    sid = "ShipResolverWatcherContainerLogs"
+    sid = "ShipContainerLogs"
     # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
     actions = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = [
-      aws_cloudwatch_log_group.resolver_watcher.arn,
-      "${aws_cloudwatch_log_group.resolver_watcher.arn}:*",
-    ]
+    resources = flatten([
+      for group in [aws_cloudwatch_log_group.resolver_watcher, aws_cloudwatch_log_group.account_service] :
+      [group.arn, "${group.arn}:*"]
+    ])
   }
 }
 

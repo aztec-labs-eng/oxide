@@ -146,6 +146,8 @@ export async function addAccountService(
     OXIDE_ACCOUNT_CHAIN_ID: spec.l1.chainId,
     OXIDE_ACCOUNT_NAME_REGISTRY: context.contracts.nameRegistry.address,
     OXIDE_ACCOUNT_FACTORY: context.contracts.accountFactory.address,
+    OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/account-service`,
+    OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
   };
   const secrets: Record<string, SecretRef> = {
     OXIDE_ACCOUNT_L1_RPC_URL: spec.l1.rpc,
@@ -247,6 +249,8 @@ export async function addLabelServices(
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
+      OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/resolver-watcher`,
+      OXIDE_HOST_LOG_STREAM: label.version,
       ...(otelEndpoint
         ? {
             OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: otelEndpoint,
