@@ -217,6 +217,35 @@ export async function addVersionCloud(
   return { id, stateKey, read: () => terraformState(oxideTerraformTarget(context), stateKey) };
 }
 
+/**
+ * The cold-scale p99 bound of one resolve. A burst scales out cold environments, so the throttle check uses this
+ * bound, not the warm p50 (about 4 s).
+ */
+const GATEWAY_WORST_RESOLVE_SECONDS = 8;
+
+/**
+ * The gateway API throttle must not admit more concurrent resolves than the function concurrency (Little's law).
+ * The overflow would get Lambda throttle errors instead of a 429 at the edge.
+ */
+function assertThrottleFitsConcurrency(bootstrap: Record<string, string>, prefix: string, concurrency: number) {
+  const handle = (name: string) => {
+    const key = `${prefix}resolver-gateway/${name}`;
+    const value = Number(bootstrap[key]);
+    if (!bootstrap[key] || !Number.isFinite(value)) {
+      throw new Error(`Bootstrap handle '${key}' is missing or is not a number. Apply the bootstrap.`);
+    }
+    return value;
+  };
+  const rate = handle('throttle-rate');
+  const burst = handle('throttle-burst');
+  const admitted = rate * GATEWAY_WORST_RESOLVE_SECONDS + burst;
+  if (admitted > concurrency) {
+    throw new Error(
+      `The gateway throttle (${rate}/s × ${GATEWAY_WORST_RESOLVE_SECONDS} s + burst ${burst}) admits ${admitted} concurrent resolves, but gatewayConcurrency is ${concurrency}. Raise gatewayConcurrency or lower the throttle in the bootstrap tfvars.`,
+    );
+  }
+}
+
 export async function addEnvironmentCloud(
   resources: Resources,
   context: DesiredContext,
@@ -243,6 +272,7 @@ export async function addEnvironmentCloud(
   if (gatewayUrl !== spec.manifest.resolverGatewayUrl) {
     throw new Error('The desired resolver URL must match the bootstrap gateway for this generation.');
   }
+  assertThrottleFitsConcurrency(bootstrap, generation ? 'generation/' : '', spec.services.gatewayConcurrency);
   const id = 'environment/infrastructure';
   const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
   const environment: Record<string, string> = {

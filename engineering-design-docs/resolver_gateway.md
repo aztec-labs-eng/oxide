@@ -32,7 +32,9 @@ Alternatively, accept the current candidate after checking health with the same 
 
 ## Provisioned capacity
 
-The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. The default provisioned count is 14 and reserved concurrency remains 70.
+The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. `deployments/<env>.json` sets the counts: `gatewayConcurrency` is the reserved concurrency of the function, and `gatewayProvisionedConcurrency` is the provisioned count of the `live` alias.
+
+The API throttle must fit the reserved concurrency: the throttle rate × the 8 s worst-case resolve + the burst must not be more than `gatewayConcurrency`. If it is more, the overflow gets Lambda throttle errors instead of a 429 at the edge. The deploy reads the throttle from the gateway handles and stops before the plan when the throttle does not fit.
 
 Bootstrap does not allocate capacity. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation.
 

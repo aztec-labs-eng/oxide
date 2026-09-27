@@ -88,7 +88,7 @@ variable "fee_juice_low_threshold" {
 }
 
 variable "throttle_rate" {
-  description = "Steady-state requests/sec admitted at the edge. Must satisfy Little's law against the reserved concurrency — the bootstrap asserts it."
+  description = "Steady-state requests/sec admitted at the edge. Must satisfy Little's law against the reserved concurrency — the deploy asserts it."
   type        = number
   default     = 2
 }

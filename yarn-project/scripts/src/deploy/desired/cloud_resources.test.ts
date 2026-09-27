@@ -42,26 +42,43 @@ jest.unstable_mockModule('@aws-sdk/client-lambda', () => ({
 const { addEnvironmentCloud } = await import('./cloud_resources.js');
 const { Resources } = await import('./resources.js');
 
-test('a process plans the environment Terraform root once, in its observation', async () => {
-  const spec = DesiredEnvironmentSchema.parse(
-    JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
-  );
-  const generation = runtimeGeneration(spec);
+const fixture = DesiredEnvironmentSchema.parse(
+  JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
+);
+
+/** The bootstrap handles of the fixture gateway. The throttle admits 0.5/s × 8 s + 4 = 8 resolves. */
+const gatewayHandles = (spec: typeof fixture, throttle = { rate: '0.5', burst: '4' }) => {
+  const prefix = runtimeGeneration(spec) ? 'generation/' : '';
+  return {
+    [`${prefix}resolver-gateway/function-name`]: 'gateway',
+    [`${prefix}resolver-gateway/public-url`]: spec.manifest.resolverGatewayUrl,
+    [`${prefix}resolver-gateway/throttle-rate`]: throttle.rate,
+    [`${prefix}resolver-gateway/throttle-burst`]: throttle.burst,
+  };
+};
+
+const addCloud = (spec: typeof fixture, bootstrap: Record<string, string>) => {
   const context = {
     spec,
     contracts: predictEnvironment(spec).contracts,
     secret: (ref: { name: string }) => Promise.resolve({ identity: { name: ref.name, version: 'v1' } }),
   } as unknown as DesiredContext;
   const artifacts = {
-    bootstrap: {
-      [`${generation ? 'generation/' : ''}resolver-gateway/function-name`]: 'gateway',
-      [`${generation ? 'generation/' : ''}resolver-gateway/public-url`]: spec.manifest.resolverGatewayUrl,
-      'otel/collector-endpoint': 'http://collector',
-    },
+    bootstrap,
     shared: { resolver: { id: 'artifacts/resolver', read: () => Promise.resolve('resolver@sha256:image') } },
   } as unknown as Parameters<typeof addEnvironmentCloud>[2]['artifacts'];
   const resources = new Resources();
-  const { id } = await addEnvironmentCloud(resources, context, { artifacts, planDirectory: tmpdir() });
+  return addEnvironmentCloud(resources, context, { artifacts, planDirectory: tmpdir() }).then(({ id }) => ({
+    resources,
+    id,
+  }));
+};
+
+test('a process plans the environment Terraform root once, in its observation', async () => {
+  const { resources, id } = await addCloud(fixture, {
+    ...gatewayHandles(fixture),
+    'otel/collector-endpoint': 'http://collector',
+  });
   expect(plans).toBe(0);
   const observation = await resources.byId.get(id)!.observe();
   expect(plans).toBe(1);
@@ -69,24 +86,8 @@ test('a process plans the environment Terraform root once, in its observation', 
 });
 
 test('the environment root receives the provisioned concurrency of the gateway', async () => {
-  const fixture = DesiredEnvironmentSchema.parse(
-    JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
-  );
   const planVariables = async (spec: typeof fixture) => {
-    const context = {
-      spec,
-      contracts: predictEnvironment(spec).contracts,
-      secret: (ref: { name: string }) => Promise.resolve({ identity: { name: ref.name, version: 'v1' } }),
-    } as unknown as DesiredContext;
-    const artifacts = {
-      bootstrap: {
-        'generation/resolver-gateway/function-name': 'gateway',
-        'generation/resolver-gateway/public-url': spec.manifest.resolverGatewayUrl,
-      },
-      shared: { resolver: { id: 'artifacts/resolver', read: () => Promise.resolve('resolver@sha256:image') } },
-    } as unknown as Parameters<typeof addEnvironmentCloud>[2]['artifacts'];
-    const resources = new Resources();
-    const { id } = await addEnvironmentCloud(resources, context, { artifacts, planDirectory: tmpdir() });
+    const { resources, id } = await addCloud(spec, gatewayHandles(spec));
     await resources.byId.get(id)!.observe();
     return variables;
   };
@@ -95,4 +96,23 @@ test('the environment root receives the provisioned concurrency of the gateway',
   expect(
     await planVariables({ ...fixture, services: { ...fixture.services, gatewayProvisionedConcurrency: 3 } }),
   ).toMatchObject({ ['gateway_provisioned_concurrency']: 3 });
+});
+
+test('the deploy stops when the gateway throttle admits more resolves than the gateway concurrency', async () => {
+  await expect(addCloud(fixture, gatewayHandles(fixture, { rate: '0.5', burst: '5' }))).rejects.toThrow(
+    'admits 9 concurrent resolves',
+  );
+  await expect(
+    addCloud(
+      { ...fixture, services: { ...fixture.services, gatewayConcurrency: 9 } },
+      gatewayHandles(fixture, { rate: '0.5', burst: '5' }),
+    ),
+  ).resolves.toBeDefined();
+});
+
+test('the deploy stops when the bootstrap publishes no gateway throttle', async () => {
+  const { [`generation/resolver-gateway/throttle-rate`]: _rate, ...handles } = gatewayHandles(fixture);
+  await expect(addCloud(fixture, handles)).rejects.toThrow(
+    "Bootstrap handle 'generation/resolver-gateway/throttle-rate'",
+  );
 });

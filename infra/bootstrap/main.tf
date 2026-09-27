@@ -53,12 +53,6 @@ locals {
   resolver_cache_name   = "resolver-cache-${var.deployment_env_name}"
   resolver_gateway_name = "resolver-gateway-${var.deployment_env_name}"
 
-  # Typical is the warm p50 at the gateway's 6 vCPU memory setting (~4s, pending dev measurement). Worst is a
-  # cold-scale p99 bound (~8s, pending dev measurement): a burst scales out cold environments, and the throttle
-  # check bounds all admitted traffic, so it must be sized against cold-scale latency, not warm p99.
-  resolve_time_typical_s = 4
-  resolve_time_worst_s   = 8
-
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
@@ -705,10 +699,10 @@ module "tee_fleet" {
 #
 # One CCIP resolve is seconds of proving that saturates several vCPUs, so the cost asymmetry against an attacker is
 # brutal and gateway availability under sustained attack is an explicit non-goal. Spend is bounded instead, by two
-# knobs: the function's reserved concurrency and the API stage's throttle.
+# knobs: the function's reserved concurrency (`gatewayConcurrency` in `deployments/<env>.json`) and the API stage's
+# throttle. The deploy checks that the throttle fits the concurrency.
 #
-# The gateway's Lambda function is created imperatively by the deploy (see modules/resolver-gateway); this root
-# provisions only substrate.
+# The deploy's `infra/environment` root owns the gateway's Lambda function; this root provisions only substrate.
 
 module "resolver_vpc" {
   source     = "../modules/vpc"
@@ -941,17 +935,6 @@ module "resolver_cache" {
   gateway_security_group_id = module.resolver_gateway.security_group_id
 }
 
-# Admitted load must not exceed what the concurrency cap can actually serve (Little's law): if it does, the overflow
-# gets Lambda-throttle 5xx from inside the system instead of a clean 429 at the edge, and the operator loses the signal
-# that the knobs are mis-set.
-check "resolver_throttle_fits_concurrency" {
-  assert {
-    condition = (var.resolver_api_throttle_rate * local.resolve_time_worst_s
-    + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s) + burst (${var.resolver_api_throttle_burst}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle."
-  }
-}
-
 # =============================================================================
 #  OTel collector (metrics pipeline)
 # =============================================================================
@@ -1029,15 +1012,7 @@ module "shared_config" {
       description = "App CMK ARN. Used for SSE-KMS S3 writes, Secrets reads, ECR/EBS encryption."
       value       = module.app_kms.arn
     }
-    "shared/kms-alias" = {
-      description = "App CMK alias."
-      value       = module.app_kms.alias_name
-    }
 
-    "shared/ecr/oxide-tee-uri" = {
-      description = "ECR repo URI for the oxide-tee EIF wrapper image."
-      value       = module.ecr.repository_urls[local.ecr_tee_repo]
-    }
     "shared/ecr/oxide-tee-proxy-uri" = {
       description = "ECR repo URI for the oxide-tee-proxy bundle image."
       value       = module.ecr.repository_urls[local.ecr_tee_proxy_repo]
@@ -1060,14 +1035,6 @@ module "shared_config" {
       value       = module.ecr.repository_urls[local.ecr_relayer_repo]
     }
 
-    "shared/deployment-env-manifest-bucket" = {
-      description = "S3 bucket hosting <deployment-env>.v4.json behind CloudFront."
-      value       = module.deployment_env_manifest_bucket.bucket_id
-    }
-    "shared/deployment-env-manifest-cloudfront-id" = {
-      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.v4.json."
-      value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
-    }
     "shared/deployment-env-manifest-url" = {
       description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
       value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${local.deployment_env_manifest_key}"
@@ -1077,22 +1044,10 @@ module "shared_config" {
       description = "Instance profile the fleet's launch template passes to every TEE host."
       value       = module.tee_host.instance_profile_arn
     }
-    "shared/tee-host/role-arn" = {
-      description = "TEE host EC2 role ARN."
-      value       = module.tee_host.host_role_arn
-    }
 
     "shared/svc-host/launch-template-id" = {
       description = "Service host launch template ID. The per-env service deploy's RunInstances launches the svc host from this."
       value       = module.service_host.launch_template_id
-    }
-    "shared/svc-host/security-group-id" = {
-      description = "Security group for launched service hosts."
-      value       = module.service_host.security_group_id
-    }
-    "shared/svc-host/instance-profile-arn" = {
-      description = "Instance profile the per-env service deploy passes at RunInstances time."
-      value       = module.service_host.instance_profile_arn
     }
     "shared/svc-host/eip-allocation-id" = {
       description = "Allocation ID of the service host's stable EIP. The per-env service deploy associates it to the launched instance; account-service is reached at this IP."
@@ -1102,18 +1057,6 @@ module "shared_config" {
     "shared/relayer-host/launch-template-id" = {
       description = "Relayer host launch template ID. The per-version relayer step's RunInstances launches one host per version from this."
       value       = module.relayer_host.launch_template_id
-    }
-    "shared/relayer-host/security-group-id" = {
-      description = "Security group for launched relayer hosts (egress only)."
-      value       = module.relayer_host.security_group_id
-    }
-    "shared/relayer-host/instance-profile-arn" = {
-      description = "Instance profile the per-version relayer step passes at RunInstances time."
-      value       = module.relayer_host.instance_profile_arn
-    }
-    "shared/relayer-host/role-arn" = {
-      description = "Relayer EC2 host role ARN."
-      value       = module.relayer_host.host_role_arn
     }
 
     "shared/ecr/oxide-tee-router-uri" = {
@@ -1204,15 +1147,7 @@ module "shared_config" {
       description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
       value       = module.tee_fleet.host_ami_id
     }
-    "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash."
-      value       = module.resolver_gateway.api_endpoint
-    }
 
-    "shared/resolver-gateway/api-endpoint-url" = {
-      description = "Internal API Gateway HTTPS base URL, which does not go through CloudFront."
-      value       = module.resolver_gateway.api_origin_endpoint
-    }
     "shared/resolver-gateway/api-execution-arn" = {
       description = "API execution ARN. The deploy scopes the gateway's invoke permission to <this>/*/*."
       value       = module.resolver_gateway.api_execution_arn
@@ -1233,37 +1168,17 @@ module "shared_config" {
       description = "Private subnets the gateway's ENIs attach to (comma-separated)."
       value       = join(",", module.resolver_vpc.private_subnet_ids)
     }
-    "shared/resolver-gateway/reserved-concurrency" = {
-      description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
-      value       = tostring(var.resolver_gateway_reserved_concurrency)
+    "shared/resolver-gateway/throttle-rate" = {
+      description = "Steady-state requests/sec that the gateway API admits. The deploy checks it against the function concurrency."
+      value       = tostring(var.resolver_api_throttle_rate)
+    }
+    "shared/resolver-gateway/throttle-burst" = {
+      description = "Burst allowance of the gateway API. The deploy checks it against the function concurrency."
+      value       = tostring(var.resolver_api_throttle_burst)
     }
     "shared/l1-observer/function-name" = {
       description = "Name of the scheduled L1 observer Lambda."
       value       = module.l1_observer.function_name
-    }
-    "shared/l1-observer/execution-role-arn" = {
-      description = "Execution role for the scheduled L1 observer Lambda."
-      value       = module.l1_observer.execution_role_arn
-    }
-    "shared/l1-observer/security-group-id" = {
-      description = "Security group for the L1 observer Lambda ENIs."
-      value       = module.l1_observer.security_group_id
-    }
-    "shared/l1-observer/subnet-ids" = {
-      description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
-      value       = join(",", module.tee_fleet.private_subnet_ids)
-    }
-    "shared/resolver-gateway/provisioned-concurrency" = {
-      description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
-      value       = tostring(var.resolver_gateway_provisioned_concurrency)
-    }
-    "shared/resolver-db/proxy-endpoint" = {
-      description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."
-      value       = module.resolver_db.proxy_endpoint
-    }
-    "shared/resolver-cache/endpoint" = {
-      description = "Primary endpoint of the resolver rate-limiter cache."
-      value       = module.resolver_cache.endpoint
     }
     "shared/account-service-url" = {
       description = "Public base URL for account-service. Plain HTTP on the host's stable EIP — testnet-only (no TLS, no real value at stake)."

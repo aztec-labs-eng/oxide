@@ -52,9 +52,10 @@ re-applied, always by hand by an SSO Admin.
   the environment Slack channel.
   The `alert_thresholds` variable defines the alarm policy in one place. An environment tfvars file can override only the values that must differ for that environment. The same values control Terraform-managed alarms and the condition text in Slack messages. Terraform publishes TEE thresholds to shared SSM parameters; existing per-version TEE alarms use new values when their deploy step next reconciles them.
 - **Shared SSM** — `/oxide/<deployment-env>/l1/chain-id` plus the `/oxide/<deployment-env>/shared/*` handles
-  the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
-  the resolver/account service URLs, bucket names, the svc/relayer host launch-template
-  ids, the svc-host EIP allocation id, the TEE host AMI id, instance-profile arns.
+  the deploys read at runtime: ECR URIs (incl. the service repos), the fleet substrate,
+  the account service URL, the svc/relayer host launch-template ids, the svc-host EIP
+  allocation id, the resolver gateway substrate and API throttle, the TEE host AMI id and
+  instance profile, and the collector endpoint. Each handle has a reader.
 
 ## What it does NOT manage
 

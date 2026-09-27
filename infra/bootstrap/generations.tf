@@ -74,6 +74,8 @@ locals {
       "resolver-gateway/subnet-ids"         = join(",", module.resolver_vpc.private_subnet_ids)
       "resolver-gateway/api-execution-arn"  = module.generation_gateway[generation].api_execution_arn
       "resolver-gateway/public-url"         = module.generation_gateway[generation].api_endpoint
+      "resolver-gateway/throttle-rate"      = tostring(var.resolver_api_throttle_rate)
+      "resolver-gateway/throttle-burst"     = tostring(var.resolver_api_throttle_burst)
       "account-service-url"                 = "http://${aws_eip.generation_services[generation].public_ip}:${local.account_service_port}"
     } : "${generation}/${name}" => value
   }]...)

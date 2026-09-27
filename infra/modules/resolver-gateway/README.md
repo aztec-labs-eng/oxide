@@ -4,7 +4,7 @@ Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet
 
 **The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time. The desired deploy's `infra/environment` root creates and updates it. The API's integration therefore targets a *constructed* `live` alias ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
 
-Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk path 404s free at the edge instead of paying for an invoke. The stage's throttle is the outer cost cap: shed load 429s at the edge rather than burning invocations, and the rate/burst must satisfy Little's law against the function's reserved concurrency — the bootstrap asserts that.
+Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk path 404s free at the edge instead of paying for an invoke. The stage's throttle is the outer cost cap: shed load 429s at the edge rather than burning invocations, and the rate/burst must satisfy Little's law against the function's reserved concurrency — the deploy asserts that.
 
 CORS lives on the API because browser wallets fetch the gateway cross-origin (MetaMask's CCIP-Read) and the app sends no CORS headers itself.
 

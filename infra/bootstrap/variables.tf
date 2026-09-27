@@ -81,28 +81,8 @@ variable "vpc_cidr" {
   default     = "10.20.0.0/16"
 }
 
-variable "resolver_gateway_reserved_concurrency" {
-  description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately)."
-  type        = number
-  default     = 70
-  validation {
-    condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
-    error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
-  }
-}
-
-variable "resolver_gateway_provisioned_concurrency" {
-  description = "Provisioned concurrency (N) allocated on the resolver gateway's served Lambda version/alias, keeping N environments pre-initialized so almost all resolves skip the cold tail. Derived as ceil(rate × measured warm p50) + 2; default 14 at the pre-6-vCPU measurement, recompute after the 6 vCPU change lands. Published to SSM; the deploy stage applies it after alias cutover (see engineering-design-docs/resolver_gateway.md)."
-  type        = number
-  default     = 14
-  validation {
-    condition     = var.resolver_gateway_provisioned_concurrency >= 1 && floor(var.resolver_gateway_provisioned_concurrency) == var.resolver_gateway_provisioned_concurrency && var.resolver_gateway_provisioned_concurrency <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_gateway_provisioned_concurrency must be an integer between 1 and reserved concurrency."
-  }
-}
-
 variable "resolver_api_throttle_rate" {
-  description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. Must satisfy Little's law against the reserved concurrency; a check block asserts it."
+  description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. The deploy checks it against `gatewayConcurrency` in `deployments/<env>.json`."
   type        = number
   default     = 2
   validation {

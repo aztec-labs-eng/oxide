@@ -21,4 +21,9 @@ slack_channel_id   = "C0BUJHBDUF9"
 
 svc_host_instance_type = "t3.2xlarge"
 
+# Resolver gateway throttle. At 0.5 requests/s and an 8 s worst-case resolve, the throttle admits 4 concurrent
+# resolves plus the 4-request burst, inside the `gatewayConcurrency` of 8 in `deployments/staging.json`.
+resolver_api_throttle_rate  = 0.5
+resolver_api_throttle_burst = 4
+
 runtime_generations = ["next"]
