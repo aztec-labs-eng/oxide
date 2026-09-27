@@ -24,6 +24,11 @@ slack_channel_id   = "C0BV1RX5W2D"
 
 svc_host_instance_type = "t3.2xlarge"
 
+# Resolver gateway spend caps. At 5 requests/s and an 8 s worst-case resolve, the throttle admits 40 concurrent
+# resolves plus the 50-request burst, inside the reserved concurrency of 100.
+resolver_api_throttle_rate            = 5
+resolver_gateway_reserved_concurrency = 100
+
 # Always-on per-task router metrics; dev/staging toggle this by hand around load tests.
 tee_fleet_container_insights = true
 
