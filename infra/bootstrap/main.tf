@@ -1066,6 +1066,12 @@ module "l1_observer" {
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
   l1_rpc_secret_arn   = module.l1_rpc_url.arn
+
+  alarm_sns_topic_arn           = aws_sns_topic.resolver_budget.arn
+  deposit_subsidy_low_tokens    = var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens
+  withdrawal_subsidy_low_tokens = var.alert_thresholds.l1_observer_withdrawal_subsidy_low_tokens
+  fpc_funder_bounty_tokens      = var.alert_thresholds.l1_observer_fpc_funder_bounty_tokens
+  fpc_funder_bounty_minutes     = var.alert_thresholds.l1_observer_fpc_funder_bounty_minutes
 }
 
 module "otel_collector" {

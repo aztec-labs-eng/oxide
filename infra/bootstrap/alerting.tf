@@ -10,6 +10,7 @@ locals {
   resolver_dashboard_url = "${local.dashboard_console_url}oxide-resolver-${var.deployment_env_name}"
   tee_dashboard_url      = "${local.dashboard_console_url}oxide-tee-router-${var.deployment_env_name}"
   relayer_dashboard_url  = "${local.dashboard_console_url}oxide-relayer-${var.deployment_env_name}"
+  observer_dashboard_url = "${local.dashboard_console_url}oxide-l1-observer-${var.deployment_env_name}"
   alarm_console_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#alarmsV2:alarm/"
 
   # One resolver gateway per runtime generation. `name` is the suffix of its alarm and dashboard names.
@@ -157,6 +158,33 @@ locals {
   # Each warning needs an operator action, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
   # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
   warning_alerts = merge(local.resolver_warning_alerts, {
+    deposit_subsidy_low = {
+      alarm_name_pattern = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}"
+      title              = "Deposit subsidy low"
+      impact             = "Relayers lose the deposit sweep subsidy when the contract runs out, so sweeps can stop."
+      condition          = "The deposit subsidy holds less than ${var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens} tokens."
+      dashboard_url      = local.observer_dashboard_url
+      dashboard_label    = "L1 observer dashboard"
+      first_step         = "Fund the deposit subsidy contract."
+    }
+    withdrawal_subsidy_low = {
+      alarm_name_pattern = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}"
+      title              = "Withdrawal subsidy low"
+      impact             = "Relayers lose the withdrawal and refund subsidy when the contract runs out."
+      condition          = "The withdrawal subsidy holds less than ${var.alert_thresholds.l1_observer_withdrawal_subsidy_low_tokens} tokens."
+      dashboard_url      = local.observer_dashboard_url
+      dashboard_label    = "L1 observer dashboard"
+      first_step         = "Fund the withdrawal subsidy contract."
+    }
+    fpc_funder_stuck = {
+      alarm_name_pattern = "oxide-l1-observer-fpc-funder-stuck-${var.deployment_env_name}"
+      title              = "FPC funder not converting"
+      impact             = "The L2 ClaimFPC is not refilled, so new users can run out of paid L2 fees."
+      condition          = "A profitable FPC conversion (bounty of at least ${var.alert_thresholds.l1_observer_fpc_funder_bounty_tokens} tokens) has gone untaken for ${var.alert_thresholds.l1_observer_fpc_funder_bounty_minutes} minutes."
+      dashboard_url      = local.observer_dashboard_url
+      dashboard_label    = "L1 observer dashboard"
+      first_step         = "Check the relayer that calls swapAndDepositAsFeeJuice() and its ETH balance. Anyone can make the call by hand."
+    }
     registrar_eth = {
       alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
       title              = "TEE registrar ETH low"
