@@ -123,7 +123,11 @@ export function publishTeeServiceImage(args: string[]): void {
       { input: password, encoding: 'utf8', cwd: root });
     requireValue(!login.error && login.status === 0, `Docker ECR login failed: ${login.error?.message ?? login.stderr?.trim()}`);
     run('docker', ['tag', receipt.localTag, remoteTag]);
-    run('docker', ['push', remoteTag], { inherit: true });
+    const push = spawnSync('docker', ['push', remoteTag], {
+      cwd: root, stdio: ['ignore', process.stderr, process.stderr],
+    });
+    requireValue(!push.error && push.status === 0,
+      `Docker push failed: ${push.error?.message ?? push.signal ?? push.status}`);
     remote = remoteImage(region, repository.name, tag);
   }
   requireValue(remote?.configDigest === receipt.imageId, 'ECR image config digest differs from local image ID');
