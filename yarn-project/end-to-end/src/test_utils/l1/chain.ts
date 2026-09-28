@@ -21,10 +21,17 @@ export interface L1Chain {
 export async function startL1Chain(opts: { hardfork?: string } = {}): Promise<L1Chain> {
   const { rpcUrl, stop } = await startAnvil({ port: 0, hardfork: opts.hardfork });
   const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
+  let chainId: bigint;
+  try {
+    chainId = BigInt(await publicClient.getChainId());
+  } catch (err) {
+    await stop();
+    throw err;
+  }
   return {
     rpcUrl,
     publicClient,
-    chainId: BigInt(await publicClient.getChainId()),
+    chainId,
     walletFor: account => createWalletClient({ account, chain: foundry, transport: http(rpcUrl) }),
     stop,
   };
