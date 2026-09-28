@@ -61,6 +61,24 @@ type EscrowDeployment<TEscrowArgs> = {
   deployCalldata: Hex;
 };
 
+export type EscrowFundingArgs = Pick<
+  EscrowWithdrawalArgs,
+  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip'
+>;
+
+/** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
+export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
+  // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
+  const funding = args.amount - args.withdrawalRelayerTip - args.proverTip;
+  if (args.relayerTip >= funding) {
+    throw new Error(
+      `relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
+        `amount - withdrawalRelayerTip - proverTip (${funding})`,
+    );
+  }
+  return funding;
+}
+
 /** Builds the withdrawal to the escrow that `escrowFor` returns, and the L1 operation that executes it. */
 export function buildEscrowWithdrawal<TEscrowArgs>(
   escrowFor: (escrow: { nonce: Hex; recoveryCommitment: Hex }) => EscrowDeployment<TEscrowArgs>,
@@ -68,14 +86,7 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
 ): EscrowWithdrawal<TEscrowArgs> {
   const { nonce = Fr.random().toString(), recoverySalt = Fr.random() } = args;
 
-  // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  const escrowFunding = args.amount - args.withdrawalRelayerTip - args.proverTip;
-  if (args.relayerTip >= escrowFunding) {
-    throw new Error(
-      `relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
-        `amount - withdrawalRelayerTip - proverTip (${escrowFunding})`,
-    );
-  }
+  checkedEscrowFunding(args);
 
   const recoveryCommitment = deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString();
   const { escrowArgs, encodedArgs, deployCalldata } = escrowFor({ nonce, recoveryCommitment });

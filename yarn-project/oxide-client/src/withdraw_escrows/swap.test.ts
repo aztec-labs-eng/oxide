@@ -1,29 +1,15 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 
 import { SwapRoute, encodeSwapEscrowDeploy, predictSwapEscrowAddressLocally } from '@oxide/l1-contracts';
-import { L1OperationCondition, L1_OPERATION_BROADCAST_TIERS } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 
-import type { L1OperationBroadcaster } from '../broadcaster_calls.js';
 import { type SwapOnWithdrawArgs, buildSwapOnWithdraw } from './swap.js';
-
-type TierMethodName = keyof L1OperationBroadcaster['methods'];
-type TierMethod = L1OperationBroadcaster['methods'][TierMethodName];
-
-function fakeBroadcaster(): L1OperationBroadcaster {
-  const methods = Object.fromEntries(
-    L1_OPERATION_BROADCAST_TIERS.map(tier => [
-      tier.method,
-      jest.fn<TierMethod>(() => ({}) as ContractFunctionInteraction),
-    ]),
-  ) as Record<TierMethodName, jest.Mock<TierMethod>>;
-  return { methods };
-}
+import { fakeBroadcaster } from './test_helpers.js';
 
 async function swapArgs(): Promise<SwapOnWithdrawArgs> {
   return {
