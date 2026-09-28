@@ -104,7 +104,7 @@ resource "aws_cloudfront_distribution" "public_eifs" {
   comment         = "oxide public CDN (${var.deployment_env_name})"
   price_class     = "PriceClass_All"
   http_version    = "http2"
-  aliases         = var.public_eifs_dns == null ? [] : [var.public_eifs_dns.domain_name]
+  aliases         = [var.public_eifs_dns.domain_name]
 
   origin {
     domain_name              = module.eif_bucket.bucket_regional_domain_name
@@ -155,10 +155,9 @@ resource "aws_cloudfront_distribution" "public_eifs" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = var.public_eifs_dns == null
-    acm_certificate_arn            = var.public_eifs_dns == null ? null : var.public_eifs_dns.acm_certificate_arn
-    ssl_support_method             = var.public_eifs_dns == null ? null : "sni-only"
-    minimum_protocol_version       = var.public_eifs_dns == null ? "TLSv1" : "TLSv1.2_2021"
+    acm_certificate_arn      = var.public_eifs_dns.acm_certificate_arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 
   restrictions {
@@ -168,6 +167,15 @@ resource "aws_cloudfront_distribution" "public_eifs" {
   }
 
   tags = merge(var.tags, { "oxide:purpose" = "public-cdn" })
+
+  lifecycle {
+    # The default *.cloudfront.net certificate fixes the minimum TLS version at TLSv1, so the public
+    # CDN always serves its own name with a certificate that allows TLSv1.2 or later only.
+    precondition {
+      condition     = var.public_eifs_dns != null
+      error_message = "public_eifs_enabled requires public_eifs_dns: a domain, its Route 53 zone and a us-east-1 ACM certificate (in the bootstrap, fleet_dns_enabled)."
+    }
+  }
 }
 
 # With ListBucket granted, a missing key under the prefix returns 404 instead of 403. The bucket has
@@ -221,7 +229,7 @@ resource "aws_s3_bucket_policy" "public_eifs" {
 }
 
 resource "aws_route53_record" "public_eifs" {
-  for_each = var.public_eifs_enabled && var.public_eifs_dns != null ? toset(["A", "AAAA"]) : toset([])
+  for_each = var.public_eifs_enabled ? toset(["A", "AAAA"]) : toset([])
   zone_id  = var.public_eifs_dns.zone_id
   name     = var.public_eifs_dns.domain_name
   type     = each.value

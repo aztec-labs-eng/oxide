@@ -15,7 +15,7 @@ output "public_eifs_distribution_arns" {
 
 output "public_eifs_base_url" {
   description = "HTTPS URL of the public EIF list, or null when public EIFs are off. An EIF is at <url>/<eifSha256>/oxide-tee.eif, next to its measurements.json."
-  value       = var.public_eifs_enabled ? "https://${var.public_eifs_dns == null ? aws_cloudfront_distribution.public_eifs[0].domain_name : var.public_eifs_dns.domain_name}${local.public_eifs_path}" : null
+  value       = var.public_eifs_enabled ? "https://${var.public_eifs_dns.domain_name}${local.public_eifs_path}" : null
 }
 
 output "ecs_cluster_name" {

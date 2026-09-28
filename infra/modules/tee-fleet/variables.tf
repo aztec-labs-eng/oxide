@@ -100,7 +100,7 @@ variable "public_eifs_enabled" {
 }
 
 variable "public_eifs_dns" {
-  description = "Custom domain for the public CDN distribution: the record name, its public Route 53 zone, and a us-east-1 ACM certificate that covers the name. Null serves from the *.cloudfront.net domain."
+  description = "Domain of the public CDN distribution: the record name, its public Route 53 zone, and a us-east-1 ACM certificate that covers the name. Required when public_eifs_enabled is true."
   type = object({
     domain_name         = string
     zone_id             = string

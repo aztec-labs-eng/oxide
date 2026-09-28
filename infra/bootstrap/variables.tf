@@ -66,7 +66,7 @@ variable "fleet_dns_enabled" {
 }
 
 variable "public_eifs_enabled" {
-  description = "Serve this deployment env's measured EIFs and their measurements to the public through CloudFront. With fleet_dns_enabled, the EIFs are at cdn.<fleet domain>/enclaves/."
+  description = "Serve this deployment env's measured EIFs and their measurements to the public through CloudFront. Requires fleet_dns_enabled; the EIFs are at cdn.<fleet domain>/enclaves/."
   type        = bool
   default     = false
 }
