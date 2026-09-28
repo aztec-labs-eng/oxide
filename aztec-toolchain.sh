@@ -8,6 +8,12 @@
 
 AZTEC_TOOLCHAIN_VERSION="5.2.0"
 
+# Use the pinned release when aztec-up installed it, so a different global `aztec-up use` default does not fail the
+# version check below.
+if [ -d "$HOME/.aztec/versions/$AZTEC_TOOLCHAIN_VERSION/bin" ]; then
+  export PATH="$HOME/.aztec/versions/$AZTEC_TOOLCHAIN_VERSION/bin:$PATH"
+fi
+
 # `aztec compile` and bb.js read these to pick a different nargo / bb. The toolchain's own must win.
 unset NARGO BB BB_BINARY_PATH
 # The `aztec` npm shim re-execs through `aztec-up env` when it finds a .aztecrc. Stay on the checked release.
