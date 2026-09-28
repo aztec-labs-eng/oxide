@@ -12,7 +12,7 @@
 // the refund flows below perform (note discovery, archive resolution, witnesses) is answered by that snapshot.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -36,9 +36,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
-import { type Portal, plainExecutorCall } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
 // alone takes ~10 minutes, so this suite runs on a doubled budget.
@@ -160,10 +160,7 @@ describe('e2e_frozen_notes_refund', () => {
   // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
   // spends the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
   async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
-    const secret = Fr.random();
-    const deposit = await portal.deposit(sender, amount, secret);
-    await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-    await portal.storeDeposit(sender, amount, secret, deposit.event!.leafIndex);
+    await portal.depositAndStore(sender, amount);
     return await portal.transfer(sender, recipient, amount);
   }
 
@@ -195,30 +192,27 @@ describe('e2e_frozen_notes_refund', () => {
 
     // To get the notes we deposit to one party and then we transfer to another (the transfer spends the deposit)
     logger.info("Deposits (each routed through the future note owner's counterparty)");
-    const aliceNoteSecretA = Fr.random();
-    const bobNoteSecretB = Fr.random();
-    const aliceNoteSecretB = Fr.random();
-    const aliceNoteDepositA = await portalA.deposit(bob, ALICE_DEPOSIT_AMOUNT_A, aliceNoteSecretA);
-    const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB);
-    const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B, aliceNoteSecretB);
+    const aliceNoteDepositA = await portalA.depositFor(bob, ALICE_DEPOSIT_AMOUNT_A);
+    const bobNoteDepositB = await portalB.depositFor(alice, BOB_DEPOSIT_AMOUNT_B);
+    const aliceNoteDepositB = await portalB.depositFor(bob, ALICE_DEPOSIT_AMOUNT_B);
 
     // Make the inbox messages consumable so the forwarding transfers can spend the deposits.
     await rollupSetup.makeInboxMessageConsumable(
-      aliceNoteDepositA.event!.messageKey,
-      bobNoteDepositB.event!.messageKey,
-      aliceNoteDepositB.event!.messageKey,
+      aliceNoteDepositA.messageKey,
+      bobNoteDepositB.messageKey,
+      aliceNoteDepositB.messageKey,
     );
 
     logger.info('Materializing the portal A note for Alice');
-    await portalA.storeDeposit(bob, ALICE_DEPOSIT_AMOUNT_A, aliceNoteSecretA, aliceNoteDepositA.event!.leafIndex);
+    await portalA.store(aliceNoteDepositA);
     await portalA.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_A);
 
     logger.info('Materializing the portal B note for Bob');
-    await portalB.storeDeposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB, bobNoteDepositB.event!.leafIndex);
+    await portalB.store(bobNoteDepositB);
     await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
 
     logger.info('Materializing the portal B note for Alice');
-    await portalB.storeDeposit(bob, ALICE_DEPOSIT_AMOUNT_B, aliceNoteSecretB, aliceNoteDepositB.event!.leafIndex);
+    await portalB.store(aliceNoteDepositB);
     const aliceMaterializeReceiptB = await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
     // Capture Alice's original portal-B deposit note against a proven archive that predates the

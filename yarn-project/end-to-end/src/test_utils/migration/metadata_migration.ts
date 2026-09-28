@@ -99,17 +99,17 @@ import {
 } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { deploy, getL1PrivateKey, getL1RpcUrl } from './l1.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl } from '../l1/l1.js';
+import type { Portal } from '../portal/portal.js';
+import { PortalFactory } from '../portal/portal_factory.js';
+import { RelayerHarness, relayerDeploymentFor } from '../relayer_harness.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   RESOLVER_OPERATOR_PUBLIC_KEY,
   SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
-} from './name_resolution.js';
-import type { Portal } from './portal.js';
-import { PortalFactory } from './portal_factory.js';
-import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
-import { RollupSetup } from './rollup_setup.js';
+} from '../resolver/name_resolution.js';
+import { RollupSetup } from '../rollup/rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
 /** The relayer tip that the refund or the withdrawal of the user funds pays. */

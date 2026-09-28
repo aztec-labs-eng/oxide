@@ -1,11 +1,10 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { jest } from '@jest/globals';
 
-import { Portal } from '../test_utils/portal.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -32,10 +31,7 @@ describe('delegated (authwit) operations', () => {
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
-    await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

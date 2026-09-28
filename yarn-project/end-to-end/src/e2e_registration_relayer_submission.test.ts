@@ -76,12 +76,18 @@ import {
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
-import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
-import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
+import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import {
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1/l1.js';
+import { Portal } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;

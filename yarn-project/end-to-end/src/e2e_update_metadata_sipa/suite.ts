@@ -33,7 +33,7 @@ import {
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { waitForL1 } from '../test_utils/l1.js';
+import { waitForL1 } from '../test_utils/l1/l1.js';
 import {
   AMOUNT,
   DOMAIN_OWNER,
@@ -46,12 +46,12 @@ import {
   nameNotificationContentHash,
   waitForOperation,
   waitForOperationStatus,
-} from '../test_utils/metadata_migration.js';
+} from '../test_utils/migration/metadata_migration.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   RESOLVER_OPERATOR_PUBLIC_KEY,
   USER_PUBLIC_KEY,
-} from '../test_utils/name_resolution.js';
+} from '../test_utils/resolver/name_resolution.js';
 
 const TIMEOUT = 600_000;
 const logger = getLogger();

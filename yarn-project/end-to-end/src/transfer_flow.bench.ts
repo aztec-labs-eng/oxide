@@ -43,15 +43,15 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
-import { InstrumentedNodeClient, type RpcRoundTrip } from './test_utils/instrumented_node_client.js';
+import { InstrumentedNodeClient, type RpcRoundTrip } from './test_utils/bench/instrumented_node_client.js';
+import { type Portal, makeSpendMetadataResolver } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import {
   createFundedPasskeyTestAccounts,
   findPasskeyTestAccount,
   toGenesisFundedAccount,
-} from './test_utils/passkey_accounts.js';
-import { type Portal, makeSpendMetadataResolver } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+} from './test_utils/rollup/passkey_accounts.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 10_800_000;
 

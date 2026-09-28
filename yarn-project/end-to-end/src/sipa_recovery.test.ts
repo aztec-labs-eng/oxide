@@ -1,39 +1,25 @@
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { deployMulticall3 } from '@aztec/ethereum/contracts';
-import { startAnvil } from '@aztec/ethereum/test';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
 import {
-  CANONICAL_ENTRY_POINT_V08,
   MULTICALL3_ADDRESS,
-  type PackedUserOperation,
   SIPAAbi,
   SIPAFactoryAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   accountPersonalSignHash,
-  buildUserOp,
-  deployAccount,
   deployContract,
   deployMockLegacyDepositPool,
   deployMockPortal,
   deployNameRegistry,
-  deployOxideAccountFactory,
   deploySIPAFactory,
   deploySIPAImplementations,
-  encodeAddAuthKey,
   encodeAggregate3,
   encodeDepositIntentData,
-  encodeExecuteBatch,
-  encodeR1UserOpSignature,
-  getAccountNonce,
-  getAuthKeys,
-  getUserOpHash,
-  handleOps,
   predictSIPA,
-  signK1UserOpHash,
 } from '@oxide/l1-contracts';
 import {
   encodeLegacySipaDeploy,
@@ -57,10 +43,7 @@ import {
   type Hex,
   type PublicClient,
   type WalletClient,
-  createPublicClient,
-  createWalletClient,
   getContractError,
-  http,
   keccak256,
   parseEther,
   toBytes,
@@ -69,11 +52,14 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
-import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from './utils.js';
-
-const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
+import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
+import {
+  BOOTSTRAP_PRIVATE_KEY,
+  DEPLOYER_PRIVATE_KEY,
+  deployPasskeyAccount,
+  passkeySignature,
+} from './test_utils/l1/smart_account.js';
+import { P256_N, hashToScalar } from './utils.js';
 
 const ROLLUP_VERSION = 7n;
 /** The underlying the mock portal reports. Recovery never sweeps, so no token has to sit behind it. */
@@ -86,8 +72,7 @@ const ETH_RECOVERY_TARGET: Address = '0x4444444444444444444444444444444444444444
 const UNWRAPPED_RECOVERY_TARGET: Address = '0x3333333333333333333333333333333333333333';
 
 describe('sipa recovery', () => {
-  let rpcUrl: string;
-  let stopAnvil: () => Promise<void>;
+  let chain: L1Chain;
 
   let deployer: PrivateKeyAccount;
   let bootstrap: PrivateKeyAccount;
@@ -104,24 +89,12 @@ describe('sipa recovery', () => {
   const sharedSecretSalt = Fr.fromBufferReduce(Buffer.from(toBytes(keccak256(toBytes('shared-secret-salt')))));
 
   beforeAll(async () => {
-    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0, hardfork: 'osaka' }));
-
+    chain = await startL1Chain({ hardfork: 'osaka' });
+    ({ publicClient, chainId } = chain);
     deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     bootstrap = privateKeyToAccount(BOOTSTRAP_PRIVATE_KEY);
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
-    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    chainId = BigInt(await publicClient.getChainId());
-
-    await deployCanonicalEntryPoint(deployerWallet, publicClient);
-    const accountFactory = await deployOxideAccountFactory(deployerWallet, publicClient);
-    ({ account } = await deployAccount(deployerWallet, publicClient, accountFactory, bootstrap.address, {
-      waitForReceipt: true,
-    }));
-    // The account pays for its own install op, so it needs a balance before the EntryPoint runs it.
-    await publicClient.waitForTransactionReceipt({
-      hash: await deployerWallet.sendTransaction({ to: account, value: parseEther('1') } as never),
-    });
-    await installR1Key();
+    deployerWallet = chain.walletFor(deployer);
+    account = await deployPasskeyAccount(chain, { deployer, bootstrap, r1Scalar });
 
     await deploySipaStack();
     token = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -132,7 +105,7 @@ describe('sipa recovery', () => {
   });
 
   afterAll(async () => {
-    await stopAnvil?.();
+    await chain?.stop();
   });
 
   it('matches offline SIPA addresses to the deployed factory for both sweep modes', async () => {
@@ -237,7 +210,10 @@ describe('sipa recovery', () => {
         }).toString(),
       ).toBe(sipa.toLowerCase());
       expect(await publicClient.getCode({ address: sipa })).toBeUndefined();
-      await deployMulticall3(createExtendedL1Client([rpcUrl], deployer, foundry), createLogger('legacy-sipa-test'));
+      await deployMulticall3(
+        createExtendedL1Client([chain.rpcUrl], deployer, foundry),
+        createLogger('legacy-sipa-test'),
+      );
       for (const deployed of [false, true]) {
         await publicClient.waitForTransactionReceipt({
           hash: await deployerWallet.writeContract({
@@ -283,7 +259,7 @@ describe('sipa recovery', () => {
     const before = await balanceOf(target);
 
     const digest = sipaERC20RecoveryDigest(sipa, chainId, target, token, nonce);
-    const signature = passkeySignature(accountPersonalSignHash(account, Number(chainId), digest));
+    const signature = passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest));
 
     const receipt = await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.sendTransaction({
@@ -312,7 +288,7 @@ describe('sipa recovery', () => {
     const nonce = keccak256(toBytes('recovery-passkey-eth-nonce'));
 
     const digest = sipaETHRecoveryDigest(sipa, chainId, target, nonce);
-    const signature = passkeySignature(accountPersonalSignHash(account, Number(chainId), digest));
+    const signature = passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest));
 
     const receipt = await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.sendTransaction({
@@ -340,7 +316,7 @@ describe('sipa recovery', () => {
     const nonce = keccak256(toBytes('recovery-unwrapped-nonce'));
 
     const digest = sipaERC20RecoveryDigest(sipa, chainId, target, token, nonce);
-    const signature = passkeySignature(digest);
+    const signature = passkeySignature(r1Scalar, digest);
 
     const result = await publicClient
       .call({
@@ -366,25 +342,6 @@ describe('sipa recovery', () => {
     expect(result).toMatchObject({ cause: { data: { errorName: 'SIPA__InvalidSignature' } } });
     expect(await balanceOf(sipa)).toBe(FUNDED_AMOUNT);
   });
-
-  async function installR1Key(): Promise<void> {
-    const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, account);
-    const userOp: PackedUserOperation = buildUserOp({
-      sender: account,
-      nonce,
-      callData: encodeExecuteBatch([
-        { target: account, value: 0n, data: encodeAddAuthKey(privateR1KeyToPublicKey(r1Scalar), '0x') },
-      ]),
-    });
-    userOp.signature = await signK1UserOpHash(
-      bootstrap,
-      await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, userOp),
-    );
-    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT_V08, [userOp], deployer.address, {
-      waitForReceipt: true,
-    });
-    expect((await getAuthKeys(publicClient, account)).length).toBe(1);
-  }
 
   async function deploySipaStack(): Promise<void> {
     // Recovery never reaches the portal, so the mock is only there to give the implementations a version to pin.
@@ -462,9 +419,5 @@ describe('sipa recovery', () => {
       functionName: 'balanceOf',
       args: [holder],
     }) as Promise<bigint>;
-  }
-
-  function passkeySignature(challenge: Hex): Hex {
-    return encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, challenge));
   }
 });
