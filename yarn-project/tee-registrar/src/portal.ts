@@ -22,6 +22,7 @@ const NitroValidatorAbi = parseAbi([
 ]);
 const TeeAddedEvent = parseAbiItem('event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)');
 const ZERO32 = `0x${'00'.repeat(32)}`;
+const STAGING_CONFIRMATIONS = 12;
 
 function hex(bytes: Buffer): Hex { return `0x${bytes.toString('hex')}`; }
 
@@ -49,9 +50,11 @@ export class PortalAdapter implements PortalPort {
   private async send(functionName: string, args: readonly unknown[], onSubmitted?: (hash: Hex) => Promise<void>): Promise<{ hash: Hex; logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }> {
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
-    const receipt = await this.public.waitForTransactionReceipt({ hash });
+    // Cert staging must finish within the attestation's registration window.
+    // The final registerTee transaction still waits for L1 finality.
+    const receipt = await this.public.waitForTransactionReceipt({ hash, confirmations: STAGING_CONFIRMATIONS,
+      timeout: 10 * 60 * 1000 });
     if (receipt.status !== 'success') throw new Error(`L1 ${functionName} reverted (${hash})`);
-    await this.waitForFinality(receipt.blockNumber, receipt.blockHash);
     return { hash, logs: receipt.logs };
   }
 
