@@ -93,7 +93,7 @@ inspect_portal() {
   if [[ $mode == approve ]]; then
     same_hex "$owner" "$EXPECTED_OWNER_ADDRESS" || fail 'on-chain owner differs from expected owner'
   fi
-  onchain_rollup=$(read_portal 'ROLLUP_VERSION()(uint256)')
+  onchain_rollup=$(cast to-dec "$(read_portal 'ROLLUP_VERSION()')")
   [[ $onchain_rollup == "$rollup_version" ]] || fail 'Portal rollup version differs from manifest'
   initialized=$(read_portal '$initialized()(bool)')
   [[ $initialized == true ]] || fail 'Portal is not initialized'
