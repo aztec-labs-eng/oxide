@@ -34,9 +34,22 @@ jobs:
     env:
       AWS_REGION: eu-west-2
       L1_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
+      AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
+      AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
       TEE_APPROVAL_CONFIRMATIONS: '12'
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install deployment tools
+        run: npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
+
+      - name: Build deployment tools
+        run: npm run deploy:build
 
       - name: Simulate and submit Portal approval
         env:

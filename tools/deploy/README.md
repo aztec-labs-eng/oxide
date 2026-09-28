@@ -38,8 +38,9 @@ also be run directly with its interpreter.
 
 `tee_pcr0_approval {simulate|approve} MANIFEST_REFERENCE_JSON [TRANSACTION_HASH]`
 verifies a pinned S3 manifest and checks Portal state. Approval mode requires
-the reviewed PCR0 hash and owner keystore; it submits once, or verifies the
-supplied transaction hash after an interruption. See the
+the token to be present at the Aztec node's proven tip and the owner keystore;
+it submits once, or verifies the supplied transaction hash after an
+interruption. See the
 [approval guide](../../docs/tee-release-approval.md).
 
 `deploy_bridge [WORKSPACE] [--var name=value] [--var-file path.ethpvars]...`

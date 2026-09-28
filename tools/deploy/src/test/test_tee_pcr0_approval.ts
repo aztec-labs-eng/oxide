@@ -14,6 +14,20 @@ const pcrHash = `0x${'3'.repeat(64)}`;
 const codeHash = `0x${'4'.repeat(64)}`;
 const eventTopic = `0x${'5'.repeat(64)}`;
 const txHash = `0x${'6'.repeat(64)}`;
+const rollup = `0x${'8'.repeat(40)}`;
+
+const fakeNode = `#!/bin/sh
+if [ "$2" = check_proven_l2_token ]; then
+  printf '%s %s %s %s\\n' "$3" "$4" "$5" "$6" >> "$FAKE_PROVEN_LOG"
+  if [ "$FAKE_PROVEN_FAIL" = true ]; then
+    echo 'L2 token is absent at the proven tip' >&2
+    exit 1
+  fi
+  echo '{"provenBlock":123}'
+  exit 0
+fi
+exec '${process.execPath}' "$@"
+`;
 
 const fakeAws = `#!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
@@ -39,6 +53,7 @@ else if (command === 'sig-event') console.log(process.env.FAKE_EVENT_TOPIC);
 else if (command === 'wallet' && args[1] === 'address') console.log(process.env.FAKE_SIGNER);
 else if (command === 'call') {
   if (args.includes('owner()(address)')) console.log(process.env.FAKE_OWNER);
+  else if (args.includes('ROLLUP()(address)')) console.log(process.env.FAKE_ROLLUP);
   else if (args.includes('ROLLUP_VERSION()')) console.log('0');
   else if (args.includes('$initialized()(bool)')) console.log('true');
   else if (args.includes('$l2Portal()(bytes32)')) console.log(process.env.FAKE_L2_PORTAL);
@@ -67,6 +82,7 @@ function fixture(t: TestContext) {
   mkdirSync(bin);
   writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
   writeFileSync(path.join(bin, 'cast'), fakeCast, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'node'), fakeNode, { mode: 0o755 });
 
   const commit = 'a'.repeat(40);
   const eifSha = 'b'.repeat(64);
@@ -79,6 +95,7 @@ function fixture(t: TestContext) {
   const reference = path.join(directory, 'reference.json');
   const state = path.join(directory, 'approved');
   const sendLog = path.join(directory, 'sends');
+  const provenLog = path.join(directory, 'proven-checks');
   const hashFile = path.join(directory, 'transaction-hash.txt');
   writeFileSync(reference, JSON.stringify({ bucket: 'test-bucket', key, versionId: 'v1',
     sha256: createHash('sha256').update(manifest).digest('hex') }));
@@ -88,16 +105,18 @@ function fixture(t: TestContext) {
     spawnSync('bash', [script, mode, reference, ...extra], { encoding: 'utf8', env: {
       ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
       AWS_REGION: 'eu-west-2', L1_RPC_URL: 'http://fake.invalid',
+      AZTEC_NODE_URL: 'http://fake-aztec.invalid',
       OWNER_KEYSTORE: path.join(directory, 'owner.json'),
       OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
       APPROVAL_TX_HASH_FILE: hashFile,
       FAKE_MANIFEST: manifest.toString('base64'), FAKE_STATE: state,
       FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
+      FAKE_ROLLUP: rollup, FAKE_PROVEN_LOG: provenLog,
       FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,
       FAKE_L2_PORTAL: `0x${'7'.repeat(64)}`,
       FAKE_EVENT_TOPIC: eventTopic, FAKE_TX_HASH: txHash, ...overrides,
     } });
-  return { reference, sendLog, hashFile, invoke };
+  return { reference, sendLog, provenLog, hashFile, invoke };
 }
 
 test('simulation verifies the pinned manifest and does not send', t => {
@@ -109,6 +128,7 @@ test('simulation verifies the pinned manifest and does not send', t => {
   assert.equal(record.pcr0Hash, pcrHash);
   assert.equal(record.transactionSent, false);
   assert.equal(existsSync(f.sendLog), false);
+  assert.equal(existsSync(f.provenLog), false);
 });
 
 test('approval checks the signer, receipt, calldata, event, and readback', t => {
@@ -119,6 +139,8 @@ test('approval checks the signer, receipt, calldata, event, and readback', t => 
   assert.equal(record.status, 'approved');
   assert.equal(record.transactionHash, txHash);
   assert.equal(record.transactionSent, true);
+  assert.equal(record.provenToken.provenBlock, 123);
+  assert.equal(readFileSync(f.provenLog, 'utf8'), `0x${'7'.repeat(64)} ${portal} 1 ${rollup}\n`);
   assert.equal(readFileSync(f.hashFile, 'utf8').trim(), txHash);
   assert.equal(readFileSync(f.sendLog, 'utf8'), 'send\n');
 
@@ -154,4 +176,10 @@ test('rejects mismatched manifest bytes and an incorrect keystore signer', t => 
   assert.notEqual(signer.status, 0);
   assert.match(signer.stderr, /keystore signer differs/);
   assert.equal(existsSync(correct.sendLog), false);
+
+  const unproven = fixture(t);
+  const gate = unproven.invoke('approve', [], { FAKE_PROVEN_FAIL: 'true' });
+  assert.notEqual(gate.status, 0);
+  assert.match(gate.stderr, /L2 token is absent at the proven tip/);
+  assert.equal(existsSync(unproven.sendLog), false);
 });

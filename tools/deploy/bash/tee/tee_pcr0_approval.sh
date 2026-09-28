@@ -78,6 +78,8 @@ inspect_portal() {
     fail 'Portal has no valid owner'
   onchain_rollup=$(cast to-dec "$(read_portal 'ROLLUP_VERSION()')")
   [[ $onchain_rollup == "$rollup_version" ]] || fail 'Portal rollup version differs from manifest'
+  rollup=$(read_portal 'ROLLUP()(address)')
+  [[ $rollup =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'Portal returned an invalid Rollup address'
   initialized=$(read_portal '$initialized()(bool)')
   [[ $initialized == true ]] || fail 'Portal is not initialized'
   l2_portal=$(read_portal '$l2Portal()(bytes32)')
@@ -91,6 +93,7 @@ inspect_portal() {
 status=ready
 transaction_sent=false
 receipt_block=
+printf 'null\n' > "$stage/proven-token.json"
 confirmations=${TEE_APPROVAL_CONFIRMATIONS:-12}
 [[ $confirmations =~ ^[1-9][0-9]*$ ]] || fail 'TEE_APPROVAL_CONFIRMATIONS must be positive'
 
@@ -150,7 +153,7 @@ verify_transaction() {
 
 write_record() {
   jq -n -S --arg mode "$mode" --arg status "$status" --arg sourceCommit "$source_commit" \
-    --slurpfile manifest "$stage/reference.json" --arg portal "$portal" \
+    --slurpfile manifest "$stage/reference.json" --slurpfile provenToken "$stage/proven-token.json" --arg portal "$portal" \
     --arg portalCodeHash "$code_hash" --arg owner "$owner" --arg chainId "$chain_id" \
     --arg manifestSha256 "$expected_sha" --arg block "$block" \
     --arg rollupVersion "$rollup_version" --arg l2Portal "$l2_portal" \
@@ -161,7 +164,7 @@ write_record() {
       manifest: $manifest[0], manifestSha256: $manifestSha256,
       chainId: $chainId, block: $block, portal: $portal,
       portalCodeHash: $portalCodeHash, owner: $owner, rollupVersion: $rollupVersion,
-      l2Portal: $l2Portal, pcr0Hash: $pcr0Hash, transactionData: $transactionData,
+      l2Portal: $l2Portal, provenToken: $provenToken[0], pcr0Hash: $pcr0Hash, transactionData: $transactionData,
       transactionHash: (if $transactionHash == "" then null else $transactionHash end),
       blockNumber: (if $blockNumber == "" then null else $blockNumber end),
       confirmations: $confirmations, transactionSent: $transactionSent}'
@@ -177,6 +180,11 @@ elif [[ $approved == true && -z $transaction_hash ]]; then
   status=alreadyApproved
 elif [[ $mode == approve ]]; then
   if [[ -z $transaction_hash ]]; then
+    if [[ $approved == false ]]; then
+      : "${AZTEC_NODE_URL:?AZTEC_NODE_URL is required for approval}"
+      node "$(dirname "$0")/../../dist/cli.js" check_proven_l2_token \
+        "$l2_token" "$portal" "$chain_id" "$rollup" > "$stage/proven-token.json"
+    fi
     submit_approval
   fi
   verify_transaction

@@ -12,6 +12,7 @@ import { buildL2Contracts } from './build_l2_contracts.js';
 import { buildL2Broadcaster } from './build_l2_broadcaster.js';
 import { buildRefundVerifiers } from './build_refund_verifiers.js';
 import { checkContractConstants } from './check_contract_constants.js';
+import { checkProvenL2Token } from './check_proven_l2_token.js';
 import { fetchCoreReceipt, publishCoreReceipt } from './core_receipt.js';
 import { checkResolverBootstrap } from './check_resolver_bootstrap.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
@@ -41,6 +42,7 @@ const commands: Record<string, (args: string[]) => void | Promise<void>> = {
   build_tee_proxy_bundle: buildProxyBundle,
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
+  check_proven_l2_token: checkProvenL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_resolver_pre_relayer: checkResolverPreRelayer,
   write_resolver_db_url: writeResolverDbUrl,

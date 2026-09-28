@@ -18,7 +18,7 @@ cd "$(dirname "$0")/../../../.."
 : "${OWNER_KEYSTORE_JSON:?OWNER_KEYSTORE_JSON is required}"
 : "${OWNER_KEYSTORE_PASSWORD:?OWNER_KEYSTORE_PASSWORD is required}"
 
-for command in aws cast jq sha256sum; do
+for command in aws cast jq node sha256sum; do
   command -v "$command" > /dev/null || {
     echo "Missing $command" >&2
     exit 1
