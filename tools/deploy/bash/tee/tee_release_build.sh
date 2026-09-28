@@ -30,25 +30,25 @@ wait_for_builds() {
 }
 
 # First wave: EIF and registrar each use Docker; host bundles build alongside.
-npm run deploy -- build_enclave "$enclave_dir/first" &
+corepack yarn deploy build_enclave "$enclave_dir/first" &
 first_enclave_pid=$!
 
-npm run deploy -- build_tee_service_image registrar "$output_dir/registrar-build.json" &
+corepack yarn deploy build_tee_service_image registrar "$output_dir/registrar-build.json" &
 registrar_pid=$!
 
 (
-  npm run deploy -- build_tee_host_bundle "$output_dir/host-runtime.tar.gz"
-  npm run deploy -- build_tee_proxy_bundle "$output_dir/proxy.bundle"
+  corepack yarn deploy build_tee_host_bundle "$output_dir/host-runtime.tar.gz"
+  corepack yarn deploy build_tee_proxy_bundle "$output_dir/proxy.bundle"
 ) &
 bundles_pid=$!
 
 wait_for_builds "$first_enclave_pid" "$registrar_pid" "$bundles_pid"
 
 # Second wave: rebuild the EIF independently and build the router image.
-npm run deploy -- build_enclave "$enclave_dir/second" &
+corepack yarn deploy build_enclave "$enclave_dir/second" &
 second_enclave_pid=$!
 
-npm run deploy -- build_tee_service_image router "$output_dir/router-build.json" &
+corepack yarn deploy build_tee_service_image router "$output_dir/router-build.json" &
 router_pid=$!
 
 wait_for_builds "$second_enclave_pid" "$router_pid"

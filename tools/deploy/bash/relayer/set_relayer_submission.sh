@@ -8,7 +8,7 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd -P)
 node -e 'console.log(Date.now())' > "$out/submission-start-ms"
 if [[ $3 == on ]]; then
-  (cd "$root" && npm run deploy -- relayer_check_secrets "$config" "$out" require-signer)
+  (cd "$root" && corepack yarn deploy relayer_check_secrets "$config" "$out" require-signer)
 fi
 bash "$root/tools/deploy/bash/relayer/apply_relayer_runtime.sh" "$config" "$out" all "$3" reuse-image
-(cd "$root" && npm run deploy -- relayer_restart "$config" "$out")
+(cd "$root" && corepack yarn deploy relayer_restart "$config" "$out")

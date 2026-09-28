@@ -43,13 +43,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
 
       - name: Install deployment tools
-        run: npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
 
       - name: Build deployment tools
-        run: npm run deploy:build
+        run: corepack yarn deploy:build
 
       - name: Simulate and submit Portal approval
         env:

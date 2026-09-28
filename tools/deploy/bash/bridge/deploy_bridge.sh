@@ -47,12 +47,12 @@ cd "$repo_root"
   echo 'Core deployment requires a clean, committed source tree' >&2
   exit 2
 }
-for command in npm cast jq; do
+for command in corepack cast jq; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 2; }
 done
-[[ -x node_modules/.bin/etherplan ]] || { echo 'Install root npm dependencies before deploying' >&2; exit 2; }
+[[ -x node_modules/.bin/etherplan ]] || { echo 'Install root Yarn dependencies before deploying' >&2; exit 2; }
 
-npm run deploy:build
+corepack yarn deploy:build
 deploy_cli=(node "$repo_root/tools/deploy/dist/cli.js")
 if [[ ! -f l1-contracts/node_modules/@aztec/l1-artifacts/package.json ||
       ! -f l1-contracts/.deps/nitro-validator/src/NitroValidator.sol ||

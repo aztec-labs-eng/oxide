@@ -4,12 +4,12 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 
 cd "$root"
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
-npm run deploy -- build_resolver_l1_abis
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
+corepack yarn deploy build_resolver_l1_abis
 
 cd "$root/yarn-project"
-corepack yarn install --immutable
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
 
 cd "$root/noir-projects/broadcaster_contract"
 aztec compile --silence-warnings --inliner-aggressiveness 0 --package broadcaster_contract

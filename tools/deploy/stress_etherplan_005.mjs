@@ -22,7 +22,7 @@ function run(label, exe, args, cwd = root, ok = true) {
 function project(release) { return join(root, 'etherplan', release); }
 function args(vars = []) { return vars.flatMap(([name, value]) => ['--var', `${name}=${value}`]); }
 function helper(label, phase, release, workspace = 'local', vars = [], more = []) {
-  return run(label, 'npm', ['run', '--silent', 'deploy', '--', 'run_etherplan', phase, `etherplan/${release}`, workspace, ...args(vars), ...more]);
+  return run(label, 'corepack', ['yarn', 'deploy', 'run_etherplan', phase, `etherplan/${release}`, workspace, ...args(vars), ...more]);
 }
 function cli(label, command, release, vars = [], more = [], workspace = 'local', ok = true) {
   return run(label, bin, [command, '--workspace', workspace, ...args(vars), ...more], project(release), ok);
@@ -132,7 +132,7 @@ try {
   if (!original.includes('PORTAL = contracts.oxidePortal.address')) throw Error('subsidy PORTAL check not found');
   writeFileSync(subsidiesFile, original.replace('PORTAL = contracts.oxidePortal.address', 'PORTAL = "0x0000000000000000000000000000000000000000"'));
   try {
-    const stale = run('stale-split-apply', 'npm', ['run', '--silent', 'deploy', '--', 'run_etherplan', 'apply', 'etherplan/core', 'local'], root, false);
+    const stale = run('stale-split-apply', 'corepack', ['yarn', 'deploy', 'run_etherplan', 'apply', 'etherplan/core', 'local'], root, false);
     if (!/stale-spec/i.test(stale.stderr + stale.stdout)) throw Error('split-file stale-spec error absent');
     results.push({ scenario: 'edited split file after plan', expectedError: 'stale-spec before signing' });
   } finally { writeFileSync(subsidiesFile, original); }

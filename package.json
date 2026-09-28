@@ -1,12 +1,13 @@
 {
   "name": "oxide-poc",
   "private": true,
+  "packageManager": "yarn@4.5.2",
   "workspaces": [
     "tools/deploy"
   ],
   "scripts": {
-    "deploy:build": "npm run build --workspace @oxide/deploy-tools",
-    "deploy:test": "npm run test --workspace @oxide/deploy-tools",
+    "deploy:build": "yarn workspace @oxide/deploy-tools build",
+    "deploy:test": "yarn workspace @oxide/deploy-tools test",
     "etherplan:stress": "node tools/deploy/stress_etherplan_005.mjs",
     "deploy": "node tools/deploy/dist/cli.js"
   },

@@ -25,7 +25,7 @@ if [[ -n ${NAMESTACK_ID:-} ]]; then
 fi
 
 cd "$root"
-npm run deploy -- run_etherplan plan "etherplan/$release" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan plan "etherplan/$release" "$workspace" "${variables[@]}"
 (
   cd "$root/etherplan/$release"
   "$root/node_modules/.bin/etherplan" schedule --workspace "$workspace" \
@@ -33,5 +33,5 @@ npm run deploy -- run_etherplan plan "etherplan/$release" "$workspace" "${variab
     --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" \
     "${variables[@]}"
 )
-npm run deploy -- run_etherplan apply "etherplan/$release" "$workspace" "${variables[@]}"
-npm run deploy -- run_etherplan verify "etherplan/$release" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan apply "etherplan/$release" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan verify "etherplan/$release" "$workspace" "${variables[@]}"

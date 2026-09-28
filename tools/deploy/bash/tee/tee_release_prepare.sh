@@ -42,7 +42,7 @@ df -h .
 mkdir -p "$output_dir"
 printf '%s\n' "$CORE_RECEIPT_REFERENCE" > "$output_dir/core-ref.json"
 
-npm run --silent deploy -- fetch_core_receipt \
+corepack yarn deploy fetch_core_receipt \
   "$output_dir/core-ref.json" "$output_dir/core.json" "$ENCLAVE_RELEASE_BUCKET"
 
 bridge_id=$(jq -er .bridgeId "$output_dir/core.json")

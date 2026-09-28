@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 output_dir=dist/tee-release
 
-npm run --silent deploy -- tee_pcr0_approval \
+corepack yarn deploy tee_pcr0_approval \
   simulate "$output_dir/manifest-receipt.json" \
   > "$output_dir/approval-simulation.json"
 
@@ -26,7 +26,7 @@ lock_args=(
 )
 
 lock_args+=(--publish-lock)
-npm run --silent deploy -- prepare_lock "${lock_args[@]}" \
+corepack yarn deploy prepare_lock "${lock_args[@]}" \
   > "$output_dir/lock-ref.json"
 
 source_commit=$(git rev-parse HEAD)
@@ -67,7 +67,7 @@ jq -n -S \
     approvalSimulation: $approval[0]
   }' > "$output_dir/release-receipt.json"
 
-npm run --silent deploy -- publish_tee_receipt \
+corepack yarn deploy publish_tee_receipt \
   "$output_dir/release-receipt.json" "$ENCLAVE_RELEASE_BUCKET" \
   > "$output_dir/release-receipt-ref.json"
 

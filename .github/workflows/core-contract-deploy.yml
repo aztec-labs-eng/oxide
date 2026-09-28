@@ -35,13 +35,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
 
-      - name: Install npm dependencies
-        run: npm ci
+      - name: Install Yarn dependencies
+        run: corepack yarn install --immutable
 
       - name: Build deployment tools
-        run: npm run deploy:build
+        run: corepack yarn deploy:build
 
       - name: Prepare core target
         env:

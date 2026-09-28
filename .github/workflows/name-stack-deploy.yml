@@ -57,7 +57,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
       - uses: foundry-rs/foundry-toolchain@v1
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -114,34 +113,34 @@ jobs:
 
       - name: Install L1 build dependencies
         run: |
-          npm ci
-          npm run deploy:build
-          npm run deploy -- setup_l1_dependencies
+          corepack yarn install --immutable
+          corepack yarn deploy:build
+          corepack yarn deploy setup_l1_dependencies
 
       - name: Prepare resolver image inputs
         run: bash tools/deploy/bash/resolver/prepare-resolver-image.sh
 
       - name: Build name-stack contract artifacts
         run: |
-          # Image preparation installs a focused npm workspace. Restore the
+          # Image preparation focuses the deploy-tools workspace. Restore the
           # root Etherplan dependency before deploying the contract projects.
-          npm ci
-          npm run deploy:build
-          npm run deploy -- build_l1_stealth_deposit_contracts
-          npm run deploy -- build_l1_name_registration_contracts
-          npm run deploy -- build_l1_resolver_contracts
+          corepack yarn install --immutable
+          corepack yarn deploy:build
+          corepack yarn deploy build_l1_stealth_deposit_contracts
+          corepack yarn deploy build_l1_name_registration_contracts
+          corepack yarn deploy build_l1_resolver_contracts
 
       - name: Build resolver Docker image
-        run: npm run deploy -- build_resolver_image "$RUNNER_TEMP/resolver-image-build.json"
+        run: corepack yarn deploy build_resolver_image "$RUNNER_TEMP/resolver-image-build.json"
 
       - name: Apply resolver foundation
-        run: npm run deploy -- apply_resolver_foundation "$RUNNER_TEMP/foundation.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/resolver-foundation.json"
+        run: corepack yarn deploy apply_resolver_foundation "$RUNNER_TEMP/foundation.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/resolver-foundation.json"
 
       - name: Deploy stealth-deposit contracts
         env:
           DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
           OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
-        run: npm run deploy -- apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/stealth.ethpvars"
+        run: corepack yarn deploy apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/stealth.ethpvars"
 
       - name: Deploy name-registration contracts
         env:
@@ -149,8 +148,8 @@ jobs:
           OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          npm run deploy -- name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/registration-derived.ethpvars"
-          npm run deploy -- apply_name_stack_release name-registration "$ETHP_WORKSPACE" \
+          corepack yarn deploy name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/registration-derived.ethpvars"
+          corepack yarn deploy apply_name_stack_release name-registration "$ETHP_WORKSPACE" \
             "$RUNNER_TEMP/registration.ethpvars" "$RUNNER_TEMP/registration-derived.ethpvars"
 
       - name: Deploy resolver contracts
@@ -158,35 +157,35 @@ jobs:
           DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          npm run deploy -- name_stack_inputs resolver "$ETHP_WORKSPACE" "$RUNNER_TEMP/resolver-derived.ethpvars"
-          npm run deploy -- apply_name_stack_release resolver "$ETHP_WORKSPACE" \
+          corepack yarn deploy name_stack_inputs resolver "$ETHP_WORKSPACE" "$RUNNER_TEMP/resolver-derived.ethpvars"
+          corepack yarn deploy apply_name_stack_release resolver "$ETHP_WORKSPACE" \
             "$RUNNER_TEMP/resolver.ethpvars" "$RUNNER_TEMP/resolver-derived.ethpvars"
-          npm run deploy -- name_stack_inputs runtime "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack-contracts.json"
+          corepack yarn deploy name_stack_inputs runtime "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack-contracts.json"
 
       - name: Publish resolver image
         run: |
           set -euo pipefail
           repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/resolver-foundation.json")
           tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          npm run deploy -- publish_resolver_image "$RUNNER_TEMP/resolver-image-build.json" \
+          corepack yarn deploy publish_resolver_image "$RUNNER_TEMP/resolver-image-build.json" \
             "$repository" "$tag" "$RUNNER_TEMP/resolver-image.json"
 
       - name: Apply resolver runtime
-        run: npm run deploy -- apply_resolver_runtime "$RUNNER_TEMP/runtime.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-image.json" "$RUNNER_TEMP/resolver-runtime.json"
+        run: corepack yarn deploy apply_resolver_runtime "$RUNNER_TEMP/runtime.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-image.json" "$RUNNER_TEMP/resolver-runtime.json"
 
       - name: Configure proxy database URL
-        run: npm run deploy -- configure_resolver_db_url "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
+        run: corepack yarn deploy configure_resolver_db_url "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
 
       - name: Check contracts and runtime configuration
-        run: npm run deploy -- check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" static
+        run: corepack yarn deploy check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" static
 
       - name: Start resolver watcher
         if: ${{ !inputs.skip_start }}
-        run: npm run deploy -- start_resolver_watcher "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
+        run: corepack yarn deploy start_resolver_watcher "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
 
       - name: Check running gateway and watcher
         if: ${{ !inputs.skip_start }}
-        run: npm run deploy -- check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" live
+        run: corepack yarn deploy check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" live
 
       - uses: actions/upload-artifact@v4
         if: always()

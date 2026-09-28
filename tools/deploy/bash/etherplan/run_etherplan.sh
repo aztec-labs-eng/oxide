@@ -65,7 +65,7 @@ done
 plan="$spec_dir/.etherplan/$workspace/plan.json"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 etherplan="$repo_root/node_modules/.bin/etherplan"
-[[ -x $etherplan ]] || { echo 'Install root npm dependencies before running Etherplan' >&2; exit 2; }
+[[ -x $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
 backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" "$(basename "$spec_dir")" "$workspace")

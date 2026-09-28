@@ -50,28 +50,28 @@ jobs:
           role-to-assume: ${{ vars.RELAYER_AWS_ROLE_ARN }}
           aws-region: ${{ vars.RELAYER_AWS_REGION }}
       - name: Install deployment dependencies
-        run: npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
       - name: Build deployment tools
-        run: npm run deploy:build
+        run: corepack yarn deploy:build
       - name: Write public deployment config
         env:
           RELAYER_DEPLOYMENT_CONFIG: ${{ inputs.deployment_config }}
-        run: npm run deploy -- relayer_write_config "$RUNNER_TEMP/relayer-config.json"
+        run: corepack yarn deploy relayer_write_config "$RUNNER_TEMP/relayer-config.json"
       - name: Check inputs and existing identity
         env:
           RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
-        run: npm run deploy -- relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+        run: corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
-        run: npm run deploy -- relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
+        run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
       - name: Check discovery
-        run: npm run deploy -- relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" sync
+        run: corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" sync
       - name: Enable submission and restart
         run: bash tools/deploy/bash/relayer/set_relayer_submission.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" on
       - name: Check active submission
         env:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
           RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
-        run: npm run deploy -- relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
+        run: corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - uses: actions/upload-artifact@v4
         if: always()
         with:

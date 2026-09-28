@@ -12,21 +12,21 @@ enclave_dir=dist/enclave-release
 
 enclave_id=$(cat "$output_dir/enclave-id")
 
-npm run deploy -- publish_enclave \
+corepack yarn deploy publish_enclave \
   "$enclave_dir/first" "$enclave_dir/second" \
   "$ENCLAVE_RELEASE_BUCKET" "$output_dir/manifest-receipt.json"
 
-npm run --silent deploy -- publish_tee_host_bundles \
+corepack yarn deploy publish_tee_host_bundles \
   "$ENCLAVE_RELEASE_BUCKET" \
   "$output_dir/host-runtime.tar.gz" "$output_dir/proxy.bundle" \
   > "$output_dir/bundle-receipt.json"
 
-npm run --silent deploy -- publish_tee_service_image \
+corepack yarn deploy publish_tee_service_image \
   "$output_dir/registrar-build.json" \
   "$TEE_REGISTRAR_ECR_REPOSITORY" "$enclave_id" \
   > "$output_dir/registrar-image.json"
 
-npm run --silent deploy -- publish_tee_service_image \
+corepack yarn deploy publish_tee_service_image \
   "$output_dir/router-build.json" \
   "$TEE_ROUTER_ECR_REPOSITORY" "$enclave_id" \
   > "$output_dir/router-image.json"
