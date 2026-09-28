@@ -3,7 +3,7 @@ import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
 import http from 'http';
 
-import type { RollupSetup } from './rollup_setup.js';
+import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export interface AztecNodeRpcServer {
   url: string;

@@ -25,7 +25,39 @@ oxide-relayer run \
   --modes l1-operations
 ```
 
-Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
+Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag. When a variable is set, help shows its value as the default, except for `--keystore-password` and `--predicate-api-key`, where help shows `<redacted>`. At startup, the relayer logs the resolved config. The log redacts secrets and shows only the origin of each RPC URL.
+
+A secret on the command line is visible to other processes on the host, so prefer the environment or a file for secrets. The `--signer env` backend reads its key from `L1_PRIVATE_KEY`. For a keystore, use `--keystore-password-file` or `OXIDE_RELAYER_KEYSTORE_PASSWORD`. Set the Aztec node API key with `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`); this setting has no command-line flag.
+
+Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. SQLite is the only state backend.
+
+These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database.
+
+Mainnet submissions use Flashbots Protect. Sepolia submissions use the public mempool through the configured read RPC, which must accept transaction submission. Give `--read-l1-rpc` a normal RPC that supports `eth_simulateV1` for L1 operations. `--flashbots-block-range` defaults to 5: it controls the Protect drop window on mainnet and the local transaction expiry on Sepolia. Expiry on Sepolia does not cancel a transaction or release its nonce.
+
+`--disable-submission` (`DISABLE_SUBMISSION=1`) disables signing and submission. L1 operations still discover and store broadcasts, but skip screening and simulation. FPC funding and epoch-proof services do not start. Restart the process to apply environment changes; this setting does not cancel transactions already submitted.
+
+## Docker image
+
+The public image is [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). Mount `/data` to keep the SQLite state and the keystore:
+
+```bash
+docker run -v /srv/oxide-relayer:/data azteclabs/oxide-relayer:X.Y.Z run \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
+  ...
+```
+
+Use an exact version (`X.Y.Z`) in production. The tags `X.Y`, `X`, and `latest` move to the newest stable release in their line. Release candidates (`X.Y.Z-rc.N`) do not move a tag. `oxide-relayer --version` prints the version of the image. A build that is not a release prints `dev`.
+
+## Releases
+
+The relayer has its own semantic version, separate from the protocol labels. See [Releases](../../engineering-design-docs/relayer.md#releases) for the version rules.
+
+To release:
+
+1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`. Push one tag at a time. Releases run one after the other, and GitHub keeps only one waiting release, so a third tag cancels the waiting one. If a release shows as cancelled, re-run it.
+2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
+3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
 
 ## User flows
 
@@ -39,7 +71,7 @@ A partial epoch proof covers the epoch from its first checkpoint to the most rec
 
 The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the prover the relayer is connected to via `--prover-node-url` becomes the first prover of those checkpoints.
 
-The relayer then automatically claims the prover tips.
+The relayer then automatically claims the prover tips. This mode requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. The relayer signer can collect a claim only if that address is recorded as its first prover.
 
 This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
 
@@ -53,12 +85,11 @@ The relayer:
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
 3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 
-The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer, and reverts when the payout is below `minPayout`, so a lost race or a garbage broadcast costs the relayer nothing but the simulation.
+The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below `minPayout`. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
 
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 See [Relayer](../../engineering-design-docs/relayer.md).
-
 
 ### Priority fee floor
 
@@ -86,6 +117,8 @@ On mainnet this is then used along with Flashbots Protect, which the relayer sub
 We don't have the guarantee of knowing the payout ahead of time, because the operation may have already been executed by another relayer, in which case we receive no tip from it.
 
 ### Early EpochProofs
+
+`--early-proof-min-profit` and `--early-proof-proving-cost-per-checkpoint` use integer USD amounts scaled by 10^18. `--early-proof-min-profit-margin-bps` uses basis points of the reward value. All three default to zero. Set the proving cost to account for off-chain compute. `--allow-unprofitable` applies only to L1 operations and FPC funding; it does not bypass epoch-proof profitability checks.
 
 In the case of early epoch proofs the spend happens before the relayer can be paid.
 A partial epoch proof costs off-chain compute, and the prover claim that pays for it is a later, separate transaction.

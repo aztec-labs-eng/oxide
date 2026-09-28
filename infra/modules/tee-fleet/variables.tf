@@ -93,6 +93,22 @@ variable "geo_blocked_countries" {
   }
 }
 
+variable "public_eifs_enabled" {
+  description = "Serve the measured EIFs and their measurements to the public through CloudFront, so anyone can run and verify the enclave."
+  type        = bool
+  default     = false
+}
+
+variable "public_eifs_dns" {
+  description = "Domain of the public CDN distribution: the record name, its public Route 53 zone, and a us-east-1 ACM certificate that covers the name. Required when public_eifs_enabled is true."
+  type = object({
+    domain_name         = string
+    zone_id             = string
+    acm_certificate_arn = string
+  })
+  default = null
+}
+
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

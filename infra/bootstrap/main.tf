@@ -20,6 +20,11 @@ locals {
   ssm_path_prefix   = "/oxide/${var.deployment_env_name}"
   secrets_prefix    = "oxide/${var.deployment_env_name}"
 
+  # The one document deploys publish. Its name carries its schema version. `deployments/<env>.json` names the
+  # same key as `manifest.key`.
+  deployment_env_manifest_schema = "4"
+  deployment_env_manifest_key    = "${var.deployment_env_name}.v${local.deployment_env_manifest_schema}.json"
+
   # ARN of the GitHub OIDC provider this account's deploy/ci roles trust. The provider is
   # account-level provisioning owned outside oxide-infra; every deployment env just reads it.
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
@@ -106,6 +111,16 @@ module "account" {
 data "aws_ssm_parameter" "fleet_route53_zone_id" {
   count = var.fleet_dns_enabled ? 1 : 0
   name  = "${local.ssm_path_prefix}/shared/fleet/route53-zone-id"
+}
+
+data "aws_ssm_parameter" "fleet_domain_name" {
+  count = var.fleet_dns_enabled ? 1 : 0
+  name  = "${local.ssm_path_prefix}/shared/fleet/domain-name"
+}
+
+data "aws_ssm_parameter" "fleet_acm_certificate_arn" {
+  count = var.fleet_dns_enabled ? 1 : 0
+  name  = "${local.ssm_path_prefix}/shared/fleet/acm-certificate-arn"
 }
 
 # =============================================================================
@@ -247,8 +262,8 @@ moved {
   to   = module.app_kms.aws_kms_alias.this
 }
 
-# CloudFront serves the deployment-env manifest objects, which are SSE-KMS
-# encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
+# CloudFront serves the deployment-env manifest objects and, where public EIFs
+# are on, the measured EIFs. Both are SSE-KMS encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
 # service principal, which the default root-only key policy doesn't cover — so
 # every KMS-encrypted object would 403 at the edge. Grant Decrypt to CloudFront,
 # scoped by SourceArn to exactly the distributions fronting this key's buckets.
@@ -281,9 +296,10 @@ data "aws_iam_policy_document" "app_kms" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values = [
-        module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
-      ]
+      values = concat(
+        [module.deployment_env_manifest_bucket.cloudfront_distribution_arn],
+        module.tee_fleet.public_eifs_distribution_arns,
+      )
     }
   }
 }
@@ -631,8 +647,8 @@ module "tee_host" {
 #   - the resolver's deposit watcher/broadcaster: no public listener at all, just a
 #     loopback /health for the host staging's gate. The ENS CCIP gateway half is
 #     PUBLIC and served by the elastic Lambda fleet, not by this host.
-# The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
-# associates the EIP, and stages services over SSM. The relayer does NOT live here:
+# The desired deploy's `infra/environment` root launches the host and associates the EIP, and the
+# deploy stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
 #
 # Network: the default VPC, mirroring the tee-host substrate. Pass a dedicated VPC
@@ -679,9 +695,9 @@ module "service_host" {
 # =============================================================================
 #
 # Relayer host substrate: launch template + SG (egress-only) + host role/instance
-# profile. No running instance — the per-version relayer deploy step launches one
-# small host per version (`oxide-relayer-<deployment-env>-<version>-host`), so relayers for
-# two versions run side by side during a migration. The version teardown
+# profile. No running instance — each version's `infra/version` root launches one
+# small host (`oxide-relayer-<deployment-env>-<version>-host`), so relayers for
+# two versions run side by side during a migration. Destroying the version's root
 # terminates it. The relayer signs with a version-scoped L1 key seeded into the
 # version's SSM scope; its address is published in the deployment env manifest entry so it
 # can be looked up and funded.
@@ -714,8 +730,8 @@ module "relayer_host" {
 # cluster (router services), Cloud Map namespace, fleet IAM (router task/exec
 # roles, registrar Lambda role, host-role additions), ALB/router SGs, and the
 # registrar key secret slot. Per-version resources (ASG, ALB, router service,
-# registrar Lambda) are created by the per-version deploy and torn down with the
-# version.
+# registrar Lambda) are created by the deploy's `infra/version` root and destroyed
+# with it.
 
 module "tee_fleet" {
   source                = "../modules/tee-fleet"
@@ -728,6 +744,13 @@ module "tee_fleet" {
   deploy_role_arn       = local.deploy_role_arn
   container_insights    = var.tee_fleet_container_insights
   geo_blocked_countries = var.geo_blocked_countries
+  public_eifs_enabled   = var.public_eifs_enabled
+  # The public CDN host. The wildcard fleet certificate covers cdn.<fleet domain>.
+  public_eifs_dns = var.fleet_dns_enabled ? {
+    domain_name         = "cdn.${nonsensitive(data.aws_ssm_parameter.fleet_domain_name[0].value)}"
+    zone_id             = nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)
+    acm_certificate_arn = nonsensitive(data.aws_ssm_parameter.fleet_acm_certificate_arn[0].value)
+  } : null
 }
 
 # =============================================================================
@@ -890,6 +913,44 @@ resource "aws_sns_topic_policy" "resolver_budget" {
   policy = data.aws_iam_policy_document.resolver_budget_topic.json
 }
 
+# The budget has its own topic so the Slack channel can subscribe to it. The alarm topic above stays unsubscribed from
+# Slack, because EventBridge already posts each alarm with its own message (alerting.tf).
+resource "aws_sns_topic" "budget" {
+  # checkov:skip=CKV_AWS_26:The topic is unencrypted on purpose. It carries only budget amounts and thresholds, and AWS Budgets cannot publish to a topic encrypted with the AWS-managed SNS key.
+  name = "oxide-budget-${var.deployment_env_name}"
+}
+
+resource "aws_sns_topic_subscription" "budget_email" {
+  count     = var.budget_alert_email == "" ? 0 : 1
+  topic_arn = aws_sns_topic.budget.arn
+  protocol  = "email"
+  endpoint  = var.budget_alert_email
+}
+
+data "aws_iam_policy_document" "budget_topic" {
+  # checkov:skip=CKV_AWS_356:Topic policies attach to the topic itself, so resources = [its arn] is already the tightest scope; the service grant is further scoped by SourceAccount.
+  statement {
+    sid       = "AllowBudgetsPublish"
+    effect    = "Allow"
+    actions   = ["SNS:Publish"]
+    resources = [aws_sns_topic.budget.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["budgets.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "budget" {
+  arn    = aws_sns_topic.budget.arn
+  policy = data.aws_iam_policy_document.budget_topic.json
+}
+
 resource "aws_budgets_budget" "resolver" {
   name         = "oxide-${var.deployment_env_name}-monthly"
   budget_type  = "COST"
@@ -903,7 +964,7 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 100
     threshold_type            = "PERCENTAGE"
     notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.budget.arn]
   }
 
   notification {
@@ -911,11 +972,11 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 80
     threshold_type            = "PERCENTAGE"
     notification_type         = "FORECASTED"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.budget.arn]
   }
 
   # CreateBudget validates that it may publish to the topic, so the policy granting that has to land first.
-  depends_on = [aws_sns_topic_policy.resolver_budget]
+  depends_on = [aws_sns_topic_policy.budget]
 }
 
 module "resolver_gateway" {
@@ -1005,6 +1066,16 @@ module "l1_observer" {
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
   l1_rpc_secret_arn   = module.l1_rpc_url.arn
+
+  alarm_sns_topic_arn           = aws_sns_topic.resolver_budget.arn
+  deposit_subsidy_low_tokens    = var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens
+  withdrawal_subsidy_low_tokens = var.alert_thresholds.l1_observer_withdrawal_subsidy_low_tokens
+  fpc_funder_bounty_tokens      = var.alert_thresholds.l1_observer_fpc_funder_bounty_tokens
+  fpc_funder_bounty_minutes     = var.alert_thresholds.l1_observer_fpc_funder_bounty_minutes
+  token_symbol                  = var.l1_observer_token_symbol
+  escrow_drop_alarm_tokens      = var.alert_thresholds.l1_observer_escrow_drop_tokens
+  missing_alarm_minutes         = var.alert_thresholds.l1_observer_missing_minutes
+  lambda_error_alarm_count      = var.alert_thresholds.l1_observer_error_count
 }
 
 module "otel_collector" {
@@ -1078,7 +1149,6 @@ module "deploy_role" {
   # create/update it and PassRole its bootstrap-minted execution role.
   resolver_gateway_execution_role_arn    = module.resolver_gateway.execution_role_arn
   generation_gateway_execution_role_arns = [for gateway in module.generation_gateway : gateway.execution_role_arn]
-  l1_observer_execution_role_arn         = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
   cloudfront_distribution_arns = [
@@ -1123,9 +1193,8 @@ check "deploy_role_arn_matches" {
 # Runtime-owned params are intentionally NOT managed here:
 #   - The shared L1 deploy writes /oxide/<deployment-env>/l1/{test-token-address,
 #     cert-manager,nitro-validator,price-feed,aztec-registry}.
-#   - The per-version deploy seeds per-version /oxide/<deployment-env>/versions/<version>/{rollup-version,
-#     aztec-node-url,aztec-deployment} and writes outputs /oxide/<deployment-env>/versions/<version>/{portal,
-#     l2-token,pcr0,verifiers,enclave-url}.
+#   - The desired deploy records /oxide/<deployment-env>/versions/<version>/desired-runtime through
+#     infra/version, and `deploy/deploy seed-label` writes each label's secrets beside it.
 # Terraform managing those would fight the deploy role's put-parameter writes.
 
 module "shared_config" {
@@ -1183,7 +1252,7 @@ module "shared_config" {
     }
     "shared/deployment-env-manifest-url" = {
       description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
-      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.v4.json"
+      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${local.deployment_env_manifest_key}"
     }
 
     "shared/tee-host/instance-profile-arn" = {
@@ -1217,7 +1286,7 @@ module "shared_config" {
       value       = module.relayer_host.launch_template_id
     }
     "shared/relayer-host/security-group-id" = {
-      description = "Security group for launched relayer hosts (egress-only + SSH)."
+      description = "Security group for launched relayer hosts (egress only)."
       value       = module.relayer_host.security_group_id
     }
     "shared/relayer-host/instance-profile-arn" = {
@@ -1294,7 +1363,7 @@ module "shared_config" {
       value       = module.tee_fleet.nat_public_ip
     }
     "shared/fleet/alarms-topic-arn" = {
-      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      description = "SNS topic ARN the per-version fleet alarms publish to."
       value       = module.tee_fleet.alarms_topic_arn
     }
     "shared/fleet/alert-tee-unavailable-minutes" = {
@@ -1318,12 +1387,12 @@ module "shared_config" {
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash."
       value       = module.resolver_gateway.api_endpoint
     }
 
     "shared/resolver-gateway/api-endpoint-url" = {
-      description = "Internal API Gateway HTTPS base URL. The deploy's smoke check hits <this>/health directly rather than going through CloudFront, so it does not have to wait for CDN propagation."
+      description = "Internal API Gateway HTTPS base URL, which does not go through CloudFront."
       value       = module.resolver_gateway.api_origin_endpoint
     }
     "shared/resolver-gateway/api-execution-arn" = {

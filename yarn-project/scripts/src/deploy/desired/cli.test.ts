@@ -23,7 +23,7 @@ test('adoption refuses graph selection and planning overrides', async () => {
   await expect(run(['adopt-environment', ...base, '--target', 'labels/v10'])).rejects.toThrow('does not accept');
 });
 
-test('old step and force flags are rejected', async () => {
+test('unknown flags are rejected', async () => {
   await expect(run(['apply', ...base, '--force'])).rejects.toThrow();
   await expect(run(['apply', ...base, '--from', '01-l1'])).rejects.toThrow();
 });
@@ -49,4 +49,15 @@ test('mixed contracts require runtime isolation without forcing a registry repla
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('runtime isolation');
   input.runtimeGeneration = 'next-runtime';
   expect(DesiredEnvironmentSchema.parse(input).runtimeGeneration).toBe('next-runtime');
+});
+
+test('a reused resolver requires the spec to name its verifier', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  input.contracts.mode = 'mixed';
+  input.runtimeGeneration = 'next-runtime';
+  input.contracts.existing = { sipaResolver: { address: '0x' + '11'.repeat(20), codeHash: '0x' + '22'.repeat(32) } };
+  delete input.contracts.resolverProofVerifier;
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('must name that verifier');
+  input.contracts.resolverProofVerifier = { address: '0x' + '33'.repeat(20) };
+  expect(DesiredEnvironmentSchema.parse(input).contracts).toHaveProperty('resolverProofVerifier');
 });

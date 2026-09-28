@@ -18,6 +18,7 @@ terraform {
 #     public address, so the ALB is the only way in from the internet,
 #   - the baked host AMI (ami.tf): the whole host toolchain, so a booting host installs nothing,
 #   - the EIF artifacts bucket (the deploy builds the EIF locally, hosts pull it at boot),
+#   - optionally, a public CloudFront distribution for the measured EIFs (public_eifs.tf),
 #   - the ECS cluster the per-version router services run on,
 #   - the Cloud Map HTTP namespace fleet hosts register into (API discovery only, no VPC DNS),
 #   - IAM: router task + execution roles, registrar Lambda role, and the fleet additions to the
@@ -28,9 +29,9 @@ terraform {
 #   - the L1 send-lock table (a DynamoDB lease per sender EOA; registrars serialize their
 #     registration txs on it).
 #
-# It does NOT create any per-version resource. The per-version deploy (03-enclave-fleet) creates the
+# It does NOT create any per-version resource. The deploy's `infra/version` root creates the
 # launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
-# service, and registrar Lambda — and the version teardown deletes them.
+# service, and registrar Lambda.
 
 # ---------- VPC + subnets ----------
 
@@ -645,8 +646,7 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
 
 # ---------- Alarm topic + registrar balance alarm ----------
 
-# All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)
-# and teardown deletes.
+# All fleet alarms publish here: this one, and the per-version set the deploy creates.
 resource "aws_sns_topic" "fleet_alarms" {
   name = "oxide-tee-fleet-alarms-${var.deployment_env_name}"
   tags = var.tags

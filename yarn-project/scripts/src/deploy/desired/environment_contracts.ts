@@ -9,11 +9,19 @@ import {
   OxideAccountFactoryBytecode,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
+  ResolverRelationsLibAbi,
+  ResolverRelationsLibBytecode,
+  ResolverVerifierAbi,
+  ResolverVerifierBytecode,
+  ResolverVerifierLinkReferences,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
   SIPAResolverAbi,
   SIPAResolverBytecode,
+  ZKTranscriptLibAbi,
+  ZKTranscriptLibBytecode,
 } from '@oxide/l1-contracts/artifacts.js';
+import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 
 import {
   type Abi,
@@ -28,9 +36,9 @@ import {
   zeroAddress,
 } from 'viem';
 
-import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from '../steps/l1_tuple.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
+import { CREATE2_DEPLOYER, CREATE2_DEPLOYER_CODE_HASH, create2Address } from './l1_tuple.js';
 import type { Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { DesiredEnvironment, EnvironmentContracts } from './spec.js';
@@ -98,13 +106,30 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     ['nameRegistry', 'aztecRegistry'],
     { NAME_REGISTRY: nameRegistry, AZTEC_REGISTRY: spec.l1.aztecRegistry.address },
   );
+  // A generation whose spec names no verifier deploys the pinned resolver verifier, linked to its two libraries.
+  let zkTranscriptLib: Address | undefined;
+  let resolverProofVerifier = config.resolverProofVerifier?.address as Address | undefined;
+  if (!resolverProofVerifier) {
+    zkTranscriptLib = add('zkTranscriptLib', ZKTranscriptLibAbi, ZKTranscriptLibBytecode, [], []);
+    const relationsLib = add('resolverRelationsLib', ResolverRelationsLibAbi, ResolverRelationsLibBytecode, [], []);
+    resolverProofVerifier = add(
+      'resolverProofVerifier',
+      ResolverVerifierAbi,
+      linkBytecode(ResolverVerifierBytecode, ResolverVerifierLinkReferences, {
+        ZKTranscriptLib: zkTranscriptLib,
+        RelationsLib: relationsLib,
+      }),
+      [],
+      ['zkTranscriptLib', 'resolverRelationsLib'],
+    );
+  }
   const sipaResolver = add(
     'sipaResolver',
     SIPAResolverAbi,
     SIPAResolverBytecode,
-    [nameRegistry, sipaFactory, config.resolverProofVerifier.address],
+    [nameRegistry, sipaFactory, resolverProofVerifier],
     ['nameRegistry', 'sipaFactory', 'resolverProofVerifier'],
-    { NAME_REGISTRY: nameRegistry, SIPA_FACTORY: sipaFactory, VERIFIER: config.resolverProofVerifier.address },
+    { NAME_REGISTRY: nameRegistry, SIPA_FACTORY: sipaFactory, VERIFIER: resolverProofVerifier },
   );
   const registrationController = add(
     'registrationController',
@@ -140,7 +165,8 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     accountFactory: { address: accountFactory },
     sipaFactory: { address: sipaFactory },
     entryPoint: config.entryPoint,
-    resolverProofVerifier: config.resolverProofVerifier,
+    resolverProofVerifier: config.resolverProofVerifier ?? { address: resolverProofVerifier },
+    ...(zkTranscriptLib ? { zkTranscriptLib: { address: zkTranscriptLib } } : {}),
   };
   return { nodes, contracts };
 }

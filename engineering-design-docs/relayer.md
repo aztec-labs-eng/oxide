@@ -42,7 +42,9 @@ This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
 - simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate
 - setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
-- submitting the transaction via the Flashbots Protect RPC so that the relayer does not pay for reverts and is protected against frontrunning by MEV searcher bots that constantly scan the public Ethereum mempool.
+- on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
+
+On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.
 
 Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are protected against DoS attacks.
 
@@ -73,3 +75,15 @@ On a match, the relayer drops the operation.
 The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. If it cannot read a historical entry, for example because the entry does not have a field that this relayer uses, it logs a warning and does not watch that entry. Labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 5 minutes to add compatible workers and keeps existing workers active.
 
 Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.
+
+## Releases
+
+The relayer is not part of the protocol. External operators run it in prod, and we run it only in dev and staging. So the relayer has its own semantic version, separate from the protocol labels (`staging/vN`, `prod/vN`). A relayer fix does not need a protocol deployment.
+
+A `relayer/vX.Y.Z` tag on `main` publishes the image `azteclabs/oxide-relayer:X.Y.Z`. The version tells operators what changed:
+
+- MAJOR: a breaking change to flags, environment variables, or the state database, or support removed for a live prod deployment.
+- MINOR: support for a new deployment or protocol version, or a new feature.
+- PATCH: fixes only.
+
+Each release lists the prod manifest entries that it serves. A relayer serves the deployments that it can read (see [Deployment compatibility](#deployment-compatibility)).

@@ -25,15 +25,15 @@ processors:
     check_interval: 1s
     limit_mib: 400
     spike_limit_mib: 80
-  # The collector stamps the environment authoritatively; a client-supplied value is overwritten.
-  # `deployment.environment.name` is the key @oxide/telemetry allowlists. service.version is only
-  # inserted when the producer omitted it: awsemf silently skips metric extraction when a declared
-  # dimension is missing, so a versionless producer must land as `unknown` rather than disappear.
+  # The collector inserts the environment and the version only when the producer omits them: awsemf
+  # silently skips metric extraction when a declared dimension is missing. A runtime generation's
+  # resolver services send `<env>-<generation>` as the environment, which their alarms select.
+  # `deployment.environment.name` is the key @oxide/telemetry allowlists.
   resource/env:
     attributes:
       - key: deployment.environment.name
         value: ${env_name}
-        action: upsert
+        action: insert
       - key: service.version
         value: unknown
         action: insert
@@ -98,7 +98,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.tee_registrar\\.eth_balance$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|active_portal_escrow_balance|retired_portal_escrow_balance|deposit_subsidy\\.balance|withdrawal_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|tip_released)\\.volume|registration\\.fees)$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
@@ -110,7 +110,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]
-        metric_name_selectors: ["^oxide\\.relayer\\.(gas\\.spent|tx\\.stuck)$"]
+        metric_name_selectors: ["^oxide\\.relayer\\.gas\\.spent$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.stream]
         metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]

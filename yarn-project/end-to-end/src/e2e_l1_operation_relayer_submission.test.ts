@@ -38,13 +38,13 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
-import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import {
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
 } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
@@ -122,8 +122,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
       state: { backend: 'sqlite', sqlitePath: statePath },
       sdnUrl: sdnFixtureUrl(sdnServer),
-      workerId: 'e2e-l1-operation-relayer',
-      leaseTtlMs: 30_000,
       disableSubmission: false,
       // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
       allowUnprofitable: true,

@@ -18,7 +18,7 @@ const log = createLogger('oxide:tee-router');
 const HTTP_PORT = intEnv('OXIDE_ROUTER_HTTP_PORT', 8080, 1, 65535);
 const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
 const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
-// How stale the fleet view can be. Prod's drain settle (deregisterSettleSeconds, deployment_env_profile.ts) must
+// How stale the fleet view can be. The fleet's drain settle (`deregisterSettleSeconds` in the deployment spec) must
 // outlast it, or a router can still hand out a host that has already begun terminating.
 const DISCOVERY_INTERVAL_MS = intEnv('OXIDE_ROUTER_DISCOVERY_INTERVAL_MS', 10_000, 1000, 300_000);
 // Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
@@ -41,7 +41,7 @@ const MB = 1024 * 1024;
 
 // Endpoint and version arrive through the standard OTel env vars set by the deploy
 // (OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, OTEL_RESOURCE_ATTRIBUTES=service.version=<v>). Locally nothing
-// is set and telemetry is a no-op. The collector stamps the deployment environment authoritatively.
+// is set and telemetry is a no-op. The collector inserts the deployment environment.
 const telemetryClient = await initTelemetry({ serviceName: 'oxide-tee-router' });
 
 const budget = new ByteBudget(new DynamoDBClient({}), IP_BUDGET_TABLE, IP_BUDGET_DEFAULT_MB * MB, IP_BUDGET_WINDOW_MS);

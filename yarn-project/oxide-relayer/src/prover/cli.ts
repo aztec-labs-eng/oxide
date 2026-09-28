@@ -17,6 +17,7 @@ interface ProverOptionSpec {
   description: string;
   env: (typeof PROVER_ENV_VARS)[number];
   parseVal?: (value: string | boolean) => unknown;
+  url?: boolean;
 }
 
 /** The `run` options of the epoch-proofs mode. */
@@ -25,22 +26,23 @@ export const PROVER_RUN_OPTIONS: readonly ProverOptionSpec[] = [
     flags: '--prover-node-url <url>',
     description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
+    url: true,
   },
   {
     flags: '--early-proof-min-profit <amount>',
-    description: "minimum partial-epoch proof profit in the price oracle's common quote currency",
+    description: 'minimum partial-epoch proof profit in USD scaled by 10^18 (default 0)',
     env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
     parseVal: value => parseNonNegativeIntString(value, 'early proof min profit'),
   },
   {
     flags: '--early-proof-min-profit-margin-bps <bps>',
-    description: 'minimum partial-epoch proof profit margin in basis points of the reward value',
+    description: 'minimum partial-epoch proof profit margin in basis points of the reward value (default 0)',
     env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
     parseVal: value => parseNonNegativeIntString(value, 'early proof min profit margin'),
   },
   {
     flags: '--early-proof-proving-cost-per-checkpoint <amount>',
-    description: "off-chain proving cost per checkpoint in the price oracle's common quote currency",
+    description: 'off-chain proving cost per checkpoint in USD scaled by 10^18 (default 0)',
     env: 'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
     parseVal: value => parseNonNegativeIntString(value, 'early proof proving cost per checkpoint'),
   },

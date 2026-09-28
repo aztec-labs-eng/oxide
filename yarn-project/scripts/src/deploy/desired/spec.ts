@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
-import { TUPLE_NODES } from '../steps/l1_tuple.js';
+import { TUPLE_NODES } from './l1_tuple.js';
 import { digest } from './plan.js';
 
-const Name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
+export const NameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
 const Address = z
   .string()
   .regex(/^0x[0-9a-fA-F]{40}$/)
@@ -60,7 +60,7 @@ const EnvironmentContractsSchema = z.strictObject({
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
   mode: z.enum(['managed', 'mixed']),
-  generation: Name,
+  generation: NameSchema,
   transitions: z
     .strictObject({
       registrationController: ExistingContractSchema.optional(),
@@ -79,7 +79,8 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
+  // The resolver proof verifier to bind. Without one, the generation deploys the pinned verifier.
+  resolverProofVerifier: ExternalContractSchema.optional(),
   registrationMin: Uint,
   registrationFee: Uint,
 });
@@ -195,6 +196,7 @@ export const SharedServicesSchema = z.strictObject({
   gatewayMemoryMb: z.number().int().min(128).max(10240),
   gatewayTimeoutSeconds: z.number().int().min(1).max(30),
   gatewayConcurrency: z.number().int().min(1),
+  gatewayProvisionedConcurrency: z.number().int().min(0).optional(),
   gatewayProverThreads: z.number().int().min(1).max(6),
   accountImage: ImageSchema,
   resolverCircuitKey: SecretRefSchema,
@@ -233,8 +235,8 @@ export const DesiredEnvironmentSchema = z
     contracts: z.union([EnvironmentContractsSchema, ManagedEnvironmentContractsSchema]),
     registrationOwner: z.strictObject({ address: NonzeroAddress }),
     services: SharedServicesSchema,
-    runtimeGeneration: Name.optional(),
-    activeLabel: Name,
+    runtimeGeneration: NameSchema.optional(),
+    activeLabel: NameSchema,
     manifest: z.strictObject({
       bucket: z.string().min(3),
       key: z.string().min(1),
@@ -250,9 +252,19 @@ export const DesiredEnvironmentSchema = z
       ensRegistry: NonzeroAddress.optional(),
       ensVersion: z.enum(['v1', 'v2']).optional(),
     }),
-    labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
+    labels: z.record(
+      NameSchema,
+      z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema]),
+    ),
   })
   .superRefine((spec, ctx) => {
+    if ((spec.services.gatewayProvisionedConcurrency ?? 0) > spec.services.gatewayConcurrency) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['services', 'gatewayProvisionedConcurrency'],
+        message: 'The provisioned concurrency of the gateway must fit in its reserved concurrency.',
+      });
+    }
     if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {
       ctx.addIssue({
         code: 'custom',
@@ -281,6 +293,13 @@ export const DesiredEnvironmentSchema = z
           code: 'custom',
           path: ['contracts', 'existing'],
           message: 'Only a mixed generation selects existing contracts, and it must select at least one.',
+        });
+      }
+      if (spec.contracts.existing?.sipaResolver && !spec.contracts.resolverProofVerifier) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'resolverProofVerifier'],
+          message: 'A reused resolver keeps its verifier, so the spec must name that verifier.',
         });
       }
     }
@@ -324,6 +343,12 @@ export function readDesiredEnvironment(file: string): { spec: DesiredEnvironment
 
 export function runtimeGeneration(spec: DesiredEnvironment): string {
   return spec.runtimeGeneration ?? ('mode' in spec.contracts ? spec.contracts.generation : '');
+}
+
+/** The deployment.environment.name of the resolver telemetry. The alarms of a runtime generation select it. */
+export function runtimeEnvironmentName(spec: DesiredEnvironment): string {
+  const generation = runtimeGeneration(spec);
+  return generation ? `${spec.environment}-${generation}` : spec.environment;
 }
 
 /**

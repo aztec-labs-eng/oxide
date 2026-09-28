@@ -1,5 +1,5 @@
 # Version-scoped alarms on the registrar Lambda, the ALB and the version's fee payer. The
-# tee-routable and below-floor alarms belong to 04-register: they page on an empty fleet, so they
+# tee-routable and below-floor alarms belong to the approve-pcr0 phase: they page on an empty fleet, so they
 # exist only after the floor is raised (yarn-project/scripts/src/fleet/fleet_infra.ts).
 #
 # Missing-data policy: the fee-juice gauge's last reading stands until a registrar runs again, so
@@ -40,6 +40,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_errors" {
   ok_actions          = [local.alarm_topic]
 }
 
+# Fires on one bad window and clears after six quiet windows, so an ongoing fault with light traffic stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-alb-5xx"
@@ -49,7 +50,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   dimensions          = { LoadBalancer = aws_lb.fleet.arn_suffix }
   statistic           = "Sum"
   period              = tonumber(local.fleet["alert-tee-failure-window-minutes"]) * 60
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   threshold           = tonumber(local.fleet["alert-tee-failure-count"])
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"

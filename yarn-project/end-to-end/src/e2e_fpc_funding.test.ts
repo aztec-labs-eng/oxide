@@ -33,9 +33,9 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
-import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 /** Sepolia UniversalRouter, pinned in `FPCFunderTestnet`. The mock router is etched here. */
@@ -166,8 +166,6 @@ describe('e2e_fpc_funding', () => {
       modes: ['fpc-funding'],
       signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
       state: { backend: 'sqlite', sqlitePath: statePath },
-      workerId: 'e2e-fpc-funding-relayer',
-      leaseTtlMs: 30_000,
       disableSubmission: false,
       // Profit policy is not this test's subject.
       allowUnprofitable: true,

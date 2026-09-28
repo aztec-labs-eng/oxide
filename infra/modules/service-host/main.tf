@@ -15,13 +15,11 @@ terraform {
 #   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command
 #     + ECR read for the image pull),
 #   - the security group (account-service port public via the host's stable EIP,
-#     resolver-service port from CloudFront origin ranges only, plus SSH + egress),
+#     resolver-service port from CloudFront origin ranges only, plus egress),
 #   - a launch template (Docker + Node, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-deployment-env service deploy
-# (deploy/deployment-env-services-stage.sh) calls `ec2:RunInstances` against this template,
-# so the deploy role needs only `RunInstances` + a scoped `iam:PassRole` on the
-# instance profile.
+# It does NOT run an instance. The desired deploy's `infra/environment` root launches the
+# service host from this template.
 
 # ---------- VPC + AMI lookups ----------
 
@@ -90,15 +88,21 @@ resource "aws_cloudwatch_log_group" "resolver_watcher" {
   tags              = var.tags
 }
 
+resource "aws_cloudwatch_log_group" "account_service" {
+  name              = "/oxide/${var.deployment_env_name}/account-service"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 data "aws_iam_policy_document" "logs" {
   statement {
-    sid = "ShipResolverWatcherContainerLogs"
+    sid = "ShipContainerLogs"
     # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
     actions = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = [
-      aws_cloudwatch_log_group.resolver_watcher.arn,
-      "${aws_cloudwatch_log_group.resolver_watcher.arn}:*",
-    ]
+    resources = flatten([
+      for group in [aws_cloudwatch_log_group.resolver_watcher, aws_cloudwatch_log_group.account_service] :
+      [group.arn, "${group.arn}:*"]
+    ])
   }
 }
 
@@ -113,8 +117,8 @@ resource "aws_iam_role_policy" "logs" {
 # account-service is reached directly on its port via the host's stable EIP — a
 # testnet-only posture: it verifies nothing and its signatures cost nothing on
 # Sepolia. resolver-service sits behind CloudFront (which is pointed at the host's
-# public DNS), so its port admits only CloudFront's origin-facing ranges. SSH is
-# key-only.
+# public DNS), so its port admits only CloudFront's origin-facing ranges. Operators
+# reach the host through SSM Session Manager; the SG admits no SSH.
 
 # AWS publishes the CloudFront origin-facing source ranges as a managed prefix
 # list; the resolver-port ingress is scoped to it so there is no bypass of the
@@ -125,21 +129,16 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
 
 resource "aws_security_group" "this" {
   name        = "oxide-${var.name}-host"
-  description = "oxide-${var.name}: account-service public, resolver-service from CloudFront, SSH."
+  description = "oxide-${var.name}: account-service public, resolver-service from CloudFront."
   vpc_id      = local.vpc_id
   tags = merge(var.tags, {
     Name = "oxide-${var.name}-host"
   })
-}
 
-resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like deployment envs.
-  security_group_id = aws_security_group.this.id
-  description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
-  ip_protocol       = "tcp"
-  from_port         = 22
-  to_port           = 22
-  cidr_ipv4         = var.allowed_ssh_cidr
+  # A description change replaces the group, and running hosts use it.
+  lifecycle {
+    ignore_changes = [description]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "account_public" {

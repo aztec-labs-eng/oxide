@@ -20,7 +20,6 @@ import {
   SIPAFactoryAbi,
   type UserRecordArg,
   accountPersonalSignHash,
-  buildNameClaimTypedData,
   buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -43,6 +42,7 @@ import {
   readAccountMetadataRegistry,
   readNameOf,
   readUserAddress,
+  signDomainAuth,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -76,12 +76,18 @@ import {
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
-import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
-import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
+import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import {
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1/l1.js';
+import { Portal } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
@@ -236,8 +242,6 @@ describe('e2e_registration_relayer_submission', () => {
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-        workerId: 'e2e-registration-relayer',
-        leaseTtlMs: 30_000,
         disableSubmission: false,
         allowUnprofitable: true,
         l1OperationsPollIntervalMs: 2_000,
@@ -309,20 +313,14 @@ describe('e2e_registration_relayer_submission', () => {
 
     const nonce = nextDomainNonce++;
     const deadline = (await publicClient.getBlock()).timestamp + 3_600n;
-    const domainAuth = {
+    const domainAuth = await signDomainAuth(domainOwner, {
+      chainId: l1Client.chain.id,
+      nameRegistry,
+      nameHash,
+      userAddress: owner,
       nonce,
       deadline,
-      signature: await domainOwner.signTypedData(
-        buildNameClaimTypedData({
-          chainId: l1Client.chain.id,
-          nameRegistry,
-          nameHash,
-          userAddress: owner,
-          nonce,
-          deadline,
-        }),
-      ),
-    };
+    });
 
     // The r1 install: the controller rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
     const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));

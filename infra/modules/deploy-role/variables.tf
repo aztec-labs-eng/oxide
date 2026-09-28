@@ -184,12 +184,6 @@ variable "resolver_gateway_execution_role_arn" {
   default     = ""
 }
 
-variable "l1_observer_execution_role_arn" {
-  description = "ARN of the L1 observer Lambda execution role. The deploy role may pass it only to Lambda."
-  type        = string
-  default     = ""
-}
-
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string
