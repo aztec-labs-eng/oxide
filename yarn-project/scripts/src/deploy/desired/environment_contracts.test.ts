@@ -1,7 +1,7 @@
 import { startAnvil } from '@aztec/ethereum/test';
 
 import { CANONICAL_ENTRY_POINT_V08, readResolverOperator } from '@oxide/l1-contracts';
-import { NameRegistryAbi, OxideAccountFactoryAbi } from '@oxide/l1-contracts/artifacts.js';
+import { NameRegistryAbi, OxideAccountFactoryAbi, SIPAResolverAbi } from '@oxide/l1-contracts/artifacts.js';
 
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -170,6 +170,67 @@ describe('managed environment generation on Anvil', () => {
     const nonce = await client.getTransactionCount({ address: deployer.address });
     await applyResources(plan, next.resources, next.identity, () => {});
     expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
+  }, 120000);
+
+  test('deploys the pinned resolver verifier when the spec names none, and binds the resolver to it', async () => {
+    const spec = generation('own-verifier');
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    delete spec.contracts.resolverProofVerifier;
+    const fresh = await graph('own-verifier', spec);
+    await applyResources(fresh.plan, fresh.resources, fresh.identity, () => {});
+    const { nodes } = predictEnvironment(spec);
+    for (const name of ['zkTranscriptLib', 'resolverRelationsLib', 'resolverProofVerifier']) {
+      expect((await client.getCode({ address: nodes[name].address }))?.length).toBeGreaterThan(2);
+    }
+    const { resolverProofVerifier, zkTranscriptLib, sipaResolver } = fresh.context.contracts;
+    expect(resolverProofVerifier).toEqual({ address: nodes.resolverProofVerifier.address });
+    expect(zkTranscriptLib).toEqual({ address: nodes.zkTranscriptLib.address });
+    expect(
+      (
+        await client.readContract({
+          address: sipaResolver.address as Address,
+          abi: SIPAResolverAbi,
+          functionName: 'VERIFIER',
+        })
+      ).toLowerCase(),
+    ).toBe(resolverProofVerifier.address);
+    const nonce = await client.getTransactionCount({ address: deployer.address });
+    const again = await graph('own-verifier', spec);
+    await applyResources(again.plan, again.resources, again.identity, () => {});
+    expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
+  }, 120000);
+
+  test('binds the resolver to a named verifier and deploys no verifier', async () => {
+    const named = '0x0000000000000000000000000000000000000003';
+    const spec = generation('named-verifier');
+    const fresh = await graph('named-verifier', spec);
+    await applyResources(fresh.plan, fresh.resources, fresh.identity, () => {});
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    delete spec.contracts.resolverProofVerifier;
+    const { nodes } = predictEnvironment(spec);
+    const deployed = [];
+    for (const name of ['zkTranscriptLib', 'resolverRelationsLib', 'resolverProofVerifier']) {
+      if (await client.getCode({ address: nodes[name].address })) {
+        deployed.push(name);
+      }
+    }
+    expect(deployed).toEqual([]);
+    const { resolverProofVerifier, sipaResolver } = fresh.context.contracts;
+    expect(resolverProofVerifier).toEqual({ address: named });
+    expect(fresh.context.contracts).not.toHaveProperty('zkTranscriptLib');
+    expect(
+      (
+        await client.readContract({
+          address: sipaResolver.address as Address,
+          abi: SIPAResolverAbi,
+          functionName: 'VERIFIER',
+        })
+      ).toLowerCase(),
+    ).toBe(named);
   }, 120000);
 
   test('mixed prediction propagates only changed immutable dependencies', () => {

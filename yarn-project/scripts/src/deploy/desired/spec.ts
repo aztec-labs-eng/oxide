@@ -79,7 +79,8 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
+  // The resolver proof verifier to bind. Without one, the generation deploys the pinned verifier.
+  resolverProofVerifier: ExternalContractSchema.optional(),
   registrationMin: Uint,
   registrationFee: Uint,
 });
@@ -292,6 +293,13 @@ export const DesiredEnvironmentSchema = z
           code: 'custom',
           path: ['contracts', 'existing'],
           message: 'Only a mixed generation selects existing contracts, and it must select at least one.',
+        });
+      }
+      if (spec.contracts.existing?.sipaResolver && !spec.contracts.resolverProofVerifier) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'resolverProofVerifier'],
+          message: 'A reused resolver keeps its verifier, so the spec must name that verifier.',
         });
       }
     }
