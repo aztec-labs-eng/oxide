@@ -4,9 +4,8 @@ This is the operator log for a fresh `brg-dev-cust-004` deployment on Sepolia.
 It follows the same deployment scripts as the [core](../.github/workflows/core-contract-deploy.yml),
 [TEE release](../.github/workflows/tee-release.yml),
 [PCR0 approval](../.github/workflows/tee-pcr0-approval.yml), and
-[TEE infrastructure](../.github/workflows/tee-infra.yml) workflows. Add the
-verified commands, references, and results after the `004` run. None of the
-steps below has been executed for `004` yet.
+[TEE infrastructure](../.github/workflows/tee-infra.yml) workflows. Record the
+verified commands, references, and results as the `004` run progresses.
 
 During the run, write evidence to ignored `.context/004-run-log.md` so the
 clean-tree checks keep passing. Copy verified results into this runbook after
@@ -190,16 +189,43 @@ registrar's registration record, host health, router health, and
 
 ## Run record
 
-Fill this from `.context/004-run-log.md` after the clean-gated stages. Keep
-secrets and private key material out of both files.
+Keep secrets and private key material out of this file. Detailed transient
+builder logs are in ignored `.context/004-run-log.md`.
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
-| Clean source commit and target SHA256 |  | Pending |
-| L1/L2 signer balances and ClaimFPC funding |  | Pending |
-| Core receipt reference and Portal creation proof |  | Pending |
-| Proven token class ID and artifact reference |  | Pending |
-| TEE release receipt and enclave ID |  | Pending |
+| Clean source commit and target SHA256 | `f100de85c66f7dfdac9d1acf4b67e84ddfb67902`; `94857f355e4fcb263db58666453ff335886faa7a1b12f4a0bbba01661705e5b0` | Passed |
+| L1/L2 signer balances and ClaimFPC funding | L1 deployer `0.09464` ETH, owner `0.09972` ETH at preflight; L2 deployment reached checkpointed | Passed |
+| Core receipt reference and Portal creation proof | `deployments/dev/bridge/brg-dev-cust-004/548354536b7f6ce22050d6a3be969e11990821d8a94d24a3dd08012be7a22292.json`, version `ZzJ6XEfdJ_Vw.gk2Bm_aLV8lfEOGs3As`; Portal `0x8de12c0372f854ef3b46127dba54c2bea10d9662`, creation tx `0x556577fc4ff3799345c0c62425347a9714ecec1bf23a417c006d24092c89084f` | Passed |
+| Proven token class ID and artifact reference | Token `0x2f33d4168c68dcf00b4c2ef5dcb2cca8bb07c6aabde6b3bad09685978a37efba`, class `0x1979a8fdbb3e928c486554559baa63a9c81a143a9a7741f1bc9195f549198013`; artifact `artifacts/l2-token/6629a5f0f5927b2fe9ac96eaf384ab3716dbd2bef0f2bb95b1b7b908dc2289b5/OxideToken.json`, version `DthKXINwIUrroqFsKSvvQRPX.NrI4pks`; constructor storage is correct at checkpointed tip, awaiting proven tip | Pending proof |
+| TEE release receipt and enclave ID | `enc-dev-cust-004-f177eaf10767`; `deployments/dev/enclave/enc-dev-cust-004-f177eaf10767/receipts/7019cb46553bf430816e9b0da8bee1b05609cb5b42b62981d9656ae9a7d6e397.json`, version `tDuQ1IYH3CnZyPlTrLdh53oCgzbaiycu` | Passed |
 | PCR0 approval transaction |  | Pending |
 | Platform, services, and releases state outputs |  | Pending |
 | Host registration and fleet endpoint |  | Pending |
+
+### Etherplan verification recovery
+
+The first `004` apply sent five wave-one L1 transactions, then could not verify
+the successful `certManager` transaction
+`0x3b6a32841934ad31bdaa2245a4f010c232596bc889364caba69c8452bf8f10f7`.
+The primary Sepolia RPC could not perform the historical state-override replay.
+Etherplan 0.0.8-beta retried provider replay failures for its default
+300,000 ms verification window, starting at 500 ms and capping delays at 10 s.
+It stopped with `retryable=true` and did not write remote state; it did not
+fail on the first unsuccessful verification request.
+
+We tested `https://ethereum-sepolia-rpc.publicnode.com` at the same receipt
+block and got the expected state-override result and canonical block hash.
+We reran the **saved plan** through `run_etherplan apply`, retaining the
+primary RPC and setting `ETH_VERIFICATION_RPC_URL` to that endpoint. Etherplan
+verified the original transaction hash, finished all 13 L1 deployments, and
+wrote remote state with 16 resources. Its journal does not record which RPC
+served each retry. The evidence shows that fallback was configured and
+recovery succeeded, but does not prove which endpoint returned the successful
+verification response.
+
+The approval gate has not sent an owner transaction: at the first check the
+token existed at the proven tip, but its Portal storage was still zero there.
+At checkpointed block `99117` the Portal slot held the expected
+`0x8de12c0372f854ef3b46127dba54c2bea10d9662`; the proven tip was block
+`99091`. Retry approval after that constructor state reaches the proven tip.
