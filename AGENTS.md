@@ -69,7 +69,7 @@ Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines an
 ### During implementation
 
 Run focused builds and tests for changed behavior.
-Run `./bootstrap.sh` first only when lint needs missing or stale generated artifacts or build outputs.
+If a pull, rebase, or new worktree changed `yarn-project/` or `noir-projects/`, run `./bootstrap.sh` before you trust `tsc` or lint results.
 
 ### Before pushing code changes
 
