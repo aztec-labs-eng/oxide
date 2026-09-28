@@ -95,7 +95,12 @@ export function runMergeCli(argv) {
       (GITHUB_SERVER_URL && GITHUB_REPOSITORY && runId
         ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${runId}`
         : undefined);
-    writeFileSync(values.comment, renderComment(report, { sha: values.sha ?? GITHUB_SHA, runId, runUrl }));
+    const sha = values.sha ?? GITHUB_SHA;
+    const commitUrl =
+      GITHUB_SERVER_URL && GITHUB_REPOSITORY && sha
+        ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${sha}`
+        : undefined;
+    writeFileSync(values.comment, renderComment(report, { sha, commitUrl, runId, runUrl }));
   }
   for (const line of annotations(report)) {
     console.log(line);

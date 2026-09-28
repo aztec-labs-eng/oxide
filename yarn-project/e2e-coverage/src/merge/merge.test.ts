@@ -451,7 +451,7 @@ describe('diff section', () => {
       '::warning file=src/A.sol,line=10,title=E2E reach::src/A.sol:A.h() is unmapped',
     ]);
     const summary = renderSummary(report);
-    expect(summary).toContain('Changed units that the e2e suites do not fully reach');
+    expect(summary).toContain('Changed functions that the e2e suites do not fully reach');
     expect(summary).toContain('loosened from partial');
   });
 
@@ -459,24 +459,24 @@ describe('diff section', () => {
     expect(renderSummary(changedReport()).split('\n')).toEqual([
       '## E2E reach coverage (L1)',
       '',
-      '| Gated units | Count | Percent |',
+      '| Functions | Count | Percent |',
       '|---|---|---|',
       '| Covered: every mapped anchor ran | 1 | 33.3% |',
       '| Partial: reached, some anchors did not run (inferred) | 1 | 33.3% |',
       '| Uncovered: no mapped anchor ran | 0 | 0.0% |',
       '| Unmapped: no anchors, no evidence either way | 1 | 33.3% |',
       '',
-      'Not gated (external or public view and pure): 1.',
+      'Not counted: 1 external or public view and pure functions, because the collector does not see `eth_call`.',
       '',
       '### Collection',
       '',
       '1 of 1 shards are valid.',
       '',
-      '### Changed units that the e2e suites do not fully reach',
+      '### Changed functions that the e2e suites do not fully reach',
       '',
       'Compared with `abc`.',
       '',
-      '| Unit | Status | Unreached lines | Unmapped statements |',
+      '| Function | Status | Unreached lines | Unmapped statements |',
       '|---|---|---|---|',
       '| `src/A.sol:A.f()` | partial | 4 |  |',
       '| `src/A.sol:A.h()` | unmapped |  |  |',
@@ -492,13 +492,13 @@ describe('diff section', () => {
       '- `src/A.sol:A.h()` unmapped (added): removed',
       '- `src/A.sol:A.f()` uncovered (loosened from partial): later',
       '',
-      '<details><summary>Partial units (1)</summary>',
+      '<details><summary>Partial functions (1)</summary>',
       '',
       '- `src/A.sol:A.f()`: lines 4 did not run',
       '',
       '</details>',
       '',
-      '<details><summary>Unmapped units (1)</summary>',
+      '<details><summary>Unmapped functions (1)</summary>',
       '',
       '- `src/A.sol:A.h()` (src/A.sol:10)',
       '',
@@ -508,28 +508,25 @@ describe('diff section', () => {
       '',
       '1 files, 1 of 2 lines run (50.0%). 0 files run no line.',
       '',
-      '<details><summary>Collectors</summary>',
-      '',
-      '| Suite | Blocks | Txs traced | Unknown code | Dropped hits | Clones | Flush (s) |',
-      '|---|---|---|---|---|---|---|',
-      '| a | 5 | 2/3 | 0 | 0 | 0 | 0 |',
-      '',
-      '</details>',
-      '',
       '',
     ]);
   });
 });
 
 describe('PR comment', () => {
-  const RUN = { sha: '0123456789abcdef', runId: '7', runUrl: 'https://github.com/o/r/actions/runs/7' };
+  const RUN = {
+    sha: '0123456789abcdef',
+    commitUrl: 'https://github.com/o/r/commit/0123456789abcdef',
+    runId: '7',
+    runUrl: 'https://github.com/o/r/actions/runs/7',
+  };
 
   it('gives the verdict, the changed code and the totals', () => {
     expect(renderComment(changedReport(), RUN).split('\n')).toEqual([
       '<!-- e2e-reach-coverage run=7 -->',
       '## E2E reach coverage',
       '',
-      'Measured on `0123456789ab` in [run 7](https://github.com/o/r/actions/runs/7).',
+      'Measured on [`0123456789ab`](https://github.com/o/r/commit/0123456789abcdef).',
       '',
       '1 of 1 shards are valid.',
       '',
@@ -537,7 +534,7 @@ describe('PR comment', () => {
       '',
       'Compared with `abc`.',
       '',
-      '| Unit | Status | Unreached lines | Unmapped statements |',
+      '| Function | Status | Unreached lines | Unmapped statements |',
       '|---|---|---|---|',
       '| `src/A.sol:A.f()` | partial | 4 |  |',
       '| `src/A.sol:A.h()` | unmapped |  |  |',
@@ -555,12 +552,18 @@ describe('PR comment', () => {
       '',
       '### Totals',
       '',
-      '- Solidity: 1 of 3 gated units covered (33.3%), 1 partial, 0 uncovered, 1 unmapped.',
+      '- Solidity: 1 of 3 functions covered (33.3%), 1 partial, 0 uncovered, 1 unmapped.',
       '- TS: 1 of 2 lines ran (50.0%), in 1 files.',
       '',
-      'The [run summary](https://github.com/o/r/actions/runs/7) lists every unit and file.',
+      'The [run summary](https://github.com/o/r/actions/runs/7) has the full lists.',
       '',
     ]);
+  });
+
+  it('names the commit without links when it has no URLs', () => {
+    const text = renderComment(changedReport(), { sha: '0123456789abcdef' });
+    expect(text).toContain('Measured on `0123456789ab`.');
+    expect(text).toContain('The run summary has the full lists.');
   });
 
   it('says when the change has no gaps, and when no comparison was requested', () => {
@@ -603,7 +606,7 @@ describe('PR comment', () => {
     const changedUnits = Array.from({ length: 3000 }, (_, i) => ({ ...unit, id: `src/A.sol:A.f${i}()` }));
     const text = renderComment({ ...report, diff: { ...report.diff!, changedUnits } }, RUN);
     expect(text.length).toBeLessThanOrEqual(60_000);
-    expect(text).toContain('The tables are too long for a comment: 3000 changed units, 1 changed TS files');
+    expect(text).toContain('The tables are too long for a comment: 3000 changed functions, 1 changed TS files');
     expect(text).not.toContain('src/A.sol:A.f0()');
   });
 
@@ -668,7 +671,7 @@ describe('Noir entrypoints', () => {
     expect(statusOf(report, 'noir:T.b')).toBe('uncovered');
     expect(report.gate.failures.map(f => `${f.unit} ${f.message}`)).toEqual(['noir:T.b is uncovered, allowed covered']);
     expect(annotations(report)).toEqual(['::error title=E2E gap list::noir:T.b is uncovered, allowed covered']);
-    expect(renderSummary(report)).toContain('1 of 2 gated entrypoints ran (50.0%).');
+    expect(renderSummary(report)).toContain('1 of 2 entrypoints ran (50.0%). Not counted: 1 public view functions.');
   });
 
   it.each([
