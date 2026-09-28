@@ -16,6 +16,8 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
   bytes4 private constant ADDR_SELECTOR = 0x3b3b57de;
+  bytes4 private constant MULTICHAIN_ADDR_SELECTOR = 0xf1cb7e06;
+  uint256 private constant ETH_COIN_TYPE = 60;
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
@@ -66,25 +68,50 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   }
 
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
-    bytes32 nameHash = _extractNameHash(data);
+    (bytes32 nameHash, bool multichain, uint256 coinType) = _parseResolveData(data);
+    if (multichain && coinType != ETH_COIN_TYPE) return abi.encode(bytes(""));
     (,, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
 
-    bytes memory callData = abi.encodeWithSelector(Resolver.resolve.selector, name, data);
-    revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
+    bytes memory callData =
+      abi.encodeWithSelector(Resolver.resolve.selector, name, abi.encodeWithSelector(ADDR_SELECTOR, nameHash));
+    bytes4 callback = multichain ? this.resolveMultichainWithProof.selector : this.resolveWithProof.selector;
+    revert OffchainLookup(address(this), urls, callData, callback, abi.encode(nameHash));
   }
 
-  function _extractNameHash(bytes calldata data) internal pure returns (bytes32) {
-    if (data.length != 36) revert Errors.Resolver__MalformedResolveData();
+  function _parseResolveData(bytes calldata data)
+    internal
+    pure
+    returns (bytes32 nameHash, bool multichain, uint256 coinType)
+  {
+    if (data.length == 36) {
+      // forge-lint: disable-next-line(unsafe-typecast)
+      bytes4 selector = bytes4(data);
+      if (selector != ADDR_SELECTOR) revert Errors.Resolver__UnsupportedResolverFunction(selector);
+      return (bytes32(data[4:36]), false, ETH_COIN_TYPE);
+    }
     // forge-lint: disable-next-line(unsafe-typecast)
-    bytes4 selector = bytes4(data);
-    if (selector != ADDR_SELECTOR) revert Errors.Resolver__UnsupportedResolverFunction(selector);
-    return bytes32(data[4:36]);
+    if (data.length == 68 && bytes4(data) == MULTICHAIN_ADDR_SELECTOR) {
+      return (bytes32(data[4:36]), true, uint256(bytes32(data[36:68])));
+    }
+    revert Errors.Resolver__MalformedResolveData();
   }
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
+    return abi.encode(_verifiedSIPA(response, extraData));
+  }
+
+  function resolveMultichainWithProof(bytes calldata response, bytes calldata extraData)
+    external
+    view
+    returns (bytes memory)
+  {
+    return abi.encode(abi.encodePacked(_verifiedSIPA(response, extraData)));
+  }
+
+  function _verifiedSIPA(bytes calldata response, bytes calldata extraData) internal view returns (address) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
     (
       address userAddress,
@@ -116,7 +143,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
-    return abi.encode(sipa);
+    return sipa;
   }
 
   function _predictSIPA(

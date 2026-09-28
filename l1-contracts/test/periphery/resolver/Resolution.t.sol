@@ -17,6 +17,8 @@ import {MockPortal} from "@test/mocks/MockPortal.sol";
 contract ResolutionTest is RegistriesTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
   uint256 internal constant DAY_BOUNDARY_GRACE = 30 minutes;
+  bytes4 internal constant MULTICHAIN_ADDR_SELECTOR = 0xf1cb7e06;
+  uint256 internal constant ETH_COIN_TYPE = 60;
 
   bytes internal constant PROOF = hex"50524f4f46";
 
@@ -155,6 +157,58 @@ contract ResolutionTest is RegistriesTestBase {
     vm.assume(selector != ADDR_SELECTOR);
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__UnsupportedResolverFunction.selector, selector));
     resolver.resolve(name, abi.encodeWithSelector(selector, NAME_HASH));
+  }
+
+  function test_resolve_multichainEth_revertsWithOffchainLookupForAddr() public {
+    string[] memory urls = new string[](1);
+    urls[0] = RESOLVER_OPERATOR_URL;
+    bytes memory callData = abi.encodeWithSelector(Resolver.resolve.selector, name, data);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Resolver.OffchainLookup.selector,
+        address(resolver),
+        urls,
+        callData,
+        Resolver.resolveMultichainWithProof.selector,
+        abi.encode(NAME_HASH)
+      )
+    );
+    resolver.resolve(name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, NAME_HASH, ETH_COIN_TYPE));
+  }
+
+  function testFuzz_resolve_multichainOtherCoinType_returnsEmpty(uint256 coinType) public view {
+    vm.assume(coinType != ETH_COIN_TYPE);
+    bytes memory result = resolver.resolve(name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, NAME_HASH, coinType));
+    assertEq(abi.decode(result, (bytes)).length, 0);
+  }
+
+  function test_resolve_multichainEth_revertsOnUnknownName() public {
+    vm.expectRevert(Errors.Resolver__UserNotFound.selector);
+    resolver.resolve(
+      name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)"), ETH_COIN_TYPE)
+    );
+  }
+
+  function test_resolveMultichainWithProof_returnsTheSameSIPAAsBytes() public {
+    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory result = resolver.resolveMultichainWithProof(_response(resolution), abi.encode(NAME_HASH));
+    bytes memory addrBytes = abi.decode(result, (bytes));
+
+    assertEq(addrBytes.length, 20);
+    assertEq(address(bytes20(addrBytes)), _sipaWith(ROLLUP_VERSION));
+    assertEq(
+      address(bytes20(addrBytes)),
+      abi.decode(resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH)), (address))
+    );
+  }
+
+  function test_resolveMultichainWithProof_revertsOnInvalidProof() public {
+    bytes memory response = _response(_validResolution());
+    verifier.setResult(false);
+
+    vm.expectRevert(Errors.Resolver__InvalidProof.selector);
+    resolver.resolveMultichainWithProof(response, abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_returnsDeterministicSIPA() public {
