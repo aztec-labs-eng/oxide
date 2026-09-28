@@ -1,0 +1,10 @@
+# Auto-generated artifacts — written by `terraform output -json` (deployment-env manifest)
+# and the @aztec/builder ABI codegen. Owned by their generators, not by hand.
+**/src/generated/**
+*/artifacts/**
+*/dest/**
+*/abis/**
+# @oxide/noir-contracts.js: entire src/ is @aztec/builder codegen output.
+noir-contracts.js/src/**
+# Constants mirror generated from noir-projects/oxide_lib/src/constants.nr.
+**/src/oxide_constants.gen.ts

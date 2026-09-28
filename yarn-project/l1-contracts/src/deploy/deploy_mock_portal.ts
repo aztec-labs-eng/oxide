@@ -1,6 +1,6 @@
 import type { Address, PublicClient, WalletClient } from 'viem';
 
-import { MockPortalAbi, MockPortalBytecode } from '../testing.js';
+import { MockPortalAbi, MockPortalBytecode } from '../abis/MockPortal.js';
 import { deployContract } from './deploy_contract.js';
 
 export function deployMockPortal(

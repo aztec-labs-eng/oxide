@@ -19,6 +19,21 @@ remappings = [
   "@uniswap/universal-router/=node_modules/@uniswap/universal-router/",
   "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
   "@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/",
+  "@account-abstraction/contracts/=node_modules/@account-abstraction/contracts/",
   "@nitro-validator/=.deps/nitro-validator/src/",
-  "@solarity/libs/=.deps/solidity-lib/contracts/libs/"
+  "@solarity/libs/=.deps/solidity-lib/contracts/libs/",
+  "@test/=test/",
+  "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/"
 ]
+
+fs_permissions = [
+  { access = "read", path = "./test/fixtures" }
+]
+
+[fmt]
+line_length = 120
+tab_width = 2
+wrap_comments = true
+number_underscore = "thousands"
+override_spacing = false
+ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol"]
