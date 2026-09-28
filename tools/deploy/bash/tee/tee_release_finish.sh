@@ -5,8 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 output_dir=dist/tee-release
 
-portal=$(jq -er .portal "$output_dir/core.json")
-EXPECTED_PORTAL_ADDRESS="$portal" npm run --silent deploy -- tee_pcr0_approval \
+npm run --silent deploy -- tee_pcr0_approval \
   simulate "$output_dir/manifest-receipt.json" \
   > "$output_dir/approval-simulation.json"
 

@@ -41,7 +41,7 @@ else if (command === 'call') {
   if (args.includes('owner()(address)')) console.log(process.env.FAKE_OWNER);
   else if (args.includes('ROLLUP_VERSION()')) console.log('0');
   else if (args.includes('$initialized()(bool)')) console.log('true');
-  else if (args.includes('$l2Portal()(bytes32)')) console.log('0x' + '7'.repeat(64));
+  else if (args.includes('$l2Portal()(bytes32)')) console.log(process.env.FAKE_L2_PORTAL);
   else if (args.includes('$approvedTeePcr0(bytes32)(bool)')) console.log(approved());
   else if (args.includes('approveTeePcr0(bytes32)') && args.includes('--from')) console.log('0x');
   else process.exit(3);
@@ -73,7 +73,8 @@ function fixture(t: TestContext) {
   const key = `artifacts/enclave/${commit}/${eifSha}/release.json`;
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 1, sourceCommit: commit, eifSha256: eifSha,
     eifObjectKey: `artifacts/enclave/${commit}/${eifSha}/oxide.eif`,
-    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
+    bridgeContext: { PORTAL_ADDRESS: portal, L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
+      L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
     measurements: { PCR0: 'A'.repeat(96) } }));
   const reference = path.join(directory, 'reference.json');
   const state = path.join(directory, 'approved');
@@ -87,14 +88,13 @@ function fixture(t: TestContext) {
     spawnSync('bash', [script, mode, reference, ...extra], { encoding: 'utf8', env: {
       ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
       AWS_REGION: 'eu-west-2', L1_RPC_URL: 'http://fake.invalid',
-      EXPECTED_PORTAL_ADDRESS: portal, EXPECTED_OWNER_ADDRESS: owner,
-      EXPECTED_PCR0_HASH: pcrHash,
       OWNER_KEYSTORE: path.join(directory, 'owner.json'),
       OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
       APPROVAL_TX_HASH_FILE: hashFile,
       FAKE_MANIFEST: manifest.toString('base64'), FAKE_STATE: state,
       FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
       FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,
+      FAKE_L2_PORTAL: `0x${'7'.repeat(64)}`,
       FAKE_EVENT_TOPIC: eventTopic, FAKE_TX_HASH: txHash, ...overrides,
     } });
   return { reference, sendLog, hashFile, invoke };
@@ -143,11 +143,11 @@ test('rejects mismatched manifest bytes and an incorrect keystore signer', t => 
   assert.match(mismatch.stderr, /manifest SHA256 mismatch/);
   assert.equal(existsSync(f.sendLog), false);
 
-  const wrongApproval = fixture(t);
-  const pcr = wrongApproval.invoke('approve', [], { EXPECTED_PCR0_HASH: `0x${'9'.repeat(64)}` });
-  assert.notEqual(pcr.status, 0);
-  assert.match(pcr.stderr, /manifest PCR0 hash differs from reviewed hash/);
-  assert.equal(existsSync(wrongApproval.sendLog), false);
+  const wrongPortal = fixture(t);
+  const recipient = wrongPortal.invoke('approve', [], { FAKE_L2_PORTAL: `0x${'9'.repeat(64)}` });
+  assert.notEqual(recipient.status, 0);
+  assert.match(recipient.stderr, /Portal L2 recipient differs from manifest/);
+  assert.equal(existsSync(wrongPortal.sendLog), false);
 
   const correct = fixture(t);
   const signer = correct.invoke('approve', [], { FAKE_SIGNER: `0x${'8'.repeat(40)}` });

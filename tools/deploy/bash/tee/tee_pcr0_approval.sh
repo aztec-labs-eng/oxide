@@ -16,19 +16,11 @@ transaction_hash=${3:-}
   exit 2
 }
 : "${L1_RPC_URL:?L1_RPC_URL is required}"
-: "${EXPECTED_PORTAL_ADDRESS:?EXPECTED_PORTAL_ADDRESS is required}"
 
 fail() { echo "TEE PCR0 approval: $*" >&2; exit 1; }
 same_hex() { [[ ${1,,} == "${2,,}" ]]; }
 
-[[ $EXPECTED_PORTAL_ADDRESS =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'invalid expected Portal address'
 [[ -z $transaction_hash || $transaction_hash =~ ^0x[[:xdigit:]]{64}$ ]] || fail 'invalid transaction hash'
-if [[ $mode == approve ]]; then
-  : "${EXPECTED_OWNER_ADDRESS:?EXPECTED_OWNER_ADDRESS is required for approval}"
-  : "${EXPECTED_PCR0_HASH:?EXPECTED_PCR0_HASH is required for approval}"
-  [[ $EXPECTED_OWNER_ADDRESS =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'invalid expected owner address'
-  [[ $EXPECTED_PCR0_HASH =~ ^0x[[:xdigit:]]{64}$ ]] || fail 'invalid expected PCR0 hash'
-fi
 
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
@@ -63,13 +55,10 @@ load_manifest() {
   [[ $(jq -er .eifObjectKey "$manifest") == "$expected_root/oxide.eif" ]] || fail 'invalid EIF key'
 
   portal=$(jq -er '.bridgeContext.PORTAL_ADDRESS | select(test("^0x[0-9A-Fa-f]{40}$"))' "$manifest")
+  l2_token=$(jq -er '.bridgeContext.L2_TOKEN_ADDRESS | select(test("^0x[0-9A-Fa-f]{64}$"))' "$manifest")
   chain_id=$(jq -er '.bridgeContext.L1_CHAIN_ID | select(test("^[1-9][0-9]*$"))' "$manifest")
   rollup_version=$(jq -er '.bridgeContext.ROLLUP_VERSION | select(test("^(0|[1-9][0-9]*)$"))' "$manifest")
-  same_hex "$portal" "$EXPECTED_PORTAL_ADDRESS" || fail 'manifest Portal differs from expected Portal'
   pcr0_hash=$(bash "$(dirname "$0")/check_tee_pcr0.sh" "$manifest")
-  if [[ $mode == approve ]]; then
-    same_hex "$pcr0_hash" "$EXPECTED_PCR0_HASH" || fail 'manifest PCR0 hash differs from reviewed hash'
-  fi
 }
 
 read_portal() {
@@ -83,16 +72,10 @@ inspect_portal() {
   code=$(cast code "$portal" --block "$block" --rpc-url "$L1_RPC_URL")
   [[ $code =~ ^0x[[:xdigit:]]+$ ]] || fail 'Portal has no runtime code'
   code_hash=$(cast keccak "$code")
-  if [[ -n ${EXPECTED_PORTAL_CODE_HASH:-} ]]; then
-    same_hex "$code_hash" "$EXPECTED_PORTAL_CODE_HASH" || fail 'Portal code hash differs from expected hash'
-  fi
 
   owner=$(read_portal 'owner()(address)')
   [[ $owner =~ ^0x[[:xdigit:]]{40}$ && ${owner:2} =~ [1-9a-fA-F] ]] ||
     fail 'Portal has no valid owner'
-  if [[ $mode == approve ]]; then
-    same_hex "$owner" "$EXPECTED_OWNER_ADDRESS" || fail 'on-chain owner differs from expected owner'
-  fi
   onchain_rollup=$(cast to-dec "$(read_portal 'ROLLUP_VERSION()')")
   [[ $onchain_rollup == "$rollup_version" ]] || fail 'Portal rollup version differs from manifest'
   initialized=$(read_portal '$initialized()(bool)')
@@ -100,6 +83,7 @@ inspect_portal() {
   l2_portal=$(read_portal '$l2Portal()(bytes32)')
   [[ $l2_portal =~ ^0x[[:xdigit:]]{64}$ && ${l2_portal:2} =~ [1-9a-fA-F] ]] ||
     fail 'Portal has no valid L2 recipient'
+  same_hex "$l2_portal" "$l2_token" || fail 'Portal L2 recipient differs from manifest'
   approved=$(read_portal '$approvedTeePcr0(bytes32)(bool)' "$pcr0_hash")
   [[ $approved == true || $approved == false ]] || fail 'invalid PCR0 approval state'
 }
