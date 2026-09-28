@@ -70,7 +70,7 @@ rollup_version=$(jq -er .rollupVersion "$output_dir/core.json")
 
 actual_genesis=$(cast block 0 --field hash --rpc-url "$L1_RPC_URL")
 actual_rollup=$(cast call "$portal" 'ROLLUP()(address)' --rpc-url "$L1_RPC_URL")
-actual_version=$(cast call "$portal" 'ROLLUP_VERSION()(uint256)' --rpc-url "$L1_RPC_URL")
+actual_version=$(cast to-dec "$(cast call "$portal" 'ROLLUP_VERSION()' --rpc-url "$L1_RPC_URL")")
 initialized=$(cast call "$portal" "\$initialized()(bool)" --rpc-url "$L1_RPC_URL")
 actual_token=$(cast call "$portal" "\$l2Portal()(bytes32)" --rpc-url "$L1_RPC_URL")
 
