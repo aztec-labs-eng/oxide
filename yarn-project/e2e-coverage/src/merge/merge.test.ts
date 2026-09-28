@@ -328,6 +328,7 @@ describe('gap list', () => {
       'src/A.sol:A.h() is unmapped, allowed covered',
     ]);
     expect(report.exitCode).toBe(1);
+    expect(renderSummary(report)).toContain('### Gap list\n\n<details><summary>1 failures</summary>');
   });
 
   it('accepts a unit that is no worse than its entry, and gives a notice when it is better', () => {
@@ -381,6 +382,7 @@ describe('gap list', () => {
     expect(report.gate.failures).toHaveLength(1);
     expect(report.exitCode).toBe(0);
     expect(annotations(report)).toEqual([]);
+    expect(renderSummary(report)).not.toContain('### Gap list');
   });
 });
 
@@ -457,14 +459,12 @@ describe('diff section', () => {
     expect(renderSummary(changedReport()).split('\n')).toEqual([
       '## E2E reach coverage (L1)',
       '',
-      '**Report only: the gap list does not decide the result.**',
-      '',
-      '| Gated units | Count |',
-      '|---|---|',
-      '| Covered: every mapped anchor ran | 1 |',
-      '| Partial: reached, some anchors did not run (inferred) | 1 |',
-      '| Uncovered: no mapped anchor ran | 0 |',
-      '| Unmapped: no anchors, no evidence either way | 1 |',
+      '| Gated units | Count | Percent |',
+      '|---|---|---|',
+      '| Covered: every mapped anchor ran | 1 | 33.3% |',
+      '| Partial: reached, some anchors did not run (inferred) | 1 | 33.3% |',
+      '| Uncovered: no mapped anchor ran | 0 | 0.0% |',
+      '| Unmapped: no anchors, no evidence either way | 1 | 33.3% |',
       '',
       'Not gated (external or public view and pure): 1.',
       '',
@@ -474,14 +474,14 @@ describe('diff section', () => {
       '',
       '### Changed units that the e2e suites do not fully reach',
       '',
-      'Compared with `abc`. These rows do not fail the job.',
+      'Compared with `abc`.',
       '',
       '| Unit | Status | Unreached lines | Unmapped statements |',
       '|---|---|---|---|',
       '| `src/A.sol:A.f()` | partial | 4 |  |',
       '| `src/A.sol:A.h()` | unmapped |  |  |',
       '',
-      'Changed TS lines that no suite runs (report only):',
+      'Changed TS lines that no suite runs:',
       '',
       '| File | Lines |',
       '|---|---|',
@@ -491,14 +491,6 @@ describe('diff section', () => {
       '',
       '- `src/A.sol:A.h()` unmapped (added): removed',
       '- `src/A.sol:A.f()` uncovered (loosened from partial): later',
-      '',
-      '### Gap list (would fail if the gate were on)',
-      '',
-      '<details><summary>1 notices</summary>',
-      '',
-      '- `src/A.sol:A.f()` is partial, better than uncovered: tighten the entry',
-      '',
-      '</details>',
       '',
       '<details><summary>Partial units (1)</summary>',
       '',
@@ -512,9 +504,9 @@ describe('diff section', () => {
       '',
       '</details>',
       '',
-      '## E2E reach coverage (TS, report only)',
+      '## E2E reach coverage (TS)',
       '',
-      '1 files, 1 of 2 lines run. 0 files run no line.',
+      '1 files, 1 of 2 lines run (50.0%). 0 files run no line.',
       '',
       '<details><summary>Collectors</summary>',
       '',
@@ -537,8 +529,6 @@ describe('PR comment', () => {
       '<!-- e2e-reach-coverage run=7 -->',
       '## E2E reach coverage',
       '',
-      '**Report only: the gap list does not decide the result.**',
-      '',
       'Measured on `0123456789ab` in [run 7](https://github.com/o/r/actions/runs/7).',
       '',
       '1 of 1 shards are valid.',
@@ -552,7 +542,7 @@ describe('PR comment', () => {
       '| `src/A.sol:A.f()` | partial | 4 |  |',
       '| `src/A.sol:A.h()` | unmapped |  |  |',
       '',
-      'Changed TS lines that no suite runs (report only):',
+      'Changed TS lines that no suite runs:',
       '',
       '| File | Lines |',
       '|---|---|',
@@ -565,8 +555,8 @@ describe('PR comment', () => {
       '',
       '### Totals',
       '',
-      '- Solidity: 1 of 3 gated units covered, 1 partial, 0 uncovered, 1 unmapped.',
-      '- TS: 1 of 2 lines ran, in 1 files.',
+      '- Solidity: 1 of 3 gated units covered (33.3%), 1 partial, 0 uncovered, 1 unmapped.',
+      '- TS: 1 of 2 lines ran (50.0%), in 1 files.',
       '',
       'The [run summary](https://github.com/o/r/actions/runs/7) lists every unit and file.',
       '',
@@ -576,6 +566,19 @@ describe('PR comment', () => {
   it('says when the change has no gaps, and when no comparison was requested', () => {
     expect(renderComment(changedReport('none'), RUN)).toContain('No changed-code coverage gaps. Compared with `abc`.');
     expect(renderComment(changedReport('absent'), RUN)).toContain('Changed-code comparison not requested.');
+  });
+
+  it('rounds a percent down, so a part that is less than the total does not show as 100%', () => {
+    const text = (ts: { path: string; lines: number; hit: number }[]) => renderComment({ ...changedReport(), ts }, RUN);
+    expect(text([{ path: 'a.ts', lines: 1000, hit: 999 }])).toContain(
+      '- TS: 999 of 1000 lines ran (99.9%), in 1 files.',
+    );
+    expect(text([])).toContain('- TS: 0 of 0 lines ran (n/a), in 0 files.');
+  });
+
+  it('says when some suites failed', () => {
+    const report = run(shards({ suite: 'a', anchors: [0, 3], outcome: 'failed' }), ['a'], { reportOnly: true });
+    expect(renderComment(report, RUN)).toContain('**Some suites failed. The report below is incomplete.**');
   });
 
   it('lists the shards that are not valid', () => {
@@ -665,7 +668,7 @@ describe('Noir entrypoints', () => {
     expect(statusOf(report, 'noir:T.b')).toBe('uncovered');
     expect(report.gate.failures.map(f => `${f.unit} ${f.message}`)).toEqual(['noir:T.b is uncovered, allowed covered']);
     expect(annotations(report)).toEqual(['::error title=E2E gap list::noir:T.b is uncovered, allowed covered']);
-    expect(renderSummary(report)).toContain('1 of 2 gated entrypoints ran');
+    expect(renderSummary(report)).toContain('1 of 2 gated entrypoints ran (50.0%).');
   });
 
   it.each([

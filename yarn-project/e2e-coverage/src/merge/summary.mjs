@@ -33,6 +33,17 @@ function lineList(lines) {
 }
 
 /**
+ * The part as a percent of the total, with one decimal. It rounds down, so a part that is less than the total never
+ * shows as 100%.
+ * @param {number} part
+ * @param {number} total
+ * @returns {string}
+ */
+function percent(part, total) {
+  return total === 0 ? 'n/a' : `${(Math.floor((part * 1000) / total) / 10).toFixed(1)}%`;
+}
+
+/**
  * @param {string} title
  * @param {string[]} rows
  * @returns {string}
@@ -42,20 +53,22 @@ function details(title, rows) {
 }
 
 /**
+ * The verdict as a bold paragraph, or nothing when the collection is valid, every suite passed and the gap list does
+ * not decide the result.
  * @param {MergeReport} report
  * @returns {string}
  */
 function verdict(report) {
   if (!report.collectionComplete) {
-    return 'The collection is not valid. The report below is incomplete.';
+    return '**The collection is not valid. The report below is incomplete.**\n\n';
   }
   if (!report.testsPassed) {
-    return 'Some suites failed, so this run is report only.';
+    return '**Some suites failed. The report below is incomplete.**\n\n';
   }
   if (!report.enforced) {
-    return 'Report only: the gap list does not decide the result.';
+    return '';
   }
-  return report.gate.failures.length > 0 ? 'The gap list check failed.' : 'The gap list check passed.';
+  return report.gate.failures.length > 0 ? '**The gap list check failed.**\n\n' : '**The gap list check passed.**\n\n';
 }
 
 /**
@@ -100,7 +113,7 @@ function renderChanges(diff) {
   }
   let ts = '';
   if (diff.tsChanges.length > 0) {
-    ts += 'Changed TS lines that no suite runs (report only):\n\n| File | Lines |\n|---|---|\n';
+    ts += 'Changed TS lines that no suite runs:\n\n| File | Lines |\n|---|---|\n';
     for (const t of diff.tsChanges) {
       const note = t.loaded ? '' : ' (no suite loads the file)';
       ts += `| ${cell(code(t.path))} | ${lineList(t.unhitLines)}${note} |\n`;
@@ -132,27 +145,27 @@ export function renderSummary(report) {
   const uncovered = withStatus('uncovered');
   const partial = withStatus('partial');
   const unmapped = withStatus('unmapped');
-  let out = `## E2E reach coverage (L1)\n\n**${verdict(report)}**\n\n`;
-  out += '| Gated units | Count |\n|---|---|\n';
-  out += `| Covered: every mapped anchor ran | ${withStatus('covered').length} |\n`;
-  out += `| Partial: reached, some anchors did not run (inferred) | ${partial.length} |\n`;
-  out += `| Uncovered: no mapped anchor ran | ${uncovered.length} |\n`;
-  out += `| Unknown: collection is incomplete | ${withStatus('unknown').length} |\n`;
-  out += `| Unmapped: no anchors, no evidence either way | ${unmapped.length} |\n`;
+  /** @param {UnitReport[]} units */
+  const counts = units => `${units.length} | ${percent(units.length, gated.length)}`;
+  let out = `## E2E reach coverage (L1)\n\n${verdict(report)}`;
+  out += '| Gated units | Count | Percent |\n|---|---|---|\n';
+  out += `| Covered: every mapped anchor ran | ${counts(withStatus('covered'))} |\n`;
+  out += `| Partial: reached, some anchors did not run (inferred) | ${counts(partial)} |\n`;
+  out += `| Uncovered: no mapped anchor ran | ${counts(uncovered)} |\n`;
+  out += `| Unknown: collection is incomplete | ${counts(withStatus('unknown'))} |\n`;
+  out += `| Unmapped: no anchors, no evidence either way | ${counts(unmapped)} |\n`;
   out += `\nNot gated (external or public view and pure): ${l1.length - gated.length}.\n\n`;
   out += `### Collection\n\n${renderCollection(report)}`;
 
   if (report.diff) {
-    out += `### Changed units that the e2e suites do not fully reach\n\nCompared with ${code(report.diff.mergeBase.slice(0, 12))}.`;
-    out += ' These rows do not fail the job.\n\n';
+    out += `### Changed units that the e2e suites do not fully reach\n\nCompared with ${code(report.diff.mergeBase.slice(0, 12))}.\n\n`;
     const { units, ts, gaps } = renderChanges(report.diff);
     out += (units || 'None.\n\n') + ts + gaps;
   }
 
   const { failures, notices } = report.gate;
-  if (failures.length > 0 || notices.length > 0) {
-    const title = report.enforced ? 'Gap list' : 'Gap list (would fail if the gate were on)';
-    out += `### ${title}\n\n`;
+  if (report.enforced && (failures.length > 0 || notices.length > 0)) {
+    out += '### Gap list\n\n';
     out += details(
       `${failures.length} failures`,
       failures.map(f => `- ${f.unit ? `${code(f.unit)} ` : ''}${f.message}`),
@@ -181,7 +194,8 @@ export function renderSummary(report) {
     const l2Gated = l2.filter(u => u.gated);
     const l2Uncovered = l2Gated.filter(u => u.status === 'uncovered');
     out += '## E2E reach coverage (Noir entrypoints)\n\n';
-    out += `${l2Gated.length - l2Uncovered.length} of ${l2Gated.length} gated entrypoints ran. `;
+    const l2Ran = l2Gated.length - l2Uncovered.length;
+    out += `${l2Ran} of ${l2Gated.length} gated entrypoints ran (${percent(l2Ran, l2Gated.length)}). `;
     out += `Not gated (public view): ${l2.length - l2Gated.length}. A public function counts only when a transaction `;
     out += 'enqueued it and succeeded; nested public calls are not seen.\n\n';
     out += details(
@@ -192,9 +206,9 @@ export function renderSummary(report) {
   const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
   const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
   const notLoaded = report.collectionComplete ? report.ts.filter(f => f.hit === 0) : [];
-  out += `## E2E reach coverage (TS, report only)\n\n`;
+  out += `## E2E reach coverage (TS)\n\n`;
   out += report.collectionComplete
-    ? `${report.ts.length} files, ${tsHit} of ${tsLines} lines run. ${notLoaded.length} files run no line.\n\n`
+    ? `${report.ts.length} files, ${tsHit} of ${tsLines} lines run (${percent(tsHit, tsLines)}). ${notLoaded.length} files run no line.\n\n`
     : `${tsHit} lines confirmed reached. Other TS reach is unknown because collection is incomplete.\n\n`;
   out += details(
     `Files that run no line (${notLoaded.length})`,
@@ -250,7 +264,7 @@ export function renderComment(report, run) {
  */
 function comment(report, { sha, runId, runUrl }, compact) {
   const summaryLink = runUrl ? `The [run summary](${runUrl}) lists` : 'The run summary lists';
-  let out = `<!-- e2e-reach-coverage run=${runId ?? ''} -->\n## E2E reach coverage\n\n**${verdict(report)}**\n\n`;
+  let out = `<!-- e2e-reach-coverage run=${runId ?? ''} -->\n## E2E reach coverage\n\n${verdict(report)}`;
   const measured = [sha && `on ${code(sha.slice(0, 12))}`, runUrl && `in [run ${runId}](${runUrl})`].filter(Boolean);
   if (measured.length > 0) {
     out += `Measured ${measured.join(' ')}.\n\n`;
@@ -280,15 +294,17 @@ function comment(report, { sha, runId, runUrl }, compact) {
   /** @param {UnitReport['status']} status */
   const count = status => gated.filter(u => u.status === status).length;
   out += '### Totals\n\n';
-  out += `- Solidity: ${count('covered')} of ${gated.length} gated units covered, ${count('partial')} partial, `;
+  out += `- Solidity: ${count('covered')} of ${gated.length} gated units covered `;
+  out += `(${percent(count('covered'), gated.length)}), ${count('partial')} partial, `;
   out += `${count('uncovered')} uncovered, ${count('unmapped')} unmapped.\n`;
   const l2 = report.units.filter(u => u.layer === 'l2' && u.gated);
   if (l2.length > 0) {
-    out += `- Noir: ${l2.filter(u => u.status !== 'uncovered').length} of ${l2.length} gated entrypoints ran.\n`;
+    const ran = l2.filter(u => u.status !== 'uncovered').length;
+    out += `- Noir: ${ran} of ${l2.length} gated entrypoints ran (${percent(ran, l2.length)}).\n`;
   }
   const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
   const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
-  out += `- TS: ${tsHit} of ${tsLines} lines ran, in ${report.ts.length} files.\n\n`;
+  out += `- TS: ${tsHit} of ${tsLines} lines ran (${percent(tsHit, tsLines)}), in ${report.ts.length} files.\n\n`;
   out += `${summaryLink} every unit and file.\n`;
   return out;
 }

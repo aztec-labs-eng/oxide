@@ -55,7 +55,7 @@ From `yarn-project`, run `yarn workspace @oxide/e2e-coverage run test`. This com
 - A PR with the `e2e-coverage` label. When the label is added, `ci-draft` dispatches a coverage run. Each later push runs coverage while the PR has the label.
 - A manual dispatch: `gh workflow run ci-e2e.yml --ref <branch> -f coverage=true`. Add `-f diff_base=<commit>` for the changed-code section, and `-f pr=<number>` for the PR comment.
 
-The `e2e coverage` job writes the report to the run summary and to the `e2e-coverage-merged` artifact. On a PR, the `e2e coverage comment` job posts the report as one comment. It gives the verdict, the changed code that no suite fully reaches, and the totals of each layer, and each later run updates it. A fork PR gets no comment, because its token cannot write.
+The `e2e coverage` job writes the report to the run summary and to the `e2e-coverage-merged` artifact. On a PR, the `e2e coverage comment` job posts the report as one comment. It says when the collection is not valid or a suite failed. It gives the changed code that no suite fully reaches, and the totals of each layer with a percent. Each later run updates it. A fork PR gets no comment, because its token cannot write.
 
 ## How it runs
 
@@ -77,7 +77,7 @@ The merge fails when the data of a suite whose tests passed is not complete. Mis
 
 ## Gap list
 
-`--gaps` names a list of units that may be worse than covered: `<unit> <partial|uncovered|unmapped>  # <reason>`. `write-gaps` builds it from the `report.json` of several complete runs. The gap list decides the result only without `--report-only`.
+`--gaps` names a list of units that may be worse than covered: `<unit> <partial|uncovered|unmapped>  # <reason>`. `write-gaps` builds it from the `report.json` of several complete runs. The gap list decides the result only without `--report-only`. The summary shows the gap list check only in that mode.
 
 ## Limits
 
