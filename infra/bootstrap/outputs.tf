@@ -159,3 +159,8 @@ output "ssm_param_name_prefix" {
   description = "Prefix every shared SSM parameter shares (/oxide/<deployment-env>/). Use in IAM wildcards."
   value       = module.shared_config.name_prefix
 }
+
+output "public_eifs_base_url" {
+  description = "HTTPS URL of the public EIF list, or null when public EIFs are off. An EIF is at <url>/<eifSha256>/oxide-tee.eif, next to its measurements.json."
+  value       = module.tee_fleet.public_eifs_base_url
+}

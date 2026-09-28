@@ -18,6 +18,7 @@ region              = "us-east-1"
 ec2_key_name        = "oxide-tee-prod" # bootstrap.sh creates the key pair if missing
 l1_chain_id         = "1"              # Ethereum mainnet
 fleet_dns_enabled   = true
+public_eifs_enabled = true
 
 slack_workspace_id = "T8P21L9SL"
 slack_channel_id   = "C0BV1RX5W2D"
