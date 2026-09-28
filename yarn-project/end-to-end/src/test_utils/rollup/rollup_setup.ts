@@ -36,6 +36,7 @@ import {
   buildPasskeyTestSpendMetadata,
   generatePasskeyTestAccounts,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import { wrapAnvil } from '@oxide/e2e-coverage';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
@@ -162,6 +163,10 @@ export class RollupSetup {
         schnorrAccount,
       ],
     });
+    // Records the L1 code that the suite runs when e2e coverage is on. The Aztec L1 deployment above is not measured.
+    if (ctx.anvil) {
+      await wrapAnvil(ctx.anvil, ctx.config.l1RpcUrls[0]);
+    }
     await createFundedPasskeyTestAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));

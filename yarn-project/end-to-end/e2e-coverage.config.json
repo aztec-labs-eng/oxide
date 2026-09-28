@@ -1,0 +1,36 @@
+{
+  "root": "../..",
+  "gaps": "yarn-project/end-to-end/e2e-coverage-gaps.txt",
+  "l1": {
+    "project": "l1-contracts",
+    "index": "yarn-project/end-to-end/coverage/l1-index.json",
+    "sources": ["src/**"],
+    "include": ["src/**/*.sol"],
+    "exclude": [
+      "src/generated/**",
+      "src/pinned/**",
+      "src/core/lib/CertManager.sol",
+      "src/core/lib/NitroValidator.sol",
+      "src/core/lib/Asn1Decode.sol",
+      "src/core/lib/ECDSA384Jacobian.sol"
+    ],
+    "externalCreates": [
+      {
+        "codeHash": "0x4ee4acc41b595831222c8b596e5ceb1011c8dc426c7491877c60918e8ff91d19",
+        "reason": "Aztec TestERC20 from @aztec/l1-artifacts: the stand-in tokens of the suites."
+      },
+      {
+        "codeHash": "0x0b2046aa018109118d518235014ac2c679dcbdff32c64705fdf50d048cd32d22",
+        "reason": "Canonical Multicall3, deployed by @aztec/ethereum deployMulticall3."
+      },
+      {
+        "codeHash": "0x7b50965d95fb58c8efe03d85bdeb717998023f5f204bebe9be9b40017e9a0359",
+        "reason": "Legacy SIPAFactory from test_utils/fixtures/legacy_sipa.json: a frozen earlier release."
+      },
+      {
+        "codeHash": "0x143c8fac0462cc4314680c9f4f2139efcbfd219120e7e96d543f5ede476eab8e",
+        "reason": "Legacy DepositSIPA from test_utils/fixtures/legacy_sipa.json: a frozen earlier release."
+      }
+    ]
+  }
+}

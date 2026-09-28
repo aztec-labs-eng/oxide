@@ -8,6 +8,7 @@
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --runInBand --forceExit",
+    "test:e2e:coverage": "node ../e2e-coverage/bin/e2e_coverage.mjs index --config e2e-coverage.config.json && E2E_COVERAGE_DIR=${E2E_COVERAGE_DIR:-coverage/shard} LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest -c jest.coverage.config.cjs --testTimeout=300000 --runInBand --forceExit",
     "test:bench": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --testTimeout=10800000 --runInBand --forceExit"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "@aztec/wallets": "5.2.0",
     "@noble/curves": "^1.9.0",
     "@oxide/deploy-lib": "workspace:^",
+    "@oxide/e2e-coverage": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

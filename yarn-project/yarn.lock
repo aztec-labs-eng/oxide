@@ -5970,7 +5970,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/e2e-coverage@workspace:e2e-coverage":
+"@oxide/e2e-coverage@workspace:^, @oxide/e2e-coverage@workspace:e2e-coverage":
   version: 0.0.0-use.local
   resolution: "@oxide/e2e-coverage@workspace:e2e-coverage"
   dependencies:
@@ -6013,6 +6013,7 @@ __metadata:
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:^1.9.0"
     "@oxide/deploy-lib": "workspace:^"
+    "@oxide/e2e-coverage": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
