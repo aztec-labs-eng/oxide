@@ -464,6 +464,7 @@ describe('diff section', () => {
       '| Covered: every mapped anchor ran | 1 | 33.3% |',
       '| Partial: reached, some anchors did not run (inferred) | 1 | 33.3% |',
       '| Uncovered: no mapped anchor ran | 0 | 0.0% |',
+      '| Unknown: collection is incomplete | 0 | 0.0% |',
       '| Unmapped: no anchors, no evidence either way | 1 | 33.3% |',
       '',
       'Not counted: 1 external or public view and pure functions, because the collector does not see `eth_call`.',

@@ -514,7 +514,6 @@ jobs:
         # The diff base is the PR base: from the pull_request event, or from ci-draft's dispatch input. A push has none.
         env:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || inputs.diff_base }}
-          HEAD_SHA: ${{ needs.build.outputs.head_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/e2e-coverage-shards"
@@ -526,7 +525,7 @@ jobs:
             --gaps yarn-project/end-to-end/e2e-coverage-gaps.txt
             --out "$RUNNER_TEMP/e2e-coverage-merged"
             --comment "$RUNNER_TEMP/e2e-coverage-merged/comment.md"
-            --sha "$HEAD_SHA"
+            --sha "$(git rev-parse HEAD)"
             --report-only
           )
           if [ -n "$DIFF_BASE" ]; then
