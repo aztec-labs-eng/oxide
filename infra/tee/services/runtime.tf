@@ -59,7 +59,7 @@ resource "aws_vpc_security_group_ingress_rule" "router_from_alb" {
 }
 
 resource "aws_lb" "public" {
-  name                       = "${local.name}-router"
+  name                       = "oxide-${var.fleet_id}-router"
   load_balancer_type         = "application"
   internal                   = false
   security_groups            = [aws_security_group.alb.id]
@@ -68,7 +68,7 @@ resource "aws_lb" "public" {
   enable_deletion_protection = true
 }
 resource "aws_lb_target_group" "router" {
-  name                 = "${local.name}-router"
+  name                 = "oxide-${var.fleet_id}-router"
   port                 = 8080
   protocol             = "HTTP"
   target_type          = "ip"
