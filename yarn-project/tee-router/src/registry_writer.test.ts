@@ -31,6 +31,7 @@ test('admission is conditional and writes a bounded lease plus DynamoDB cleanup 
   assert.ok(command instanceof TransactWriteItemsCommand);
   assert.equal(command.input.TransactItems?.[0].ConditionCheck?.TableName, 'claims');
   assert.match(command.input.TransactItems?.[0].ConditionCheck?.ConditionExpression!, /Fence = :fence/);
+  assert.equal(command.input.TransactItems?.[0].ConditionCheck?.ExpressionAttributeNames?.['#owner'], 'Owner');
   const put = command.input.TransactItems?.[1].Put;
   assert.match(put?.ConditionExpression!, /attribute_not_exists\(TeeAddress\)/);
   assert.equal(put?.Item?.LeaseExpiresAt?.N, '1030000');

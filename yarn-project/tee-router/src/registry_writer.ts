@@ -46,7 +46,8 @@ export class RegistryWriter {
     return {
       TableName: this.claimTable,
       Key: { InstanceId: { S: identity.instanceId } },
-      ConditionExpression: 'Owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeAddress = :tee AND ClaimExpiresAt > :now',
+      ConditionExpression: '#owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeAddress = :tee AND ClaimExpiresAt > :now',
+      ExpressionAttributeNames: { '#owner': 'Owner' },
       ExpressionAttributeValues: {
         ':owner': { S: claim.owner }, ':fence': { N: String(claim.fence) },
         ':generation': { S: identity.bootGeneration }, ':tee': { S: identity.teeAddress },
