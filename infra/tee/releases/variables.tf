@@ -61,7 +61,7 @@ variable "enclave_cpu_count" {
 
 variable "enclave_memory_mib" {
   type    = number
-  default = 2048
+  default = 12288
 }
 
 variable "artifact_kms_key_arn" {
