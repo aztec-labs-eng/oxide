@@ -146,6 +146,23 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
+  # ListBucket makes S3 return 404, not 403, for a missing key.
+  statement {
+    sid     = "AllowCloudFrontOacList"
+    effect  = "Allow"
+    actions = ["s3:ListBucket"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    resources = [module.bucket.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.this.arn]
+    }
+  }
+
   # The writer role uploads the site content. This statement grants PutObject
   # only; the optional DeleteObject grant is the separate block below. The SSE
   # condition attaches to PutObject alone — DeleteObject carries no SSE header,

@@ -209,8 +209,6 @@ describe.each([
         l1MinPriorityFeeGwei: 0.1,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_L1_OPERATION_REFUND_RELAYER_KEY' },
-        workerId: 'e2e-l1-operation-refunds',
-        leaseTtlMs: 30_000,
         disableSubmission: false,
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,

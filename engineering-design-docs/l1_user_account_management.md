@@ -17,7 +17,7 @@ Ownable contract that stores:
 - The consumed NameClaim nonces.
 - The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
 
-A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address. 
+A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address.
 
 The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
 
@@ -38,7 +38,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
@@ -53,10 +53,9 @@ Write methods for resolver operators:
 
 - `setResolverOperator(entry)`, which writes the caller's whole operator entry, keyed by `msg.sender`.
 
-
 ## Resolver
 
-The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at. 
+The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at.
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
@@ -90,11 +89,28 @@ The signature authorizes only that update and SIPA. The controller rejects the u
 
 A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
 
-The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+The intent's `rollupVersion` identifies the destination rollup. It must match the destination portal, SIPA, and metadata record. The optional name notification goes to that rollup's inbox. The destination controller defines the metadata format; `rollupVersion` does not select the format.
+
+The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
+For a migration from a frozen rollup, the source refund uses the old deployment and sends funds to the destination metadata SIPA. The SIPA updates the metadata and deposits the remaining funds into the new rollup.
+
+A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the portal address, and the operator updates it.
+
+A same-rollup update keeps the rollup version and the L2 address. The old portal stays live. Only the owner of a portal can freeze it while its rollup is canonical, and each deployment renounces the ownership of its own portal. The account withdraws from the old portal to the destination metadata SIPA.
 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
-Refunds from an old deployment or external funds can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+A refund or a withdrawal from an old deployment, or external funds, can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
+
+The source deposit decides how the account funds the migration:
+
+- The source deposit covers the fees: move it to the SIPA and use it to fund the migration. On a new rollup, the frozen refund moves it. On the same rollup, a withdrawal from the old portal moves it.
+- No source deposit, or a source deposit that does not cover the fees: fund the migration with an external L1 transfer.
+
+A source deposit that does not cover the fees stays in the old deployment. The account can refund or withdraw it later, separately from the migration. In that case, the migration does not read or change the source portal.
+
+The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
 
 Later deposits do not require another metadata update.
 
@@ -108,4 +124,4 @@ Admission is the exception. The `SIPAFactory` answers `isBlessed` and `sipaInten
 
 That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`, and the pointers that the `NameRegistry` carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
-Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. The deploy owns the ENS record for this reason. It points the record at the module it deploys, and it configures the gateway with that same address, so the record and the gateway cannot disagree after a deploy completes.
+Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. The deploy owns the ENS record for this reason. It points the record at the module it deploys, and it configures the gateway with that same address, so the record and the gateway cannot disagree after a deploy completes. The operational scripts take the environment contracts from the published manifest entry whose resolution module the ENS record names, and they refuse when no entry names it.

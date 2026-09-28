@@ -1,4 +1,4 @@
-import { type Address, type Hex, parseAbi } from 'viem';
+import { type Address, type Hex, type PublicClient, parseAbi } from 'viem';
 import { namehash } from 'viem/ens';
 
 import type { DesiredContext } from './context.js';
@@ -17,6 +17,30 @@ const ENS_V2_ABI = parseAbi([
   'function setResolver(uint256 id, address resolver)',
   'function ownerOf(uint256 id) view returns (address)',
 ]);
+
+/** Where an environment's ENS name is recorded: the registry holding it and that registry's version. */
+export interface EnsRecord {
+  domain: string;
+  registry: Address;
+  version: 'v1' | 'v2';
+}
+
+/** The resolver the ENS record of `domain` names. A v2 registry holds one name per label, so it is keyed by label. */
+export function readEnsResolver(client: PublicClient, record: EnsRecord): Promise<Address> {
+  return record.version === 'v1'
+    ? (client.readContract({
+        address: record.registry,
+        abi: ENS_V1_ABI,
+        functionName: 'resolver',
+        args: [namehash(record.domain)],
+      }) as Promise<Address>)
+    : (client.readContract({
+        address: record.registry,
+        abi: ENS_V2_ABI,
+        functionName: 'getResolver',
+        args: [record.domain.split('.')[0]],
+      }) as Promise<Address>);
+}
 
 /**
  * Converges the environment's ENS name onto its resolution module. An EIP-3668 client takes the `sender` it calls the
@@ -58,8 +82,8 @@ export function addEnsBinding(
     const blocked =
       `'${ensDomain}' has no ${missing.join(' and ')}, so the deploy cannot converge ENS onto the resolution ` +
       `module and the record drifts on the next redeploy. Name the registry holding the domain and its version ` +
-      `('v1', or 'v2' for a per-name registry); the values are in ` +
-      `/oxide/${context.spec.environment}/shared/{ens-registry,ens-version}.`;
+      `('v1', or 'v2' for a per-name registry) in deployments/${context.spec.environment}.json. The registry is ` +
+      `the contract the ENS app shows as holding the name.`;
     return resources.add({
       declaration,
       observe: () => Promise.resolve({ state: null, complete: false, blocked, delta: { resolver: target } }),
@@ -79,20 +103,7 @@ export function addEnsBinding(
       args: [label],
     }) as Promise<bigint>;
 
-  const readResolver = (): Promise<Address> =>
-    version === 'v1'
-      ? (client.readContract({
-          address: registry,
-          abi: ENS_V1_ABI,
-          functionName: 'resolver',
-          args: [node],
-        }) as Promise<Address>)
-      : (client.readContract({
-          address: registry,
-          abi: ENS_V2_ABI,
-          functionName: 'getResolver',
-          args: [label],
-        }) as Promise<Address>);
+  const readResolver = () => readEnsResolver(client, { domain: ensDomain, registry, version });
 
   const readOwner = async (): Promise<Address> => {
     if (version === 'v1') {

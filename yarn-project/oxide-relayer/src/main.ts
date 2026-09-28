@@ -12,7 +12,7 @@ import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
 import { erc20Abi, zeroAddress } from 'viem';
 
-import type { RunConfig } from './cli/config.js';
+import { type RunConfig, redactRunConfig } from './cli/config.js';
 import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
@@ -30,6 +30,7 @@ import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { statePathForPortal } from './state/path.js';
 import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
+import { relayerVersion } from './version.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -43,6 +44,10 @@ export interface RunRelayerOptions {
 const TELEMETRY_STOP_MS = 5_000;
 
 export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
+  const log = createLogger('oxide-relayer');
+  log.info(`oxide-relayer version ${relayerVersion()}`);
+  log.info('Starting relayer', { config: redactRunConfig(config) });
+
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 

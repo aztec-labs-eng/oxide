@@ -146,9 +146,8 @@ jobs:
         working-directory: yarn-project
         env:
           # The rehearsal forks Sepolia through a public endpoint. A private endpoint goes here when the public one
-          # rate-limits the job; the fixture in deploy/rehearsal/staging.json is public data and needs no secret.
+          # rate-limits the job; deployments/staging.json is public data and the test signs with a throwaway key.
           OXIDE_FORK_URL: https://ethereum-sepolia-rpc.publicnode.com
-        # The suite runs the built CLI (`dest/deploy/cli.js`) as a child process; the tarball carries the build.
         run: yarn workspace @oxide/scripts run test rehearse
 
   e2e:
@@ -174,6 +173,9 @@ jobs:
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
+          - e2e_update_metadata_sipa/current_schema
+          - e2e_update_metadata_sipa/v2_new_rollup
+          - e2e_update_metadata_sipa/v2_same_rollup
           - e2e_fpc_funding
           - e2e_deploy_l2
           - e2e_oxide_portal/delegated_operations
@@ -193,7 +195,8 @@ jobs:
           - e2e_tipped_withdrawal/frozen_deposit_refund
           - e2e_tipped_withdrawal/unprocessed_deposit_refund
           - e2e_swap_on_withdraw
-          - e2e_withdrawal_l1_operation_relayer
+          - e2e_withdrawal_l1_operation_relayer/current_deployment
+          - e2e_withdrawal_l1_operation_relayer/historical_deployment
           - e2e_prover_early_submit
           - e2e_proof_validation/frozen_notes_refund
           - e2e_proof_validation/frozen_deposit_refund

@@ -14,9 +14,9 @@ import path from 'node:path';
 import type { Address, Hex } from 'viem';
 
 import { type Deployment, validateManifest } from '../../lib/deployment_env_manifest.js';
-import { predictL2Tuple, readL2Tuple, recordInstance } from '../steps/l2_tuple.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
+import { predictL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
 import { readManifest } from './manifest.js';
 import { digest, json } from './plan.js';
 import type { Resources } from './resources.js';

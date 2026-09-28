@@ -12,3 +12,4 @@ slack_workspace_id = "T8P21L9SL"
 slack_channel_id   = "C0BUU4DFEH2"
 
 svc_host_instance_type = "t3.2xlarge"
+runtime_generations    = ["next"]
