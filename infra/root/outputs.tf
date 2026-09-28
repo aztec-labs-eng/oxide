@@ -56,6 +56,10 @@ output "manifest_certificate_arn" {
   value = aws_acm_certificate_validation.manifest.certificate_arn
 }
 
+output "tee_ingress_certificate_arn" {
+  value = aws_acm_certificate_validation.tee_ingress.certificate_arn
+}
+
 output "alerts_topic_arn" {
   value = aws_sns_topic.alerts.arn
 }

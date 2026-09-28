@@ -26,9 +26,14 @@ variable "registrar_image" {
 }
 variable "router_version" { type = string }
 variable "registrar_version" { type = string }
-variable "domain_name" { type = string }
+variable "domain_name" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z0-9-]+\\.oxide\\.dev\\.zk\\.money$", var.domain_name))
+    error_message = "domain_name must be one label under oxide.dev.zk.money to match the shared certificate."
+  }
+}
 variable "public_zone_id" { type = string }
-variable "certificate_arn" { type = string }
 variable "alarm_topic_arn" { type = string }
 variable "release_artifact_kms_key_arns" {
   type    = set(string)

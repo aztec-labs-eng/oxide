@@ -2,7 +2,7 @@
 
 This stack deploys the private registrar and router ECS services, public HTTPS ALB, lifecycle event queue, DynamoDB claim/job stores, registrar secret path, IAM, and alarms. Apply the `../platform` changes first; this stack reads its remote state.
 
-Create a reviewed variable file outside the repository's ignored `*.tfvars` pattern. Required values are `fleet_id`, `platform_state_bucket`, `router_image`, `registrar_image`, `router_version`, `registrar_version`, `domain_name`, `public_zone_id`, `certificate_arn`, `alarm_topic_arn`, and `releases`. Images must use `@sha256:` digests; the [integrated TEE release workflow](../../../docs/tee-release-build.md) publishes and records those exact registrar and router references. Each release has this shape:
+Create a reviewed variable file outside the repository's ignored `*.tfvars` pattern. Required values are `fleet_id`, `platform_state_bucket`, `router_image`, `registrar_image`, `router_version`, `registrar_version`, `domain_name`, `public_zone_id`, `alarm_topic_arn`, and `releases`. Images must use `@sha256:` digests; the [integrated TEE release workflow](../../../docs/tee-release-build.md) publishes and records those exact registrar and router references. Set `domain_name` to one label under `oxide.dev.zk.money`, such as `flt-dev-cust-003.oxide.dev.zk.money`. The HTTPS listener reads root's shared eu-west-2 certificate ARN from `/oxide/dev/shared/tee/ingress-certificate-arn` in SSM. Each release has this shape:
 
 ```hcl
 releases = [{

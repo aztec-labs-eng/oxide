@@ -2,8 +2,9 @@
 
 This Terraform root defines the durable AWS substrate for Oxide POC in the
 `zkmoney-dev` account (`537528034684`, `eu-west-2`). It reads the existing
-public `dev.zk.money` hosted zone and owns only records for
-`oxide.dev.zk.money` and its certificate validation. It does not create or
+public `dev.zk.money` hosted zone and owns records for
+`oxide.dev.zk.money` and certificate validation for the shared TEE wildcard.
+It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
 create GitHub roles.
 
@@ -32,6 +33,7 @@ repository does not manage the bucket or its access policy.
 | CloudFront, OAC, ACM, Route 53 | HTTPS delivery for `oxide.dev.zk.money` from only the releases bucket's `manifest/` prefix. The ACM certificate lives in `us-east-1`. |
 | SNS topic | An alarm destination ARN for the downstream roots. A subscription is needed before notifications reach an operator. |
 | Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/dev/shared/tee-host/ami`. |
+| Shared TEE ingress certificate and SSM parameter | A DNS-validated eu-west-2 ACM certificate for `*.oxide.dev.zk.money`, published at `/oxide/dev/shared/tee/ingress-certificate-arn`. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.
@@ -78,9 +80,11 @@ resolver, relayer, and TEE share Terraform state:
   `releases_kms_key_arn` for access
   to reviewed release objects.
 
-The TEE service endpoint and resolver gateway will need their own names and
-certificates when those stacks are deployed. This root's DNS scope is only
-`oxide.dev.zk.money`.
+Each TEE services root reads the shared certificate ARN from SSM and creates
+its own one-label hostname, such as `flt-dev-cust-003.oxide.dev.zk.money`.
+The wildcard does not cover the bare `oxide.dev.zk.money` hostname or names
+with another label below the fleet name. The resolver gateway still needs its
+own endpoint decision.
 
 ## Shared TEE host AMI
 

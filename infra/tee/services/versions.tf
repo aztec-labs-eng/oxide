@@ -16,6 +16,10 @@ provider "aws" {
   }
 }
 
+data "aws_ssm_parameter" "tee_ingress_certificate_arn" {
+  name = "/oxide/dev/shared/tee/ingress-certificate-arn"
+}
+
 data "terraform_remote_state" "platform" {
   backend = "s3"
   config = {
