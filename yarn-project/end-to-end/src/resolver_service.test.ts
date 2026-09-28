@@ -38,7 +38,9 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Address,
+  BaseError,
   type Hex,
+  HttpRequestError,
   type PublicClient,
   type WalletClient,
   bytesToHex,
@@ -250,14 +252,31 @@ describe('resolver service e2e', () => {
   });
 
   // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
+  // The gateway answers 503 when the watcher heartbeat is older than ten poll intervals (5 s here). The watcher does
+  // not write the heartbeat while it broadcasts, and on a slow runner a broadcast can take longer than that. Thus a
+  // resolve that follows a broadcast retries on 503 until the watcher writes the next heartbeat.
   const resolveSipa = async (): Promise<Address> => {
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
-    const result = await publicClient.readContract({
-      address: sipaResolverAddress,
-      abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
-      functionName: 'resolve',
-      args: [NAME, resolveData],
-    });
+    const result = await retryUntil(
+      async () => {
+        try {
+          return await publicClient.readContract({
+            address: sipaResolverAddress,
+            abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+            functionName: 'resolve',
+            args: [NAME, resolveData],
+          });
+        } catch (err) {
+          if (err instanceof BaseError && err.walk(e => e instanceof HttpRequestError && e.status === 503)) {
+            return undefined;
+          }
+          throw err;
+        }
+      },
+      'gateway answer',
+      30,
+      0.25,
+    );
     const [sipa] = decodeAbiParameters(parseAbiParameters('address'), result);
     return sipa;
   };
