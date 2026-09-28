@@ -60,6 +60,16 @@ resource "aws_vpc_security_group_egress_rule" "registrar_https" {
   description       = "Dev L1/L2 RPC HTTPS via service NAT"
 }
 
+resource "aws_vpc_security_group_egress_rule" "registrar_crs_http" {
+  for_each          = var.registrar_rpc_cidrs
+  security_group_id = aws_security_group.registrar.id
+  cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  description       = "Aztec prover CRS download via service NAT"
+}
+
 resource "aws_vpc_security_group_egress_rule" "registrar_to_endpoints" {
   security_group_id            = aws_security_group.registrar.id
   referenced_security_group_id = aws_security_group.endpoint.id
