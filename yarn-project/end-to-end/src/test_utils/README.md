@@ -27,7 +27,7 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 | `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
 | `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
 | `bench/` | `instrumented_node_client.ts` (node RPC counters for the benchmark) |
-| root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
+| root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that settles the withdrawals of one portal), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
 
 ## Rules
 
