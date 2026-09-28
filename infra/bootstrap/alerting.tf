@@ -5,10 +5,67 @@
 
 locals {
   slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
-  resolver_dashboard_url = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-resolver-${var.deployment_env_name}"
-  tee_dashboard_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-tee-router-${var.deployment_env_name}"
-  relayer_dashboard_url  = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-relayer-${var.deployment_env_name}"
+  dashboard_console_url  = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/"
+  resolver_dashboard_url = "${local.dashboard_console_url}oxide-resolver-${var.deployment_env_name}"
+  tee_dashboard_url      = "${local.dashboard_console_url}oxide-tee-router-${var.deployment_env_name}"
+  relayer_dashboard_url  = "${local.dashboard_console_url}oxide-relayer-${var.deployment_env_name}"
   alarm_console_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#alarmsV2:alarm/"
+
+  # One resolver gateway per runtime generation. `name` is the suffix of its alarm and dashboard names.
+  resolver_gateways = {
+    for generation, gateway in module.generation_gateway :
+    generation => { gateway = gateway, name = "${var.deployment_env_name}-${generation}" }
+  }
+
+  resolver_alerts = merge([
+    for generation, resolver in local.resolver_gateways : {
+      "resolver_unavailable_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-unavailable-${resolver.name}"
+        title              = "Resolver unavailable"
+        impact             = "Users cannot resolve names or start the deposit flow."
+        condition          = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check CloudFront, API Gateway, the resolver Lambda, and its logs."
+      }
+      "resolver_failures_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-failed-requests-${resolver.name}"
+        title              = "Resolver requests failing"
+        impact             = "Several users received a resolver service failure."
+        condition          = "At least ${var.alert_thresholds.resolver_failure_count} resolver requests failed because of a service or dependency fault within ${var.alert_thresholds.resolver_failure_window_minutes} minutes."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check resolver outcomes and logs for the failing dependency."
+      }
+      "resolver_slow_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-slow-${resolver.name}"
+        title              = "Resolver requests near timeout"
+        impact             = "Resolver requests are close to the 30-second API timeout."
+        condition          = "Resolver p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check proof duration, database latency, and Lambda concurrency."
+      }
+      "resolver_watcher_${generation}" = {
+        alarm_name_pattern = "oxide-critical-resolver-watcher-stalled-${resolver.name}"
+        title              = "Resolver watcher stopped"
+        impact             = "Funded SIPAs are not being broadcast to L2."
+        condition          = "No successful resolver watcher poll has been observed for ${var.alert_thresholds.watcher_stall_minutes} minutes, or its metric has been missing for ${var.alert_thresholds.watcher_missing_minutes} minutes."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the collector heartbeat, watcher logs, L1 RPC, and resolver database."
+      }
+      "resolver_broadcasts_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-watcher-broadcast-failures-${resolver.name}"
+        title              = "SIPA broadcasts failing"
+        impact             = "Funded deposits remain pending before relayers can discover them."
+        condition          = "At least ${var.alert_thresholds.watcher_broadcast_failure_count} SIPA broadcast or screening attempts failed within ${var.alert_thresholds.watcher_broadcast_failure_window_minutes} minutes."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check watcher logs, the L2 RPC, screening data, and the resolution record."
+      }
+    }
+  ]...)
 
   critical_alerts = merge(
     {
@@ -20,51 +77,6 @@ locals {
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check the manifest response and its CloudFront distribution."
-      }
-      resolver_unavailable = {
-        alarm_name_pattern = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
-        title              = "Resolver unavailable"
-        impact             = "Users cannot resolve names or start the deposit flow."
-        condition          = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check CloudFront, API Gateway, the resolver Lambda, and its logs."
-      }
-      resolver_failures = {
-        alarm_name_pattern = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
-        title              = "Resolver requests failing"
-        impact             = "Several users received a resolver service failure."
-        condition          = "At least ${var.alert_thresholds.resolver_failure_count} resolver requests failed because of a service or dependency fault within ${var.alert_thresholds.resolver_failure_window_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check resolver outcomes and logs for the failing dependency."
-      }
-      resolver_slow = {
-        alarm_name_pattern = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
-        title              = "Resolver requests near timeout"
-        impact             = "Resolver requests are close to the 30-second API timeout."
-        condition          = "Resolver p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check proof duration, database latency, and Lambda concurrency."
-      }
-      resolver_watcher = {
-        alarm_name_pattern = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
-        title              = "Resolver watcher stopped"
-        impact             = "Funded SIPAs are not being broadcast to L2."
-        condition          = "No successful resolver watcher poll has been observed for ${var.alert_thresholds.watcher_stall_minutes} minutes, or its metric has been missing for ${var.alert_thresholds.watcher_missing_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check the collector heartbeat, watcher logs, L1 RPC, and resolver database."
-      }
-      resolver_broadcasts = {
-        alarm_name_pattern = "oxide-resolver-watcher-broadcast-failures-${var.deployment_env_name}"
-        title              = "SIPA broadcasts failing"
-        impact             = "Funded deposits remain pending before relayers can discover them."
-        condition          = "At least ${var.alert_thresholds.watcher_broadcast_failure_count} SIPA broadcast or screening attempts failed within ${var.alert_thresholds.watcher_broadcast_failure_window_minutes} minutes."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check watcher logs, the L2 RPC, screening data, and the resolution record."
       }
       tee_unavailable = {
         alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-tee-routable-critical"
@@ -94,6 +106,7 @@ locals {
         first_step         = "Check the collector ECS service, logs, and CloudWatch exporter permissions."
       }
     },
+    local.resolver_alerts,
     var.deployment_env_name == "prod" ? {} : {
       labs_relayer = {
         alarm_name_pattern = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
@@ -331,15 +344,17 @@ resource "aws_cloudwatch_event_target" "critical_recovery" {
 # Service metrics can disappear either because the service stopped or because the shared collector stopped.
 # These composite alarms suppress the service-specific message when the collector alarm already explains the loss.
 resource "aws_cloudwatch_composite_alarm" "resolver_watcher_stalled" {
-  alarm_name        = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
+  for_each = local.resolver_gateways
+
+  alarm_name        = "oxide-critical-resolver-watcher-stalled-${each.value.name}"
   alarm_description = "No successful resolver watcher poll has been observed for ${var.alert_thresholds.watcher_stall_minutes} minutes while the telemetry collector remains healthy."
   alarm_rule = join(" ", [
     "(",
-    "ALARM(\"oxide-resolver-watcher-stalled-${var.deployment_env_name}\")",
-    "OR ALARM(\"oxide-resolver-watcher-telemetry-missing-${var.deployment_env_name}\")",
+    "ALARM(\"oxide-resolver-watcher-stalled-${each.value.name}\")",
+    "OR ALARM(\"oxide-resolver-watcher-telemetry-missing-${each.value.name}\")",
     ") AND OK(\"oxide-otel-collector-heartbeat-${var.deployment_env_name}\")",
   ])
-  depends_on = [module.resolver_gateway, module.otel_collector]
+  depends_on = [module.generation_gateway, module.otel_collector]
 }
 
 resource "aws_cloudwatch_composite_alarm" "labs_relayer_stopped" {
@@ -358,7 +373,9 @@ resource "aws_cloudwatch_composite_alarm" "labs_relayer_stopped" {
 # match verifies that the route invokes working application code. It is intentionally a shallow health call;
 # application alarms below and the existing rate-limiter alarm cover request-path dependency failures.
 resource "aws_route53_health_check" "resolver_gateway" {
-  fqdn              = module.resolver_gateway.cloudfront_domain_name
+  for_each = local.resolver_gateways
+
+  fqdn              = each.value.gateway.cloudfront_domain_name
   port              = 443
   type              = "HTTPS_STR_MATCH"
   resource_path     = "/health"
@@ -368,7 +385,7 @@ resource "aws_route53_health_check" "resolver_gateway" {
   enable_sni        = true
 
   tags = {
-    Name = "oxide-resolver-gateway-${var.deployment_env_name}"
+    Name = "oxide-resolver-gateway-${each.value.name}"
   }
 }
 
@@ -390,11 +407,13 @@ resource "aws_route53_health_check" "deployment_env_manifest" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_unavailable" {
-  alarm_name        = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
+  for_each = local.resolver_gateways
+
+  alarm_name        = "oxide-resolver-gateway-unavailable-${each.value.name}"
   alarm_description = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes. Users cannot resolve names or start the deposit flow."
   namespace         = "AWS/Route53"
   metric_name       = "HealthCheckStatus"
-  dimensions        = { HealthCheckId = aws_route53_health_check.resolver_gateway.id }
+  dimensions        = { HealthCheckId = aws_route53_health_check.resolver_gateway[each.key].id }
 
   statistic           = "Minimum"
   period              = 60
@@ -428,11 +447,13 @@ resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
 # These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
 # external health check supplies steady low-volume traffic, so a hard outage cannot hide behind missing data.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
-  alarm_name        = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
+  for_each = local.resolver_gateways
+
+  alarm_name        = "oxide-resolver-gateway-lambda-errors-${each.value.name}"
   alarm_description = "The resolver Lambda returned an unhandled error. Read its CloudWatch log group and correlate the timestamp with the resolver dashboard."
   namespace         = "AWS/Lambda"
   metric_name       = "Errors"
-  dimensions        = { FunctionName = module.resolver_gateway.function_name }
+  dimensions        = { FunctionName = each.value.gateway.function_name }
 
   statistic           = "Sum"
   period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
@@ -445,11 +466,13 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
-  alarm_name        = "oxide-resolver-gateway-throttled-${var.deployment_env_name}"
+  for_each = local.resolver_gateways
+
+  alarm_name        = "oxide-resolver-gateway-throttled-${each.value.name}"
   alarm_description = "The resolver Lambda exhausted its concurrency and throttled requests. Check traffic, reserved concurrency, API Gateway throttling, and resolver duration."
   namespace         = "AWS/Lambda"
   metric_name       = "Throttles"
-  dimensions        = { FunctionName = module.resolver_gateway.function_name }
+  dimensions        = { FunctionName = each.value.gateway.function_name }
 
   statistic           = "Sum"
   period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
@@ -462,7 +485,9 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
-  alarm_name        = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
+  for_each = local.resolver_gateways
+
+  alarm_name        = "oxide-resolver-gateway-slow-${each.value.name}"
   alarm_description = "Resolver API p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period. The API timeout is 30 seconds."
 
   metric_query {
@@ -480,7 +505,7 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
       namespace   = "AWS/ApiGateway"
       metric_name = "Latency"
       dimensions = {
-        ApiId = module.resolver_gateway.api_id
+        ApiId = each.value.gateway.api_id
         Stage = "$default"
       }
       period = var.alert_thresholds.resolver_slow_window_minutes * 60
@@ -496,7 +521,7 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
       namespace   = "AWS/ApiGateway"
       metric_name = "Count"
       dimensions = {
-        ApiId = module.resolver_gateway.api_id
+        ApiId = each.value.gateway.api_id
         Stage = "$default"
       }
       period = var.alert_thresholds.resolver_slow_window_minutes * 60
