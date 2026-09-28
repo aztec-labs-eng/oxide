@@ -131,6 +131,33 @@ locals {
         dashboard_label    = "TEE dashboard"
         first_step         = "Check target response outcomes, router logs, and TEE host health."
       }
+      portal_frozen = {
+        alarm_name_pattern = "oxide-l1-observer-portal-frozen-${var.deployment_env_name}"
+        title              = "Portal frozen"
+        impact             = "Deposits and withdrawals on the portal stop. Users can only take refunds."
+        condition          = "A portal in the manifest reports $frozen() = true."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
+      }
+      escrow_drop = {
+        alarm_name_pattern = "oxide-l1-observer-escrow-drop-${var.deployment_env_name}"
+        title              = "Portal escrow draining"
+        impact             = "Escrowed tokens are leaving faster than the alarm threshold. This can be a drain."
+        condition          = "Portal escrow fell by more than ${var.alert_thresholds.l1_observer_escrow_drop_tokens} tokens from one hour to the next, net of deposits."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "List the portal's recent WithdrawalOrRefund and Transfer events on L1 and compare them with the TEE router logs."
+      }
+      observer_stopped = {
+        alarm_name_pattern = "oxide-l1-observer-stopped-${var.deployment_env_name}"
+        title              = "L1 observer stopped"
+        impact             = "The freeze, escrow and subsidy alarms cannot fire."
+        condition          = "No escrow balance from the observer for ${var.alert_thresholds.l1_observer_missing_minutes} minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Read the observer Lambda log group, then check the L1 RPC."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"
@@ -184,6 +211,15 @@ locals {
       dashboard_url      = local.observer_dashboard_url
       dashboard_label    = "L1 observer dashboard"
       first_step         = "Check the relayer that calls swapAndDepositAsFeeJuice() and its ETH balance. Anyone can make the call by hand."
+    }
+    observer_errors = {
+      alarm_name_pattern = "oxide-l1-observer-errors-${var.deployment_env_name}"
+      title              = "L1 observer failing"
+      impact             = "Failed observer runs publish no metrics."
+      condition          = "At least ${var.alert_thresholds.l1_observer_error_count} observer Lambda errors within 15 minutes."
+      dashboard_url      = local.observer_dashboard_url
+      dashboard_label    = "L1 observer dashboard"
+      first_step         = "Read the errors in the observer Lambda log group."
     }
     registrar_eth = {
       alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
