@@ -19,7 +19,7 @@
     "build": "rm -rf dest && tsc -p tsconfig.build.json",
     "lint": "../node_modules/.bin/eslint --cache ./src ./bin",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src ./bin",
-    "test": "tsc -p tsconfig.json --noEmit && NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --forceExit"
+    "test": "tsc -p tsconfig.json --noEmit && ./fixtures/forge-project/build.sh && NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --forceExit"
   },
   "dependencies": {
     "@aztec/ethereum": "5.2.0",

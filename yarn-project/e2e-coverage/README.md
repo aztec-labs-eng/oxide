@@ -41,6 +41,10 @@ node e2e-coverage/bin/e2e_coverage.mjs merge --shards <dir> --index end-to-end/c
 
 `test:e2e:coverage` builds the index (`e2e_coverage.mjs index`) when the forge build or the config changed. Then it runs one suite with the coverage test environment. It writes the shard files to `$E2E_COVERAGE_DIR` (default `end-to-end/coverage/shard`). The merge reads the directories below `--shards` that contain a `shard.json` (`{"suite": ..., "testOutcome": "passed" | "failed"}`). CI writes that file.
 
+## Test this package
+
+From `yarn-project`, run `yarn workspace @oxide/e2e-coverage run test`. This command builds the Solidity fixtures before Jest starts. It requires the Aztec toolchain version in `aztec-toolchain.sh` and Solidity compiler 0.8.30, which Forge downloads if it is not installed. The generated `fixtures/forge-project/cache/` and `out/` directories are ignored by Git. If you run Jest directly, run `yarn-project/e2e-coverage/fixtures/forge-project/build.sh` from the repository root first.
+
 ## How it runs
 
 1. `wrapAnvil(anvil, rpcUrl)` starts a collector. Code that exists at that moment is not measured. The suites call it through `RollupSetup` (after the Aztec setup) and `test_utils/anvil.ts`.
