@@ -22,12 +22,19 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 |---|---|
 | `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts), `inbox.ts` (Inbox checkpoints and sibling paths) |
 | `portal/` | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts` |
-| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `price_feed_stub.ts`, `entry_point.ts` |
+| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee and the ETH/USD price), `price_feed_stub.ts`, `entry_point.ts` |
 | `tee/` | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts` |
 | `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
 | `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
 | `bench/` | `instrumented_node_client.ts` (node RPC counters for the benchmark) |
 | root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that settles the withdrawals of one portal), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
+
+## Gas scenarios
+
+`e2e_withdrawal_relayer_economics` runs the production relayer under different L1 conditions. Each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, holds it, or holds it and then settles it when the condition comes back down.
+
+- To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
+- To add a knob, put it in `l1/gas.ts` together with its first caller.
 
 ## Rules
 
