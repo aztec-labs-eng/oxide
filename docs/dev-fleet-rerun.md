@@ -200,8 +200,8 @@ builder logs are in ignored `.context/004-run-log.md`.
 | Proven token class ID and artifact reference | Token `0x2f33d4168c68dcf00b4c2ef5dcb2cca8bb07c6aabde6b3bad09685978a37efba`, class `0x1979a8fdbb3e928c486554559baa63a9c81a143a9a7741f1bc9195f549198013`; artifact `artifacts/l2-token/6629a5f0f5927b2fe9ac96eaf384ab3716dbd2bef0f2bb95b1b7b908dc2289b5/OxideToken.json`, version `DthKXINwIUrroqFsKSvvQRPX.NrI4pks`; constructor storage is correct at checkpointed tip, awaiting proven tip | Pending proof |
 | TEE release receipt and enclave ID | `enc-dev-cust-004-f177eaf10767`; `deployments/dev/enclave/enc-dev-cust-004-f177eaf10767/receipts/7019cb46553bf430816e9b0da8bee1b05609cb5b42b62981d9656ae9a7d6e397.json`, version `tDuQ1IYH3CnZyPlTrLdh53oCgzbaiycu` | Passed |
 | PCR0 approval transaction |  | Pending |
-| Platform, services, and releases state outputs |  | Pending |
-| Host registration and fleet endpoint |  | Pending |
+| Platform, services, and releases state outputs | Platform: 57 additions, VPC `vpc-0285399a26842d3bd`; services with registrar at zero: 44 additions, router URL `https://flt-dev-cust-004.oxide.dev.zk.money`; releases: 11-add saved plan, awaiting approval and registrar | Partial |
+| Host registration and fleet endpoint | Two router targets healthy; `/health` returned HTTP 200. No host pool yet | Pending host |
 
 ### Etherplan verification recovery
 
@@ -229,3 +229,9 @@ token existed at the proven tip, but its Portal storage was still zero there.
 At checkpointed block `99117` the Portal slot held the expected
 `0x8de12c0372f854ef3b46127dba54c2bea10d9662`; the proven tip was block
 `99091`. Retry approval after that constructor state reaches the proven tip.
+
+The first services plan exposed an AWS 32-character limit on load balancer and
+target group names. Commit `f88424a4` shortened those two names to
+`oxide-flt-dev-cust-004-router`. The revised plan and apply succeeded. The
+registrar secret path exists but its funded value has not been seeded, and the
+registrar service remains at zero tasks.
