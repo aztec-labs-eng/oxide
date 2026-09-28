@@ -5,6 +5,9 @@ name: ci-draft
 # SHA. Adding `ci-draft` dispatches them on the PR branch; removing it cancels their active runs.
 # `gitleaks.yml` is the exception: the gitleaks action scans the full history of every branch on a
 # `workflow_dispatch`, and its job takes seconds, so it listens to `labeled` itself.
+#
+# Adding `e2e-coverage` to a draft or ready PR dispatches ci-e2e with e2e reach coverage on. ci-e2e then posts the report
+# as a PR comment. While the PR has the label, each push runs coverage through the `pull_request` event.
 
 on:
   pull_request:
@@ -66,7 +69,35 @@ jobs:
             const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
             for (const workflow_id of selected) {
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
-              // Only ci-e2e declares an input, and a dispatch with an undeclared input fails.
-              const inputs = workflow_id === 'ci-e2e.yml' ? { diff_base: pr.base.sha } : undefined;
+              // Only ci-e2e declares inputs, and a dispatch with an undeclared input fails.
+              const coverage = pr.labels.some((l) => l.name === 'e2e-coverage');
+              const inputs =
+                workflow_id === 'ci-e2e.yml'
+                  ? { diff_base: pr.base.sha, coverage: String(coverage), pr: String(pr.number) }
+                  : undefined;
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref, inputs });
             }
+
+  e2e-coverage:
+    name: e2e-coverage label
+    if: github.event.action == 'labeled' && github.event.label.name == 'e2e-coverage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+              core.setFailed('e2e-coverage cannot dispatch onto a fork branch.');
+              return;
+            }
+            core.info(`Dispatching ci-e2e.yml with e2e coverage on ${pr.head.ref}`);
+            await github.rest.actions.createWorkflowDispatch({
+              owner,
+              repo,
+              workflow_id: 'ci-e2e.yml',
+              ref: pr.head.ref,
+              inputs: { coverage: 'true', diff_base: pr.base.sha, pr: String(pr.number) },
+            });

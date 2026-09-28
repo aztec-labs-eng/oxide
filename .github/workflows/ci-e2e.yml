@@ -13,9 +13,11 @@ name: ci-e2e
 # rollup) in `beforeAll`, so this is wall-clock parallelism without paying
 # bootstrap N times.
 #
-# Each shard also records which production code its suite reaches (`test:e2e:coverage`, see
-# yarn-project/e2e-coverage). The `e2e coverage` job merges the shards into a report. It is report only: it fails only
-# when the collection is not valid.
+# With coverage on, each shard also records which production code its suite reaches (`test:e2e:coverage`, see
+# yarn-project/e2e-coverage). Coverage is on in the weekly run on main, on a PR with the `e2e-coverage` label, and on a
+# dispatch with `coverage: true`. Otherwise the shards run plain `test:e2e`. The `e2e coverage` job merges the shards
+# into a report. It is report only: it fails only when the collection is not valid. On a PR, the
+# `e2e coverage comment` job posts the report as one comment, and each later run updates that comment.
 
 on:
   pull_request:
@@ -27,13 +29,26 @@ on:
         description: The PR base commit, for the changed-code section of the e2e coverage report.
         required: false
         default: ""
+      coverage:
+        description: Record e2e reach coverage in every shard.
+        type: boolean
+        required: false
+        default: false
+      pr:
+        description: The PR number, for the e2e coverage comment.
+        required: false
+        default: ""
   push:
     branches: [main, next]
+  # The weekly e2e reach coverage run on main.
+  schedule:
+    - cron: "0 4 * * 1"
 
 permissions: read-all
 
 concurrency:
-  group: ci-e2e-${{ github.ref }}
+  # The weekly run has its own group, so a push to main does not cancel it.
+  group: ci-e2e-${{ github.event_name == 'schedule' && 'schedule-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,10 +57,29 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+      contains(github.event.pull_request.labels.*.name, 'ci-draft') ||
+      contains(github.event.pull_request.labels.*.name, 'e2e-coverage')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      coverage: ${{ steps.mode.outputs.coverage }}
+      # The PR that the e2e coverage comment goes to, and its head. A pull_request run tests the merge of that head.
+      pr: ${{ github.event.pull_request.number || inputs.pr }}
+      head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      - name: Decide if e2e coverage is on
+        id: mode
+        env:
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          DISPATCHED: ${{ inputs.coverage }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'e2e-coverage') }}
+        run: |
+          coverage=false
+          if [ "$SCHEDULED" = true ] || [ "$DISPATCHED" = true ] || [ "$LABELED" = true ]; then
+            coverage=true
+          fi
+          echo "coverage=$coverage" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v5
         with:
           submodules: recursive
@@ -117,15 +151,17 @@ jobs:
       - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
         # and lint and jest type-check against the same outputs.
-        # FOUNDRY_AST adds the AST to the forge artifacts for the e2e coverage index. It does not change the bytecode.
+        # With coverage on, FOUNDRY_AST adds the AST to the forge artifacts for the e2e coverage index. It does not change
+        # the bytecode.
         env:
           NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
-          FOUNDRY_AST: "true"
+          FOUNDRY_AST: ${{ steps.mode.outputs.coverage }}
         run: ./bootstrap.sh
 
       - name: Build the e2e coverage index
         # One index for every shard and the merge. It is in the packed workspace, and the merge job downloads it.
+        if: steps.mode.outputs.coverage == 'true'
         run: node yarn-project/e2e-coverage/bin/e2e_coverage.mjs index --config yarn-project/end-to-end/e2e-coverage.config.json
 
       - name: Pack bootstrapped workspace
@@ -155,6 +191,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the e2e coverage index
+        if: steps.mode.outputs.coverage == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-coverage-index
@@ -396,32 +433,39 @@ jobs:
       - name: Unpack bootstrapped workspace
         run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
 
-      - name: yarn workspace @oxide/end-to-end run test:e2e:coverage (${{ matrix.suite }})
+      - name: yarn workspace @oxide/end-to-end run ${{ needs.build.outputs.coverage == 'true' && 'test:e2e:coverage' || 'test:e2e' }} (${{ matrix.suite }})
         id: e2e
         working-directory: yarn-project
         env:
           # Keep logs compact but still surface meaningful info; the test
           # script default is `info`.
           LOG_LEVEL: warn
-          E2E_COVERAGE_DIR: ${{ runner.temp }}/e2e-coverage-shard
+          COVERAGE: ${{ needs.build.outputs.coverage }}
+          SHARD_DIR: ${{ runner.temp }}/e2e-coverage-shard
           SUITE: ${{ matrix.suite }}
         # Trailing positional is jest's testPathPattern — runs just this
         # shard's file. node_modules + artifacts came from the tarball, so
-        # this neither installs nor rebuilds. The step records the test outcome in shard.json for the coverage merge,
-        # and the last step of the job fails with it.
+        # this neither installs nor rebuilds. With coverage on, the step records the test outcome in shard.json for the
+        # coverage merge. The last step of the job fails with the test outcome.
         run: |
           set +e
-          yarn workspace @oxide/end-to-end run test:e2e:coverage "$SUITE"
+          if [ "$COVERAGE" = true ]; then
+            E2E_COVERAGE_DIR="$SHARD_DIR" yarn workspace @oxide/end-to-end run test:e2e:coverage "$SUITE"
+          else
+            yarn workspace @oxide/end-to-end run test:e2e "$SUITE"
+          fi
           code=$?
-          mkdir -p "$E2E_COVERAGE_DIR"
-          outcome=passed
-          [ "$code" -eq 0 ] || outcome=failed
-          jq -n --arg suite "$SUITE" --arg outcome "$outcome" '{suite: $suite, testOutcome: $outcome}' \
-            > "$E2E_COVERAGE_DIR/shard.json"
+          if [ "$COVERAGE" = true ]; then
+            mkdir -p "$SHARD_DIR"
+            outcome=passed
+            [ "$code" -eq 0 ] || outcome=failed
+            jq -n --arg suite "$SUITE" --arg outcome "$outcome" '{suite: $suite, testOutcome: $outcome}' \
+              > "$SHARD_DIR/shard.json"
+          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Upload the e2e coverage shard
-        if: always()
+        if: always() && needs.build.outputs.coverage == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-coverage-shard-${{ strategy.job-index }}
@@ -439,7 +483,7 @@ jobs:
     name: e2e coverage
     needs: [build, e2e]
     # Runs when shards failed too: the report marks their suites, and the job still checks every other shard.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.coverage == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -470,6 +514,7 @@ jobs:
         # The diff base is the PR base: from the pull_request event, or from ci-draft's dispatch input. A push has none.
         env:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || inputs.diff_base }}
+          HEAD_SHA: ${{ needs.build.outputs.head_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/e2e-coverage-shards"
@@ -480,6 +525,8 @@ jobs:
             --suites "$RUNNER_TEMP/suites.txt"
             --gaps yarn-project/end-to-end/e2e-coverage-gaps.txt
             --out "$RUNNER_TEMP/e2e-coverage-merged"
+            --comment "$RUNNER_TEMP/e2e-coverage-merged/comment.md"
+            --sha "$HEAD_SHA"
             --report-only
           )
           if [ -n "$DIFF_BASE" ]; then
@@ -495,3 +542,75 @@ jobs:
           path: ${{ runner.temp }}/e2e-coverage-merged
           retention-days: 14
           if-no-files-found: ignore
+
+  coverage-comment:
+    name: e2e coverage comment
+    needs: [build, coverage]
+    # Posts the report on the PR, also when the collection is not valid. The token of a fork PR cannot write, so the
+    # report of a fork PR stays in the run summary and the artifact.
+    if: >-
+      !cancelled() && needs.coverage.result != 'skipped' && needs.build.outputs.pr != '' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    # One comment job for each PR at a time, so two runs of the same head cannot both create a comment.
+    concurrency:
+      group: e2e-coverage-comment-${{ needs.build.outputs.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: Download the merged e2e coverage
+        # The merge can fail before it writes any file. The next step then posts a comment that says so.
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-coverage-merged
+          path: ${{ runner.temp }}/e2e-coverage-merged
+
+      - name: Post the report on the PR
+        uses: actions/github-script@v9
+        env:
+          PR: ${{ needs.build.outputs.pr }}
+          HEAD_SHA: ${{ needs.build.outputs.head_sha }}
+          COMMENT: ${{ runner.temp }}/e2e-coverage-merged/comment.md
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { owner, repo } = context.repo;
+            const issue_number = Number(process.env.PR);
+            const runId = context.runId;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
+
+            // A run of an older head does not replace the report of the current head.
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (pr.head.sha !== process.env.HEAD_SHA) {
+              core.info(`The PR head is ${pr.head.sha}, not ${process.env.HEAD_SHA}. Its own run reports on it.`);
+              return;
+            }
+
+            const body = fs.existsSync(process.env.COMMENT)
+              ? fs.readFileSync(process.env.COMMENT, 'utf8')
+              : `<!-- e2e-reach-coverage run=${runId} -->\n## E2E reach coverage\n\n` +
+                `**No report.** The merge did not write one. See [run ${runId}](${runUrl}).\n`;
+
+            // The marker holds the id of the run that wrote the comment. A run does not replace the comment of a
+            // newer run of the same head.
+            const marker = /<!-- e2e-reach-coverage run=(\d*) -->/;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.login === 'github-actions[bot]' && marker.test(c.body ?? ''),
+            );
+            if (!existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              return;
+            }
+            const writer = Number(existing.body.match(marker)[1] || 0);
+            if (writer > runId) {
+              core.info(`The comment is from run ${writer}, which is newer than this run.`);
+              return;
+            }
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
