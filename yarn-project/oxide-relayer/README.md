@@ -71,7 +71,7 @@ A partial epoch proof covers the epoch from its first checkpoint to the most rec
 
 The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the prover the relayer is connected to via `--prover-node-url` becomes the first prover of those checkpoints.
 
-The relayer then automatically claims the prover tips. This mode requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. The relayer signer can collect a claim only if that address is recorded as its first prover.
+The relayer then automatically claims the prover tips. This mode requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. The relayer signer can collect a claim only if that address is recorded as its first prover. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
 
 This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
 
