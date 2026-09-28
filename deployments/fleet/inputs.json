@@ -1,0 +1,12 @@
+{
+  "fleetId": "flt-staging-usdc-001",
+  "environment": "staging",
+  "bridgeId": "brg-staging-usdc-001",
+  "bridgeReceiptId": "bridge-core:brg-staging-usdc-001:1",
+  "teeRelease": {
+    "sourceRevision": "0123456789abcdef0123456789abcdef01234567",
+    "profile": "nitro-standard"
+  },
+  "endpointName": "tee.staging.example.invalid",
+  "readyHostCapacity": 2
+}

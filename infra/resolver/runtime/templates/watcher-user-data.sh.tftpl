@@ -1,0 +1,79 @@
+#!/bin/bash
+set -euo pipefail
+dnf install -y docker awscli-2 postgresql15 xfsprogs curl
+systemctl enable --now docker
+mkdir -p /etc/oxide /var/lib/oxide-resolver
+chmod 0700 /etc/oxide
+for attempt in $(seq 1 180); do
+  device=$(lsblk -dn -o NAME,SERIAL | awk -v id='${volume_id}' '{ serial=$2; gsub("-", "", serial); if (serial == id) print "/dev/"$1 }')
+  if [ -n "$device" ]; then break; fi
+  sleep 5
+done
+test -n "$device"
+if ! blkid "$device" >/dev/null 2>&1; then mkfs.xfs -f "$device"; fi
+uuid=$(blkid -s UUID -o value "$device")
+echo "UUID=$uuid /var/lib/oxide-resolver xfs defaults,nofail 0 2" >> /etc/fstab
+mount /var/lib/oxide-resolver
+chmod 0700 /var/lib/oxide-resolver
+curl -fsS -o /etc/oxide/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+curl -fsS https://www.amazontrust.com/repository/AmazonRootCA1.pem >> /etc/oxide/rds-ca.pem
+curl -fsS https://www.amazontrust.com/repository/SFSRootCAG2.pem >> /etc/oxide/rds-ca.pem
+cat > /etc/oxide/resolver.env <<'ENV'
+%{ for key, value in watcher_env ~}
+${key}=${value}
+%{ endfor ~}
+ENV
+chmod 0600 /etc/oxide/resolver.env
+cat > /etc/oxide/probe.json <<'JSON'
+${probe_config}
+JSON
+chmod 0600 /etc/oxide/probe.json
+cat > /usr/local/bin/oxide-resolver-probe.py <<'PY'
+${probe_source}
+PY
+chmod 0755 /usr/local/bin/oxide-resolver-probe.py
+cat > /etc/systemd/system/oxide-resolver-watcher.service <<'UNIT'
+[Unit]
+Description=Oxide resolver singleton watcher
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+RequiresMountsFor=/var/lib/oxide-resolver
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+ExecStartPre=/bin/bash -c 'aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}'
+ExecStartPre=/usr/bin/docker pull ${image_uri}
+ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher --network host --env-file /etc/oxide/resolver.env --volume /var/lib/oxide-resolver:/var/lib/oxide-resolver --log-driver awslogs --log-opt awslogs-region=${region} --log-opt awslogs-group=${log_group} ${image_uri}
+ExecStop=/usr/bin/docker stop oxide-resolver-watcher
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > /etc/systemd/system/oxide-resolver-probe.service <<'UNIT'
+[Unit]
+Description=Publish resolver watcher health and scan lag
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/oxide-resolver-probe.py
+UNIT
+cat > /etc/systemd/system/oxide-resolver-probe.timer <<'UNIT'
+[Unit]
+Description=Check resolver watcher every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Unit=oxide-resolver-probe.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now oxide-resolver-probe.timer
+# The watcher unit stays disabled until the operator has reviewed the release inputs.

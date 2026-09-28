@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $# -ge 3 ]] || {
+  echo 'usage: run_l1_operations {plan|apply|verify|all|status} ENVIRONMENT OPERATIONS_ID [--var name=value] [--var-file path.ethpvars]...' >&2
+  exit 2
+}
+
+phase=$1
+environment=$2
+operations_id=$3
+shift 3
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
+workspace=$(bash "$root/tools/deploy/bash/etherplan/etherplan_workspace.sh" "$environment" "$operations_id")
+
+export ETHERPLAN_BACKEND_ENVIRONMENT=$environment
+export ETHERPLAN_REQUIRE_BACKEND=1
+exec bash "$root/tools/deploy/bash/etherplan/run_etherplan.sh" \
+  "$phase" "$root/etherplan/l1-operations" "$workspace" "$@" \
+  --var "operations_id=$operations_id"

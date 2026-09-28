@@ -1,0 +1,29 @@
+{
+  "name": "@oxide/telemetry",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dest/index.js",
+  "types": "./dest/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dest/index.d.ts",
+      "import": "./dest/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@aztec/foundation": "5.2.0",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.55.0",
+    "@opentelemetry/resources": "1.28.0",
+    "@opentelemetry/sdk-metrics": "1.28.0",
+    "@opentelemetry/semantic-conventions": "1.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo 'usage: run_etherplan {init|plan|apply|verify|all|status} SPEC_DIRECTORY [WORKSPACE] [--reconfigure] [--parallel] [--pipeline] [--var name=value] [--var-file path.ethpvars]...' >&2
+  exit 2
+}
+
+[[ $# -ge 2 ]] || usage
+phase=$1
+case "$phase" in
+  init|plan|apply|verify|all|status) ;;
+  *) usage ;;
+esac
+
+[[ -d $2 ]] || { echo "Spec directory does not exist: $2" >&2; exit 2; }
+spec_dir=$(cd "$2" && pwd -P)
+[[ -f $spec_dir/main.ethp ]] || { echo "Missing Etherplan project entry point: $spec_dir/main.ethp" >&2; exit 2; }
+shift 2
+workspace=${ETHP_WORKSPACE:-local}
+if [[ $# -gt 0 && $1 != --* ]]; then
+  workspace=$1
+  shift
+fi
+[[ $workspace =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "Invalid Etherplan workspace: $workspace" >&2; exit 2; }
+variable_args=()
+parallel_args=()
+pipeline_args=()
+reconfigure_args=()
+caller_dir=$PWD
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --parallel)
+      [[ $phase == plan || $phase == apply || $phase == all ]] || usage
+      parallel_args=(--parallel)
+      shift
+      ;;
+    --pipeline)
+      [[ $phase == plan || $phase == apply || $phase == all ]] || usage
+      pipeline_args=(--pipeline)
+      shift
+      ;;
+    --reconfigure)
+      [[ $phase == init ]] || usage
+      reconfigure_args=(--reconfigure)
+      shift
+      ;;
+    --var)
+      [[ $# -ge 2 ]] || usage
+      variable_args+=("$1" "$2")
+      shift 2
+      ;;
+    --var-file)
+      [[ $# -ge 2 ]] || usage
+      if [[ $2 = /* ]]; then
+        variable_args+=(--var-file "$2")
+      else
+        variable_args+=(--var-file "$caller_dir/$2")
+      fi
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
+plan="$spec_dir/.etherplan/$workspace/plan.json"
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
+etherplan="$repo_root/node_modules/.bin/etherplan"
+[[ -x $etherplan ]] || { echo 'Install root npm dependencies before running Etherplan' >&2; exit 2; }
+: "${ETH_RPC_URL:?ETH_RPC_URL is required}"
+backend_args=()
+backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" "$(basename "$spec_dir")" "$workspace")
+if [[ -n $backend ]]; then
+  backend_args=(--backend "$backend")
+  AWS_REGION=$(jq -er '.region' "$backend")
+  export AWS_REGION
+fi
+if [[ ( $phase == init || $phase == status ) && ${#backend_args[@]} -eq 0 ]]; then
+  echo "Etherplan $phase requires a backend config" >&2
+  exit 2
+fi
+cd "$spec_dir"
+
+run_init() {
+  "$etherplan" init --workspace "$workspace" "${backend_args[@]}" "${reconfigure_args[@]}" "${variable_args[@]}"
+}
+
+ensure_backend_initialized() {
+  if [[ -n $backend && ! -f $spec_dir/.etherplan/$workspace/backend-init.json ]]; then
+    run_init
+  fi
+}
+
+run_plan() {
+  : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
+  : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
+  [[ $ETHERPLAN_MAX_SPEND_WEI =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_MAX_SPEND_WEI must be an unsigned integer' >&2; exit 2; }
+  owner_args=()
+  if [[ -n ${ETHERPLAN_OWNER:-} ]]; then
+    owner_args=(--owner "$ETHERPLAN_OWNER")
+  fi
+  mkdir -p "$(dirname "$plan")"
+  rm -f "$plan"
+  "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
+  ensure_backend_initialized
+  "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
+    "${parallel_args[@]}" "${pipeline_args[@]}" \
+    "${owner_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
+    "${backend_args[@]}" "${variable_args[@]}"
+}
+
+run_apply() {
+  [[ -f $plan ]] || { echo "Missing saved plan: $plan" >&2; exit 2; }
+  ensure_backend_initialized
+  signer_args=()
+  if [[ -n $backend ]]; then
+    signer_module=${ETHERPLAN_SIGNER_MODULE:-$repo_root/tools/deploy/etherplan_env_signer.mjs}
+    [[ -f $signer_module ]] || { echo "Missing Etherplan signer module: $signer_module" >&2; exit 2; }
+    signer_args=(--signer-module "$(realpath "$signer_module")")
+  fi
+  "$etherplan" apply --workspace "$workspace" --plan "$plan" \
+    "${parallel_args[@]}" "${pipeline_args[@]}" \
+    "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}"
+}
+
+run_verify() {
+  ensure_backend_initialized
+  "$etherplan" verify --workspace "$workspace" "${backend_args[@]}" "${variable_args[@]}"
+}
+
+case "$phase" in
+  init) run_init ;;
+  plan) run_plan ;;
+  apply) run_apply ;;
+  verify) run_verify ;;
+  status) "$etherplan" status --plan "$plan" "${backend_args[@]}" ;;
+  all) run_plan; run_apply; run_verify ;;
+esac

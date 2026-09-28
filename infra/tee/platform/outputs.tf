@@ -1,0 +1,13 @@
+output "fleet_id" { value = var.fleet_id }
+output "vpc_id" { value = aws_vpc.tee.id }
+output "host_subnet_ids" { value = aws_subnet.host[*].id }
+output "public_subnet_ids" { value = aws_subnet.public[*].id }
+output "service_subnet_ids" { value = aws_subnet.service[*].id }
+output "host_security_group_id" { value = aws_security_group.host.id }
+output "router_security_group_id" { value = aws_security_group.router.id }
+output "registrar_security_group_id" { value = aws_security_group.registrar.id }
+output "host_proxy_port" { value = var.host_proxy_port }
+output "identity_registry_table" { value = aws_dynamodb_table.identity_registry.name }
+output "identity_registry_table_arn" { value = aws_dynamodb_table.identity_registry.arn }
+output "router_registry_read_policy_arn" { value = aws_iam_policy.router_registry_read.arn }
+output "registrar_registry_write_policy_arn" { value = aws_iam_policy.registrar_registry_write.arn }

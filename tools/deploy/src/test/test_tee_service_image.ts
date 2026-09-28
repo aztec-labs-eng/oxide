@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const commit = 'a'.repeat(40);
+const imageId = `sha256:${'b'.repeat(64)}`;
+const digest = `sha256:${'c'.repeat(64)}`;
+const repository = '123456789012.dkr.ecr.eu-west-2.amazonaws.com/oxide-tee-registrar';
+
+const fakeGit = `#!/usr/bin/env node
+if (process.argv[2] === 'rev-parse') console.log(process.env.FAKE_COMMIT);
+else if (process.argv[2] !== 'status') process.exit(2);
+`;
+const fakeDocker = `#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'buildx' && args[1] === 'build') {
+  writeFileSync(args[args.indexOf('--iidfile') + 1], process.env.FAKE_IMAGE_ID + '\\n');
+} else if (args[0] === 'image' && args[1] === 'inspect') {
+  console.log(args.at(-1) === '{{.Id}}' ? process.env.FAKE_IMAGE_ID : process.env.FAKE_COMMIT);
+} else if (args[0] === 'push') {
+  writeFileSync(process.env.FAKE_PUSH_STATE, 'pushed');
+} else if (!['tag', 'login'].includes(args[0])) process.exit(2);
+`;
+const fakeAws = `#!/usr/bin/env node
+import { existsSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] !== 'ecr') process.exit(2);
+if (args[1] === 'describe-repositories') {
+  console.log(JSON.stringify({ repositories: [{ repositoryUri: process.env.FAKE_REPOSITORY,
+    imageTagMutability: 'IMMUTABLE' }] }));
+} else if (args[1] === 'batch-get-image') {
+  const image = existsSync(process.env.FAKE_PUSH_STATE) ? [{
+    imageId: { imageDigest: process.env.FAKE_DIGEST },
+    imageManifest: JSON.stringify({ schemaVersion: 2, config: { digest: process.env.FAKE_IMAGE_ID } }),
+  }] : [];
+  console.log(JSON.stringify({ images: image, failures: [] }));
+} else if (args[1] === 'get-login-password') console.log('fake-password');
+else process.exit(2);
+`;
+
+test('builds and publishes a source-labelled service image by immutable digest', t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-image-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const bin = path.join(directory, 'bin');
+  mkdirSync(bin);
+  for (const [name, content] of Object.entries({ git: fakeGit, docker: fakeDocker, aws: fakeAws })) {
+    writeFileSync(path.join(bin, name), content, { mode: 0o755 });
+  }
+  const receiptPath = path.join(directory, 'build.json');
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+    FAKE_COMMIT: commit, FAKE_IMAGE_ID: imageId, FAKE_DIGEST: digest,
+    FAKE_REPOSITORY: repository, FAKE_PUSH_STATE: path.join(directory, 'pushed') };
+  const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
+
+  const build = invoke('build_tee_service_image', 'registrar', receiptPath);
+  assert.equal(build.status, 0, build.stderr);
+  const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  assert.equal(receipt.sourceCommit, commit);
+  assert.equal(receipt.imageId, imageId);
+
+  const publish = invoke('publish_tee_service_image', receiptPath, repository, 'release-one');
+  assert.equal(publish.status, 0, publish.stderr);
+  const published = JSON.parse(publish.stdout);
+  assert.equal(published.sourceCommit, commit);
+  assert.equal(published.image, `${repository}@${digest}`);
+  assert.equal(invoke('publish_tee_service_image', receiptPath, repository, 'release-one').status, 0,
+    'an existing immutable tag with the same image should be reusable');
+});

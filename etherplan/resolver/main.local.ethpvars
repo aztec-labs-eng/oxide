@@ -1,0 +1,10 @@
+chainId = 31337
+namestack_id = "ns-local-001"
+nameRegistryAddress = "0xe5982aca67a0ceeb0a0fd41754a96288f7402bf3"
+nameRegistryCodeHash = "0xf007e9f9d51cb2e574669b6b8a2f0fc9466754afb75133065a9207da97d7b73d"
+accountMetadataRegistryAddress = "0x759d04beaa21b7fd0476fe9e07e8f73e1f81eb88"
+registrationControllerAddress = "0x37bbf6e0ccd6d446e6956ccf7f15070a6f0611e4"
+sipaFactoryAddress = "0x8839995498563ec0b21c98c345034e927aa1594f"
+sipaFactoryCodeHash = "0x70bab0cca129b2c40aaf98d10ef61e3013f9212c6423036f22c63655aa3403ba"
+
+owner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"

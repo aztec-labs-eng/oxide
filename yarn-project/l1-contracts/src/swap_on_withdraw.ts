@@ -22,8 +22,6 @@ import { deployContract } from './deploy/deploy_contract.js';
 
 // Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
 export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
-export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
-export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {

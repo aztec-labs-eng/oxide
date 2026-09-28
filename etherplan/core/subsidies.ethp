@@ -1,0 +1,44 @@
+resource "external" "withdrawalPriceFeed" {
+  enabled = var.withdrawalSubsidyEnabled
+  address = var.withdrawalPriceFeedAddress
+  code_hash = var.withdrawalPriceFeedCodeHash
+}
+
+resource "contract" "proverSubsidy" {
+  artifact = "../../dist/l1_contracts/artifacts/ProverSubsidy.sol/ProverSubsidy.json"
+  source = "src/periphery/ProverSubsidy.sol"
+  name = "ProverSubsidy"
+  salt = derive
+  args = [var.subsidyOwner, contracts.oxidePortal.address]
+  after = [contracts.oxidePortal]
+}
+
+resource "check" "proverSubsidyState" {
+  target = contracts.proverSubsidy
+  owner = var.subsidyOwner
+  PORTAL = contracts.oxidePortal.address
+  TOKEN = externals.underlying.address
+}
+
+resource "contract" "withdrawalSubsidy" {
+  enabled = var.withdrawalSubsidyEnabled
+  artifact = "../../dist/l1_contracts/artifacts/WithdrawalSubsidy.sol/WithdrawalSubsidy.json"
+  source = "src/periphery/WithdrawalSubsidy.sol"
+  name = "WithdrawalSubsidy"
+  salt = derive
+  args = [
+    var.subsidyOwner,
+    contracts.oxidePortal.address,
+    contracts.plainWithdrawalExecutor.address,
+    externals.withdrawalPriceFeed.address,
+  ]
+  after = [contracts.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
+}
+
+resource "check" "withdrawalSubsidyState" {
+  target = contracts.withdrawalSubsidy
+  owner = var.subsidyOwner
+  EXECUTOR = contracts.plainWithdrawalExecutor.address
+  TOKEN = externals.underlying.address
+  PRICE_FEED = externals.withdrawalPriceFeed.address
+}

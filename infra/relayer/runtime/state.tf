@@ -1,0 +1,24 @@
+data "terraform_remote_state" "foundation" {
+  backend = "s3"
+  config = {
+    bucket = var.foundation_state_bucket
+    key    = var.foundation_state_key
+    region = var.aws_region
+  }
+}
+
+resource "terraform_data" "input_guardrails" {
+  input = local.foundation.vpc_id
+  lifecycle {
+    precondition {
+      condition     = local.foundation.environment == var.environment && local.foundation.aws_region == var.aws_region && local.foundation.relayer_id == var.relayer_id
+      error_message = "Runtime environment, region, and relayer ID must match the relayer foundation state."
+    }
+  }
+}
+
+resource "terraform_data" "identity" {
+  input            = { relayer_id = var.relayer_id, portal = lower(var.portal_address) }
+  triggers_replace = [var.relayer_id, lower(var.portal_address)]
+  lifecycle { prevent_destroy = true }
+}

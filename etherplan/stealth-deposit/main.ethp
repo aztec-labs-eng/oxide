@@ -1,0 +1,121 @@
+# stealth-deposit deployment
+
+chain_id = var.chainId
+mixer = var.namestack_id
+
+# Existing dependencies
+
+resource "external" "underlying" {
+  address = var.underlyingAddress
+  code_hash = var.underlyingCodeHash
+}
+
+resource "external" "portal" {
+  address = var.portalAddress
+  code_hash = var.portalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "$initialized", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bool" }] },
+  ]
+}
+
+resource "check" "portalState" {
+  target = externals.portal
+  UNDERLYING = externals.underlying.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "check" "portalInitialized" {
+  target = externals.portal
+  getter = "$initialized"
+  equals = true
+}
+
+# Contracts
+
+resource "contract" "sipaFactory" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
+  source = "src/periphery/SIPAFactory.sol"
+  name = "SIPAFactory"
+  salt = derive
+  args = [var.owner]
+}
+
+resource "check" "sipaFactoryState" {
+  target = contracts.sipaFactory
+  owner = var.owner
+}
+
+resource "contract" "depositSIPA" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSIPA.sol/DepositSIPA.json"
+  source = "src/periphery/DepositSIPA.sol"
+  name = "DepositSIPA"
+  salt = derive
+  args = [externals.portal.address, var.depositFee]
+  after = [externals.portal]
+}
+
+resource "check" "depositSIPAState" {
+  target = contracts.depositSIPA
+  PORTAL = externals.portal.address
+  UNDERLYING = externals.underlying.address
+  DEPOSIT_FEE = var.depositFee
+  INTENT = 1
+}
+
+# Factory configuration
+
+resource "call" "blessDepositSIPA" {
+  target = contracts.sipaFactory
+  method = "bless"
+  args = [contracts.depositSIPA.address]
+  owner_only = true
+  after = [contracts.depositSIPA]
+}
+
+resource "check" "blessDepositSIPAResult" {
+  target = calls.blessDepositSIPA
+  getter = "implementationFor"
+  args = [externals.portal.address, 1]
+  before = "0x0000000000000000000000000000000000000000"
+  equals = contracts.depositSIPA.address
+}
+
+# Inputs
+
+variable "chainId" {
+  type = number
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "underlyingCodeHash" {
+  type = bytes32
+}
+
+variable "portalAddress" {
+  type = address
+}
+
+variable "portalCodeHash" {
+  type = bytes32
+}
+
+variable "namestack_id" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "depositFee" {
+  type = string
+}
+
+variable "rollupVersion" {
+  type = string
+}

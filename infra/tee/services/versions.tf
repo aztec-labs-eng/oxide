@@ -1,0 +1,47 @@
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 6.0" }
+  }
+  backend "s3" {
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+  default_tags {
+    tags = { Project = "oxide-tee", FleetId = var.fleet_id, ManagedBy = "terraform", Stack = "services" }
+  }
+}
+
+data "terraform_remote_state" "platform" {
+  backend = "s3"
+  config = {
+    bucket = var.platform_state_bucket
+    key    = "tee/dev/${var.fleet_id}/platform/terraform.tfstate"
+    region = var.aws_region
+  }
+}
+
+locals {
+  name = "oxide-tee-${var.fleet_id}"
+}
+
+resource "terraform_data" "namespace" {
+  input            = var.fleet_id
+  triggers_replace = [var.fleet_id]
+
+  lifecycle {
+    prevent_destroy = true
+    precondition {
+      condition     = data.terraform_remote_state.platform.outputs.fleet_id == var.fleet_id
+      error_message = "Services fleet_id must match the selected platform state."
+    }
+    precondition {
+      condition     = alltrue([for release in var.releases : release.asg_name == "${local.name}-${release.id}"])
+      error_message = "Every release ASG name must belong to this fleet_id."
+    }
+  }
+}

@@ -1,0 +1,121 @@
+# Etherplan release specs
+
+Each release is one Etherplan project. `main.ethp` is the required entry point
+and contains the deployment's primary resources. L1 operations, stealth deposit,
+and resolver fit entirely in that file. Core and name registration keep their
+larger sets of typed inputs in `variables.ethp`; core also groups verifiers and
+subsidies in their own files. Etherplan loads all root-level `.ethp` files in a
+project together. The inputs cover chain, owner,
+external contract, fee, deployment ID, and runtime pins. The
+`main.local.ethpvars` overlay contains the values from the local 31337
+rehearsal. Select it with `--workspace local`; Etherplan keeps that workspace's
+state and journal in `.etherplan/local/` beside the spec.
+
+For a remote backend, fill in `backends/dev.json`, `backends/staging.json`, or
+`backends/prod.json`. Each file holds the AWS region, DynamoDB table, S3 plan
+bucket, symmetric KMS key ARN, and confirmation count. The helper normally
+selects the file by workspace. For a deployment workspace such as `dev__alpha`,
+set `ETHERPLAN_BACKEND_ENVIRONMENT=dev` to reuse `backends/dev.json`. The helper
+adds the spec directory as `scope.project`, uses the full workspace as
+`scope.environment`, and defaults `scope.label` to `main`. AWS credentials
+come from the runner environment. The `REPLACE_` placeholders prevent a remote
+run until configured. Deployments on the same chain that share a signer must
+use the same DynamoDB table, even across environments.
+
+Etherplan 0.0.7-beta derives CREATE2 salts from each project's top-level
+`mixer`. Core uses `bridge_id`; the three name-stack projects share
+`namestack_id`; L1 operations uses its independent `operations_id`. Each
+deployable contract uses `salt = derive`, so its `.ethpvars` file needs one ID
+instead of contract-specific salts. Keep the ID stable for repeat plans. A
+changed ID changes predicted addresses and conflicts with saved deployment
+state.
+
+`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT DEPLOYMENT_ID` makes an
+unambiguous workspace such as `dev__alpha`. Use `namestack_id` across the three
+name-stack projects, `bridge_id` for core, and an independent `operations_id`
+for the reusable L1 OperationExecutor/L2 Broadcaster pair. The L1 operations
+Etherplan project stores the executor; Broadcaster deployment needs a matching
+receipt outside Etherplan.
+
+| Release | Spec |
+| --- | --- |
+| Core L1 contracts | [core](core/main.ethp) |
+| Stealth deposit | [stealth-deposit](stealth-deposit/main.ethp) |
+| Name registration | [name-registration](name-registration/main.ethp) |
+| Resolver | [resolver](resolver/main.ethp) |
+| L1 operations | [l1-operations](l1-operations/main.ethp) |
+
+The core project deploys `ProverSubsidy` for its Portal. It also deploys
+`WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the core
+`PlainWithdrawalExecutor` and a verified ETH/USD feed. New workspaces default
+to enabled. The local overlay leaves withdrawal disabled because that
+rehearsal has no feed. `SIPAFactory` stays in
+the stealth-deposit project; `DepositSubsidy` is not in these release specs.
+The local overlays still pin external addresses and code hashes from the
+earlier rehearsal. Refresh those pins from verified outputs when deploying
+with a new mixer or on a fresh chain.
+
+Build the required artifacts before validation. For example:
+
+```sh
+(cd etherplan/core && ../../node_modules/.bin/etherplan validate --workspace local)
+(cd etherplan/core && ../../node_modules/.bin/etherplan compile --workspace local)
+```
+
+For another environment, add a `main.<workspace>.ethpvars` beside the same
+release spec, supply every required variable, and pass `--workspace <workspace>`
+to **plan, apply, and verify**. Use a distinct workspace name for every target
+chain or deployment scope. Review addresses and code hashes against that
+chain, including dependencies deployed by earlier releases. Keep signer keys
+in the process environment. A saved plan is bound to the compiled variable
+values, so use the same overlay and any `--var` overrides at apply time.
+
+Etherplan 0.0.7-beta requires `init` before using an AWS backend in a new
+checkout or workspace. `run_etherplan` runs it automatically before the first
+remote plan, apply, or verify when the local init marker is absent. Init checks
+the connected chain and AWS table, bucket, and KMS key, then creates or checks
+the empty scoped state item. It needs `ETH_RPC_URL`, AWS credentials with init
+permissions, and the same variable files or overrides as the later commands.
+For an explicit check, run `npm run deploy -- run_etherplan init etherplan/core
+<workspace> --var-file <values.ethpvars>` (substitute the release directory).
+After changing a backend file, review the new target and rerun that command
+with `--reconfigure`. Init will reject existing local state, journal, or
+recovery plans in that workspace; this setup does not migrate them.
+
+The deployment helper forwards target inputs to all phases. A target script
+can set its workspace and override values supplied by its overlay:
+
+```sh
+npm run deploy -- run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
+  --var-file "$TARGET_VARS_FILE" \
+  --var "chainId=$TARGET_CHAIN_ID" \
+  --var "bridge_id=$BRIDGE_ID"
+```
+
+Pass those same arguments to `run_etherplan apply` and `verify`. For the
+account factory, a `namestack_id` or build change also requires reviewed values for
+`accountFactoryCodeHash` and `accountImplementationCodeHash`.
+
+For multiple deployers, set `ETHERPLAN_DEPLOYERS` to an ordered comma-separated
+address list and supply the matching ordered `DEPLOYER_PRIVATE_KEYS` for apply.
+Pass `--parallel` to both helper phases. Etherplan assigns only resources marked
+`sender_independent = true` to secondary deployers; none of these release specs
+currently have that declaration. Review the saved plan with `etherplan schedule`
+before applying. See the [deployment helper](../tools/deploy/README.md).
+
+The name-registration spec declares `creation_proof_mode = "pinned_runtime"`
+only for `OxideAccountFactory`. Its local overlay pins the parent and
+constructor-created `OxideAccount` runtime hashes from the current build.
+Recompute both pins from the exact build, salt, CREATE2 factory, and constructor
+inputs before planning another build or environment. The pin must be committed
+before signing; a previously signed deployment cannot gain this creation
+proof retroactively. See the [name-registration runbook](../docs/name-registration-deployment.md).
+
+The [core deployment runbook](../docs/deployment-pipeline.md) and the other
+release runbooks show build, plan, apply, and verify commands. The
+[AWS backend test](../docs/etherplan-005-aws-remote-stress.md) covers all five
+release specs with shared remote state and an interrupted-runner recovery. The
+[0.0.5-beta stress report](../docs/etherplan-005-live-stress.md) covers the split
+projects. The historical [0.0.4-beta stress report](../docs/etherplan-004-live-stress.md)
+and [0.0.3-beta report](../docs/etherplan-003-live-stress.md)
+record earlier behavior and the replay failure.

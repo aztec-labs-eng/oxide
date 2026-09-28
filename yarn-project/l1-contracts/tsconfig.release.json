@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": [
+    "src/testing.ts",
+    "src/deploy/deploy_mock_portal.ts",
+    "src/deploy/deploy_mock_legacy_deposit_pool.ts"
+  ]
+}

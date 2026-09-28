@@ -1,0 +1,117 @@
+import { Buffer32 } from '@aztec/foundation/buffer';
+import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
+import { verifyTeeAttestation } from '@oxide/oxide-lib/attestation/verify_tee_attestation.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+
+import { createHash, X509Certificate } from 'node:crypto';
+
+export interface ReleaseManifest {
+  schemaVersion: 1;
+  sourceCommit: string;
+  eifSha256: string;
+  eifObjectKey: string;
+  measurements: { PCR0: string; PCR1: string; PCR2: string };
+  bridgeContext: { PORTAL_ADDRESS: string; L1_CHAIN_ID: string; L2_TOKEN_ADDRESS: string; ROLLUP_VERSION: string };
+}
+
+export interface VerifiedHost {
+  teeAddress: string;
+  pcr0Hash: Buffer32;
+  attestation: AttestationData;
+  attestationTimeMs: number;
+}
+
+// AWS Nitro Enclaves Root G1, commercial partition. The PEM is vendored beside
+// this package; this fingerprint is published by AWS independently of the host.
+export const NITRO_ROOT_SHA256 = '641a0321a3e244efe456463195d606317ed7cdcc3c1756e09893f3c68f79bb5b';
+export const NITRO_ROOT_CERT_KECCAK = '0x311d96fcd5c5e0ccf72ef548e2ea7d4c0cd53ad7c4cc49e67471aed41d61f185';
+export const PORTAL_MAX_ATTESTATION_AGE_MS = 60 * 60 * 1000;
+export const REGISTRATION_MARGIN_MS = 10 * 60 * 1000;
+export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
+
+export class RegistrationWindowExpired extends Error {
+  constructor(readonly deadlineMs: number) {
+    super('attestation is too old for a safe L1 registration attempt');
+    this.name = 'RegistrationWindowExpired';
+  }
+}
+
+export function registrationDeadline(attestationTimeMs: number): number {
+  return attestationTimeMs + PORTAL_MAX_ATTESTATION_AGE_MS - REGISTRATION_MARGIN_MS;
+}
+
+function requireMatch(value: unknown, pattern: RegExp, label: string): asserts value is string {
+  if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`invalid ${label}`);
+}
+
+export function parseReleaseManifest(raw: Buffer, expectedSha256: string): ReleaseManifest {
+  requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed manifest SHA256');
+  if (createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
+    throw new Error('release.json differs from the reviewed SHA256');
+  }
+  const manifest: ReleaseManifest = JSON.parse(raw.toString('utf8'));
+  if (manifest.schemaVersion !== 1) throw new Error('unsupported release.json schema');
+  requireMatch(manifest.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
+  requireMatch(manifest.eifSha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
+  if (manifest.eifObjectKey !== `enclave/releases/${manifest.sourceCommit}/${manifest.eifSha256}/oxide.eif`) {
+    throw new Error('release.json EIF key is not content addressed');
+  }
+  for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {
+    requireMatch(manifest.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);
+  }
+  requireMatch(manifest.bridgeContext?.PORTAL_ADDRESS, /^0x[0-9a-fA-F]{40}$/, 'Portal address');
+  requireMatch(manifest.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1 chain ID');
+  requireMatch(manifest.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[0-9a-fA-F]{64}$/, 'L2 token address');
+  requireMatch(manifest.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'rollup version');
+  return manifest;
+}
+
+export function checkedNitroRoot(pem: Buffer): Buffer {
+  const cert = new X509Certificate(pem);
+  const fingerprint = createHash('sha256').update(cert.raw).digest('hex');
+  if (fingerprint !== NITRO_ROOT_SHA256) throw new Error('Nitro root certificate fingerprint mismatch');
+  return pem;
+}
+
+export function assertRegistrationWindow(attestationTimeMs: number, nowMs = Date.now()): void {
+  assertAttestationTimestamp(attestationTimeMs, nowMs);
+  if (nowMs > registrationDeadline(attestationTimeMs)) throw new RegistrationWindowExpired(registrationDeadline(attestationTimeMs));
+}
+
+export function assertAttestationTimestamp(attestationTimeMs: number, nowMs = Date.now()): void {
+  if (!Number.isSafeInteger(attestationTimeMs)) throw new Error('attestation has no valid timestamp');
+  if (attestationTimeMs > nowMs + MAX_CLOCK_SKEW_MS) throw new Error('attestation timestamp is in the future');
+}
+
+export function verifyHostAttestation(
+  attestation: AttestationData,
+  manifest: ReleaseManifest,
+  trustedRoot: Buffer,
+  nowMs = Date.now(),
+): VerifiedHost {
+  checkedNitroRoot(trustedRoot);
+  const parsed = verifyTeeAttestation({
+    attestationDocument: attestation.attestation,
+    trustedRootCertificates: [trustedRoot],
+    userData: attestation.userData,
+    now: new Date(nowMs),
+  });
+  for (const [name, actual] of [
+    ['PCR0', parsed.pcr0], ['PCR1', parsed.pcr1], ['PCR2', parsed.pcr2],
+  ] as const) {
+    if (actual.toString('hex').toLowerCase() !== manifest.measurements[name].toLowerCase()) {
+      throw new Error(`attestation ${name} differs from reviewed release.json`);
+    }
+  }
+  const timestamp = Number(parsed.timestamp);
+  assertAttestationTimestamp(timestamp, nowMs);
+  return {
+    teeAddress: ethAddressFromSecpPublicKey({
+      x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY,
+    }).toString(),
+    pcr0Hash: hashPcr0(parsed.pcr0),
+    attestation,
+    attestationTimeMs: timestamp,
+  };
+}

@@ -1,0 +1,8 @@
+# Pass this file to terraform init -backend-config=../backend.hcl.
+# Create this bucket separately with versioning and restricted access.
+bucket = "REPLACE_WITH_TERRAFORM_STATE_BUCKET"
+region = "eu-west-2"
+# Supply the key separately for each root at terraform init:
+# tee/dev/<fleet_id>/platform/terraform.tfstate
+# tee/dev/<fleet_id>/services/terraform.tfstate
+# tee/dev/<fleet_id>/releases/terraform.tfstate

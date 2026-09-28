@@ -1,20 +1,23 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import type { EthAddress } from "@aztec/foundation/eth-address";
+import { createLogger } from "@aztec/foundation/log";
+import { RunningPromise } from "@aztec/foundation/running-promise";
+import { TxHash, TxStatus } from "@aztec/stdlib/tx";
 
-import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
-import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
-import type { TransferIngester } from '@oxide/watcher-lib/ingester';
-import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
+import { DEFAULT_MAX_REORG_DEPTH } from "@oxide/watcher-lib/cursor";
+import type { TransferEventStore } from "@oxide/watcher-lib/event-store";
+import type { TransferIngester } from "@oxide/watcher-lib/ingester";
+import {
+  type SipaScreener,
+  UnscreenableSipaError,
+} from "@oxide/watcher-lib/sanctions";
 
-import { type Address, type PublicClient, erc20Abi } from 'viem';
+import { type Address, type PublicClient, erc20Abi } from "viem";
 
-import type { ResolverConfig } from './config.js';
-import { dayFromTimestamp } from './day.js';
-import type { ResolutionRecord, ResolverStore } from './resolver_store.js';
-import type { ResolverTelemetry } from './resolver_telemetry.js';
-import type { SipaBroadcaster } from './sipa_broadcaster.js';
+import type { ResolverConfig } from "./config.js";
+import { dayFromTimestamp } from "./day.js";
+import type { ResolutionRecord, ResolverStore } from "./resolver_store.js";
+import type { ResolverTelemetry } from "./resolver_telemetry.js";
+import type { SipaBroadcaster } from "./sipa_broadcaster.js";
 
 /** Reconcile BROADCASTED resolutions against L2 once every this many polls. */
 const RECONCILE_EVERY_N_POLLS = 10;
@@ -28,7 +31,7 @@ export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
-  broadcaster: Pick<SipaBroadcaster, 'broadcast'>;
+  broadcaster: Pick<SipaBroadcaster, "broadcast">;
   transferStore: TransferEventStore;
   transferIngester: TransferIngester;
   /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
@@ -55,8 +58,19 @@ export class SIPAWatcher {
     if (await store.getLastScannedBlock()) {
       return;
     }
-    const { number: chainTip } = await publicClient.getBlock({ blockTag: 'latest' });
-    const floor = chainTip > DEFAULT_MAX_REORG_DEPTH ? chainTip - DEFAULT_MAX_REORG_DEPTH : 0n;
+    const { number: chainTip } = await publicClient.getBlock({
+      blockTag: "latest",
+    });
+    const floor =
+      this.deps.config.scanFloorBlock ??
+      (chainTip > DEFAULT_MAX_REORG_DEPTH
+        ? chainTip - DEFAULT_MAX_REORG_DEPTH
+        : 0n);
+    if (floor > chainTip) {
+      throw new Error(
+        `configured watcher scan floor ${floor} exceeds chain tip ${chainTip}`,
+      );
+    }
     // Finalized, so the hash cannot be reorged out from under the first poll's reorg check.
     const { hash } = await publicClient.getBlock({ blockNumber: floor });
 
@@ -74,21 +88,38 @@ export class SIPAWatcher {
    * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.
    */
   async pollOnce(): Promise<void> {
-    const { store, publicClient, transferStore, transferIngester, config, telemetry, log } = this.deps;
+    const {
+      store,
+      publicClient,
+      transferStore,
+      transferIngester,
+      config,
+      telemetry,
+      log,
+    } = this.deps;
 
-    const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock({ blockTag: 'latest' });
+    const {
+      number: chainTip,
+      hash: chainTipHash,
+      timestamp,
+    } = await publicClient.getBlock({ blockTag: "latest" });
     const cursor = await store.getLastScannedBlock();
     if (cursor !== undefined) {
-      telemetry?.scanLag(chainTip > cursor.block ? chainTip - cursor.block : 0n);
+      telemetry?.scanLag(
+        chainTip > cursor.block ? chainTip - cursor.block : 0n,
+      );
     }
     await transferIngester.ingestUpTo(chainTip, chainTipHash);
 
     const unfunded = await store.getUnfundedSIPAs();
     if (unfunded.length > 0) {
-      const funded = await transferStore.findRecipients(config.depositTokens, unfunded);
+      const funded = await transferStore.findRecipients(
+        config.depositTokens,
+        unfunded,
+      );
       if (funded.length > 0) {
         await store.flipToFunded(funded);
-        funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
+        funded.forEach((sipa) => log.info(`sipa ${sipa} funded`));
         telemetry?.sipasFunded(funded.length);
       }
     }
@@ -121,8 +152,10 @@ export class SIPAWatcher {
         await store.pruneFinalized(record.sipa);
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
-        this.deps.telemetry?.broadcastOutcome('dropped');
-        log.warn(`SIPA ${record.sipa} broadcast tx dropped, reverting to funded for re-broadcast`);
+        this.deps.telemetry?.broadcastOutcome("dropped");
+        log.warn(
+          `SIPA ${record.sipa} broadcast tx dropped, reverting to funded for re-broadcast`,
+        );
       }
     }
   }
@@ -133,16 +166,23 @@ export class SIPAWatcher {
     const nonces = await store.pruneNonces(currentDay);
     const resolutions = await store.pruneExpired(currentDay);
     this.deps.telemetry?.sipasExpired(resolutions);
-    const transferCutoff = new Date(Date.now() - TRANSFER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const transferCutoff = new Date(
+      Date.now() - TRANSFER_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+    );
     // Funder rows of resolutions that can still broadcast survive the cutoff: the screen reads them on every
     // attempt, and a resolution can stay FUNDED for longer than the retention window.
-    const screened = [...(await store.getFundedResolutions()), ...(await store.getBroadcastedResolutions())];
+    const screened = [
+      ...(await store.getFundedResolutions()),
+      ...(await store.getBroadcastedResolutions()),
+    ];
     const transfers = await transferStore.pruneObservedBefore(
       transferCutoff,
-      screened.map(r => r.sipa),
+      screened.map((r) => r.sipa),
     );
     if (nonces > 0 || resolutions > 0 || transfers > 0) {
-      log.info(`pruned ${nonces} nonce counters, ${resolutions} resolutions, and ${transfers} ingested transfers`);
+      log.info(
+        `pruned ${nonces} nonce counters, ${resolutions} resolutions, and ${transfers} ingested transfers`,
+      );
     }
   }
 
@@ -156,27 +196,35 @@ export class SIPAWatcher {
       try {
         if (await sipaScreener.isSanctioned(record)) {
           await store.blockResolution(record.sipa);
-          telemetry?.broadcastOutcome('blocked');
-          log.warn(`sipa ${record.sipa} was funded by or recovers to a sanctioned address, resolution blocked`);
+          telemetry?.broadcastOutcome("blocked");
+          log.warn(
+            `sipa ${record.sipa} was funded by or recovers to a sanctioned address, resolution blocked`,
+          );
           continue;
         }
         const tokens = await this.#fundedTokens(record);
         if (tokens.length === 0) {
-          log.warn(`sipa ${record.sipa} is funded but holds no deposit token balance; will retry`);
+          log.warn(
+            `sipa ${record.sipa} is funded but holds no deposit token balance; will retry`,
+          );
           continue;
         }
         const broadcastTxHash = await broadcaster.broadcast(record, tokens);
         await store.flipToBroadcasted(record.sipa, broadcastTxHash);
-        telemetry?.broadcastOutcome('sent');
+        telemetry?.broadcastOutcome("sent");
       } catch (err) {
         // An unscreenable SIPA means the index has no funder for it: an operator must refill the index (see the
         // README), so it gets its own outcome for an alarm rather than blending into transient failures.
         if (err instanceof UnscreenableSipaError) {
-          telemetry?.broadcastOutcome('unscreenable');
-          log.error(`${err.message}; will retry every poll until the index holds its funders`);
+          telemetry?.broadcastOutcome("unscreenable");
+          log.error(
+            `${err.message}; will retry every poll until the index holds its funders`,
+          );
         } else {
-          telemetry?.broadcastOutcome('failed');
-          log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+          telemetry?.broadcastOutcome("failed");
+          log.error(
+            `processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`,
+          );
         }
       }
     }
@@ -189,11 +237,11 @@ export class SIPAWatcher {
   async #fundedTokens(record: ResolutionRecord): Promise<EthAddress[]> {
     const { config, publicClient } = this.deps;
     const balances = await Promise.all(
-      config.depositTokens.map(token =>
+      config.depositTokens.map((token) =>
         publicClient.readContract({
           address: token.toString() as Address,
           abi: erc20Abi,
-          functionName: 'balanceOf',
+          functionName: "balanceOf",
           args: [record.sipa.toString() as Address],
         }),
       ),
@@ -209,7 +257,11 @@ export class SIPAWatcher {
     // immediately after `start` rather than after pollIntervalMs
     await this.pollOnce();
     this.deps.telemetry?.watcherStarted();
-    this.runner = new RunningPromise(() => this.pollOnce(), this.deps.log, this.deps.config.pollIntervalMs);
+    this.runner = new RunningPromise(
+      () => this.pollOnce(),
+      this.deps.log,
+      this.deps.config.pollIntervalMs,
+    );
     this.runner.start();
   }
 

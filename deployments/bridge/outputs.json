@@ -1,0 +1,14 @@
+{
+  "bridgeId": "brg-staging-usdc-001",
+  "environment": "staging",
+  "chainTargetId": "aztec-sepolia-5",
+  "status": "core_deployed_awaiting_tee",
+  "receiptId": "bridge-core:brg-staging-usdc-001:1",
+  "underlyingToken": "0x1111111111111111111111111111111111111111",
+  "portal": "0x2222222222222222222222222222222222222222",
+  "l2Token": "0x3333333333333333333333333333333333333333333333333333333333333333",
+  "trustSetId": "trust-staging-001",
+  "plainWithdrawalExecutor": "0x4444444444444444444444444444444444444444",
+  "portalInitialized": true,
+  "ownerRenounced": false
+}

@@ -1,0 +1,78 @@
+variable "bridge_id" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "underlyingCodeHash" {
+  type = bytes32
+}
+
+variable "withdrawalSubsidyEnabled" {
+  type = bool
+  default = true
+}
+
+variable "withdrawalPriceFeedAddress" {
+  type = address
+  default = null
+}
+
+variable "withdrawalPriceFeedCodeHash" {
+  type = bytes32
+  default = null
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "subsidyOwner" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+variable "inbox" {
+  type = address
+}
+
+variable "outbox" {
+  type = address
+}
+
+variable "rate" {
+  type = string
+}
+
+variable "globalLimit" {
+  type = string
+}
+
+variable "fpcBeneficiary" {
+  type = bytes32
+}
+
+variable "fpcFundingCut" {
+  type = string
+}

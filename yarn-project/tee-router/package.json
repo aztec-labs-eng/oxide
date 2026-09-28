@@ -1,0 +1,27 @@
+{
+  "name": "@oxide/tee-router",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dest/main.js",
+  "exports": {
+    "./registry-writer": {
+      "types": "./dest/registry_writer.d.ts",
+      "import": "./dest/registry_writer.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json",
+    "test": "node --test dest/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1045.0",
+    "@aws-sdk/client-ssm": "^3.1045.0",
+    "@aztec/foundation": "5.2.0",
+    "@oxide/telemetry": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

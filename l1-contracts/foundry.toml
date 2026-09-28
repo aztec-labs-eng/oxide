@@ -15,6 +15,10 @@ remappings = [
   "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
   "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+  "@uniswap/universal-router/=node_modules/@uniswap/universal-router/",
+  "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
+  "@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/",
   "@nitro-validator/=.deps/nitro-validator/src/",
   "@solarity/libs/=.deps/solidity-lib/contracts/libs/"
 ]

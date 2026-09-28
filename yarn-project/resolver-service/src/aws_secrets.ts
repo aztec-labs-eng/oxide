@@ -1,24 +1,34 @@
 const SECRET_ENV_VARS = [
-  'OXIDE_RESOLVER_PRIVATE_KEY',
-  'OXIDE_RESOLVER_DB_URL',
-  'OXIDE_RESOLVER_REDIS_URL',
-  'OXIDE_RESOLVER_L1_RPC_URL',
+  "OXIDE_RESOLVER_PRIVATE_KEY",
+  "OXIDE_RESOLVER_DB_URL",
+  "OXIDE_RESOLVER_REDIS_URL",
+  "OXIDE_RESOLVER_L1_RPC_URL",
+  "OXIDE_RESOLVER_AZTEC_NODE_URL",
+  "OXIDE_RESOLVER_AZTEC_NODE_API_KEY",
+  "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
+  "OXIDE_RESOLVER_L2_ACCOUNT_SALT",
 ] as const;
 
 export async function loadAwsSecrets(): Promise<void> {
-  const pending = SECRET_ENV_VARS.filter(name => process.env[`${name}_SECRET_ID`]);
+  const pending = SECRET_ENV_VARS.filter(
+    (name) => process.env[`${name}_SECRET_ID`],
+  );
   if (pending.length === 0) {
     return;
   }
   // Lazy import so non-AWS deployments never load the SDK.
-  const { GetSecretValueCommand, SecretsManagerClient } = await import('@aws-sdk/client-secrets-manager');
+  const { GetSecretValueCommand, SecretsManagerClient } =
+    await import("@aws-sdk/client-secrets-manager");
   const client = new SecretsManagerClient({});
   try {
     for (const name of pending) {
       const secretId = process.env[`${name}_SECRET_ID`]!;
       const version = process.env[`${name}_SECRET_VERSION_ID`];
       const res = await client.send(
-        new GetSecretValueCommand({ SecretId: secretId, ...(version ? { VersionId: version } : {}) }),
+        new GetSecretValueCommand({
+          SecretId: secretId,
+          ...(version ? { VersionId: version } : {}),
+        }),
       );
       if (version && res.VersionId !== version) {
         throw new Error(`secret ${secretId} returned a different version`);
@@ -34,7 +44,7 @@ export async function loadAwsSecrets(): Promise<void> {
         } catch {
           throw new Error(`secret ${secretId} is not valid JSON`);
         }
-        if (typeof value !== 'string' || !value) {
+        if (typeof value !== "string" || !value) {
           throw new Error(`secret ${secretId} has no string field ${field}`);
         }
       }

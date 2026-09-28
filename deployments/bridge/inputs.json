@@ -1,0 +1,18 @@
+{
+  "bridgeId": "brg-staging-usdc-001",
+  "environment": "staging",
+  "chainTargetId": "aztec-sepolia-5",
+  "profile": "usdc-standard",
+  "underlyingToken": {
+    "address": "0x1111111111111111111111111111111111111111",
+    "decimals": 6
+  },
+  "l2Token": {
+    "name": "Oxide USDC",
+    "symbol": "oxUSDC"
+  },
+  "trustSet": {
+    "mode": "create"
+  },
+  "fpcFunding": "none"
+}

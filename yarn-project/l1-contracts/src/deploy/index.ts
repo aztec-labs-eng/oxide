@@ -1,0 +1,39 @@
+export { deployFrozenNotesRefundVerifier } from './deploy_frozen_notes_refund_verifier.js';
+export { deployFrozenDepositRefundVerifier } from './deploy_frozen_deposit_refund_verifier.js';
+export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_deposit_refund_verifier.js';
+export { deployNitroValidator } from './deploy_nitro_validator.js';
+export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
+export { deployDepositSubsidy } from './deploy_deposit_subsidy.js';
+export { deployWithdrawalSubsidy } from './deploy_withdrawal_subsidy.js';
+export { deployProverSubsidy } from './deploy_prover_subsidy.js';
+export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
+export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
+
+// Periphery: name registry + stealth-deposit resolver.
+export { deployContract } from './deploy_contract.js';
+export { deployEntryPoint } from './deploy_entry_point.js';
+export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
+export { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
+export { deployNameRegistry } from './deploy_name_registry.js';
+export { deployNameRegistryStack } from './deploy_name_registry_stack.js';
+export { deployRegistrationController } from './deploy_registration_controller.js';
+export { deployNamePortal } from './deploy_name_portal.js';
+export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
+export { deploySIPAFactory } from './deploy_sipa_factory.js';
+export {
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  METADATA_UPDATE_SWEEP_FEE,
+  type SIPAImplementations,
+  blessSIPAImplementation,
+  deployDepositSIPA,
+  deployRegistrationSIPA,
+  deployUpdateMetadataSIPA,
+  deploySIPAImplementations,
+} from './deploy_sipa_implementations.js';
+export { deploySIPAResolver } from './deploy_sipa_resolver.js';
+export { deployOperationExecutor } from './deploy_operation_executor.js';
+export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
+export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
+export { linkBytecode } from './link_bytecode.js';
+export type { LinkLibraries, LinkReferences } from './link_bytecode.js';

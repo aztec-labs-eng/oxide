@@ -1,0 +1,214 @@
+# Deployment tools
+
+`@oxide/deploy-tools` contains the operator and CI commands for release artifacts,
+TEE deployment locks, and one-shot local contract deployment calls. It is built
+with strict TypeScript and uses the root npm lockfile. Run from the repository root:
+
+```sh
+npm ci
+npm run deploy:build
+npm run deploy -- help
+npm run deploy:test
+```
+
+TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
+`build_refund_verifiers`, `build_l1_contracts`, `build_l1_stealth_deposit_contracts`,
+`build_l1_name_registration_contracts`, `build_l1_operation_executor_contract`,
+`build_l1_resolver_contracts`,
+`build_resolver_l1_abis`,
+`build_l2_contracts`, `deploy_l2_token`, `build_l2_broadcaster`,
+`deploy_l2_broadcaster`,
+`build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
+`build_tee_service_image`, `publish_tee_service_image`, `prepare_lock`, and
+`publish_tee_lock`.
+
+Relayer deployment uses TypeScript commands `relayer_write_config`,
+`relayer_check_inputs`, `relayer_seed_secrets`, `relayer_publish_image`,
+`relayer_start`, `relayer_restart`, and `relayer_check` for structured
+validation and AWS operations. Bash scripts `build_relayer_image`,
+`apply_relayer_foundation`, `apply_relayer_runtime`, and
+`set_relayer_submission` handle CLI build/apply sequencing. See the
+[relayer deployment guide](../../infra/relayer/README.md) for the local order.
+
+Shell commands: `build_enclave`, `publish_enclave`, `check_tee_eif`,
+`check_tee_pcr0`, `tee_pcr0_approval`, `initialize_portal`, `run_etherplan`,
+and `deploy_bridge`. `src/cli.ts` invokes the corresponding grouped script in `bash/`
+with Bash or sh and passes through its output and exit status. Each script can
+also be run directly with its interpreter.
+
+`tee_pcr0_approval {simulate|approve} MANIFEST_REFERENCE_JSON [TRANSACTION_HASH]`
+verifies a pinned S3 manifest and checks Portal state. Approval mode requires
+the reviewed PCR0 hash and owner keystore; it submits once, or verifies the
+supplied transaction hash after an interruption. See the
+[approval guide](../../docs/tee-release-approval.md).
+
+`deploy_bridge [WORKSPACE] [--var name=value] [--var-file path.ethpvars]...`
+builds the refund verifiers and core L1/L2 artifacts, runs Etherplan's core
+plan/apply sequence, deploys or reuses the L2 token, and initializes the
+Portal only after the token is verified at `CHECKPOINTED` on the Aztec node.
+Set `L1_RPC_URL` for the primary L1 RPC. Optionally set
+`ETH_VERIFICATION_RPC_URL` to a separate RPC on the same chain for Etherplan's
+creation replay fallback; CI maps `CORE_L1_VERIFICATION_RPC_URL` to this
+fallback. An explicit `ETH_RPC_URL` overrides the primary RPC for a local
+saved-plan retry. Also set `AZTEC_NODE_URL` and, when the node requires an
+`x-api-key` header, `AZTEC_NODE_API_KEY`. Set the `ETHERPLAN_*` planning inputs,
+`L2_TOKEN_NAME`, `L2_TOKEN_SYMBOL`, `L2_TOKEN_DECIMALS`, and
+`L2_DEPLOYMENT_SALT`. The core
+Etherplan vars must include `bridge_id`; Etherplan 0.0.8-beta derives each L1
+CREATE2 salt from that ID. The L2 deployment salt remains a separate input. Supply
+`DEPLOYER_PRIVATE_KEY`, `AZTEC_DEPLOYER_SECRET`, and `OWNER_KEYSTORE` when their
+respective deployment steps need them. `AZTEC_LOCAL=true` selects sponsored
+local deployment; remote networks use real proofs. Both wait for a checkpoint
+before Portal initialization. A proven-state gate before owner renounce is a
+later step. An AWS backend supplies its confirmation
+count to Portal initialization; the dev Sepolia backend uses 1 L1 confirmation.
+The final output line is JSON with both
+addresses and the initialization transaction hash when a call was sent. See
+the [coordinator guide](../../docs/core-deployment-shell-coordinator.md).
+For noninteractive initialization, set `OWNER_KEYSTORE_PASSWORD_FILE` to a
+readable file containing the keystore password. The
+[manual dispatch workflow](../../.github/workflows/core-contract-deploy.yml)
+provides that file from a GitHub environment secret. Local runs can load all
+core secrets from SSM with [`with_deploy_env.mjs`](../../infra/root/with_deploy_env.mjs).
+
+The core dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
+Set environment variable `CORE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled
+class ID and secret `CORE_CLAIM_FPC_PASSWORD_HASH` to its private constructor
+input. `derive_claim_fpc_address BRIDGE_ID` computes a stable, public salt from
+the bridge ID and prints the beneficiary, class ID, and salt without printing the
+password hash. The workflow writes the beneficiary to `main.ethpvars` and puts
+the three public values in `core.json`. It separately derives the
+L2 token's public salt from the same bridge ID and records it under
+`l2Deployment.salt`; `CORE_TOKEN_SALT` is not needed for the target-file workflow.
+The wallet team's ClaimFPC deployment must use its published salt and the same
+class ID and password hash.
+
+The core entrypoint requires a clean Git tree before building or deploying. It
+writes generated inputs, logs, `core.json`, and `core-ref.json` under ignored
+`dist/core-deployment/<environment>/<bridge-id>/`. The receipt records the
+source commit, target SHA256, L1 genesis, rollup version, deployment addresses,
+and verification results. `publish_core_receipt CORE_JSON RELEASES_BUCKET`
+stores it at `deployments/<environment>/bridge/<bridge-id>/<sha256>.json` and
+returns `{bucket,key,versionId,sha256}`. On a rerun, it returns the existing
+receipt if the bridge facts match, preserving the original transaction hashes.
+`fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that exact S3
+version and checks its hash and namespace before writing to an ignored path.
+The TEE release workflow consumes this reference.
+
+`run_etherplan {init|plan|apply|verify|all|status} SPEC_DIRECTORY [WORKSPACE]` requires
+`main.ethp` in the release directory and loads all its root-level `.ethp`
+files. It selects `local` by default, or an explicit workspace (also accepted
+through `ETHP_WORKSPACE`), and saves the plan at
+`.etherplan/<workspace>/plan.json` there. It forwards repeatable
+`--var name=value` and `--var-file path.ethpvars` arguments after the workspace.
+Pass `--parallel` to both `plan` and `apply` (or to `all`) when using multiple
+deployers. Set `ETHERPLAN_DEPLOYERS` to their comma-separated addresses in the
+same order as the comma-separated `DEPLOYER_PRIVATE_KEYS` supplied for apply.
+Review `etherplan schedule --plan .etherplan/<workspace>/plan.json` from the
+project directory before applying. Only contracts explicitly marked
+`sender_independent = true` can use secondary deployers; the current Oxide
+release specs do not set that attribute.
+Use the same workspace and variable arguments for every phase.
+Set `ETH_RPC_URL`, `ETHERPLAN_DEPLOYERS`, `ETHERPLAN_OWNER`, and
+`ETHERPLAN_MAX_SPEND_WEI` for `plan` or `all`. For `apply` or `all`, supply a
+single signer key in `DEPLOYER_PRIVATE_KEY`, multiple keys in
+`DEPLOYER_PRIVATE_KEYS`, or an external signer.
+The `all` phase validates, plans, applies the saved plan, and verifies in order.
+When `etherplan/backends/<workspace>.json` exists, the helper uses its AWS
+backend for plan, apply, verify, and status. On the first remote plan, apply,
+or verify in a checkout, it runs Etherplan 0.0.8-beta `init` to check the chain
+and backend resources and establish the scoped state. The helper's `init` phase
+also runs that check explicitly; pass `--reconfigure` to that phase after
+reviewing a changed backend target. Init needs `ETH_RPC_URL`, AWS credentials
+with initializer permissions, and the same variable arguments as plan. Existing
+local state, journal, or recovery plans in that workspace must be removed
+separately if they are disposable; the helper does not migrate them. For an ID-scoped workspace such as
+`dev__alpha`, set `ETHERPLAN_BACKEND_ENVIRONMENT=dev` to use
+`etherplan/backends/dev.json` while keeping state and journals separate. Use
+`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT DEPLOYMENT_ID` to derive
+the workspace consistently. Remote apply uses
+`tools/deploy/etherplan_env_signer.mjs` with the existing signer-key environment
+variables; set `ETHERPLAN_SIGNER_MODULE` to use another signer. Set
+`ETHERPLAN_REQUIRE_BACKEND=1` in CI to fail if the selected backend config is
+missing. See [the backend files](../../etherplan/backends/dev.json) for the fields.
+
+`npm run etherplan:stress` rehearses all five split projects on a fresh Aztec
+local L1 chain. Build the L1 artifacts and start `aztec start --local-network`
+first. The runner checks apply, verify, repeat plans, two workspaces, a new
+split-file resource, and expected errors. It saves evidence under ignored
+`.context/etherplan-live-005/`. See the [stress report](../../docs/etherplan-005-live-stress.md).
+
+`build_l1_stealth_deposit_contracts` compiles `SIPAFactory` and `DepositSIPA`
+into `dist/l1_stealth_deposit/artifacts/`. Its output is separate from the core
+L1 artifacts. The local Etherplan spec and runbook are in
+[`etherplan/stealth-deposit/main.ethp`](../../etherplan/stealth-deposit/main.ethp)
+and [`docs/stealth-deposit-deployment.md`](../../docs/stealth-deposit-deployment.md).
+
+`build_l1_operation_executor_contract` and `build_l2_broadcaster` write separate
+artifact directories. The [L1 operations runbook](../../docs/l1-operations-deployment.md)
+covers their deployment and verification. `run_l1_operations PHASE ENVIRONMENT
+OPERATIONS_ID` derives the independent operations workspace and selects that
+environment's remote Etherplan backend for the L1 executor. It also passes
+`OPERATIONS_ID` as the spec's `operations_id` mixer.
+
+`build_l1_name_registration_contracts` compiles the name, account, and
+registration contracts into `dist/l1_name_registration/artifacts/`.
+The separate local Etherplan spec is
+[`etherplan/name-registration/main.ethp`](../../etherplan/name-registration/main.ethp).
+
+`build_l1_resolver_contracts` compiles the pinned resolver verifier and
+Resolver into `dist/l1_resolver/artifacts/`. The separate
+[`resolver spec`](../../etherplan/resolver/main.ethp) and
+[`runbook`](../../docs/resolver-deployment.md) cover the four deployments and
+the later registry-pointer cutover.
+
+`build_resolver_l1_abis` compiles production Solidity sources and the canonical
+EntryPoint, then writes the 39 literal-typed ABI and bytecode modules used by
+the resolver image to `yarn-project/l1-contracts/src/abis/`. It clears stale
+generated modules, including test fixtures. Run `setup_l1_dependencies` first.
+The L1 package's `build:release` excludes its `testing` entry point and mock
+deploy helpers; its ordinary `generate` command remains for test builds.
+
+`publish_enclave` and `publish_tee_host_bundles` require a clean committed source
+tree. The shell scripts call AWS CLI, Nitro CLI, and `cast` where
+needed. The checked-in source
+and root `package-lock.json` define the CLI build; `dist/` is generated and
+ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so it
+can be redirected to a file. Build logs go to stderr.
+
+The [name-stack workflow](../../docs/name-stack-workflow.md) composes the
+existing three Etherplan projects with resolver foundation, image publication,
+runtime, and startup. Its commands are deliberately small:
+`apply_name_stack_release`, `name_stack_inputs`, `apply_resolver_foundation`,
+`build_resolver_image`, `publish_resolver_image`, `check_resolver_bootstrap`,
+`apply_resolver_runtime`, `configure_resolver_db_url`, `start_resolver_watcher`,
+and `check_resolver_pre_relayer`.
+`apply_name_stack_release` passes `NAMESTACK_ID` as the `namestack_id` mixer
+when that environment variable is set, including for plan, schedule, apply,
+and verify.
+
+`build_tee_host_bundle OUTPUT_FILE` packages the fixed host executable and
+four systemd units into a repeatable tar.gz archive.
+
+`build_tee_service_image {registrar|router} BUILD_RECEIPT_FILE` builds a
+`linux/amd64` image into local Docker and writes its image ID and source commit.
+`publish_tee_service_image BUILD_RECEIPT_FILE ECR_REPOSITORY_URI TAG` requires
+an immutable-tag ECR repository in `AWS_REGION` (`eu-west-2` by default),
+checks the local image and source revision, and prints an immutable image-digest
+receipt. An existing tag is reusable only when its remote config digest equals
+the local image ID. The integrated workflow and local sequence are in
+[`docs/tee-release-build.md`](../../docs/tee-release-build.md).
+
+`prepare_lock` requires an expected manifest SHA256 and checks the manifest's
+source commit against the clean checkout's `HEAD` before writing a candidate
+local JSON lock. Add `--publish-lock` to
+publish those same bytes to versioned S3, and optionally `--lock-bucket BUCKET`
+to use a different bucket from the EIF manifest. The command then prints the
+lock's `{bucket,key,versionId,sha256}` reference. After reviewing a local
+candidate, `publish_tee_lock LOCK_FILE BUCKET` publishes the existing file from
+the same source commit.
+Both paths check the referenced S3 objects before publication.
+
+The release manifest, bundle receipt, and lock are parsed from untrusted JSON
+and validated at runtime in `src/release_schema.ts`. TypeScript checks the code
+using those values after validation.

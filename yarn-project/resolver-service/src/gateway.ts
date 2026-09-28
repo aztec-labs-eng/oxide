@@ -1,16 +1,29 @@
 // CCIP http service that is exposed by the ResolverService
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from "@aztec/foundation/eth-address";
+import { createLogger } from "@aztec/foundation/log";
+import { AztecAddress } from "@aztec/stdlib/aztec-address";
 
-import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
-import { generateResolutionProof } from '@oxide/resolver-proof';
-import { addressKey } from '@oxide/watcher-lib/address-key';
+import {
+  SipaIntent,
+  encodeDepositIntentData,
+  predictSIPA,
+  readSIPAImplementation,
+} from "@oxide/l1-contracts";
+import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js";
+import {
+  computeSharedSecretSalt,
+  deriveRecoveryCommitment,
+} from "@oxide/resolver-lib/resolution.js";
+import { Secp256k1Point } from "@oxide/resolver-lib/secp256k1_point.js";
+import { generateResolutionProof } from "@oxide/resolver-proof";
+import { addressKey } from "@oxide/watcher-lib/address-key";
 
-import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
+import {
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+  createServer,
+} from "node:http";
 import {
   type Address,
   type Hex,
@@ -22,19 +35,26 @@ import {
   keccak256,
   parseAbi,
   parseAbiParameters,
-} from 'viem';
+} from "viem";
 
-import type { ProxyKind, ResolverConfig } from './config.js';
-import { dayFromTimestamp } from './day.js';
-import type { RateLimiter } from './rate_limiter.js';
-import { readRegistration } from './registry_reads.js';
-import { type ResolverStore, isWatcherReady } from './resolver_store.js';
-import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
-import { sendJson } from './send_json.js';
+import type { ProxyKind, ResolverConfig } from "./config.js";
+import { dayFromTimestamp } from "./day.js";
+import type { RateLimiter } from "./rate_limiter.js";
+import { readRegistration } from "./registry_reads.js";
+import { type ResolverStore, isWatcherReady } from "./resolver_store.js";
+import type {
+  ResolveOutcome,
+  ResolverTelemetry,
+} from "./resolver_telemetry.js";
+import { sendJson } from "./send_json.js";
 
-const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
+const ADDR_RESOLVER_ABI = parseAbi([
+  "function addr(bytes32 node) view returns (address)",
+]);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
-const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
+const RESOLVE_ABI = parseAbi([
+  "function resolve(bytes name, bytes data) view returns (bytes)",
+]);
 
 export type GatewayDeps = {
   config: ResolverConfig;
@@ -58,7 +78,10 @@ export type GatewayDeps = {
 
 /** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
  *  yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
+async function depositImplementation(
+  deps: GatewayDeps,
+  portal: Address,
+): Promise<Address> {
   const cache = (deps.depositSIPAImplementations ??= new Map());
   const key = portal.toLowerCase();
   const cached = cache.get(key);
@@ -72,7 +95,9 @@ async function depositImplementation(deps: GatewayDeps, portal: Address): Promis
     SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
+    throw new Error(
+      `SIPAFactory has no deposit implementation blessed for portal ${portal}`,
+    );
   }
   cache.set(key, implementation);
   return implementation;
@@ -104,7 +129,7 @@ export class UnexpectedSenderError extends GatewayError {
 /** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
-    readonly stage: 'proof' | 'store',
+    readonly stage: "proof" | "store",
     cause: unknown,
   ) {
     super(cause instanceof Error ? cause.message : String(cause));
@@ -115,32 +140,35 @@ export class ResolveStageError extends Error {
 export function classifyResolveError(err: unknown): ResolveOutcome {
   if (err instanceof GatewayError) {
     if (err instanceof UnexpectedSenderError) {
-      return 'unexpected_sender';
+      return "unexpected_sender";
     }
     if (err.status === 429) {
-      return 'rate_limited';
+      return "rate_limited";
     }
-    if (err.message === 'rate limiter unavailable') {
-      return 'limiter_unavailable';
+    if (err.message === "rate limiter unavailable") {
+      return "limiter_unavailable";
     }
-    if (err.message === 'watcher unavailable') {
-      return 'watcher_unavailable';
+    if (err.message === "watcher unavailable") {
+      return "watcher_unavailable";
     }
     if (err.status < 500) {
-      return 'invalid_request';
+      return "invalid_request";
     }
   }
   const message = err instanceof Error ? err.message : String(err);
-  if (message.startsWith('name not registered')) {
-    return 'unknown_name';
+  if (message.startsWith("name not registered")) {
+    return "unknown_name";
   }
-  if (message.startsWith('nonce space exhausted') || message.includes('nonce out of range')) {
-    return 'nonce_exhausted';
+  if (
+    message.startsWith("nonce space exhausted") ||
+    message.includes("nonce out of range")
+  ) {
+    return "nonce_exhausted";
   }
   if (err instanceof ResolveStageError) {
-    return err.stage === 'proof' ? 'proof_error' : 'store_error';
+    return err.stage === "proof" ? "proof_error" : "store_error";
   }
-  return 'internal_error';
+  return "internal_error";
 }
 
 // Candidate tokens: any whitespace-delimited token that mentions infura — deliberately coarse so no key format,
@@ -155,7 +183,9 @@ const INFURA_TOKEN_RE = /\S*infura\S*/gi;
  * only leakable secret the resolver holds, so this redaction only targets Infura URLs.
  */
 export function redactInfuraKeys(message: string): string {
-  return message.replace(INFURA_TOKEN_RE, token => (token.includes('/') ? '<infura-url>' : token));
+  return message.replace(INFURA_TOKEN_RE, (token) =>
+    token.includes("/") ? "<infura-url>" : token,
+  );
 }
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
@@ -175,28 +205,48 @@ export function decodeNameHash(callData: Hex): Hex {
  * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
  * address.
  */
-export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
+export async function computeResolveResponse(
+  deps: GatewayDeps,
+  nameHash: Hex,
+): Promise<Hex> {
   const { config, store, publicClient } = deps;
+  if (!config.resolverPrivateKey || !config.resolverPublicKey) {
+    throw new Error("gateway mode requires a circuit private key");
+  }
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
   const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
-    readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
+    readRegistration(
+      publicClient,
+      config.nameRegistryAddress.toString(),
+      nameHash,
+    ),
     publicClient.getBlock(),
   ]);
 
   const day = dayFromTimestamp(block.timestamp);
-  const nonce = await store.nextNonce(userAddress, day).catch(err => {
-    throw new ResolveStageError('store', err);
+  const nonce = await store.nextNonce(userAddress, day).catch((err) => {
+    throw new ResolveStageError("store", err);
   });
 
   const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
-  const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientCommitment = bytesToHex(
-    (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
+  const sharedSecretSalt = computeSharedSecretSalt(
+    userPublicKey,
+    config.resolverPrivateKey,
+    day,
+    nonce,
   );
-  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
+  const recipientCommitment = bytesToHex(
+    (
+      await computeRecipientCommitment(sharedSecretSalt, userL2Address)
+    ).toBuffer(),
+  );
+  const recoveryCommitment = deriveRecoveryCommitment(
+    sharedSecretSalt,
+    EthAddress.fromString(userAddress),
+  );
 
   // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
@@ -210,28 +260,32 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       userL2Address,
       resolverPrivateKey: config.resolverPrivateKey,
     },
-    { threads: config.proverThreads, noirExecuteBinaryPath: config.noirExecuteBinaryPath },
+    {
+      threads: config.proverThreads,
+      noirExecuteBinaryPath: config.noirExecuteBinaryPath,
+    },
   ).then(
-    result => {
+    (result) => {
       deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);
       return result;
     },
-    err => {
-      throw new ResolveStageError('proof', err);
+    (err) => {
+      throw new ResolveStageError("proof", err);
     },
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
-      predictSIPA(
-        publicClient,
-        config.sipaFactoryAddress.toString(),
-        implementation,
-        intentHash,
-        recoveryCommitment.toString(),
-        user.rollupVersion,
-        true, // CCIP resolutions always produce resweepable SIPAs.
-      ),
+    depositImplementation(deps, resolverOperator.oxidePortal).then(
+      (implementation) =>
+        predictSIPA(
+          publicClient,
+          config.sipaFactoryAddress.toString(),
+          implementation,
+          intentHash,
+          recoveryCommitment.toString(),
+          user.rollupVersion,
+          true, // CCIP resolutions always produce resweepable SIPAs.
+        ),
     ),
   ]);
 
@@ -247,12 +301,18 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       day,
       nonce,
     })
-    .catch(err => {
-      throw new ResolveStageError('store', err);
+    .catch((err) => {
+      throw new ResolveStageError("store", err);
     });
 
-  deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
+  deps.log.info(
+    `resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`,
+  );
+  return encodeAbiParameters(parseAbiParameters("bytes,bytes32[],address"), [
+    bytesToHex(proof),
+    publicInputs,
+    sipa,
+  ]);
 }
 
 /**
@@ -266,29 +326,31 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
  * resort).
  */
 function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
-  if (proxyKind === 'cloudfront') {
-    const raw = req.headers['cloudfront-viewer-address'];
+  if (proxyKind === "cloudfront") {
+    const raw = req.headers["cloudfront-viewer-address"];
     const header = Array.isArray(raw) ? raw[raw.length - 1] : raw;
-    if (typeof header === 'string' && header.length > 0) {
+    if (typeof header === "string" && header.length > 0) {
       // Shape: "<ipv4>:<port>" or "[<ipv6>]:<port>". Strip the trailing `:port` and any brackets.
-      return header.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+      return header.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
     }
-    return req.socket.remoteAddress ?? 'unknown';
+    return req.socket.remoteAddress ?? "unknown";
   }
-  if (proxyKind === 'apigw') {
-    const forwarded = req.headers['x-forwarded-for'];
-    const header = Array.isArray(forwarded) ? forwarded[forwarded.length - 1] : forwarded;
-    if (typeof header === 'string') {
+  if (proxyKind === "apigw") {
+    const forwarded = req.headers["x-forwarded-for"];
+    const header = Array.isArray(forwarded)
+      ? forwarded[forwarded.length - 1]
+      : forwarded;
+    if (typeof header === "string") {
       const entries = header
-        .split(',')
-        .map(e => e.trim())
-        .filter(e => e.length > 0);
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => e.length > 0);
       if (entries.length > 0) {
         return entries[entries.length - 1];
       }
     }
   }
-  return req.socket.remoteAddress ?? 'unknown';
+  return req.socket.remoteAddress ?? "unknown";
 }
 
 /**
@@ -297,40 +359,49 @@ function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
  * TODO(GK-740): For prod replace this hand-rolled parsing with a standard framework with more validation, e.g. Express
  * + body-parser. See https://linear.app/aztec-labs/issue/GK-740
  */
-export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
-  if (req.method === 'GET') {
-    const segments = (req.url ?? '').split('/').filter(s => s.length > 0);
+export async function parseRequest(
+  req: IncomingMessage,
+): Promise<{ sender: Hex; data: Hex }> {
+  if (req.method === "GET") {
+    const segments = (req.url ?? "").split("/").filter((s) => s.length > 0);
     if (segments.length !== 2) {
-      throw new GatewayError(400, 'expected /{sender}/{data}.json');
+      throw new GatewayError(400, "expected /{sender}/{data}.json");
     }
-    return { sender: segments[0] as Hex, data: segments[1].replace(/\.json$/, '') as Hex };
+    return {
+      sender: segments[0] as Hex,
+      data: segments[1].replace(/\.json$/, "") as Hex,
+    };
   }
-  if (req.method === 'POST') {
+  if (req.method === "POST") {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
       chunks.push(chunk as Buffer);
     }
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (typeof body.sender !== 'string' || typeof body.data !== 'string') {
-      throw new GatewayError(400, 'expected JSON {sender, data}');
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof body.sender !== "string" || typeof body.data !== "string") {
+      throw new GatewayError(400, "expected JSON {sender, data}");
     }
     return { sender: body.sender as Hex, data: body.data as Hex };
   }
-  throw new GatewayError(405, 'method not allowed');
+  throw new GatewayError(405, "method not allowed");
 }
 
 /** Spends one rate-limit token. Limiter errors are 503, not 429 — no limit was exceeded, the check was unavailable. */
-async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Promise<void> {
+async function checkRateLimit(
+  deps: GatewayDeps,
+  ip: string,
+  nameHash: Hex,
+): Promise<void> {
   let allowed: boolean;
   try {
     allowed = await deps.rateLimiter.allow(ip, nameHash);
   } catch (err) {
     deps.log.error(`rate limiter check failed: ${(err as Error).message}`);
     // Fail closed: an unreachable limiter must never become a bypass.
-    throw new GatewayError(503, 'rate limiter unavailable');
+    throw new GatewayError(503, "rate limiter unavailable");
   }
   if (!allowed) {
-    throw new GatewayError(429, 'rate limit exceeded');
+    throw new GatewayError(429, "rate limit exceeded");
   }
 }
 
@@ -346,13 +417,17 @@ function checkSender(deps: GatewayDeps, sender: Hex): void {
 async function checkWatcherReady(deps: GatewayDeps): Promise<void> {
   const heartbeat = await deps.store.getWatcherHeartbeat();
   if (!isWatcherReady(heartbeat, deps.config.pollIntervalMs, deps.now())) {
-    throw new GatewayError(503, 'watcher unavailable');
+    throw new GatewayError(503, "watcher unavailable");
   }
 }
 
-async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (req.method === 'GET' && req.url === '/health') {
-    return sendJson(res, 200, { status: 'ok' });
+async function handle(
+  deps: GatewayDeps,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method === "GET" && req.url === "/health") {
+    return sendJson(res, 200, { status: "ok" });
   }
   const startedAt = performance.now();
   let status: number;
@@ -369,7 +444,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     const response = await deps.resolve(deps, nameHash);
     status = 200;
     body = { data: response };
-    outcome = 'success';
+    outcome = "success";
   } catch (err) {
     status = err instanceof GatewayError ? err.status : 500;
     outcome = classifyResolveError(err);
@@ -378,11 +453,16 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     } else if (err instanceof UnexpectedSenderError) {
       // Logged although it is a 4xx: the client is not at fault, and this names both sides of the mismatch that
       // makes every ENS-rooted resolve fail.
-      deps.log.error(`${err.message}; this gateway answers for ${err.expected}`);
+      deps.log.error(
+        `${err.message}; this gateway answers for ${err.expected}`,
+      );
     }
     body = { message: redactInfuraKeys((err as Error).message) };
   }
-  deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
+  deps.telemetry?.resolveCompleted(
+    outcome,
+    (performance.now() - startedAt) / 1000,
+  );
   // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
   if (deps.flushAfterEachRequest) {
     await deps.telemetry?.flushBounded();
@@ -402,11 +482,13 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
+  overrides: Partial<
+    Pick<GatewayDeps, "resolve" | "now" | "telemetry" | "flushAfterEachRequest">
+  > = {},
 ): Promise<RunningGateway> {
-  const log = createLogger('oxide:resolver:gateway');
+  const log = createLogger("oxide:resolver:gateway");
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
-  getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
+  getAbiItem({ abi: RESOLVE_ABI, name: "resolve" });
   const deps: GatewayDeps = {
     config,
     store,
@@ -416,15 +498,17 @@ export async function startGateway(
     resolve: computeResolveResponse,
     now: () => new Date(),
     // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
-    flushAfterEachRequest: config.mode === 'gateway',
+    flushAfterEachRequest: config.mode === "gateway",
     ...overrides,
   };
 
   const server = createServer((req, res) => {
-    void handle(deps, req, res).catch(err => {
+    void handle(deps, req, res).catch((err) => {
       log.error(`gateway error: ${(err as Error).message}`);
       try {
-        sendJson(res, 500, { message: redactInfuraKeys((err as Error).message) });
+        sendJson(res, 500, {
+          message: redactInfuraKeys((err as Error).message),
+        });
       } catch {
         // response already sent
       }
@@ -432,19 +516,23 @@ export async function startGateway(
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+    server.once("error", reject);
     server.listen(config.httpPort, config.httpHost, () => {
-      server.off('error', reject);
+      server.off("error", reject);
       resolve();
     });
   });
   const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : config.httpPort;
+  const port =
+    typeof address === "object" && address ? address.port : config.httpPort;
   log.info(`gateway listening on http://${config.httpHost}:${port}`);
 
   return {
     server,
     port,
-    close: () => new Promise<void>((resolve, reject) => server.close(err => (err ? reject(err) : resolve()))),
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      ),
   };
 }

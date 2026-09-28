@@ -1,6 +1,13 @@
 /dist/
+/.context/
 /node_modules/
+**/node_modules/
+**/dest/
+**/.yarn/install-state.gz
+/tools/deploy/dist/
 /l1-contracts/node_modules/
 /l1-contracts/.deps/
 /l1-contracts/.cache/
 /noir-projects/*/target/
+**/.etherplan/
+.DS_Store

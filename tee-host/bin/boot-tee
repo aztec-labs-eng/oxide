@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+// Host-side verifier and Nitro supervisor. The registrar, not this process, admits identities.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawnSync, spawn } = require('node:child_process');
+
+const descriptorPath = process.env.OXIDE_TEE_DESCRIPTOR ?? '/etc/oxide/tee-release.json';
+const proxyBundlePath = process.env.OXIDE_TEE_PROXY_BUNDLE ?? '/var/lib/oxide/artifacts/proxy.bundle';
+const stateDir = process.env.OXIDE_TEE_STATE_DIR ?? '/var/lib/oxide';
+const runDir = process.env.OXIDE_TEE_RUN_DIR ?? '/run/oxide';
+const proxyDir = process.env.OXIDE_TEE_PROXY_DIR ?? '/opt/oxide/proxy';
+const allocatorPath = process.env.OXIDE_TEE_ALLOCATOR_PATH ?? '/etc/nitro_enclaves/allocator.yaml';
+const eifPath = path.join(stateDir, 'oxide.eif');
+const readyPath = path.join(runDir, 'verified.json');
+const enclavePath = path.join(runDir, 'enclave.json');
+
+function fail(message) { throw new Error(message); }
+function matches(value, pattern, name) {
+  if (typeof value !== 'string' || !pattern.test(value)) fail(`invalid ${name}`);
+}
+function loadDescriptor() {
+  const d = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'));
+  if (d.schemaVersion !== 2) fail('unsupported release descriptor schema');
+  matches(d.awsRegion, /^[a-z]{2}-[a-z]+-[0-9]$/, 'awsRegion');
+  matches(d.releaseId, /^[a-z0-9][a-z0-9-]{2,30}$/, 'releaseId');
+  for (const name of ['manifest', 'eif', 'hostRuntimeBundle', 'proxyBundle']) {
+    const object = d[name];
+    if (!object || typeof object !== 'object') fail(`missing ${name}`);
+    matches(object.bucket, /^[a-z0-9][a-z0-9.-]+$/, `${name}.bucket`);
+    matches(object.key, /^[A-Za-z0-9!_.*'()/+-]+$/, `${name}.key`);
+    matches(object.sha256, /^[a-f0-9]{64}$/, `${name}.sha256`);
+  }
+  for (const name of ['manifest', 'hostRuntimeBundle', 'proxyBundle']) {
+    matches(d[name].versionId, /^\S+$/, `${name}.versionId`);
+  }
+  matches(d.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
+  for (const pcr of ['PCR0', 'PCR1', 'PCR2']) {
+    matches(d.measurements?.[pcr], /^[A-Fa-f0-9]{96}$/, `measurements.${pcr}`);
+  }
+  matches(d.bridgeContext?.PORTAL_ADDRESS, /^0x[a-fA-F0-9]{40}$/, 'PORTAL_ADDRESS');
+  matches(d.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1_CHAIN_ID');
+  matches(d.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[a-fA-F0-9]{64}$/, 'L2_TOKEN_ADDRESS');
+  matches(d.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'ROLLUP_VERSION');
+  for (const name of ['hostProxyPort', 'enclaveCpuCount', 'enclaveMemoryMiB']) {
+    if (!Number.isSafeInteger(d[name])) fail(`invalid ${name}`);
+  }
+  if (d.hostProxyPort < 1024 || d.hostProxyPort > 65535) fail('invalid hostProxyPort');
+  if (d.enclaveCpuCount < 2 || d.enclaveMemoryMiB < 512) fail('invalid enclave allocation');
+  return d;
+}
+function sha256(file) {
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(file, 'r');
+  const buffer = Buffer.alloc(1024 * 1024);
+  try {
+    let count;
+    while ((count = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      hash.update(buffer.subarray(0, count));
+    }
+  } finally { fs.closeSync(fd); }
+  return hash.digest('hex');
+}
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, ...options,
+  });
+  if (result.error || result.status !== 0) {
+    fail(`${command} ${args[0] ?? ''} failed: ${result.error?.message ?? result.stderr?.trim() ?? result.status}`);
+  }
+  return result.stdout ?? '';
+}
+function commandJson(command, args) {
+  const output = run(command, args);
+  // run-enclave prints progress before its JSON result.
+  const start = output.indexOf('{');
+  if (start < 0) fail(`${command} returned no JSON`);
+  return JSON.parse(output.slice(start));
+}
+function getObject(d, name, destination) {
+  const object = d[name];
+  const args = ['s3api', 'get-object', '--bucket', object.bucket, '--key', object.key];
+  if (object.versionId) args.push('--version-id', object.versionId);
+  args.push('--region', d.awsRegion, '--no-cli-pager', destination);
+  run('aws', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  if (sha256(destination) !== object.sha256) fail(`${name} SHA256 mismatch`);
+}
+function compareMeasurements(actual, expected, label) {
+  for (const name of ['PCR0', 'PCR1', 'PCR2']) {
+    if (String(actual?.[name] ?? '').toUpperCase() !== expected[name].toUpperCase()) {
+      fail(`${label} ${name} mismatch`);
+    }
+  }
+}
+function checkManifest(manifest, d) {
+  if (manifest.schemaVersion !== 1) fail('unsupported release manifest schema');
+  if (manifest.sourceCommit !== d.sourceCommit) fail('manifest source commit mismatch');
+  if (manifest.eifObjectKey !== d.eif.key || manifest.eifSha256 !== d.eif.sha256) {
+    fail('manifest EIF mismatch');
+  }
+  if (d.manifest.bucket !== d.eif.bucket) fail('manifest and EIF buckets differ');
+  compareMeasurements(manifest.measurements, d.measurements, 'manifest');
+  for (const key of Object.keys(d.bridgeContext)) {
+    const actual = String(manifest.bridgeContext?.[key] ?? '');
+    const expected = d.bridgeContext[key];
+    if (actual.toLowerCase() !== expected.toLowerCase()) fail(`manifest ${key} mismatch`);
+  }
+}
+function decodeProxyBundle(d, staging) {
+  if (sha256(proxyBundlePath) !== d.proxyBundle.sha256) fail('proxy bundle SHA256 mismatch');
+  const bundle = JSON.parse(fs.readFileSync(proxyBundlePath, 'utf8'));
+  const expected = ['dest/framing.js', 'dest/proxy.js', 'package.json'];
+  if (bundle.schemaVersion !== 1 || !bundle.files ||
+      JSON.stringify(Object.keys(bundle.files).sort()) !== JSON.stringify(expected)) {
+    fail('invalid proxy bundle layout');
+  }
+  const packageBytes = Buffer.from(bundle.files['package.json'], 'base64');
+  const pkg = JSON.parse(packageBytes.toString('utf8'));
+  if (pkg.name !== '@oxide/tee-proxy' || pkg.type !== 'module') fail('invalid proxy package');
+  const target = path.join(staging, 'proxy');
+  fs.mkdirSync(path.join(target, 'dest'), { recursive: true, mode: 0o755 });
+  for (const name of expected) {
+    const encoded = bundle.files[name];
+    if (typeof encoded !== 'string') fail(`invalid proxy file ${name}`);
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.toString('base64') !== encoded) fail(`invalid proxy encoding ${name}`);
+    fs.writeFileSync(path.join(target, name), bytes, { mode: 0o644 });
+  }
+  return target;
+}
+function writeAtomic(file, contents, mode = 0o600) {
+  const temporary = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temporary, contents, { mode });
+  fs.renameSync(temporary, file);
+}
+function prepare() {
+  const d = loadDescriptor();
+  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  fs.rmSync(readyPath, { force: true });
+  fs.rmSync(enclavePath, { force: true });
+  const staging = fs.mkdtempSync(path.join(stateDir, 'staging-'));
+  try {
+    const manifestPath = path.join(staging, 'release.json');
+    const stagedEif = path.join(staging, 'oxide.eif');
+    getObject(d, 'manifest', manifestPath);
+    checkManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8')), d);
+    getObject(d, 'eif', stagedEif);
+    const description = commandJson('nitro-cli', ['describe-eif', '--eif-path', stagedEif]);
+    compareMeasurements(description.Measurements, d.measurements, 'EIF');
+    const stagedProxy = decodeProxyBundle(d, staging);
+
+    fs.mkdirSync(path.dirname(proxyDir), { recursive: true, mode: 0o755 });
+    fs.rmSync(proxyDir, { recursive: true, force: true });
+    fs.renameSync(stagedProxy, proxyDir);
+    fs.renameSync(stagedEif, eifPath);
+    fs.mkdirSync(path.dirname(allocatorPath), { recursive: true });
+    writeAtomic(allocatorPath,
+      `---\nmemory_mib: ${d.enclaveMemoryMiB}\ncpu_count: ${d.enclaveCpuCount}\n`, 0o644);
+    run('systemctl', ['restart', 'nitro-enclaves-allocator.service']);
+    writeAtomic(path.join(runDir, 'proxy.env'),
+      `OXIDE_PROXY_HTTP_PORT=${d.hostProxyPort}\nOXIDE_PROXY_TCP_HOST=127.0.0.1\nOXIDE_PROXY_TCP_PORT=5001\n`, 0o600);
+    writeAtomic(readyPath, JSON.stringify({
+      releaseId: d.releaseId, eifSha256: d.eif.sha256,
+      proxySha256: d.proxyBundle.sha256,
+      enclaveCpuCount: d.enclaveCpuCount, enclaveMemoryMiB: d.enclaveMemoryMiB,
+    }));
+    console.log(`verified release ${d.releaseId}; enclave may start`);
+  } finally { fs.rmSync(staging, { recursive: true, force: true }); }
+}
+function requireReady() {
+  const d = loadDescriptor();
+  const ready = JSON.parse(fs.readFileSync(readyPath, 'utf8'));
+  if (ready.releaseId !== d.releaseId || ready.eifSha256 !== d.eif.sha256 ||
+      ready.proxySha256 !== d.proxyBundle.sha256) fail('host verification marker mismatch');
+  return d;
+}
+function describeEnclave(id, cid) {
+  const output = run('nitro-cli', ['describe-enclaves']);
+  const list = JSON.parse(output);
+  if (!Array.isArray(list)) fail('invalid describe-enclaves response');
+  const current = list.find(item => item.EnclaveID === id);
+  return current?.EnclaveCID === cid && String(current?.State).toUpperCase() === 'RUNNING' &&
+    String(current?.Flags).toUpperCase() === 'NONE';
+}
+async function superviseEnclave() {
+  const d = requireReady();
+  if (sha256(eifPath) !== d.eif.sha256) fail('installed EIF SHA256 mismatch');
+  const existing = JSON.parse(run('nitro-cli', ['describe-enclaves']));
+  if (!Array.isArray(existing) || existing.length !== 0) fail('an enclave is already running');
+  let id;
+  let stopped = false;
+  const stop = (code) => {
+    if (stopped) return;
+    stopped = true;
+    fs.rmSync(enclavePath, { force: true });
+    try { run('nitro-cli', id ? ['terminate-enclave', '--enclave-id', id] : ['terminate-enclave', '--all']); }
+    catch (error) { console.error(error.message); }
+    process.exit(code);
+  };
+  process.on('SIGTERM', () => stop(0));
+  process.on('SIGINT', () => stop(0));
+  try {
+    const launched = commandJson('nitro-cli', ['run-enclave', '--eif-path', eifPath,
+      '--cpu-count', String(d.enclaveCpuCount), '--memory', String(d.enclaveMemoryMiB)]);
+    id = launched.EnclaveID;
+    const cid = launched.EnclaveCID;
+    if (typeof id !== 'string' || !Number.isSafeInteger(cid) || cid < 4) {
+      fail('Nitro returned no valid enclave identity or CID');
+    }
+    let live = false;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (describeEnclave(id, cid)) { live = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (!live) fail('new enclave did not become running');
+    writeAtomic(enclavePath, JSON.stringify({
+      enclaveId: id, cid, generation: crypto.randomUUID(), releaseId: d.releaseId,
+    }));
+    run('systemd-notify', ['--ready', `--status=Enclave ${id} CID ${cid}`]);
+    console.log(`enclave ${id} running at CID ${cid}`);
+    const timer = setInterval(() => {
+      try {
+        if (!describeEnclave(id, cid)) fail('enclave stopped or changed identity');
+      } catch (error) {
+        console.error(error.message);
+        clearInterval(timer);
+        stop(1);
+      }
+    }, 2000);
+  } catch (error) {
+    console.error(error.message);
+    stop(1);
+  }
+}
+function bridge() {
+  const d = requireReady();
+  const current = JSON.parse(fs.readFileSync(enclavePath, 'utf8'));
+  if (current.releaseId !== d.releaseId || !Number.isSafeInteger(current.cid)) {
+    fail('invalid live enclave generation');
+  }
+  if (!describeEnclave(current.enclaveId, current.cid)) fail('enclave is not live');
+  const child = spawn('socat', [
+    'TCP-LISTEN:5001,bind=127.0.0.1,reuseaddr,fork',
+    `VSOCK-CONNECT:${current.cid}:5000`,
+  ], { stdio: 'inherit' });
+  let stopping = false;
+  for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
+    stopping = true;
+    child.kill(signal);
+  });
+  child.on('error', error => { console.error(error); process.exit(1); });
+  child.on('exit', (code, signal) => process.exit(stopping || (code === 0 && !signal) ? 0 : 1));
+}
+function status() {
+  const current = JSON.parse(fs.readFileSync(enclavePath, 'utf8'));
+  if (!describeEnclave(current.enclaveId, current.cid)) fail('enclave is not live');
+  console.log(JSON.stringify(current));
+}
+
+try {
+  const action = process.argv[2];
+  if (action === 'prepare') prepare();
+  else if (action === 'enclave') void superviseEnclave();
+  else if (action === 'bridge') bridge();
+  else if (action === 'status') status();
+  else fail('usage: boot-tee {prepare|enclave|bridge|status}');
+} catch (error) {
+  console.error(`boot-tee: ${error.message}`);
+  process.exitCode = 1;
+}

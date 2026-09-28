@@ -1,0 +1,66 @@
+output "resolver_state_bucket" {
+  value = aws_s3_bucket.this["resolver"].id
+}
+
+output "relayer_state_bucket" {
+  value = aws_s3_bucket.this["relayer"].id
+}
+
+output "tee_state_bucket" {
+  value = aws_s3_bucket.this["tee"].id
+}
+
+output "state_kms_key_arn" {
+  value = aws_kms_key.state.arn
+}
+
+output "etherplan_backend" {
+  value = {
+    region        = var.aws_region
+    tableName     = aws_dynamodb_table.etherplan.name
+    bucket        = aws_s3_bucket.this["etherplan"].id
+    kmsKeyId      = aws_kms_key.etherplan.arn
+    confirmations = "REVIEW_PER_CHAIN_TARGET"
+  }
+}
+
+output "releases_bucket" {
+  value = aws_s3_bucket.this["releases"].id
+}
+
+output "releases_kms_key_arn" {
+  value = aws_kms_key.releases.arn
+}
+
+output "tee_service_ecr_repositories" {
+  value = { for name, repository in aws_ecr_repository.tee_service : name => repository.repository_url }
+}
+
+output "parent_zone_id" {
+  value = data.aws_route53_zone.dev.zone_id
+}
+
+output "manifest_base_url" {
+  value = "https://${var.manifest_hostname}/"
+}
+
+output "manifest_s3_prefix" {
+  value = "manifest/"
+}
+
+output "manifest_distribution_id" {
+  value = aws_cloudfront_distribution.manifest.id
+}
+
+output "manifest_certificate_arn" {
+  value = aws_acm_certificate_validation.manifest.certificate_arn
+}
+
+output "alerts_topic_arn" {
+  value = aws_sns_topic.alerts.arn
+}
+
+output "tee_host_ami_id" {
+  value       = local.tee_host_ami_id
+  description = "Current shared TEE parent-host AMI in eu-west-2."
+}

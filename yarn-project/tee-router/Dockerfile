@@ -22,25 +22,22 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` agrees with the lockfile.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
-COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
-COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
-COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
+COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
@@ -56,6 +53,8 @@ RUN cd yarn-project && \
 # ---------- Stage 2: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
 WORKDIR /repo/yarn-project
+ARG SOURCE_COMMIT=unknown
+LABEL org.opencontainers.image.revision=${SOURCE_COMMIT}
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
@@ -64,8 +63,9 @@ ENV LANG=C.UTF-8 \
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 
-# Runtime config is env-driven. Required: OXIDE_ROUTER_CLOUDMAP_NAMESPACE / _SERVICE, _IP_BUDGET_TABLE,
-# _IP_BUDGET_MB_PARAM, AWS_REGION. Defaulted: OXIDE_ROUTER_HTTP_PORT, _DISCOVERY_INTERVAL_MS, _TIMEOUT_MS,
+# Runtime config is env-driven. Required: OXIDE_ROUTER_REGISTRY_TABLE, _IP_BUDGET_TABLE,
+# _IP_BUDGET_MB_PARAM, AWS_REGION. Defaulted: OXIDE_ROUTER_HTTP_PORT, _DISCOVERY_INTERVAL_MS,
+# _MAX_VIEW_AGE_MS, _TIMEOUT_MS,
 # _CONNECT_TIMEOUT_MS, _IP_BUDGET_WINDOW_MS. Telemetry (no-op when unset): OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
 # OTEL_RESOURCE_ATTRIBUTES=service.version=<v>.
 EXPOSE 8080

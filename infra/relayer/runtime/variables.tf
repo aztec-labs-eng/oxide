@@ -1,0 +1,101 @@
+variable "aws_region" { type = string }
+variable "environment" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,15}$", var.environment))
+    error_message = "environment must be 2-16 lowercase letters, digits, or hyphens, starting with a letter."
+  }
+}
+variable "relayer_id" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,19}$", var.relayer_id))
+    error_message = "relayer_id must be 2-20 lowercase letters, digits, or hyphens, starting with a letter."
+  }
+}
+variable "foundation_state_bucket" { type = string }
+variable "foundation_state_key" { type = string }
+variable "image_digest" {
+  type = string
+  validation {
+    condition     = can(regex("^sha256:[a-f0-9]{64}$", var.image_digest))
+    error_message = "image_digest must be an immutable sha256 digest."
+  }
+}
+variable "deployment_env_manifest_url" {
+  type = string
+  validation {
+    condition     = can(regex("^https://[^/@]+", var.deployment_env_manifest_url)) && !can(regex("^https://[^/]*@", var.deployment_env_manifest_url))
+    error_message = "The deployment manifest URL must use HTTPS and contain no credentials."
+  }
+}
+variable "portal_address" {
+  type = string
+  validation {
+    condition     = can(regex("^0x[0-9a-fA-F]{40}$", var.portal_address))
+    error_message = "portal_address must be a 20-byte Ethereum address."
+  }
+}
+variable "instance_type" {
+  type    = string
+  default = "t3.large"
+}
+variable "ami_id" {
+  type = string
+  validation {
+    condition     = can(regex("^ami-[0-9a-f]+$", var.ami_id))
+    error_message = "ami_id must be a reviewed regional x86_64 Amazon Linux 2023 AMI ID."
+  }
+}
+variable "host_az_index" {
+  type    = number
+  default = 0
+  validation {
+    condition     = contains([0, 1], var.host_az_index)
+    error_message = "host_az_index must be 0 or 1."
+  }
+}
+variable "volume_size_gb" {
+  type    = number
+  default = 100
+  validation {
+    condition     = var.volume_size_gb >= 20 && var.volume_size_gb == floor(var.volume_size_gb)
+    error_message = "volume_size_gb must be an integer of at least 20."
+  }
+}
+variable "root_volume_size_gb" {
+  type    = number
+  default = 40
+  validation {
+    condition     = var.root_volume_size_gb >= 30 && var.root_volume_size_gb == floor(var.root_volume_size_gb)
+    error_message = "root_volume_size_gb must be an integer of at least 30."
+  }
+}
+variable "aztec_api_key_enabled" {
+  type    = bool
+  default = false
+}
+variable "submission_enabled" {
+  type    = bool
+  default = false
+}
+variable "alarm_topic_arn" {
+  type    = string
+  default = null
+}
+variable "cursor_age_alarm_seconds" {
+  type    = number
+  default = 600
+  validation {
+    condition     = var.cursor_age_alarm_seconds >= 120
+    error_message = "cursor_age_alarm_seconds must be at least 120."
+  }
+}
+variable "disk_free_alarm_gb" {
+  type    = number
+  default = 10
+  validation {
+    condition     = var.disk_free_alarm_gb > 0
+    error_message = "disk_free_alarm_gb must be positive."
+  }
+}

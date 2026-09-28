@@ -1,11 +1,11 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from "@aztec/foundation/eth-address";
+import { AztecAddress } from "@aztec/stdlib/aztec-address";
 
-import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
-import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
+import { secp256k1 } from "@oxide/resolver-lib/libsecp256k1.js";
+import { Secp256k1Point } from "@oxide/resolver-lib/secp256k1_point.js";
+import { OFAC_SDN_LIST_URL } from "@oxide/watcher-lib/sanctions";
 
-import { type Hex, hexToBytes, isHex } from 'viem';
+import { type Hex, hexToBytes, isHex } from "viem";
 
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
@@ -23,7 +23,7 @@ export type SipaBroadcasterConfig = {
  * `gateway` = stateless CCIP gateway instances on the shared SQL store, `watcher` = the singleton deposit
  * watcher/broadcaster on the same shared store.
  */
-export type ResolverMode = 'all' | 'gateway' | 'watcher';
+export type ResolverMode = "all" | "gateway" | "watcher";
 
 /**
  * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
@@ -34,13 +34,13 @@ export type ResolverMode = 'all' | 'gateway' | 'watcher';
  *                   strips any client-supplied version of, so it is unforgeable. XFF is now a two-hop chain and its
  *                   last entry is API Gateway's view of the CloudFront edge IP — useless as a client identifier.
  */
-export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
+export type ProxyKind = "none" | "apigw" | "cloudfront";
 
 export type ResolverConfig = {
   mode: ResolverMode;
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
-  resolverPrivateKey: Uint8Array;
-  resolverPublicKey: Secp256k1Point;
+  resolverPrivateKey?: Uint8Array;
+  resolverPublicKey?: Secp256k1Point;
   /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
@@ -54,6 +54,8 @@ export type ResolverConfig = {
   depositTokens: EthAddress[];
   /** Max blocks per `eth_getLogs` request when scanning Transfer events. */
   logScanWindow: bigint;
+  /** Reviewed first block for a new watcher database; never rewinds an existing cursor. */
+  scanFloorBlock?: bigint;
   /** URL of the OFAC SDN to use to screen ethereum addresses. */
   sdnUrl: string;
   httpHost: string;
@@ -85,7 +87,7 @@ export type ResolverConfig = {
 
 function requireEnv(name: string): string {
   const value = process.env[name];
-  if (value === undefined || value === '') {
+  if (value === undefined || value === "") {
     throw new Error(`missing required env var: ${name}`);
   }
   return value;
@@ -93,7 +95,7 @@ function requireEnv(name: string): string {
 
 function optionalEnv(name: string): string | undefined {
   const value = process.env[name];
-  return value === '' ? undefined : value;
+  return value === "" ? undefined : value;
 }
 
 function requireHex32(name: string): Hex {
@@ -106,13 +108,17 @@ function requireHex32(name: string): Hex {
 
 function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
-    aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
-    aztecNodeApiKey: optionalEnv('OXIDE_RESOLVER_AZTEC_NODE_API_KEY'),
-    broadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_BROADCASTER_ADDRESS')),
-    accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
-    accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
-    operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
-    depositSubsidy: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY'),
+    aztecNodeUrl: requireEnv("OXIDE_RESOLVER_AZTEC_NODE_URL"),
+    aztecNodeApiKey: optionalEnv("OXIDE_RESOLVER_AZTEC_NODE_API_KEY"),
+    broadcasterAddress: AztecAddress.fromStringUnsafe(
+      requireHex32("OXIDE_RESOLVER_BROADCASTER_ADDRESS"),
+    ),
+    accountSecret: requireHex32("OXIDE_RESOLVER_L2_ACCOUNT_SECRET"),
+    accountSalt: requireHex32("OXIDE_RESOLVER_L2_ACCOUNT_SALT"),
+    operationExecutor: EthAddress.fromString(
+      requireEnv("OXIDE_RESOLVER_OPERATION_EXECUTOR"),
+    ),
+    depositSubsidy: optionalAddress("OXIDE_RESOLVER_DEPOSIT_SUBSIDY"),
   };
 }
 
@@ -122,9 +128,11 @@ function optionalAddress(name: string): EthAddress | undefined {
 }
 
 function loadMode(): ResolverMode {
-  const mode = optionalEnv('OXIDE_RESOLVER_MODE') ?? 'all';
-  if (mode !== 'all' && mode !== 'gateway' && mode !== 'watcher') {
-    throw new Error(`OXIDE_RESOLVER_MODE must be all, gateway or watcher (got '${mode}')`);
+  const mode = optionalEnv("OXIDE_RESOLVER_MODE") ?? "all";
+  if (mode !== "all" && mode !== "gateway" && mode !== "watcher") {
+    throw new Error(
+      `OXIDE_RESOLVER_MODE must be all, gateway or watcher (got '${mode}')`,
+    );
   }
   return mode;
 }
@@ -133,12 +141,14 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
   // In production, the gateway Lambda sits behind CloudFront in front of API Gateway; the deploy sets this env var
   // explicitly. If it is unset (dev image, or a bare API-GW-only deploy), fall back to `apigw` in gateway mode and
   // `none` everywhere else — that matches the pre-CloudFront default without a client-controlled bucket.
-  const raw = optionalEnv('OXIDE_RESOLVER_PROXY_KIND');
+  const raw = optionalEnv("OXIDE_RESOLVER_PROXY_KIND");
   if (raw === undefined) {
-    return mode === 'gateway' ? 'apigw' : 'none';
+    return mode === "gateway" ? "apigw" : "none";
   }
-  if (raw !== 'none' && raw !== 'apigw' && raw !== 'cloudfront') {
-    throw new Error(`OXIDE_RESOLVER_PROXY_KIND must be none, apigw or cloudfront (got '${raw}')`);
+  if (raw !== "none" && raw !== "apigw" && raw !== "cloudfront") {
+    throw new Error(
+      `OXIDE_RESOLVER_PROXY_KIND must be none, apigw or cloudfront (got '${raw}')`,
+    );
   }
   return raw;
 }
@@ -146,63 +156,108 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
 
-  const resolverPrivateKey = hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
-  if (!secp256k1.privateKeyVerify(resolverPrivateKey)) {
-    throw new Error('OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar');
+  const resolverPrivateKey =
+    mode === "watcher"
+      ? undefined
+      : hexToBytes(requireHex32("OXIDE_RESOLVER_PRIVATE_KEY"));
+  if (resolverPrivateKey && !secp256k1.privateKeyVerify(resolverPrivateKey)) {
+    throw new Error(
+      "OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar",
+    );
   }
-  const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
+  const resolverPublicKey = resolverPrivateKey
+    ? Secp256k1Point.fromSec1(
+        secp256k1.publicKeyCreate(resolverPrivateKey, false),
+      )
+    : undefined;
 
   // Required: the watcher advances its scan cursor whether or not it has tokens to scan, so booting with an empty
   // list would silently skip every deposit made before one is configured.
-  const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
-    .split(',')
-    .map(t => t.trim())
-    .filter(t => t.length > 0)
-    .map(t => EthAddress.fromString(t));
+  const depositTokens = requireEnv("OXIDE_RESOLVER_DEPOSIT_TOKENS")
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+    .map((t) => EthAddress.fromString(t));
   if (depositTokens.length === 0) {
-    throw new Error('OXIDE_RESOLVER_DEPOSIT_TOKENS must list at least one token');
+    throw new Error(
+      "OXIDE_RESOLVER_DEPOSIT_TOKENS must list at least one token",
+    );
   }
 
-  const dbUrl = optionalEnv('OXIDE_RESOLVER_DB_URL');
-  if (mode !== 'all' && !dbUrl) {
-    throw new Error(`OXIDE_RESOLVER_DB_URL is required in ${mode} mode — split modes share one SQL store`);
+  const dbUrl = optionalEnv("OXIDE_RESOLVER_DB_URL");
+  if (mode !== "all" && !dbUrl) {
+    throw new Error(
+      `OXIDE_RESOLVER_DB_URL is required in ${mode} mode — split modes share one SQL store`,
+    );
   }
 
-  const redisUrl = optionalEnv('OXIDE_RESOLVER_REDIS_URL');
-  if (mode !== 'watcher' && !redisUrl) {
+  const redisUrl = optionalEnv("OXIDE_RESOLVER_REDIS_URL");
+  if (mode !== "watcher" && !redisUrl) {
     // The gateway is deployed as a fleet, so a per-instance bucket would multiply the limit by the instance count and
     // reset on every cold start. There is no configuration in which it limits anything without a shared store.
-    throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
+    throw new Error(
+      `${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`,
+    );
   }
 
-  const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
+  const proverThreads = optionalEnv("OXIDE_RESOLVER_PROVER_THREADS");
+  const scanFloor = optionalEnv("OXIDE_RESOLVER_SCAN_FLOOR_BLOCK");
+  if (mode === "watcher" && scanFloor === undefined) {
+    throw new Error(
+      "OXIDE_RESOLVER_SCAN_FLOOR_BLOCK is required in watcher mode",
+    );
+  }
+  if (scanFloor !== undefined && !/^[0-9]+$/.test(scanFloor)) {
+    throw new Error(
+      "OXIDE_RESOLVER_SCAN_FLOOR_BLOCK must be a nonnegative block number",
+    );
+  }
 
   return {
     mode,
     resolverPrivateKey,
     resolverPublicKey,
-    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
-    resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
-    l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
+    nameRegistryAddress: EthAddress.fromString(
+      requireEnv("OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS"),
+    ),
+    resolverAddress: EthAddress.fromString(
+      requireEnv("OXIDE_RESOLVER_ADDRESS"),
+    ),
+    sipaFactoryAddress: EthAddress.fromString(
+      requireEnv("OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS"),
+    ),
+    l1RpcUrl: requireEnv("OXIDE_RESOLVER_L1_RPC_URL"),
     depositTokens,
-    logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
-    sdnUrl: optionalEnv('OXIDE_RESOLVER_SDN_URL') ?? OFAC_SDN_LIST_URL,
-    httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
-    httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
+    logScanWindow: BigInt(
+      optionalEnv("OXIDE_RESOLVER_LOG_SCAN_WINDOW") ?? "1000",
+    ),
+    scanFloorBlock: scanFloor === undefined ? undefined : BigInt(scanFloor),
+    sdnUrl: optionalEnv("OXIDE_RESOLVER_SDN_URL") ?? OFAC_SDN_LIST_URL,
+    httpHost: optionalEnv("OXIDE_RESOLVER_HTTP_HOST") ?? "127.0.0.1",
+    httpPort: parseInt(optionalEnv("OXIDE_RESOLVER_HTTP_PORT") ?? "8081", 10),
     // Gateway instances always sit behind an ingress. The rest of the postures default to a direct connection, so a
     // dev run reads the socket address rather than a header the client controls.
     proxyKind: loadProxyKind(mode),
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
-    pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
-    dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
-    requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
+    pollIntervalMs: parseInt(
+      optionalEnv("OXIDE_RESOLVER_POLL_INTERVAL_MS") ?? "12000",
+      10,
+    ),
+    dataDir:
+      mode === "gateway" ? undefined : requireEnv("OXIDE_RESOLVER_DATA_DIR"),
+    requestsPerHour: parseInt(
+      optionalEnv("OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR") ?? "100",
+      10,
+    ),
     dbUrl,
-    dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
-    dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
+    dbSchema: optionalEnv("OXIDE_RESOLVER_DB_SCHEMA"),
+    dbCaPath: optionalEnv("OXIDE_RESOLVER_DB_CA_PATH"),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
-    noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
-    sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
+    noirExecuteBinaryPath: optionalEnv(
+      "OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH",
+    ),
+    sipaBroadcaster:
+      mode === "gateway" ? undefined : loadSipaBroadcasterConfig(),
   };
 }

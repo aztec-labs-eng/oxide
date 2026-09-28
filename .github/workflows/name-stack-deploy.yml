@@ -1,0 +1,200 @@
+name: Deploy name stack and resolver runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment containing the name-stack deployment inputs
+        required: true
+        type: environment
+      namestack_id:
+        description: Stable ID for this name stack's resolver state and AWS resources
+        required: true
+        type: string
+      skip_start:
+        description: Leave the resolver watcher stopped after provisioning
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: name-stack-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      AWS_REGION: ${{ vars.RESOLVER_AWS_REGION }}
+      RESOLVER_STATE_BUCKET: ${{ vars.RESOLVER_STATE_BUCKET }}
+      RESOLVER_OPERATION_EXECUTOR_ADDRESS: ${{ vars.RESOLVER_OPERATION_EXECUTOR_ADDRESS }}
+      RESOLVER_BROADCASTER_ADDRESS: ${{ vars.RESOLVER_BROADCASTER_ADDRESS }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      NAMESTACK_ID: ${{ inputs.namestack_id }}
+      ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      ETHERPLAN_DEPLOYERS: ${{ vars.NAME_STACK_L1_DEPLOYERS }}
+      ETHERPLAN_OWNER: ${{ vars.NAME_STACK_OWNER }}
+      ETHERPLAN_MAX_SPEND_WEI: ${{ vars.NAME_STACK_MAX_SPEND_WEI }}
+      ETH_RPC_URL: ${{ secrets.NAME_STACK_L1_RPC_URL }}
+      STEALTH_ETHPVARS: ${{ vars.NAME_STACK_STEALTH_ETHPVARS }}
+      REGISTRATION_ETHPVARS: ${{ vars.NAME_STACK_REGISTRATION_ETHPVARS }}
+      RESOLVER_ETHPVARS: ${{ vars.NAME_STACK_RESOLVER_ETHPVARS }}
+      FOUNDATION_TFVARS: ${{ vars.RESOLVER_FOUNDATION_TFVARS }}
+      RUNTIME_TFVARS: ${{ vars.RESOLVER_RUNTIME_TFVARS }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.RESOLVER_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.RESOLVER_AWS_REGION }}
+
+      - name: Install Aztec 5.2.0 toolchain
+        run: bash tools/deploy/bash/shared/install_aztec.sh
+
+      - name: Validate and write deployment inputs
+        id: deployment_inputs
+        run: |
+          set -euo pipefail
+          : "${ETH_RPC_URL:?}"
+          : "${ETHERPLAN_DEPLOYERS:?}"
+          : "${ETHERPLAN_OWNER:?}"
+          : "${ETHERPLAN_MAX_SPEND_WEI:?}"
+          : "${RESOLVER_STATE_BUCKET:?}"
+          : "${AWS_REGION:?}"
+          : "${NAMESTACK_ID:?}"
+          : "${STEALTH_ETHPVARS:?}"
+          : "${REGISTRATION_ETHPVARS:?}"
+          : "${RESOLVER_ETHPVARS:?}"
+          : "${FOUNDATION_TFVARS:?}"
+          : "${RUNTIME_TFVARS:?}"
+          [[ $RESOLVER_STATE_BUCKET =~ ^[a-z0-9.-]+$ ]]
+          [[ $AWS_REGION =~ ^[a-z0-9-]+$ ]]
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]]
+          [[ $NAMESTACK_ID =~ ^[a-z][a-z0-9-]{0,12}[a-z0-9]$ ]]
+          (( ${#TARGET_ENVIRONMENT} + ${#NAMESTACK_ID} <= 17 ))
+          [[ $RESOLVER_OPERATION_EXECUTOR_ADDRESS =~ ^0x[[:xdigit:]]{40}$ ]]
+          [[ $RESOLVER_BROADCASTER_ADDRESS =~ ^0x[[:xdigit:]]{64}$ ]]
+          workspace=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")
+          export ETHP_WORKSPACE=$workspace
+          echo "ETHP_WORKSPACE=$workspace" >> "$GITHUB_ENV"
+          echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
+          bash tools/deploy/bash/etherplan/etherplan_backend_config.sh stealth-deposit "$workspace" >/dev/null
+
+          for command in aws cast docker jq terraform; do
+            command -v "$command" >/dev/null
+          done
+
+          umask 077
+          printf '%s\n' "$STEALTH_ETHPVARS" > "$RUNNER_TEMP/stealth.ethpvars"
+          printf '%s\n' "$REGISTRATION_ETHPVARS" > "$RUNNER_TEMP/registration.ethpvars"
+          printf '%s\n' "$RESOLVER_ETHPVARS" > "$RUNNER_TEMP/resolver.ethpvars"
+          printf '%s\n' "$FOUNDATION_TFVARS" > "$RUNNER_TEMP/foundation.tfvars"
+          printf '%s\n' "$RUNTIME_TFVARS" > "$RUNNER_TEMP/runtime.tfvars"
+          printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
+            > "$RUNNER_TEMP/resolver-backend.hcl"
+
+      - name: Install L1 build dependencies
+        run: |
+          npm ci
+          npm run deploy:build
+          npm run deploy -- setup_l1_dependencies
+
+      - name: Prepare resolver image inputs
+        run: bash tools/deploy/bash/resolver/prepare-resolver-image.sh
+
+      - name: Build name-stack contract artifacts
+        run: |
+          # Image preparation installs a focused npm workspace. Restore the
+          # root Etherplan dependency before deploying the contract projects.
+          npm ci
+          npm run deploy:build
+          npm run deploy -- build_l1_stealth_deposit_contracts
+          npm run deploy -- build_l1_name_registration_contracts
+          npm run deploy -- build_l1_resolver_contracts
+
+      - name: Build resolver Docker image
+        run: npm run deploy -- build_resolver_image "$RUNNER_TEMP/resolver-image-build.json"
+
+      - name: Apply resolver foundation
+        run: npm run deploy -- apply_resolver_foundation "$RUNNER_TEMP/foundation.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/resolver-foundation.json"
+
+      - name: Deploy stealth-deposit contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
+          OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
+        run: npm run deploy -- apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/stealth.ethpvars"
+
+      - name: Deploy name-registration contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
+          OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          npm run deploy -- name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/registration-derived.ethpvars"
+          npm run deploy -- apply_name_stack_release name-registration "$ETHP_WORKSPACE" \
+            "$RUNNER_TEMP/registration.ethpvars" "$RUNNER_TEMP/registration-derived.ethpvars"
+
+      - name: Deploy resolver contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          npm run deploy -- name_stack_inputs resolver "$ETHP_WORKSPACE" "$RUNNER_TEMP/resolver-derived.ethpvars"
+          npm run deploy -- apply_name_stack_release resolver "$ETHP_WORKSPACE" \
+            "$RUNNER_TEMP/resolver.ethpvars" "$RUNNER_TEMP/resolver-derived.ethpvars"
+          npm run deploy -- name_stack_inputs runtime "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack-contracts.json"
+
+      - name: Publish resolver image
+        run: |
+          set -euo pipefail
+          repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/resolver-foundation.json")
+          tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          npm run deploy -- publish_resolver_image "$RUNNER_TEMP/resolver-image-build.json" \
+            "$repository" "$tag" "$RUNNER_TEMP/resolver-image.json"
+
+      - name: Apply resolver runtime
+        run: npm run deploy -- apply_resolver_runtime "$RUNNER_TEMP/runtime.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-image.json" "$RUNNER_TEMP/resolver-runtime.json"
+
+      - name: Configure proxy database URL
+        run: npm run deploy -- configure_resolver_db_url "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
+
+      - name: Check contracts and runtime configuration
+        run: npm run deploy -- check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" static
+
+      - name: Start resolver watcher
+        if: ${{ !inputs.skip_start }}
+        run: npm run deploy -- start_resolver_watcher "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
+
+      - name: Check running gateway and watcher
+        if: ${{ !inputs.skip_start }}
+        run: npm run deploy -- check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" live
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: name-stack-etherplan-plans-${{ github.run_id }}
+          path: |
+            etherplan/stealth-deposit/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
+            etherplan/name-registration/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
+            etherplan/resolver/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

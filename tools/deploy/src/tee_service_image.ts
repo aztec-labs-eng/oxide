@@ -1,0 +1,134 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
+
+type Service = 'registrar' | 'router';
+type BuildReceipt = { schemaVersion: 1; service: Service; sourceCommit: string; localTag: string; imageId: string };
+
+function serviceName(value: unknown): Service {
+  requireValue(value === 'registrar' || value === 'router', 'service must be registrar or router');
+  return value;
+}
+
+function parseBuildReceipt(value: unknown): BuildReceipt {
+  const r = record(value, 'TEE service image build receipt');
+  requireValue(r.schemaVersion === 1, 'unsupported TEE service image build receipt');
+  const service = serviceName(r.service);
+  const sourceCommit = stringField(r.sourceCommit, 'sourceCommit', hex40);
+  const localTag = stringField(r.localTag, 'localTag');
+  requireValue(localTag === `oxide-tee-${service}:release-${sourceCommit}`, 'invalid local image tag');
+  return {
+    schemaVersion: 1, service, sourceCommit, localTag,
+    imageId: stringField(r.imageId, 'imageId', /^sha256:[a-f0-9]{64}$/),
+  };
+}
+
+function imageId(tag: string): string {
+  return run('docker', ['image', 'inspect', tag, '--format', '{{.Id}}']).stdout.trim();
+}
+
+function imageRevision(tag: string): string {
+  return run('docker', ['image', 'inspect', tag, '--format', '{{index .Config.Labels "org.opencontainers.image.revision"}}']).stdout.trim();
+}
+
+export function buildTeeServiceImage(args: string[]): void {
+  const [serviceArg, receiptFile, ...extra] = args;
+  requireValue(serviceArg && receiptFile && extra.length === 0,
+    'usage: build_tee_service_image {registrar|router} BUILD_RECEIPT_FILE');
+  const service = serviceName(serviceArg);
+  requireValue(!existsSync(receiptFile), `build receipt already exists: ${receiptFile}`);
+  const sourceCommit = cleanCommit();
+  const localTag = `oxide-tee-${service}:release-${sourceCommit}`;
+  const staging = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-image-'));
+  try {
+    const iidFile = path.join(staging, 'image.id');
+    run('docker', ['buildx', 'build', '--platform', 'linux/amd64', '--load',
+      '--file', `yarn-project/tee-${service}/Dockerfile`, '--iidfile', iidFile,
+      '--build-arg', `SOURCE_COMMIT=${sourceCommit}`, '--tag', localTag, '.'], { inherit: true });
+    const builtId = readFileSync(iidFile, 'utf8').trim();
+    requireValue(/^sha256:[a-f0-9]{64}$/.test(builtId), 'Docker returned an invalid image ID');
+    requireValue(imageId(localTag) === builtId, 'loaded Docker image ID differs from build output');
+    requireValue(imageRevision(localTag) === sourceCommit, 'loaded Docker image has wrong source revision');
+    mkdirSync(path.dirname(path.resolve(receiptFile)), { recursive: true });
+    writeFileSync(receiptFile, `${JSON.stringify({ schemaVersion: 1, service,
+      sourceCommit, localTag, imageId: builtId }, null, 2)}\n`, { flag: 'wx' });
+    console.error(`Built ${service} image ${localTag} (${builtId})`);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function ecrRepository(value: string, region: string): { uri: string; registry: string; name: string } {
+  const match = /^([0-9]{12}\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com)\/([a-zA-Z0-9][a-zA-Z0-9._/-]*)$/.exec(value);
+  requireValue(match && match[2] === region, 'expected an ECR repository URI in the selected region');
+  return { uri: value, registry: match[1]!, name: match[3]! };
+}
+
+function remoteImage(region: string, repository: string, tag: string): { digest: string; configDigest: string } | undefined {
+  const response = record(parseJson(run('aws', ['ecr', 'batch-get-image', '--repository-name', repository,
+    '--image-ids', `imageTag=${tag}`, '--region', region, '--output', 'json', '--no-cli-pager']).stdout,
+  'ECR image response'), 'ECR image response');
+  const images = response.images;
+  requireValue(Array.isArray(images), 'ECR returned no images array');
+  const failures = response.failures;
+  requireValue(Array.isArray(failures), 'ECR returned no failures array');
+  for (const value of failures) {
+    const failure = record(value, 'ECR image lookup failure');
+    requireValue(failure.failureCode === 'ImageNotFound',
+      `ECR image lookup failed: ${String(failure.failureCode)}`);
+  }
+  if (images.length === 0) return undefined;
+  requireValue(failures.length === 0, 'ECR returned an image and lookup failures');
+  requireValue(images.length === 1, 'ECR returned multiple images for one tag');
+  const image = record(images[0], 'ECR image');
+  const imageIdentity = record(image.imageId, 'ECR image ID');
+  const manifest = record(parseJson(stringField(image.imageManifest, 'ECR image manifest'),
+    'ECR image manifest'), 'ECR image manifest');
+  const config = record(manifest.config, 'ECR image config');
+  return {
+    digest: stringField(imageIdentity.imageDigest, 'ECR image digest', /^sha256:[a-f0-9]{64}$/),
+    configDigest: stringField(config.digest, 'ECR image config digest', /^sha256:[a-f0-9]{64}$/),
+  };
+}
+
+export function publishTeeServiceImage(args: string[]): void {
+  const [receiptFile, repositoryArg, tagArg, ...extra] = args;
+  requireValue(receiptFile && repositoryArg && tagArg && extra.length === 0,
+    'usage: publish_tee_service_image BUILD_RECEIPT_FILE ECR_REPOSITORY_URI TAG');
+  const region = process.env.AWS_REGION ?? 'eu-west-2';
+  requireValue(region === 'eu-west-2', 'the first fleet is scoped to eu-west-2');
+  const tag = stringField(tagArg, 'ECR image tag', /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/);
+  const repository = ecrRepository(repositoryArg, region);
+  const receipt = parseBuildReceipt(parseJson(readFileSync(receiptFile), 'TEE service image build receipt'));
+  requireValue(cleanCommit() === receipt.sourceCommit, 'image build receipt source commit differs from HEAD');
+  requireValue(imageId(receipt.localTag) === receipt.imageId, 'local image ID differs from build receipt');
+  requireValue(imageRevision(receipt.localTag) === receipt.sourceCommit, 'local image has wrong source revision');
+
+  const repositoryDescription = record(parseJson(run('aws', ['ecr', 'describe-repositories',
+    '--repository-names', repository.name, '--region', region, '--output', 'json', '--no-cli-pager']).stdout,
+  'ECR repository response'), 'ECR repository response');
+  const repositories = repositoryDescription.repositories;
+  requireValue(Array.isArray(repositories) && repositories.length === 1, 'ECR repository was not found');
+  const remoteRepository = record(repositories[0], 'ECR repository');
+  requireValue(remoteRepository.repositoryUri === repository.uri, 'ECR repository URI differs from input');
+  requireValue(remoteRepository.imageTagMutability === 'IMMUTABLE', 'ECR repository must have immutable tags');
+
+  const remoteTag = `${repository.uri}:${tag}`;
+  let remote = remoteImage(region, repository.name, tag);
+  if (!remote) {
+    const password = run('aws', ['ecr', 'get-login-password', '--region', region]).stdout;
+    const login = spawnSync('docker', ['login', '--username', 'AWS', '--password-stdin', repository.registry],
+      { input: password, encoding: 'utf8', cwd: root });
+    requireValue(!login.error && login.status === 0, `Docker ECR login failed: ${login.error?.message ?? login.stderr?.trim()}`);
+    run('docker', ['tag', receipt.localTag, remoteTag]);
+    run('docker', ['push', remoteTag], { inherit: true });
+    remote = remoteImage(region, repository.name, tag);
+  }
+  requireValue(remote?.configDigest === receipt.imageId, 'ECR image config digest differs from local image ID');
+  requireValue(hex64.test(remote.digest.slice('sha256:'.length)), 'invalid ECR image digest');
+  console.log(JSON.stringify({ schemaVersion: 1, service: receipt.service,
+    sourceCommit: receipt.sourceCommit, imageId: receipt.imageId,
+    repository: repository.uri, tag, image: `${repository.uri}@${remote.digest}` }, null, 2));
+}

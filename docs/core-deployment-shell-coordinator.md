@@ -1,0 +1,211 @@
+# Core deployment shell coordinator
+
+The [deploy_bridge.sh](../tools/deploy/bash/bridge/deploy_bridge.sh) command
+builds the core contracts, deploys the L1 core and L2 OxideToken, and binds
+OxidePortal to that token. Run it from the repository root through the deploy
+CLI:
+
+    npm run deploy -- deploy_bridge local
+    ETHERPLAN_BACKEND_ENVIRONMENT=staging BRIDGE_ID=brg-001 \
+      npm run deploy -- deploy_bridge staging__brg-001 --var-file path/to/core.ethpvars
+
+## Inputs
+
+- An Etherplan workspace and core variables containing the Registry, underlying
+  token, Portal owner, persistent subsidy owner, economics, and `bridge_id`.
+  Etherplan derives the L1 CREATE2 salt from `bridge_id`. To deploy
+  `WithdrawalSubsidy`, also include its enable flag and the
+  verified ETH/USD feed address and code hash. The standard workspace vars file
+  loads automatically; optional --var and --var-file arguments pass through.
+- L1 RPC, Aztec node URL, and the intended Aztec rollup identity.
+- L2 token name, symbol, decimals, and deployment salt.
+- L1 deployer, L2 deployer, and Portal owner signer inputs. Secrets stay in the
+  operator environment or secret store, not the variable file or output.
+
+Set L1_RPC_URL, AZTEC_NODE_URL, ETHERPLAN_DEPLOYERS, ETHERPLAN_OWNER,
+ETHERPLAN_MAX_SPEND_WEI, L2_TOKEN_NAME, L2_TOKEN_SYMBOL, L2_TOKEN_DECIMALS, and
+L2_DEPLOYMENT_SALT. Set DEPLOYER_PRIVATE_KEY for a new L1 deployment,
+AZTEC_DEPLOYER_SECRET for a new L2 deployment, and OWNER_KEYSTORE if the Portal
+still needs initialization. Install root npm dependencies first with npm ci. The
+command builds the deploy CLI and installs L1 build dependencies when missing.
+The keystore is passed to `cast send` for the separate Portal initialization
+transaction. The core Etherplan project has no owner calls, so its apply uses
+`DEPLOYER_PRIVATE_KEY` and does not need `OWNER_PRIVATE_KEY`. Etherplan's
+`OWNER_PRIVATE_KEY` setting accepts a raw hexadecimal key for releases with
+owner calls; it does not read the JSON keystore.
+
+## Responsibility boundary
+
+The [core Etherplan spec](../etherplan/core/main.ethp) defines the L1 contracts,
+including `ProverSubsidy` and optional `WithdrawalSubsidy`, and declares
+external code hashes and constructor getter checks. Etherplan handles
+validation, planning, predicted addresses, deployment, creation evidence,
+recovery, and verification of this L1 state. The coordinator invokes
+[run_etherplan.sh](../tools/deploy/bash/etherplan/run_etherplan.sh) and reads the verified
+Portal and subsidy addresses through Etherplan output. It does not repeat L1
+code, getter, or external-contract checks, and it does not add a separate
+predicted-address review step.
+
+Etherplan does not deploy Aztec contracts. The core spec also deliberately
+omits the one-time Portal initialization. The coordinator owns the L2 existence
+and Portal-binding check before invoking
+[initialize_portal.sh](../tools/deploy/bash/bridge/initialize_portal.sh).
+
+## Shell flow
+
+The outline below omits parsing and input validation; the script performs them.
+
+    npm run deploy:build
+    ensure_l1_build_dependencies
+    export ETH_RPC_URL="$L1_RPC_URL"
+    npm run deploy -- build_refund_verifiers
+    npm run deploy -- build_l1_contracts
+    npm run deploy -- build_l2_contracts
+
+    npm run deploy -- run_etherplan plan etherplan/core "$ETHP_WORKSPACE" \
+      --var-file "$CORE_VARS_FILE"
+    npm run deploy -- run_etherplan apply etherplan/core "$ETHP_WORKSPACE" \
+      --var-file "$CORE_VARS_FILE"
+    core_output=$(cd etherplan/core && ../../node_modules/.bin/etherplan output \
+      --workspace "$ETHP_WORKSPACE")
+    portal=$(parse_portal "$core_output")
+    prover_subsidy=$(parse_prover_subsidy "$core_output")
+    withdrawal_subsidy=$(parse_optional_withdrawal_subsidy "$core_output")
+
+    require_aztec_node_matches_intended_rollup
+    token_result=$(L1_PORTAL_ADDRESS="$portal" \
+      npm run --silent deploy -- deploy_l2_token)
+    token=$(parse_address_from_token_result "$token_result")
+
+    # deploy_l2_token checks the actual Aztec node before returning:
+    # the expected instance is published and initialized at token, and
+    # the token's stored Portal address equals portal at the required status.
+
+    if portal_initialized "$portal"; then
+      require_portal_l2_address_equals "$portal" "$token"
+    else
+      L1_PORTAL_ADDRESS="$portal" L2_TOKEN_ADDRESS="$token" \
+        npm run --silent deploy -- initialize_portal
+      require_successful_l1_receipt
+      require_portal_initialized_and_bound "$portal" "$token"
+    fi
+
+    output portal, token, subsidies, deployment transactions, and binding readbacks
+
+The [deploy_l2_token.ts](../tools/deploy/src/deploy_l2_token.ts) helper derives
+the universal address, deploys or reuses the token, checks its initialization
+metadata, and reads the live contract instance and Portal storage from the
+Aztec node. The shell script parses that structured result and compares the
+node's L1 chain and Rollup identity with Etherplan's verified output.
+
+On a retry, an already initialized Portal is accepted only when its stored
+token address matches this token. The coordinator reads that binding before
+L2 deployment and refuses to create a new token when the Portal is already
+initialized. A different binding is an error. Etherplan does not manage or
+reverify this initialization transaction, so the coordinator must read it back.
+
+## L2 completion: upstream and current guide
+
+At upstream commit bda991f849828bd56e4ccb42d5141b05a7d88c03,
+[applyL2Tuple](https://github.com/aztec-labs-eng/oxide/blob/bda991f849828bd56e4ccb42d5141b05a7d88c03/yarn-project/scripts/src/deploy/desired/l2_tuple.ts)
+awaits the token deployment, then reads getContract and the token's Portal
+storage before initializing L1. Aztec 5.2.0 defaults the deployment wait to
+CHECKPOINTED. Upstream has no explicit PROVEN wait.
+
+This coordinator waits for CHECKPOINTED and reads the token instance and Portal
+storage at the checkpointed tip on both local and remote networks. Remote
+deployment still generates a real transaction proof. Reused tokens pass the
+same tip-specific readback even when their original transaction hash is
+unavailable. A separate PROVEN check is needed before the later owner-renounce
+step; this coordinator does not perform that step.
+
+The command prints a final JSON line with the Portal, token, prover subsidy,
+optional withdrawal subsidy and feed, L2 deployment result, and L1
+initialization action and transaction hash. `null` withdrawal fields mean the
+core plan left that subsidy disabled.
+
+## Manual GitHub Actions dispatch
+
+The [core deployment workflow](../.github/workflows/core-contract-deploy.yml)
+has only a `workflow_dispatch` trigger. Select **Deploy core contracts and L2
+token**, enter a checked-in filename under `deployments/targets`, and choose its
+GitHub deployment environment. For `brg-dev-cust-001.json` and `dev`, the target
+ID `cust-001` derives bridge ID `brg-dev-cust-001` and Etherplan workspace
+`dev__brg-dev-cust-001`. The file's environment must match the selected
+environment. The workflow reads the shared `etherplan/backends/dev.json`
+settings; the distinct workspace isolates the bridge's remote state and
+journal. Configure these non-secret environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `ETHERPLAN_AWS_ROLE_ARN` | OIDC role with access to the selected Etherplan backend resources |
+| `CORE_L1_DEPLOYERS` | Comma-separated L1 deployer addresses |
+| `CORE_L1_VERIFICATION_RPC_URL` | Fallback Sepolia RPC with historical state-override support for Etherplan creation replay |
+| `ENCLAVE_RELEASE_BUCKET` | Versioned private releases bucket for core receipts and TEE artifacts |
+| `CORE_PORTAL_OWNER` | Temporary Portal owner, also used by the later PCR0 approval workflow |
+| `CORE_CLAIM_FPC_CLASS_ID` | Wallet team's ClaimFPC class ID for the intended Aztec release |
+| `CORE_MAX_SPEND_WEI` | Etherplan maximum L1 spend per signer, in wei |
+| `CORE_TOKEN_NAME` | L2 token name |
+| `CORE_TOKEN_SYMBOL` | L2 token symbol |
+| `CORE_TOKEN_DECIMALS` | L2 token decimals, 0–255 |
+| `CORE_AZTEC_LOCAL` | `true` only for a local Aztec node that skips real proofs; otherwise `false` |
+
+Configure these secrets in the same environment:
+
+| Secret | Value |
+| --- | --- |
+| `CORE_L1_RPC_URL` | L1 RPC endpoint |
+| `CORE_AZTEC_NODE_URL` | Aztec node endpoint |
+| `CORE_L1_DEPLOYER_PRIVATE_KEY` | L1 deployment signer key |
+| `CORE_L2_DEPLOYER_SECRET` | L2 deployment account secret |
+| `CORE_CLAIM_FPC_PASSWORD_HASH` | Private ClaimFPC constructor input used to derive the beneficiary |
+| `CORE_PORTAL_OWNER_KEYSTORE_JSON` | JSON keystore for the Portal owner |
+| `CORE_PORTAL_OWNER_KEYSTORE_PASSWORD` | Password for that keystore |
+
+The workflow requires a clean committed checkout, then calls
+[the target preparer](../tools/deploy/prepare_core_target.mjs) to validate the
+checked-in JSON and write `main.ethpvars` under ignored
+`dist/core-deployment/<environment>/<bridge-id>/`. That file contains the non-salt core variables plus
+`bridge_id`. The two owner addresses come from the selected GitHub environment;
+`CORE_PORTAL_OWNER` also becomes Etherplan's planning owner. For a local run,
+build the deploy tools, set `CORE_PORTAL_OWNER`, `CORE_CLAIM_FPC_CLASS_ID`,
+and `CORE_CLAIM_FPC_PASSWORD_HASH`, then run
+`node tools/deploy/prepare_core_target.mjs brg-dev-cust-001.json dev
+dist/core-deployment/dev/brg-dev-cust-001/main.ethpvars`. The entrypoint checks the target's Sepolia genesis hash
+against the L1 RPC before deployment.
+The [deployment entrypoint](../tools/deploy/bash/bridge/deploy_bridge_contracts.sh)
+creates temporary keystore and password files for `cast`, removes them when
+the step ends, and passes `main.ethpvars` to `deploy_bridge`. It checks
+that the workspace matches the selected environment and derived bridge ID.
+It adds the clean Git SHA, target file SHA256, and rollup version to `core.json`,
+then publishes the receipt to the releases bucket at
+`deployments/<environment>/bridge/<bridge-id>/<receipt-sha256>.json`. The
+workflow uploads both `core.json` and its exact `{bucket,key,versionId,sha256}`
+reference as an Actions artifact. A rerun that verifies the same bridge returns
+the original reference rather than replacing deployment transaction hashes
+with `reused` results. The publishing role needs S3 list, read, head, and
+conditional put access for this prefix, plus use of the releases KMS key.
+The configuration reaches the coordinator as process environment variables,
+which also provides a place to load values from SSM later without changing the
+coordinator command. Fill in the selected
+[`etherplan/backends/<environment>.json`](../etherplan/backends/staging.json) file
+before dispatch; CI requires it and assumes `ETHERPLAN_AWS_ROLE_ARN` through
+GitHub OIDC. Etherplan keeps state and the encrypted transaction journal in the
+remote backend and archives plans in S3. The workflow uploads the saved plan
+even after failure. To resume an interrupted apply, restore that plan artifact
+to `.etherplan/<workspace>/plan.json` in the core spec directory and run the
+`apply` phase with the same spec inputs; review the remote status and chain first.
+The target preparer derives the L2 FPC beneficiary from the class ID, private
+password hash, and a stable public salt derived from `bridge_id`. It also derives
+the L2 token salt from that same ID with a separate fixed domain. The deployment
+receipt publishes both salts and the beneficiary; the password hash remains secret.
+Its Sepolia network pins were checked against the published staging v4 manifest
+and read from Sepolia. Its withdrawal feed is the ETH/USD feed used by the v12
+WithdrawalSubsidy, with the current runtime hash pinned; check that its data
+remains fresh at deployment time. The rate, global limit, and FPC cut use the v12 Portal values as provisional
+dev settings. Etherplan 0.0.8-beta uses `bridge_id`
+as the core project's salt mixer; the generated file contains no L1 salts.
+Changing that ID changes every derived L1 salt and predicted address. An
+existing workspace deployed with explicit salts will report salt conflicts
+if changed to derived salts. The manual `deploy_bridge` command still
+accepts `L2_DEPLOYMENT_SALT`, while the target-file workflow derives it.

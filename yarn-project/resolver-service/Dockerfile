@@ -7,14 +7,14 @@
 # ---------- Stage 0: noir-execute ----------
 # The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
 # Without it the gateway falls back to the wasm solver noir_js bundles.
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
 RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
 
 # ---------- Stage 1: builder ----------
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
 WORKDIR /repo
 
 ARG SOURCE_DATE_EPOCH=0
@@ -30,41 +30,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Yarn workspace skeleton — every workspace's package.json must be visible so
-# `yarn install --immutable` resolves the same graph the lockfile was built from.
-COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
-COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
-COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
-COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
-COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
-COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
-COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
-COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
-COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
-COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
-COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
-COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
-COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
-COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
-COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
-COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
-
-# Full source for the build graph only.
-COPY yarn-project/telemetry /repo/yarn-project/telemetry
-COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
-COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
-COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
-COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
-COPY yarn-project/resolver-lib /repo/yarn-project/resolver-lib
-COPY yarn-project/resolver-proof /repo/yarn-project/resolver-proof
-COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
-COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
-COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
+# The lockfile describes every workspace present in the checkout, including
+# packages outside the resolver graph. Copy that exact set of manifests and
+# sources; .dockerignore excludes dependencies and build products.
+COPY yarn-project /repo/yarn-project
 COPY noir-projects /repo/noir-projects
+
+# These generated bindings come from the host's pinned contract builds. Fail
+# early if the preparation step was skipped; codegen cannot safely use an
+# unpinned contract artifact from a registry.
+RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
+    test -f yarn-project/noir-contracts.js/src/OxideToken.ts && \
+    test -f yarn-project/l1-contracts/src/abis/NameRegistry.ts && \
+    test -f noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json && \
+    test -f noir-projects/frozen_notes_refund/target/frozen_notes_refund.json && \
+    test -f noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json && \
+    test -f noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
 # Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
 # → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
@@ -73,7 +54,7 @@ RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib build && \
-    yarn workspace @oxide/l1-contracts build && \
+    yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \
     (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
@@ -84,8 +65,11 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/resolver-service --production
 
 # ---------- Stage 2: runtime ----------
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS runtime
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS runtime
 WORKDIR /repo/yarn-project
+
+ARG SOURCE_COMMIT
+LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \

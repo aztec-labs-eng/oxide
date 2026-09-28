@@ -1,0 +1,100 @@
+name: Deploy core contracts and L2 token
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_file:
+        description: Filename under deployments/targets
+        required: true
+        type: string
+      environment:
+        description: GitHub deployment environment matching the target file
+        required: true
+        type: environment
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: core-contract-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    env:
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build deployment tools
+        run: npm run deploy:build
+
+      - name: Prepare core target
+        env:
+          TARGET_FILE: ${{ inputs.target_file }}
+          CORE_PORTAL_OWNER: ${{ vars.CORE_PORTAL_OWNER }}
+          CORE_CLAIM_FPC_CLASS_ID: ${{ vars.CORE_CLAIM_FPC_CLASS_ID }}
+          CORE_CLAIM_FPC_PASSWORD_HASH: ${{ secrets.CORE_CLAIM_FPC_PASSWORD_HASH }}
+        run: bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
+
+      - name: Select Etherplan backend region
+        run: bash tools/deploy/bash/bridge/select_bridge_backend.sh
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.ETHERPLAN_AWS_ROLE_ARN }}
+          aws-region: ${{ env.ETHERPLAN_REGION }}
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec 5.2.0 toolchain
+        run: bash tools/deploy/bash/shared/install_aztec.sh
+
+      - name: Deploy core and bind token
+        env:
+          CORE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+          L1_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
+          ETH_VERIFICATION_RPC_URL: ${{ vars.CORE_L1_VERIFICATION_RPC_URL }}
+          AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
+          AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
+          ETHERPLAN_DEPLOYERS: ${{ vars.CORE_L1_DEPLOYERS }}
+          ETHERPLAN_MAX_SPEND_WEI: ${{ vars.CORE_MAX_SPEND_WEI }}
+          L2_TOKEN_NAME: ${{ vars.CORE_TOKEN_NAME }}
+          L2_TOKEN_SYMBOL: ${{ vars.CORE_TOKEN_SYMBOL }}
+          L2_TOKEN_DECIMALS: ${{ vars.CORE_TOKEN_DECIMALS }}
+          AZTEC_LOCAL: ${{ vars.CORE_AZTEC_LOCAL }}
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.CORE_L1_DEPLOYER_PRIVATE_KEY }}
+          AZTEC_DEPLOYER_SECRET: ${{ secrets.CORE_L2_DEPLOYER_SECRET }}
+          OWNER_KEYSTORE_JSON: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_JSON }}
+          OWNER_KEYSTORE_PASSWORD: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_PASSWORD }}
+        run: bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-deployment-${{ env.BRIDGE_ID }}-${{ github.run_id }}
+          path: |
+            ${{ env.CORE_OUTPUT_DIR }}/core.json
+            ${{ env.CORE_OUTPUT_DIR }}/core-ref.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-etherplan-plan-${{ github.run_id }}
+          path: etherplan/core/.etherplan/${{ env.WORKSPACE }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

@@ -1,0 +1,106 @@
+name: Approve TEE PCR0
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment containing the Portal owner keystore and chain settings
+        required: true
+        type: environment
+      manifest_reference:
+        description: JSON manifest reference from the TEE release receipt
+        required: true
+        type: string
+      pcr0_hash:
+        description: Reviewed approval hash from the TEE release simulation
+        required: true
+        type: string
+      transaction_hash:
+        description: Existing approval transaction hash to verify after an interrupted run
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tee-pcr0-approval-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  approve:
+    runs-on: [self-hosted, Linux, X64, enclave-builder]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      AWS_REGION: eu-west-2
+      L1_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
+      EXPECTED_PORTAL_ADDRESS: ${{ vars.TEE_PORTAL_ADDRESS }}
+      EXPECTED_PORTAL_CODE_HASH: ${{ vars.TEE_PORTAL_CODE_HASH }}
+      EXPECTED_OWNER_ADDRESS: ${{ vars.CORE_PORTAL_OWNER }}
+      EXPECTED_PCR0_HASH: ${{ inputs.pcr0_hash }}
+      TEE_APPROVAL_CONFIRMATIONS: '12'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pin the reviewed manifest reference
+        env:
+          MANIFEST_REFERENCE: ${{ inputs.manifest_reference }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "$L1_RPC_URL"
+          command -v aws
+          command -v cast
+          command -v jq
+          mkdir -p "$RUNNER_TEMP/tee-pcr0-approval"
+          printf '%s\n' "$MANIFEST_REFERENCE" > "$RUNNER_TEMP/tee-pcr0-approval/manifest-reference.json"
+
+      - name: Simulate owner approval
+        run: |
+          set -euo pipefail
+          bash tools/deploy/bash/tee/tee_pcr0_approval.sh simulate \
+            "$RUNNER_TEMP/tee-pcr0-approval/manifest-reference.json" \
+            > "$RUNNER_TEMP/tee-pcr0-approval/simulation.json"
+
+      - name: Submit or verify owner approval
+        env:
+          OWNER_KEYSTORE_JSON: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_JSON }}
+          OWNER_KEYSTORE_PASSWORD: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_PASSWORD }}
+          EXISTING_TRANSACTION_HASH: ${{ inputs.transaction_hash }}
+        run: |
+          set -euo pipefail
+          umask 077
+          secret_dir=$(mktemp -d)
+          trap 'rm -rf -- "$secret_dir"' EXIT
+          printf '%s' "$OWNER_KEYSTORE_JSON" > "$secret_dir/owner.json"
+          printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$secret_dir/password"
+          unset OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD
+          export OWNER_KEYSTORE="$secret_dir/owner.json"
+          export OWNER_KEYSTORE_PASSWORD_FILE="$secret_dir/password"
+          export APPROVAL_TX_HASH_FILE="$RUNNER_TEMP/tee-pcr0-approval/transaction-hash.txt"
+
+          args=(approve "$RUNNER_TEMP/tee-pcr0-approval/manifest-reference.json")
+          if [[ -n "$EXISTING_TRANSACTION_HASH" ]]; then
+            args+=("$EXISTING_TRANSACTION_HASH")
+          fi
+          bash tools/deploy/bash/tee/tee_pcr0_approval.sh "${args[@]}" \
+            > "$RUNNER_TEMP/tee-pcr0-approval/approval.json"
+          {
+            echo '### Portal PCR0 approval'
+            echo '```json'
+            cat "$RUNNER_TEMP/tee-pcr0-approval/approval.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save approval record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tee-pcr0-approval-${{ github.run_id }}
+          path: ${{ runner.temp }}/tee-pcr0-approval/
+          if-no-files-found: warn

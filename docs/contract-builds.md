@@ -1,13 +1,15 @@
 # Contract builds
 
-These scripts are thin wrappers around the contract tools. Forge compiles Solidity and writes its artifacts. Noir and Aztec tools compile the refund circuits and L2 contract; Forge cannot compile those sources.
+The deployment package provides thin commands around the contract tools. Forge compiles Solidity and writes its artifacts. Noir and Aztec tools compile the refund circuits and L2 contract; Forge cannot compile those sources.
 
 ## Setup
 
 Use Node 24 and the Aztec 5.2.0 toolchain (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-forge`). L1 imports come from the pinned npm package and two pinned Git revisions. Install them once per checkout:
 
 ```sh
-node scripts/setup_l1_dependencies.mjs
+npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
+npm run deploy:build
+npm run deploy -- setup_l1_dependencies
 ```
 
 `l1-contracts/foundry.toml` sets Solidity 0.8.30, Osaka, optimizer settings, remappings, and the L1 artifact path.
@@ -17,20 +19,31 @@ node scripts/setup_l1_dependencies.mjs
 Run from the repository root:
 
 ```sh
-node scripts/build_refund_verifiers.mjs
-node scripts/build_l1_contracts.mjs
-node scripts/build_l2_contracts.mjs
+npm run deploy -- build_refund_verifiers
+npm run deploy -- build_l1_contracts
+npm run deploy -- build_l1_stealth_deposit_contracts
+npm run deploy -- build_l2_contracts
+npm run deploy -- build_l1_operation_executor_contract
+npm run deploy -- build_l2_broadcaster
 ```
 
 | Command | Tool | Output |
 | --- | --- | --- |
 | Refund verifiers | `aztec-nargo`, `aztec-bb` | `dist/refund_verifiers/{circuits,keys,solidity}` |
 | L1 contracts | `aztec-forge build` | `dist/l1_contracts/artifacts` |
+| L1 stealth deposit | `aztec-forge build` | `dist/l1_stealth_deposit/artifacts` |
 | L2 contract | `aztec compile`, `aztec codegen` | `dist/l2_contracts/{artifacts,bindings}` |
+| L1 OperationExecutor | `aztec-forge build` | `dist/l1_operation_executor/artifacts` |
+| L2 Broadcaster | `aztec compile`, `aztec codegen` | `dist/l2_broadcaster/{artifacts,bindings}` |
 
-The refund command compares each generated Solidity verifier with the checked-in L1 source. Run it before the L1 command. The L2 command is independent. Each command replaces its own `dist/` directory; `dist/` and tool caches are ignored by Git.
+The refund command compares each generated Solidity verifier with the checked-in L1 source. Run it before the core L1 command. The stealth-deposit and L2 commands are independent of the refund build. Each command replaces its own output directory; `dist/` and tool caches are ignored by Git.
 
-These scripts build artifacts only. The deployment pipeline will hash and select artifacts, link the three refund `RelationsLib` libraries, resolve network addresses, and record transactions. A release check should also verify that the checked-in Solidity constants still match the Noir source.
+The core L1 build includes `ProverSubsidy` and `WithdrawalSubsidy` artifacts.
+The core Etherplan spec deploys the prover subsidy and can deploy the withdrawal
+subsidy when a verified price feed is supplied. `SIPAFactory` remains in the
+stealth-deposit build and release.
+
+These commands build artifacts only. The [deployment pipeline](deployment-pipeline.md) selects artifacts, links the three refund `RelationsLib` libraries, resolves network addresses, and records transactions. The L1 command checks the Solidity mirror constants against Noir and generated TypeScript before compiling.
 
 ## Current warning
 

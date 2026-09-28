@@ -1,0 +1,14 @@
+{
+  "name": "@oxide/tee-proxy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dest/proxy.js",
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

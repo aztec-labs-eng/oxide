@@ -1,0 +1,13 @@
+output "aws_region" { value = var.aws_region }
+output "environment" { value = var.environment }
+output "relayer_id" { value = var.relayer_id }
+output "vpc_id" { value = aws_vpc.relayer.id }
+output "public_subnet_ids" { value = aws_subnet.public[*].id }
+output "service_subnet_ids" { value = aws_subnet.service[*].id }
+output "relayer_security_group_id" { value = aws_security_group.relayer.id }
+output "repository_url" { value = aws_ecr_repository.relayer.repository_url }
+output "repository_arn" { value = aws_ecr_repository.relayer.arn }
+output "log_group_name" { value = aws_cloudwatch_log_group.relayer.name }
+output "log_group_arn" { value = aws_cloudwatch_log_group.relayer.arn }
+output "secret_arns" { value = { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn } }
+output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
