@@ -66,7 +66,7 @@ jq -n -S \
   > "$output_dir/context.json"
 
 image_tag="oxide-enclave-release:build-$$"
-docker buildx build --platform linux/amd64 --load --no-cache --pull \
+docker buildx build --platform linux/amd64 --output type=docker,rewrite-timestamp=true --no-cache --pull \
   --progress plain --file enclave/Dockerfile \
   --iidfile "$output_dir/image.id" --tag "$image_tag" \
   --build-arg SOURCE_DATE_EPOCH=0 \
