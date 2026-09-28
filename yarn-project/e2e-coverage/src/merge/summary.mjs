@@ -16,6 +16,15 @@ function code(text) {
 }
 
 /**
+ * A table cell. GitHub splits a table row at each `|` that is not escaped, also inside a code span.
+ * @param {string} text
+ * @returns {string}
+ */
+function cell(text) {
+  return text.replace(/\|/g, '\\|');
+}
+
+/**
  * @param {number[]} lines
  * @returns {string}
  */
@@ -66,7 +75,7 @@ function renderCollection(report) {
     out += `${runProblems.length > 0 ? '\n' : ''}| Suite | Tests | Problems |\n|---|---|---|\n`;
     for (const shard of invalid) {
       const note = shard.testOutcome === 'failed' ? ' (no data: the tests failed)' : '';
-      out += `| ${shard.suite} | ${shard.testOutcome} | ${shard.problems.join('; ')}${note} |\n`;
+      out += `| ${cell(shard.suite)} | ${shard.testOutcome} | ${cell(shard.problems.join('; '))}${note} |\n`;
     }
     out += '\n';
   }
@@ -85,7 +94,7 @@ function renderChanges(diff) {
     units += '| Unit | Status | Unreached lines | Unmapped statements |\n|---|---|---|---|\n';
     for (const u of diff.changedUnits) {
       const quality = u.unmappedStatements > 0 ? `${u.unmappedStatements} of ${u.statements}` : '';
-      units += `| ${code(u.id)} | ${u.status} | ${lineList(u.unreachedLines)} | ${quality} |\n`;
+      units += `| ${cell(code(u.id))} | ${u.status} | ${lineList(u.unreachedLines)} | ${quality} |\n`;
     }
     units += '\n';
   }
@@ -94,7 +103,7 @@ function renderChanges(diff) {
     ts += 'Changed TS lines that no suite runs (report only):\n\n| File | Lines |\n|---|---|\n';
     for (const t of diff.tsChanges) {
       const note = t.loaded ? '' : ' (no suite loads the file)';
-      ts += `| ${code(t.path)} | ${lineList(t.unhitLines)}${note} |\n`;
+      ts += `| ${cell(code(t.path))} | ${lineList(t.unhitLines)}${note} |\n`;
     }
     ts += '\n';
   }

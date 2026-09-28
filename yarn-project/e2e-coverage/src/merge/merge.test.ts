@@ -586,6 +586,14 @@ describe('PR comment', () => {
     expect(text).toContain('| a | passed |');
   });
 
+  it('escapes a pipe in a table cell', () => {
+    const report = run(shards({ suite: 'a', collectors: [collector({ errors: ['rpc | down'] })] }), ['a'], {
+      reportOnly: true,
+    });
+    expect(renderComment(report, RUN)).toContain('| a | passed | l1-0: rpc \\| down |');
+    expect(renderSummary(report)).toContain('| a | passed | l1-0: rpc \\| down |');
+  });
+
   it('gives counts in place of the changed-code tables when the comment is too long', () => {
     const report = changedReport();
     const unit = report.diff!.changedUnits[0];
