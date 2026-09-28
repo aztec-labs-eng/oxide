@@ -491,7 +491,8 @@ export class L1OperationSubmitter {
   /**
    * Multicall3 replaces the revert of a sub-call with its own reason. This simulates the sub-calls as separate calls
    * in one block, from the Multicall3 address, to read the revert of each sub-call. Multicall3 stops at the first
-   * required sub-call that fails, so only that sub-call decides the result.
+   * required sub-call that fails, so only that sub-call decides the result. Multicall3 holds no ETH, so the gas-priced
+   * calls need a balance override. The executor call already reverted, so a split that fails is a regular revert.
    */
   private async aggregate3RevertsOnGlobalLimit(
     operation: PendingL1Operation,
@@ -506,22 +507,28 @@ export class L1OperationSubmitter {
     if (calls === undefined) {
       return false;
     }
-    const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
-      blockNumber: latestBlock.number,
-      blocks: [
-        {
-          blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
-          calls: calls.map(call => ({
-            to: call.target,
-            data: call.callData,
-            from: operation.target.toString(),
-            ...gasPrice,
-          })),
-        },
-      ],
-    });
-    const firstFailure = block.calls.find((call, i) => call.status === 'failure' && !calls[i].allowFailure);
-    return firstFailure?.status === 'failure' && isGlobalLimitRevert(firstFailure.error);
+    const multicall3 = operation.target.toString();
+    try {
+      const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+        blockNumber: latestBlock.number,
+        blocks: [
+          {
+            blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
+            stateOverrides: [{ address: multicall3, balance: maxUint256 }],
+            calls: calls.map(call => ({ to: call.target, data: call.callData, from: multicall3, ...gasPrice })),
+          },
+        ],
+      });
+      const firstFailure = block.calls.find((call, i) => call.status === 'failure' && !calls[i].allowFailure);
+      return firstFailure?.status === 'failure' && isGlobalLimitRevert(firstFailure.error);
+    } catch (err) {
+      this.log.warn('Multicall3 split simulation failed; treating the operation as a regular revert', {
+        event: 'l1_operation_split_simulation_failed',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      return false;
+    }
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {

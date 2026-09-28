@@ -455,7 +455,13 @@ describe('L1OperationSubmitter', () => {
           status: 'pending',
           attempts: 0,
         });
-        const split = quote.mock.calls[1][0] as { blocks: [{ calls: { to: Hex; data: Hex; from: string }[] }] };
+        const split = quote.mock.calls[1][0] as {
+          blocks: [{ stateOverrides: unknown[]; calls: { to: Hex; data: Hex; from: string }[] }];
+        };
+        // Multicall3 holds no ETH; without the override the gas-priced calls fail the balance check.
+        expect(split.blocks[0].stateOverrides).toEqual([
+          { address: EthAddress.fromString(MULTICALL3_ADDRESS).toString(), balance: maxUint256 },
+        ]);
         expect(split.blocks[0].calls).toMatchObject([
           { to: deploy.target, data: deploy.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
           { to: sweep.target, data: sweep.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
@@ -481,6 +487,29 @@ describe('L1OperationSubmitter', () => {
         await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ attempts: 1 });
       },
       aggregate3Operation([subCall(false, '0x01'), subCall(false, '0x02')]),
+    );
+  });
+
+  it('burns an attempt when the Multicall3 split simulation fails', async () => {
+    await withStore(
+      async store => {
+        const quote = jest.fn((request: unknown) => {
+          const { blocks } = request as { blocks: [{ calls: { functionName?: string }[] }] };
+          if (blocks[0].calls[0].functionName === 'execute') {
+            return Promise.resolve<SimulatedCall>({ status: 'failure', error: executorRevert(MULTICALL3_REVERT) });
+          }
+          return Promise.reject(new Error('L1 RPC request failed'));
+        });
+        const { submitter } = buildSubmitter(store, { quote });
+
+        await submitter.runOnce();
+
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          attempts: 1,
+          lastReason: 'simulation_reverted',
+        });
+      },
+      aggregate3Operation([subCall(false, '0x01')]),
     );
   });
 
