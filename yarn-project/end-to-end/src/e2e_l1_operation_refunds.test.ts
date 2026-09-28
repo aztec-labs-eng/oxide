@@ -26,10 +26,10 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, decodeFunctionData, hexToBigInt, http, toHex } from 'viem';
+import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
@@ -201,11 +201,9 @@ describe.each([
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
-    // The sequencer and the relayer price their tip on recent blocks. Clear the setup transactions from them, so both
-    // tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
-    await anvil.mine({ blocks: 5 });
+    // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
+    // transactions from them, so both tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
+    await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
       rollupSetup,

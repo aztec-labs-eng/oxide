@@ -39,7 +39,6 @@ import {
   type PublicClient,
   bytesToHex,
   createPublicClient,
-  createTestClient,
   getContract,
   http,
   keccak256,
@@ -47,6 +46,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import {
   deploy,
   expectContractCode,
@@ -211,8 +211,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: SWEEP_BASE_FEE_WEI });
+    await setNextL1BaseFee(rollupSetup, SWEEP_BASE_FEE_WEI);
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
