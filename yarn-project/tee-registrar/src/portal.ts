@@ -51,25 +51,10 @@ export class PortalAdapter implements PortalPort {
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
     // Cert staging must finish within the attestation's registration window.
-    // The final registerTee transaction still waits for L1 finality.
     const receipt = await this.public.waitForTransactionReceipt({ hash, confirmations: STAGING_CONFIRMATIONS,
       timeout: 10 * 60 * 1000 });
     if (receipt.status !== 'success') throw new Error(`L1 ${functionName} reverted (${hash})`);
     return { hash, logs: receipt.logs };
-  }
-
-  private async waitForFinality(blockNumber: bigint, blockHash: Hex): Promise<void> {
-    const deadline = Date.now() + 30 * 60 * 1000;
-    while (Date.now() < deadline) {
-      const finalized = await this.public.getBlock({ blockTag: 'finalized' });
-      if (finalized.number >= blockNumber) {
-        const landed = await this.public.getBlock({ blockNumber });
-        if (landed.hash !== blockHash) throw new Error('L1 transaction was removed by a reorganization');
-        return;
-      }
-      await new Promise(resolve => setTimeout(resolve, 10_000));
-    }
-    throw new Error(`L1 block ${blockNumber} did not finalize within 30 minutes`);
   }
 
   async assertTopology(manifest: ReleaseManifest): Promise<void> {
@@ -170,7 +155,6 @@ export class PortalAdapter implements PortalPort {
     }
     const receipt = await this.public.waitForTransactionReceipt({ hash: hash as Hex });
     if (receipt.status !== 'success') throw new Error(`submitted L1 registration reverted (${hash})`);
-    await this.waitForFinality(receipt.blockNumber, receipt.blockHash);
     const event = this.decodeTeeAdded(receipt.logs, teeAddress);
     if (!event) throw new Error(`submitted L1 registration lacks TEEAdded for ${teeAddress}`);
     return { ...event, transactionHash: hash };
@@ -192,7 +176,7 @@ export class PortalAdapter implements PortalPort {
   }
 
   async recoverRegistration(teeAddress: string): Promise<L1Registration> {
-    const head = (await this.public.getBlock({ blockTag: 'finalized' })).number;
+    const head = await this.public.getBlockNumber();
     for (let lo = this.deploymentBlock; lo <= head; lo += 2000n) {
       const hi = lo + 1999n < head ? lo + 1999n : head;
       const logs = await this.public.getLogs({ address: this.address, event: TeeAddedEvent,

@@ -151,7 +151,7 @@ test('rejects an aged boot document before chain writes', async () => {
   assert.equal(f.calls.stage, 0);
 });
 
-test('resumes a finalized Portal binding after the safe L1 window', async () => {
+test('resumes an existing Portal binding after the safe L1 window', async () => {
   const f = fixture();
   f.setBinding();
   f.setAge(55 * 60 * 1000);
@@ -160,7 +160,7 @@ test('resumes a finalized Portal binding after the safe L1 window', async () => 
   assert.equal(f.calls.register, 0);
 });
 
-test('a finalized L1 journal with missing chain binding cannot trigger a new send or false admission', async () => {
+test('an L1 journal with missing chain binding cannot trigger a new send or false admission', async () => {
   const f = fixture();
   await registerHost(input, f.ports);
   f.clearBinding();

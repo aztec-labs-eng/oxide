@@ -20,11 +20,11 @@ export interface PortalPort {
   getBinding(teeAddress: string): Promise<PortalBinding | undefined>;
   /** Read cached staging state, submit missing steps, and wait for successful L1 receipts. */
   stageAttestation(attestation: AttestationData): Promise<void>;
-  /** Submit only when no binding exists; return the finalized TEEAdded message. */
+  /** Submit only when no binding exists; return the successful TEEAdded receipt. */
   registerTee(attestation: AttestationData, onPrepared: (hash: string, signedTransaction: string) => Promise<void>): Promise<L1Registration>;
   /** Resume a submitted registration transaction whose hash was durably recorded. */
   waitForSubmittedRegistration(hash: string, teeAddress: string, signedTransaction?: string): Promise<L1Registration>;
-  /** Recover a finalized TEEAdded event after a crash or a prior registration. */
+  /** Recover a TEEAdded event after a crash or a prior registration. */
   recoverRegistration(teeAddress: string): Promise<L1Registration>;
 }
 
@@ -94,7 +94,7 @@ function assertBinding(binding: PortalBinding | undefined, host: VerifiedHost): 
   }
 }
 
-/** A matching finalized binding or a journaled exact transaction permits aged recovery. */
+/** A matching binding or a journaled exact transaction permits aged recovery. */
 export function canResumeL1(record: JobRecord | undefined, binding: PortalBinding | undefined,
   host: VerifiedHost, input: RegistrarInput): boolean {
   if (record && (record.releaseId !== input.releaseId || record.manifestSha256 !== input.manifestSha256)) {
@@ -142,9 +142,9 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
       record.pendingL1RawTransaction);
     assertBinding(await ports.portal.getBinding(host.teeAddress), host);
   } else if (record.l1) {
-    // A finalized journal without its binding on this readback is inconsistent.
+    // A successful receipt without its binding on this readback is inconsistent.
     // Never sign a different L1 transaction or abandon the recorded work.
-    throw new Error('durable finalized L1 registration has no Portal binding at chain readback');
+    throw new Error('durable L1 registration has no Portal binding at chain readback');
   } else {
     assertRegistrationWindow(host.attestationTimeMs, now());
     await ports.portal.stageAttestation(host.attestation);

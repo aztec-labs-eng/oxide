@@ -354,7 +354,7 @@ test('an aged launch resumes a journaled L1 send without abandoning', async () =
   assert.equal(f.calls.includes(`complete:${f.ids[1]}:ABANDON`), false);
 });
 
-test('an aged launch resumes finalized L1 work without abandoning', async () => {
+test('an aged launch resumes recorded L1 work without abandoning', async () => {
   const f = twoHostFixture();
   f.finalized.add(f.ids[1]);
   f.advance(1_000_000 - 1_000 + 50 * 60_000 + 1);
