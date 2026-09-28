@@ -372,11 +372,35 @@ resource "aws_apigatewayv2_route" "routes" {
   target    = "integrations/${aws_apigatewayv2_integration.this.id}"
 }
 
+# One line per API request, so an operator can find a failed resolve by time and status. The format leaves out the
+# client IP and user agent: resolver logs carry no user identifiers.
+resource "aws_cloudwatch_log_group" "access" {
+  # checkov:skip=CKV_AWS_158:Access logs carry request IDs, routes, statuses and latencies only, so the default AWS-managed key is sufficient.
+  name              = "/oxide/${var.deployment_env_name}/resolver-gateway-access"
+  retention_in_days = var.log_retention_days
+  tags              = var.tags
+}
+
 resource "aws_apigatewayv2_stage" "default" {
-  # checkov:skip=CKV_AWS_401:Access logging needs a dedicated log-group + retention budget; deferred with the rest of this bootstrap's logging posture. The function's own log group is retained.
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
   auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.access.arn
+    format = jsonencode({
+      requestId          = "$context.requestId"
+      requestTime        = "$context.requestTime"
+      httpMethod         = "$context.httpMethod"
+      routeKey           = "$context.routeKey"
+      status             = "$context.status"
+      responseLength     = "$context.responseLength"
+      responseLatency    = "$context.responseLatency"
+      integrationStatus  = "$context.integrationStatus"
+      integrationLatency = "$context.integrationLatency"
+      errorMessage       = "$context.error.message"
+    })
+  }
 
   # The edge throttle is the outer cost cap: shed load 429s here for free rather than burning Lambda invocations.
   default_route_settings {
