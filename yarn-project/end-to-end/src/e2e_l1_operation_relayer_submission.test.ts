@@ -40,6 +40,7 @@ import {
 } from './test_utils/aztec_node_rpc.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import {
+  assertRelayerHealthy,
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
@@ -439,12 +440,3 @@ describe('e2e_l1_operation_relayer_submission', () => {
     TIMEOUT,
   );
 });
-
-function assertRelayerHealthy(error: unknown): void {
-  if (error instanceof Error) {
-    throw error;
-  }
-  if (error) {
-    throw new Error('Relayer failed with a non-Error rejection');
-  }
-}

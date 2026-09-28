@@ -20,24 +20,15 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
-import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
+import { buildSwapOnWithdraw } from '@oxide/oxide-client/withdraw_escrows/swap.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm } from 'node:fs/promises';
-import type { Server } from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { type Address, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import {
-  type AztecNodeRpcServer,
-  startAztecNodeRpcServer,
-  stopAztecNodeRpcServer,
-} from './test_utils/aztec_node_rpc.js';
 import {
   deploy,
   expectContractCode,
@@ -47,14 +38,11 @@ import {
   waitForL1,
 } from './test_utils/l1/l1.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import {
-  sdnFixtureUrl,
-  startSdnFixtureServer,
-  writeRelayerDeploymentEnvManifest,
-} from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
+const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
 // Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
@@ -96,10 +84,8 @@ describe('e2e_swap_on_withdraw', () => {
     'defers the broadcast swap while the escrow is unfunded and completes it through the stock relayer once the withdrawal lands',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
-      const { l1Client, rollupVersion } = deployL1ContractsValues;
-      const chainId = BigInt(l1Client.chain.id);
+      const { l1Client } = deployL1ContractsValues;
       const readL1RpcUrl = getL1RpcUrl(rollupSetup);
-      const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(9);
       const publicClient = createPublicClient({
         chain: l1Client.chain,
@@ -159,66 +145,30 @@ describe('e2e_swap_on_withdraw', () => {
         ethUsdFeed: rollupSetup.priceFeed.toString(),
       });
 
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-swap-withdrawal-e2e-'));
-      const statePath = path.join(dir, 'state.sqlite');
-      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
-      const store = await openSqliteStateStore(statePath, {
-        chainId,
-        portal: portal.portal.address.toString() as Address,
-        l2Token: portal.contract.address.toString(),
-        rollupVersion: BigInt(rollupVersion),
-        broadcaster: broadcaster.address.toString(),
-      });
-      const shutdownRelayer = new AbortController();
-      const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
-      let nodeHttpServer: AztecNodeRpcServer | undefined;
-      let sdnServer: Server | undefined;
-      let relayerError: unknown;
-      let relayerPromise: Promise<void> | undefined;
-      try {
-        nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
-        sdnServer = await startSdnFixtureServer();
-        process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-          portal: portal.portal.address.toString(),
-          l2Token: portal.contract.address.toString(),
-          rollupVersion: BigInt(rollupVersion),
+      const relayer = await RelayerHarness.start({
+        rollupSetup,
+        tempDirPrefix: 'oxide-relayer-swap-withdrawal-e2e-',
+        relayerPrivateKey,
+        teeSigner: portal.signer,
+        deployment: relayerDeploymentFor(portal, rollupSetup, {
           broadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-          withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
-          proverSubsidy: portal.proverSubsidyAddress.toString(),
-        });
-
-        const relayerConfig: RunConfig = {
-          deploymentEnvManifestUrl: deploymentEnvManifestPath,
-          portal: EthAddress.fromString(portal.portal.address.toString()),
+        }),
+        config: {
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-          aztecNodeUrl: nodeHttpServer.url,
           modes: ['l1-operations'],
-          signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
-          state: { backend: 'sqlite', sqlitePath: statePath },
-          sdnUrl: sdnFixtureUrl(sdnServer),
+          signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_RELAYER_PRIVATE_KEY' },
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
           // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),
           // so the relayer defers instead of submitting a no-op.
           allowUnprofitable: false,
-          l1OperationsPollIntervalMs: 5_000,
-          l1OperationsSubmission: {
-            retryBackoffMs: 0,
-            maxRetries: 10,
-          },
-        };
-
-        relayerPromise = runRelayer(relayerConfig, {
-          shutdownSignal: shutdownRelayer.signal,
-          teeSigner: portal.signer,
-        }).catch(err => {
-          relayerError = err;
-        });
-
+          l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
+          l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+        },
+      });
+      try {
         logger.info('Alice deposits');
         const [alice] = accounts;
         const sharedSecretSalt = Fr.random();
@@ -278,14 +228,14 @@ describe('e2e_swap_on_withdraw', () => {
         const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
         const discovered = await retryUntil(
           async () => {
-            assertRelayerHealthy(relayerError);
-            return await store.getPendingL1Operation(operationId);
+            relayer.assertHealthy();
+            return await relayer.store.getPendingL1Operation(operationId);
           },
           'L1 operation discovery from the broadcast tx',
           120,
           1,
         );
-        const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
+        const withdrawal = (await relayer.store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
         expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
         expect(withdrawal.status).toBe('waiting');
@@ -298,9 +248,9 @@ describe('e2e_swap_on_withdraw', () => {
         // no RPC cost per poll.
         expect(discovered.condition).toEqual(swapCondition);
         expect(discovered.status).toBe('waiting');
-        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-        await sleep(2 * relayerConfig.l1OperationsPollIntervalMs!);
-        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
+        await expect(relayer.store.listPendingL1Operations()).resolves.toHaveLength(0);
+        await sleep(2 * L1_OPERATIONS_POLL_INTERVAL_MS);
+        const stillWaiting = (await relayer.store.getPendingL1Operation(operationId))!;
         expect(stillWaiting.status).toBe('waiting');
         expect(stillWaiting.lastCheckedAt).toBeUndefined();
         expect(stillWaiting.lastReason).toBeUndefined();
@@ -312,8 +262,8 @@ describe('e2e_swap_on_withdraw', () => {
         await rollupSetup.waitForReceiptProven(receipt);
         await retryUntil(
           async () => {
-            assertRelayerHealthy(relayerError);
-            return (await store.getPendingL1Operation(withdrawalId))?.status === 'executed' ? true : undefined;
+            relayer.assertHealthy();
+            return (await relayer.store.getPendingL1Operation(withdrawalId))?.status === 'executed' ? true : undefined;
           },
           'automatic withdrawal completion through the OperationExecutor',
           180,
@@ -323,8 +273,8 @@ describe('e2e_swap_on_withdraw', () => {
         // The escrow is funded: the condition fires and the operation joins the quote loop.
         await retryUntil(
           async () => {
-            assertRelayerHealthy(relayerError);
-            const row = await store.getPendingL1Operation(operationId);
+            relayer.assertHealthy();
+            const row = await relayer.store.getPendingL1Operation(operationId);
             return row?.status === 'executed' ? true : undefined;
           },
           'swap completion through the OperationExecutor',
@@ -345,30 +295,9 @@ describe('e2e_swap_on_withdraw', () => {
         await expectContractCode(l1Client, escrow);
         logger.info(`Swap executed; relayer ${relayerAddress} earned ${SWAP_TIP}`);
       } finally {
-        shutdownRelayer.abort();
-        await relayerPromise;
-        if (previousRelayerPrivateKey === undefined) {
-          delete process.env[relayerPrivateKeyEnvVar];
-        } else {
-          process.env[relayerPrivateKeyEnvVar] = previousRelayerPrivateKey;
-        }
-        if (nodeHttpServer) {
-          await stopAztecNodeRpcServer(nodeHttpServer);
-        }
-        sdnServer?.close();
-        await store.close();
-        await rm(dir, { recursive: true, force: true });
+        await relayer.stop();
       }
     },
     TIMEOUT,
   );
 });
-
-function assertRelayerHealthy(error: unknown): void {
-  if (error instanceof Error) {
-    throw error;
-  }
-  if (error) {
-    throw new Error('Relayer failed with a non-Error rejection');
-  }
-}

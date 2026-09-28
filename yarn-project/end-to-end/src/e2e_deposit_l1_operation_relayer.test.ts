@@ -73,6 +73,7 @@ import {
 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import {
+  assertRelayerHealthy,
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
@@ -407,15 +408,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
 function depositToken(l1Client: ExtendedViemWalletClient, address: Address) {
   return getContract({ address, abi: TestERC20Abi, client: l1Client });
-}
-
-function assertRelayerHealthy(error: unknown): void {
-  if (error instanceof Error) {
-    throw error;
-  }
-  if (error) {
-    throw new Error('Relayer failed with a non-Error rejection');
-  }
 }
 
 async function deployDepositL1(

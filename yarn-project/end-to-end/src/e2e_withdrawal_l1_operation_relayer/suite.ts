@@ -26,6 +26,7 @@ import {
 import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1/l1.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import {
+  assertRelayerHealthy,
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
@@ -241,13 +242,4 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
       TIMEOUT,
     );
   });
-}
-
-function assertRelayerHealthy(error: unknown): void {
-  if (error instanceof Error) {
-    throw new Error(`Relayer failed: ${error.message}`);
-  }
-  if (error) {
-    throw new Error('Relayer failed with a non-Error rejection');
-  }
 }

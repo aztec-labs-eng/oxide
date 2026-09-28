@@ -9,8 +9,8 @@ import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
-import type { L1OperationBroadcaster } from './broadcaster_calls.js';
-import { type SwapOnWithdrawArgs, buildSwapOnWithdraw } from './swap_on_withdraw.js';
+import type { L1OperationBroadcaster } from '../broadcaster_calls.js';
+import { type SwapOnWithdrawArgs, buildSwapOnWithdraw } from './swap.js';
 
 type TierMethodName = keyof L1OperationBroadcaster['methods'];
 type TierMethod = L1OperationBroadcaster['methods'][TierMethodName];

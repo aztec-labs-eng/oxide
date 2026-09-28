@@ -140,12 +140,7 @@ export class RelayerHarness {
   }
 
   assertHealthy(): void {
-    if (this.errorState.error instanceof Error) {
-      throw this.errorState.error;
-    }
-    if (this.errorState.error) {
-      throw new Error('Relayer failed with a non-Error rejection');
-    }
+    assertRelayerHealthy(this.errorState.error);
   }
 
   async stop(): Promise<void> {
@@ -292,4 +287,14 @@ export async function startSdnFixtureServer(): Promise<Server> {
 export function sdnFixtureUrl(server: Server): string {
   const { port } = server.address() as { port: number };
   return `http://127.0.0.1:${port}/SDN.XML`;
+}
+
+/** Rethrows the relayer's failure, so a polling test fails with it instead of timing out. */
+export function assertRelayerHealthy(error: unknown): void {
+  if (error instanceof Error) {
+    throw error;
+  }
+  if (error) {
+    throw new Error('Relayer failed with a non-Error rejection');
+  }
 }
