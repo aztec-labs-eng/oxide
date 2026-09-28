@@ -38,7 +38,7 @@ FOUNDRY_AST=true ./bootstrap.sh
 cd yarn-project
 yarn workspace @oxide/end-to-end run test:e2e:coverage sipa_recovery
 node e2e-coverage/bin/e2e_coverage.mjs merge --shards <dir> --index end-to-end/coverage/index.json \
-  --suites sipa_recovery --out /tmp/e2e-coverage --report-only
+  --suites sipa_recovery --out /tmp/e2e-coverage --report-only --comment /tmp/e2e-coverage/comment.md
 ```
 
 `test:e2e:coverage` builds the index (`e2e_coverage.mjs index`) when the forge build, the Noir artifacts or the config changed. Then it runs one suite with the coverage test environment. It writes the shard files to `$E2E_COVERAGE_DIR` (default `end-to-end/coverage/shard`). The merge reads the directories below `--shards` that contain a `shard.json` (`{"suite": ..., "testOutcome": "passed" | "failed"}`). CI writes that file.
@@ -46,6 +46,16 @@ node e2e-coverage/bin/e2e_coverage.mjs merge --shards <dir> --index end-to-end/c
 ## Test this package
 
 From `yarn-project`, run `yarn workspace @oxide/e2e-coverage run test`. This command builds the Solidity fixtures before Jest starts. It requires the Aztec toolchain version in `aztec-toolchain.sh` and Solidity compiler 0.8.30, which Forge downloads if it is not installed. The generated `fixtures/forge-project/cache/` and `out/` directories are ignored by Git. If you run Jest directly, run `yarn-project/e2e-coverage/fixtures/forge-project/build.sh` from the repository root first.
+
+## In CI
+
+`ci-e2e` runs coverage in three cases. The rest of the time, the shards run plain `test:e2e`.
+
+- The weekly run on main, on Mondays at 04:00 UTC.
+- A PR with the `e2e-coverage` label. When the label is added, `ci-draft` dispatches a coverage run. Each later push runs coverage while the PR has the label.
+- A manual dispatch: `gh workflow run ci-e2e.yml --ref <branch> -f coverage=true`. Add `-f diff_base=<commit>` for the changed-code section, and `-f pr=<number>` for the PR comment.
+
+The `e2e coverage` job writes the report to the run summary and to the `e2e-coverage-merged` artifact. On a PR, the `e2e coverage comment` job posts the report as one comment. It gives the verdict, the changed code that no suite fully reaches, and the totals of each layer, and each later run updates it. A fork PR gets no comment, because its token cannot write.
 
 ## How it runs
 
