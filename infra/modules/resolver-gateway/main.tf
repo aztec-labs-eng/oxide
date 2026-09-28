@@ -154,6 +154,7 @@ resource "aws_cloudwatch_log_metric_filter" "rate_limiter_unavailable" {
   }
 }
 
+# Fires on one bad window and clears after 30 quiet minutes, so an ongoing fault stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   alarm_name        = "${local.function_name}-rate-limiter-unavailable"
   alarm_description = "The resolver gateway is refusing resolves because the rate-limiter store is unreachable (cache maintenance, or a persistent misconfiguration such as a stale AUTH token)."
@@ -162,7 +163,8 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   metric_name         = aws_cloudwatch_log_metric_filter.rate_limiter_unavailable.metric_transformation[0].name
   statistic           = "Sum"
   period              = 300
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   threshold           = var.rate_limiter_alarm_threshold
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
@@ -295,7 +297,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_fee_juice_low" {
   comparison_operator = "LessThanThreshold"
   threshold           = var.fee_juice_low_threshold
   evaluation_periods  = 1
-  treat_missing_data  = "notBreaching"
+  # A gap in the balance gauge keeps the last state, so a gap cannot clear a low balance and post it again.
+  treat_missing_data = "ignore"
 
   metric_query {
     id          = "balance"
