@@ -6,7 +6,7 @@ import { changedLines, fileAt } from './diff.mjs';
 import { parseGaps, writeGaps } from './gaps.mjs';
 import { lineHitsToLcov, toLcov } from './lcov.mjs';
 import { merge } from './merge.mjs';
-import { annotations, renderSummary } from './summary.mjs';
+import { annotations, renderComment, renderSummary } from './summary.mjs';
 
 /**
  * @typedef {import('../coverage_index.js').CoverageIndex} CoverageIndex
@@ -28,7 +28,8 @@ function readSuites(value) {
 
 /**
  * `merge`: combines the shards of one run, writes `lcov.info` (L1 and TS) and `report.json` to `--out`, the summary to
- * `--summary` or `$GITHUB_STEP_SUMMARY`, and annotations to stdout. Returns the exit code.
+ * `--summary` or `$GITHUB_STEP_SUMMARY`, the PR comment to `--comment`, and annotations to stdout. Returns the exit
+ * code.
  * @param {string[]} argv
  * @returns {number}
  */
@@ -44,6 +45,10 @@ export function runMergeCli(argv) {
       'report-only': { type: 'boolean', default: false },
       'diff-base': { type: 'string' },
       summary: { type: 'string' },
+      comment: { type: 'string' },
+      sha: { type: 'string' },
+      'run-id': { type: 'string' },
+      'run-url': { type: 'string' },
       root: { type: 'string' },
     },
   });
@@ -81,6 +86,16 @@ export function runMergeCli(argv) {
     appendFileSync(summaryPath, summary);
   } else {
     console.log(summary);
+  }
+  if (values.comment) {
+    const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
+    const runId = values['run-id'] ?? GITHUB_RUN_ID;
+    const runUrl =
+      values['run-url'] ??
+      (GITHUB_SERVER_URL && GITHUB_REPOSITORY && runId
+        ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${runId}`
+        : undefined);
+    writeFileSync(values.comment, renderComment(report, { sha: values.sha ?? GITHUB_SHA, runId, runUrl }));
   }
   for (const line of annotations(report)) {
     console.log(line);

@@ -11,7 +11,7 @@ import { parseGaps, writeGaps } from './gaps.mjs';
 import { lineHitsToLcov, mergeLineHits, parseLcov, toLcov } from './lcov.mjs';
 import { merge } from './merge.mjs';
 import { unitReports } from './status.mjs';
-import { annotations, renderSummary } from './summary.mjs';
+import { annotations, renderComment, renderSummary } from './summary.mjs';
 
 const INDEX: CoverageIndex = {
   version: 4,
@@ -452,7 +452,183 @@ describe('diff section', () => {
     expect(summary).toContain('Changed units that the e2e suites do not fully reach');
     expect(summary).toContain('loosened from partial');
   });
+
+  it('renders the whole summary of a change', () => {
+    expect(renderSummary(changedReport()).split('\n')).toEqual([
+      '## E2E reach coverage (L1)',
+      '',
+      '**Report only: the gap list does not decide the result.**',
+      '',
+      '| Gated units | Count |',
+      '|---|---|',
+      '| Covered: every mapped anchor ran | 1 |',
+      '| Partial: reached, some anchors did not run (inferred) | 1 |',
+      '| Uncovered: no mapped anchor ran | 0 |',
+      '| Unmapped: no anchors, no evidence either way | 1 |',
+      '',
+      'Not gated (external or public view and pure): 1.',
+      '',
+      '### Collection',
+      '',
+      '1 of 1 shards are valid.',
+      '',
+      '### Changed units that the e2e suites do not fully reach',
+      '',
+      'Compared with `abc`. These rows do not fail the job.',
+      '',
+      '| Unit | Status | Unreached lines | Unmapped statements |',
+      '|---|---|---|---|',
+      '| `src/A.sol:A.f()` | partial | 4 |  |',
+      '| `src/A.sol:A.h()` | unmapped |  |  |',
+      '',
+      'Changed TS lines that no suite runs (report only):',
+      '',
+      '| File | Lines |',
+      '|---|---|',
+      '| `yarn-project/x/src/a.ts` | 2 |',
+      '',
+      'Gap-list entries that this change adds or loosens:',
+      '',
+      '- `src/A.sol:A.h()` unmapped (added): removed',
+      '- `src/A.sol:A.f()` uncovered (loosened from partial): later',
+      '',
+      '### Gap list (would fail if the gate were on)',
+      '',
+      '<details><summary>1 notices</summary>',
+      '',
+      '- `src/A.sol:A.f()` is partial, better than uncovered: tighten the entry',
+      '',
+      '</details>',
+      '',
+      '<details><summary>Partial units (1)</summary>',
+      '',
+      '- `src/A.sol:A.f()`: lines 4 did not run',
+      '',
+      '</details>',
+      '',
+      '<details><summary>Unmapped units (1)</summary>',
+      '',
+      '- `src/A.sol:A.h()` (src/A.sol:10)',
+      '',
+      '</details>',
+      '',
+      '## E2E reach coverage (TS, report only)',
+      '',
+      '1 files, 1 of 2 lines run. 0 files run no line.',
+      '',
+      '<details><summary>Collectors</summary>',
+      '',
+      '| Suite | Blocks | Txs traced | Unknown code | Dropped hits | Clones | Flush (s) |',
+      '|---|---|---|---|---|---|---|',
+      '| a | 5 | 2/3 | 0 | 0 | 0 | 0 |',
+      '',
+      '</details>',
+      '',
+      '',
+    ]);
+  });
 });
+
+describe('PR comment', () => {
+  const RUN = { sha: '0123456789abcdef', runId: '7', runUrl: 'https://github.com/o/r/actions/runs/7' };
+
+  it('gives the verdict, the changed code and the totals', () => {
+    expect(renderComment(changedReport(), RUN).split('\n')).toEqual([
+      '<!-- e2e-reach-coverage run=7 -->',
+      '## E2E reach coverage',
+      '',
+      '**Report only: the gap list does not decide the result.**',
+      '',
+      'Measured on `0123456789ab` in [run 7](https://github.com/o/r/actions/runs/7).',
+      '',
+      '1 of 1 shards are valid.',
+      '',
+      '### Changed code that the e2e suites do not fully reach',
+      '',
+      'Compared with `abc`.',
+      '',
+      '| Unit | Status | Unreached lines | Unmapped statements |',
+      '|---|---|---|---|',
+      '| `src/A.sol:A.f()` | partial | 4 |  |',
+      '| `src/A.sol:A.h()` | unmapped |  |  |',
+      '',
+      'Changed TS lines that no suite runs (report only):',
+      '',
+      '| File | Lines |',
+      '|---|---|',
+      '| `yarn-project/x/src/a.ts` | 2 |',
+      '',
+      'Gap-list entries that this change adds or loosens:',
+      '',
+      '- `src/A.sol:A.h()` unmapped (added): removed',
+      '- `src/A.sol:A.f()` uncovered (loosened from partial): later',
+      '',
+      '### Totals',
+      '',
+      '- Solidity: 1 of 3 gated units covered, 1 partial, 0 uncovered, 1 unmapped.',
+      '- TS: 1 of 2 lines ran, in 1 files.',
+      '',
+      'The [run summary](https://github.com/o/r/actions/runs/7) lists every unit and file.',
+      '',
+    ]);
+  });
+
+  it('says when the change has no gaps, and when no comparison was requested', () => {
+    expect(renderComment(changedReport('none'), RUN)).toContain('No changed-code coverage gaps. Compared with `abc`.');
+    expect(renderComment(changedReport('absent'), RUN)).toContain('Changed-code comparison not requested.');
+  });
+
+  it('lists the shards that are not valid', () => {
+    const report = run(shards({ suite: 'a', noHits: true }), ['a'], { reportOnly: true });
+    const text = renderComment(report, RUN);
+    expect(text).toContain('**The collection is not valid. The report below is incomplete.**');
+    expect(text).toContain('0 of 1 shards are valid.');
+    expect(text).toContain('| a | passed |');
+  });
+
+  it('gives counts in place of the changed-code tables when the comment is too long', () => {
+    const report = changedReport();
+    const unit = report.diff!.changedUnits[0];
+    const changedUnits = Array.from({ length: 3000 }, (_, i) => ({ ...unit, id: `src/A.sol:A.f${i}()` }));
+    const text = renderComment({ ...report, diff: { ...report.diff!, changedUnits } }, RUN);
+    expect(text.length).toBeLessThanOrEqual(60_000);
+    expect(text).toContain('The tables are too long for a comment: 3000 changed units, 1 changed TS files');
+    expect(text).not.toContain('src/A.sol:A.f0()');
+  });
+
+  it('cuts a comment that is still too long', () => {
+    const report = changedReport();
+    const collectionFailures = Array.from({ length: 5000 }, (_, i) => `run problem ${i} `.repeat(4));
+    const text = renderComment({ ...report, collectionFailures }, RUN);
+    expect(text.startsWith('<!-- e2e-reach-coverage run=7 -->')).toBe(true);
+    expect(text.length).toBeLessThan(65_536);
+    expect(text.endsWith('\n\n…\n')).toBe(true);
+  });
+});
+
+/** A report of one suite whose diff changes Solidity units, TS lines and the gap list. */
+function changedReport(diff: 'changes' | 'none' | 'absent' = 'changes') {
+  const lines: [string, Set<number>][] = [
+    ['src/A.sol', new Set([4, 8, 11])],
+    ['yarn-project/x/src/a.ts', new Set([1, 2])],
+  ];
+  const gaps = 'src/A.sol:A.h() unmapped  # removed\nsrc/A.sol:A.f() uncovered  # later';
+  return merge({
+    shardsDir: shards({ suite: 'a', anchors: [0, 3] }),
+    index: INDEX,
+    suites: ['a'],
+    gaps: parseGaps(gaps),
+    reportOnly: true,
+    diff:
+      diff === 'absent'
+        ? undefined
+        : {
+            mergeBase: 'abc',
+            lines: new Map(diff === 'changes' ? lines : []),
+            baseGaps: diff === 'changes' ? 'src/A.sol:A.f() partial  # later' : gaps,
+          },
+  }).report;
+}
 
 describe('Noir entrypoints', () => {
   const L2_INDEX: CoverageIndex = {

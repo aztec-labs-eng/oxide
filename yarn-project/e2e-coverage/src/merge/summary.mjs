@@ -1,7 +1,11 @@
 /**
  * @typedef {import('./merge.mjs').MergeReport} MergeReport
+ * @typedef {import('./merge.mjs').DiffReport} DiffReport
  * @typedef {import('./status.mjs').UnitReport} UnitReport
  */
+
+/** GitHub rejects a comment of more than 65,536 characters. */
+const COMMENT_LIMIT = 60_000;
 
 /**
  * @param {string} text
@@ -46,6 +50,67 @@ function verdict(report) {
 }
 
 /**
+ * How many shards are valid, the problems of the run, and the problems of each shard that is not valid.
+ * @param {MergeReport} report
+ * @returns {string}
+ */
+function renderCollection(report) {
+  const valid = report.shards.filter(s => s.valid).length;
+  let out = `${valid} of ${report.shards.length} shards are valid.\n\n`;
+  const invalid = report.shards.filter(s => !s.valid);
+  const runProblems = report.collectionFailures.filter(f => !report.shards.some(s => f.startsWith(`${s.suite}: `)));
+  for (const problem of runProblems) {
+    out += `- ${problem}\n`;
+  }
+  if (invalid.length > 0) {
+    out += `${runProblems.length > 0 ? '\n' : ''}| Suite | Tests | Problems |\n|---|---|---|\n`;
+    for (const shard of invalid) {
+      const note = shard.testOutcome === 'failed' ? ' (no data: the tests failed)' : '';
+      out += `| ${shard.suite} | ${shard.testOutcome} | ${shard.problems.join('; ')}${note} |\n`;
+    }
+    out += '\n';
+  }
+  return out;
+}
+
+/**
+ * The changed code that the suites do not fully reach, as three tables that are empty when they have no row: the
+ * changed Solidity units, the changed TS lines, and the gap-list entries that the change adds or loosens.
+ * @param {DiffReport} diff
+ * @returns {{ units: string, ts: string, gaps: string }}
+ */
+function renderChanges(diff) {
+  let units = '';
+  if (diff.changedUnits.length > 0) {
+    units += '| Unit | Status | Unreached lines | Unmapped statements |\n|---|---|---|---|\n';
+    for (const u of diff.changedUnits) {
+      const quality = u.unmappedStatements > 0 ? `${u.unmappedStatements} of ${u.statements}` : '';
+      units += `| ${code(u.id)} | ${u.status} | ${lineList(u.unreachedLines)} | ${quality} |\n`;
+    }
+    units += '\n';
+  }
+  let ts = '';
+  if (diff.tsChanges.length > 0) {
+    ts += 'Changed TS lines that no suite runs (report only):\n\n| File | Lines |\n|---|---|\n';
+    for (const t of diff.tsChanges) {
+      const note = t.loaded ? '' : ' (no suite loads the file)';
+      ts += `| ${code(t.path)} | ${lineList(t.unhitLines)}${note} |\n`;
+    }
+    ts += '\n';
+  }
+  let gaps = '';
+  if (diff.gapChanges.length > 0) {
+    gaps += 'Gap-list entries that this change adds or loosens:\n\n';
+    for (const g of diff.gapChanges) {
+      const change = g.from ? `loosened from ${g.from}` : 'added';
+      gaps += `- ${code(g.unit)} ${g.status} (${change}): ${g.reason}\n`;
+    }
+    gaps += '\n';
+  }
+  return { units, ts, gaps };
+}
+
+/**
  * The job summary in GitHub markdown.
  * @param {MergeReport} report
  * @returns {string}
@@ -66,52 +131,13 @@ export function renderSummary(report) {
   out += `| Unknown: collection is incomplete | ${withStatus('unknown').length} |\n`;
   out += `| Unmapped: no anchors, no evidence either way | ${unmapped.length} |\n`;
   out += `\nNot gated (external or public view and pure): ${l1.length - gated.length}.\n\n`;
-
-  const valid = report.shards.filter(s => s.valid).length;
-  out += `### Collection\n\n${valid} of ${report.shards.length} shards are valid.\n\n`;
-  const invalid = report.shards.filter(s => !s.valid);
-  const runProblems = report.collectionFailures.filter(f => !report.shards.some(s => f.startsWith(`${s.suite}: `)));
-  for (const problem of runProblems) {
-    out += `- ${problem}\n`;
-  }
-  if (invalid.length > 0) {
-    out += `${runProblems.length > 0 ? '\n' : ''}| Suite | Tests | Problems |\n|---|---|---|\n`;
-    for (const shard of invalid) {
-      const note = shard.testOutcome === 'failed' ? ' (no data: the tests failed)' : '';
-      out += `| ${shard.suite} | ${shard.testOutcome} | ${shard.problems.join('; ')}${note} |\n`;
-    }
-    out += '\n';
-  }
+  out += `### Collection\n\n${renderCollection(report)}`;
 
   if (report.diff) {
     out += `### Changed units that the e2e suites do not fully reach\n\nCompared with ${code(report.diff.mergeBase.slice(0, 12))}.`;
     out += ' These rows do not fail the job.\n\n';
-    if (report.diff.changedUnits.length === 0) {
-      out += 'None.\n\n';
-    } else {
-      out += '| Unit | Status | Unreached lines | Unmapped statements |\n|---|---|---|---|\n';
-      for (const u of report.diff.changedUnits) {
-        const quality = u.unmappedStatements > 0 ? `${u.unmappedStatements} of ${u.statements}` : '';
-        out += `| ${code(u.id)} | ${u.status} | ${lineList(u.unreachedLines)} | ${quality} |\n`;
-      }
-      out += '\n';
-    }
-    if (report.diff.tsChanges.length > 0) {
-      out += 'Changed TS lines that no suite runs (report only):\n\n| File | Lines |\n|---|---|\n';
-      for (const t of report.diff.tsChanges) {
-        const note = t.loaded ? '' : ' (no suite loads the file)';
-        out += `| ${code(t.path)} | ${lineList(t.unhitLines)}${note} |\n`;
-      }
-      out += '\n';
-    }
-    if (report.diff.gapChanges.length > 0) {
-      out += 'Gap-list entries that this change adds or loosens:\n\n';
-      for (const g of report.diff.gapChanges) {
-        const change = g.from ? `loosened from ${g.from}` : 'added';
-        out += `- ${code(g.unit)} ${g.status} (${change}): ${g.reason}\n`;
-      }
-      out += '\n';
-    }
+    const { units, ts, gaps } = renderChanges(report.diff);
+    out += (units || 'None.\n\n') + ts + gaps;
   }
 
   const { failures, notices } = report.gate;
@@ -179,6 +205,82 @@ export function renderSummary(report) {
       ...collectorRows,
     ]);
   }
+  return out;
+}
+
+/**
+ * @typedef {object} CommentRun
+ * @property {string} [sha] The PR head that the run is for.
+ * @property {string} [runId]
+ * @property {string} [runUrl]
+ */
+
+/**
+ * The sticky PR comment in GitHub markdown: the verdict, the changed code that the suites do not fully reach, and the
+ * totals of each layer. It starts with a marker that holds the run id, so the comment job can find the comment and
+ * tell which run wrote it. When the comment is longer than GitHub accepts, it gives counts in place of the
+ * changed-code tables.
+ * @param {MergeReport} report
+ * @param {CommentRun} run
+ * @returns {string}
+ */
+export function renderComment(report, run) {
+  const full = comment(report, run, false);
+  if (full.length <= COMMENT_LIMIT) {
+    return full;
+  }
+  const compact = comment(report, run, true);
+  return compact.length <= COMMENT_LIMIT ? compact : `${compact.slice(0, COMMENT_LIMIT)}\n\n…\n`;
+}
+
+/**
+ * @param {MergeReport} report
+ * @param {CommentRun} run
+ * @param {boolean} compact Gives counts in place of the changed-code tables.
+ * @returns {string}
+ */
+function comment(report, { sha, runId, runUrl }, compact) {
+  const summaryLink = runUrl ? `The [run summary](${runUrl}) lists` : 'The run summary lists';
+  let out = `<!-- e2e-reach-coverage run=${runId ?? ''} -->\n## E2E reach coverage\n\n**${verdict(report)}**\n\n`;
+  const measured = [sha && `on ${code(sha.slice(0, 12))}`, runUrl && `in [run ${runId}](${runUrl})`].filter(Boolean);
+  if (measured.length > 0) {
+    out += `Measured ${measured.join(' ')}.\n\n`;
+  }
+  out += renderCollection(report);
+
+  out += '### Changed code that the e2e suites do not fully reach\n\n';
+  const diff = report.diff;
+  if (!diff) {
+    out += 'Changed-code comparison not requested.\n\n';
+  } else {
+    const base = code(diff.mergeBase.slice(0, 12));
+    const rows = diff.changedUnits.length + diff.tsChanges.length + diff.gapChanges.length;
+    if (rows === 0) {
+      out += `No changed-code coverage gaps. Compared with ${base}.\n\n`;
+    } else if (compact) {
+      out += `Compared with ${base}. The tables are too long for a comment: ${diff.changedUnits.length} changed units, `;
+      out += `${diff.tsChanges.length} changed TS files and ${diff.gapChanges.length} gap-list changes. `;
+      out += `${summaryLink} them.\n\n`;
+    } else {
+      const { units, ts, gaps } = renderChanges(diff);
+      out += `Compared with ${base}.\n\n${units}${ts}${gaps}`;
+    }
+  }
+
+  const gated = report.units.filter(u => u.layer === 'l1' && u.gated);
+  /** @param {UnitReport['status']} status */
+  const count = status => gated.filter(u => u.status === status).length;
+  out += '### Totals\n\n';
+  out += `- Solidity: ${count('covered')} of ${gated.length} gated units covered, ${count('partial')} partial, `;
+  out += `${count('uncovered')} uncovered, ${count('unmapped')} unmapped.\n`;
+  const l2 = report.units.filter(u => u.layer === 'l2' && u.gated);
+  if (l2.length > 0) {
+    out += `- Noir: ${l2.filter(u => u.status !== 'uncovered').length} of ${l2.length} gated entrypoints ran.\n`;
+  }
+  const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
+  const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
+  out += `- TS: ${tsHit} of ${tsLines} lines ran, in ${report.ts.length} files.\n\n`;
+  out += `${summaryLink} every unit and file.\n`;
   return out;
 }
 
