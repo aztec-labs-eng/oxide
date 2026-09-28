@@ -96,10 +96,10 @@
 #####################################################
 # FPC funder
 #
-/l1-contracts/src/periphery/fpc_funder/ @sirasistant
-/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @sirasistant
-/l1-contracts/test/periphery/FPCFunder* @sirasistant
-/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @sirasistant
+/l1-contracts/src/periphery/fpc_funder/ @sirasistant @nchamo
+/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @sirasistant @nchamo
+/l1-contracts/test/periphery/FPCFunder* @sirasistant @nchamo
+/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @sirasistant @nchamo
 #####################################################
 
 #####################################################
