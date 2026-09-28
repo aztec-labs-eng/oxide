@@ -25,15 +25,15 @@ processors:
     check_interval: 1s
     limit_mib: 400
     spike_limit_mib: 80
-  # The collector stamps the environment authoritatively; a client-supplied value is overwritten.
-  # `deployment.environment.name` is the key @oxide/telemetry allowlists. service.version is only
-  # inserted when the producer omitted it: awsemf silently skips metric extraction when a declared
-  # dimension is missing, so a versionless producer must land as `unknown` rather than disappear.
+  # The collector inserts the environment and the version only when the producer omits them: awsemf
+  # silently skips metric extraction when a declared dimension is missing. A runtime generation's
+  # resolver services send `<env>-<generation>` as the environment, which their alarms select.
+  # `deployment.environment.name` is the key @oxide/telemetry allowlists.
   resource/env:
     attributes:
       - key: deployment.environment.name
         value: ${env_name}
-        action: upsert
+        action: insert
       - key: service.version
         value: unknown
         action: insert
