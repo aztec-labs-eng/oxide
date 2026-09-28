@@ -19,7 +19,7 @@ export async function hostCommand(context: DesiredContext, instance: string, com
       InstanceIds: [instance],
       DocumentName: 'AWS-RunShellScript',
       TimeoutSeconds: 900,
-      Parameters: { commands, executionTimeout: ['900'] },
+      Parameters: { commands: ['cloud-init status --wait > /dev/null', ...commands], executionTimeout: ['900'] },
       Comment: 'Oxide desired service postconditions',
     }),
   );
