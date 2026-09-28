@@ -913,6 +913,44 @@ resource "aws_sns_topic_policy" "resolver_budget" {
   policy = data.aws_iam_policy_document.resolver_budget_topic.json
 }
 
+# The budget has its own topic so the Slack channel can subscribe to it. The alarm topic above stays unsubscribed from
+# Slack, because EventBridge already posts each alarm with its own message (alerting.tf).
+resource "aws_sns_topic" "budget" {
+  # checkov:skip=CKV_AWS_26:The topic is unencrypted on purpose. It carries only budget amounts and thresholds, and AWS Budgets cannot publish to a topic encrypted with the AWS-managed SNS key.
+  name = "oxide-budget-${var.deployment_env_name}"
+}
+
+resource "aws_sns_topic_subscription" "budget_email" {
+  count     = var.budget_alert_email == "" ? 0 : 1
+  topic_arn = aws_sns_topic.budget.arn
+  protocol  = "email"
+  endpoint  = var.budget_alert_email
+}
+
+data "aws_iam_policy_document" "budget_topic" {
+  # checkov:skip=CKV_AWS_356:Topic policies attach to the topic itself, so resources = [its arn] is already the tightest scope; the service grant is further scoped by SourceAccount.
+  statement {
+    sid       = "AllowBudgetsPublish"
+    effect    = "Allow"
+    actions   = ["SNS:Publish"]
+    resources = [aws_sns_topic.budget.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["budgets.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "budget" {
+  arn    = aws_sns_topic.budget.arn
+  policy = data.aws_iam_policy_document.budget_topic.json
+}
+
 resource "aws_budgets_budget" "resolver" {
   name         = "oxide-${var.deployment_env_name}-monthly"
   budget_type  = "COST"
@@ -926,7 +964,7 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 100
     threshold_type            = "PERCENTAGE"
     notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.budget.arn]
   }
 
   notification {
@@ -934,11 +972,11 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 80
     threshold_type            = "PERCENTAGE"
     notification_type         = "FORECASTED"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.budget.arn]
   }
 
   # CreateBudget validates that it may publish to the topic, so the policy granting that has to land first.
-  depends_on = [aws_sns_topic_policy.resolver_budget]
+  depends_on = [aws_sns_topic_policy.budget]
 }
 
 module "resolver_gateway" {
