@@ -189,6 +189,11 @@ locals {
     { for key, alert in local.critical_alerts : key => merge(alert, { severity = "critical", emoji = ":rotating_light:" }) },
     { for key, alert in local.warning_alerts : key => merge(alert, { severity = "warning", emoji = ":warning:" }) },
   )
+
+  # EventBridge allows at most 30 wildcard rules per event bus, so only a pattern with "*" uses the wildcard matcher.
+  slack_alarm_name_matchers = {
+    for key, alert in local.slack_alerts : key => strcontains(alert.alarm_name_pattern, "*") ? jsonencode([{ wildcard = alert.alarm_name_pattern }]) : jsonencode([alert.alarm_name_pattern])
+  }
 }
 
 check "slack_alerting_inputs" {
@@ -324,7 +329,7 @@ resource "aws_cloudwatch_event_rule" "critical_alarm" {
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
-      alarmName = [{ wildcard = each.value.alarm_name_pattern }]
+      alarmName = jsondecode(local.slack_alarm_name_matchers[each.key])
       state     = { value = ["ALARM"] }
     }
   })
@@ -372,7 +377,7 @@ resource "aws_cloudwatch_event_rule" "critical_recovery" {
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
-      alarmName     = [{ wildcard = each.value.alarm_name_pattern }]
+      alarmName     = jsondecode(local.slack_alarm_name_matchers[each.key])
       previousState = { value = ["ALARM"] }
       state         = { value = ["OK"] }
     }
