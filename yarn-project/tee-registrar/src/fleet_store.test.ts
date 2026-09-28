@@ -14,6 +14,22 @@ const state: FleetState = {
   bootGeneration: '11111111-1111-4111-8111-111111111111', releaseId: 'release-one',
 };
 
+test('claim acquisition aliases DynamoDB reserved Owner attribute', async () => {
+  const commands: UpdateItemCommand[] = [];
+  const db = { send: async (command: UpdateItemCommand) => {
+    commands.push(command);
+    return { Attributes: {
+      InstanceId: { S: state.instanceId }, Owner: { S: state.owner }, Fence: { N: '1' },
+      ClaimExpiresAt: { N: '1090000' }, Phase: { S: 'NEW' },
+    } };
+  } };
+  const store = new FleetStore(db as unknown as DynamoDBClient, 'claims', 'jobs', () => 1_000_000);
+  await store.acquire(state.instanceId, state.owner, 90_000);
+  assert.equal(commands[0].input.ExpressionAttributeNames?.['#owner'], 'Owner');
+  assert.match(commands[0].input.ConditionExpression!, /attribute_not_exists\(#owner\)/);
+  assert.match(commands[0].input.UpdateExpression!, /SET #owner = :owner/);
+});
+
 test('boot generation survives same attested key and changes with a new key', async () => {
   const commands: UpdateItemCommand[] = [];
   const db = { send: async (command: UpdateItemCommand) => {

@@ -63,7 +63,8 @@ export class FleetStore {
   private guard(state: FleetState) {
     return {
       TableName: this.claimTable, Key: this.key(state.instanceId),
-      ConditionExpression: 'Owner = :owner AND Fence = :fence AND ClaimExpiresAt > :now',
+      ConditionExpression: '#owner = :owner AND Fence = :fence AND ClaimExpiresAt > :now',
+      ExpressionAttributeNames: { '#owner': 'Owner' },
       ExpressionAttributeValues: {
         ':owner': { S: state.owner }, ':fence': { N: String(state.fence) },
         ':now': { N: String(this.now()) },
@@ -77,8 +78,9 @@ export class FleetStore {
     try {
       const result = await this.db.send(new UpdateItemCommand({
         TableName: this.claimTable, Key: this.key(instanceId),
-        UpdateExpression: 'SET Owner = :owner, ClaimExpiresAt = :expires, Phase = if_not_exists(Phase, :new), PhaseUpdatedAt = if_not_exists(PhaseUpdatedAt, :now) ADD Fence :one',
-        ConditionExpression: 'attribute_not_exists(Owner) OR ClaimExpiresAt <= :now OR Owner = :owner',
+        UpdateExpression: 'SET #owner = :owner, ClaimExpiresAt = :expires, Phase = if_not_exists(Phase, :new), PhaseUpdatedAt = if_not_exists(PhaseUpdatedAt, :now) ADD Fence :one',
+        ConditionExpression: 'attribute_not_exists(#owner) OR ClaimExpiresAt <= :now OR #owner = :owner',
+        ExpressionAttributeNames: { '#owner': 'Owner' },
         ExpressionAttributeValues: {
           ':owner': { S: owner }, ':expires': { N: String(now + leaseMs) },
           ':now': { N: String(now) }, ':new': { S: 'NEW' }, ':one': { N: '1' },
@@ -97,6 +99,7 @@ export class FleetStore {
       TableName: this.claimTable, Key: this.key(state.instanceId),
       UpdateExpression: 'SET ClaimExpiresAt = :expires',
       ConditionExpression: this.guard(state).ConditionExpression,
+      ExpressionAttributeNames: this.guard(state).ExpressionAttributeNames,
       ExpressionAttributeValues: {
         ...this.guard(state).ExpressionAttributeValues,
         ':expires': { N: String(this.now() + leaseMs) },
@@ -133,6 +136,7 @@ export class FleetStore {
       TableName: this.claimTable, Key: this.key(state.instanceId),
       UpdateExpression: 'SET TeeAddress = :tee, IdentityFingerprint = :fingerprint, BootGeneration = :generation, ReleaseId = :release, Phase = :phase, PhaseUpdatedAt = :now REMOVE DrainDeadlineAt, LastError',
       ConditionExpression: this.guard(state).ConditionExpression,
+      ExpressionAttributeNames: this.guard(state).ExpressionAttributeNames,
       ExpressionAttributeValues: {
         ...this.guard(state).ExpressionAttributeValues,
         ':tee': { S: teeAddress.toLowerCase() }, ':generation': { S: generation },
@@ -168,6 +172,7 @@ export class FleetStore {
       TableName: this.claimTable, Key: this.key(state.instanceId),
       UpdateExpression: `SET ${set.join(', ')}`,
       ConditionExpression: this.guard(state).ConditionExpression,
+      ExpressionAttributeNames: this.guard(state).ExpressionAttributeNames,
       ExpressionAttributeValues: values, ReturnValues: 'ALL_NEW',
     }));
     return parseState(result.Attributes!);
