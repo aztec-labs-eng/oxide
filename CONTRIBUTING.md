@@ -27,7 +27,7 @@ If you are unsure which bucket a change is in, it is not trivial.
 **Test it.**
 
 - A bug fix includes a test that fails without the fix and passes with it.
-- New behavior comes with unit tests: forge tests for L1 contracts, Noir tests for circuits and L2 contracts, and jest tests for TypeScript. If the change crosses component boundaries (L1 ↔ L2 messages, TEE, relayer, resolver), add or extend an e2e test.
+- New behavior comes with unit tests: forge tests for L1 contracts, Noir tests for circuits and for L2 contracts, and jest tests for TypeScript. If the change crosses component boundaries (L1 ↔ L2 messages, TEE, relayer, resolver), add or extend an e2e test.
 - If a test is flaky, file an issue for it.
 
 **Keep docs in sync.** Update [engineering-design-docs](./engineering-design-docs/) when you change a design, invariant, or flow. Update the [scorecard](./scorecards/) of a component when its CI/CD, security, observability, scalability, or resilience changes.
@@ -49,13 +49,19 @@ The description must include:
 
 ## Breaking changes
 
-Call these out in the description. Say what breaks and what the migration path is:
+Oxide's L1 contracts are not upgradeable. A change to deployed code ships as a new contract generation, and older versions stay live while users still hold funds in them. A change is breaking when it needs a new generation, or when it stops a live version, an external client, or an operator from working as before.
 
-- **L1 contracts**: ABIs, storage layout, events, errors, and deploy scripts. Say whether the change needs a new contract generation.
-- **Circuits and L2 contracts**: refund circuits, the resolver circuit, and the token contract. A change to a circuit changes its verification key and its generated L1 verifier. A change to an L2 contract changes its class ID.
-- **Deployment**: the desired-state files in `deployments/`, the deployment environment manifest schema, and Terraform state. Say whether a rollout needs a manual step.
-- **Service interfaces**: HTTP APIs of the relayer, resolver, TEE, and account service, their environment variables, and their config defaults.
-- **Client SDK**: exports of `@oxide/oxide-client` and `@oxide/oxide-lib` that external clients import.
+Call these out in the description. Say what breaks, which live versions it affects, and what the migration path is:
+
+- **User funds and recovery**: how addresses, notes, and commitments are derived (SIPA addresses, recipient and recovery commitments, account addresses), note formats, and the refund and withdraw-after-freeze paths. A change here can strand funds that users already hold. Say how existing users keep access to them.
+- **L1 contracts**: bytecode, ABIs, events, and errors. Any bytecode change needs a new contract generation. Services and clients decode these events and errors.
+- **Circuits**: the refund circuits and the resolver circuit. A circuit change changes its verification key and its generated L1 verifier, so it needs a new contract generation.
+- **L2 contracts**: the token and broadcaster contracts. A contract change changes its class ID, so it needs a new deployment. An Aztec toolchain bump can change class IDs too.
+- **TEE enclave**: the enclave image. A new image has a new PCR0, and `TeeRegistry` fixes the approved PCR0 at deployment, so a new image needs a new contract generation.
+- **Shared constants**: `OxideConstants.gen.sol` and the constants that L1, L2, circuits, and TypeScript share. All sides must change together.
+- **Deployment**: the desired-state files in `deployments/`, the deployment-env manifest schema that the app and the relayer read, and Terraform state. Say whether a rollout needs a manual step.
+- **Service interfaces**: the HTTP APIs of the relayer, resolver gateway, TEE, and account service, and their environment variables and config defaults.
+- **Client SDK**: exports of `@oxide/oxide-client` and `@oxide/oxide-lib` that external clients import, including the bindings-free modules.
 - **Observability**: renamed or removed metrics and log fields that dashboards or alerts depend on.
 
 ## Review
