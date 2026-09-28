@@ -5,9 +5,14 @@ import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
+/** The Inbox checkpoint that holds the L1-to-L2 message at `messageLeafIndex`. */
+export function inboxCheckpointOf(messageLeafIndex: bigint): bigint {
+  return messageLeafIndex / BigInt(SUBTREE_SIZE) + 1n;
+}
+
 export async function buildInboxSiblingPath(inbox: InboxContract, messageLeafIndex: bigint): Promise<Fr[]> {
   const subtreeIndex = Number(messageLeafIndex % BigInt(SUBTREE_SIZE));
-  const checkpointNumber = messageLeafIndex / BigInt(SUBTREE_SIZE) + 1n;
+  const checkpointNumber = inboxCheckpointOf(messageLeafIndex);
 
   const logs = await inbox
     .getContract()

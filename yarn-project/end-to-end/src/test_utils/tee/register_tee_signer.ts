@@ -10,8 +10,8 @@ import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import { type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
+import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
-import type { RollupSetup } from './rollup_setup.js';
 
 /** The cert chain + PCR0 + attestation timestamp a portal was deployed against. */
 export interface TeeAttestationChain {

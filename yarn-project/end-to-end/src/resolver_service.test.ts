@@ -4,9 +4,7 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
 import { BlockNumber } from '@aztec/foundation/branded-types';
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import {
@@ -59,6 +57,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  stopAztecNodeRpcServer,
+} from './test_utils/aztec_node_rpc.js';
+import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
@@ -69,8 +72,8 @@ import {
   USER_PRIVATE_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
-} from './test_utils/name_resolution.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+} from './test_utils/resolver/name_resolution.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const ERC20_ABI = parseAbi([
   'function mint(address to, uint256 amount)',
@@ -100,7 +103,7 @@ describe('resolver service e2e', () => {
   let operationExecutor: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
-  let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
+  let nodeServer: AztecNodeRpcServer;
   let sdnServer: Server;
   let broadcasterAddress: AztecAddress;
 
@@ -144,8 +147,7 @@ describe('resolver service e2e', () => {
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
-    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
-    nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
+    nodeServer = await startAztecNodeRpcServer(rollupSetup);
 
     ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
@@ -212,7 +214,7 @@ describe('resolver service e2e', () => {
     // anvil automines hence we lower the poll interval from 12s to 0.5s in order to speed up the test
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = String(POLL_INTERVAL_MS);
     process.env.OXIDE_RESOLVER_SDN_URL = `http://127.0.0.1:${sdnPort}/SDN.XML`;
-    process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
+    process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = nodeServer.url;
     process.env.OXIDE_RESOLVER_BROADCASTER_ADDRESS = broadcaster.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
@@ -240,7 +242,9 @@ describe('resolver service e2e', () => {
 
   afterAll(async () => {
     await service?.stop();
-    nodeServer?.close();
+    if (nodeServer) {
+      await stopAztecNodeRpcServer(nodeServer);
+    }
     sdnServer?.close();
     await rollupSetup?.teardown();
   });

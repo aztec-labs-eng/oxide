@@ -69,14 +69,14 @@ import {
   getL1PrivateKey,
   getL1RpcUrl,
   waitForL1,
-} from './test_utils/l1.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
+} from './test_utils/l1/l1.js';
+import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import {
   sdnFixtureUrl,
   startSdnFixtureServer,
   writeRelayerDeploymentEnvManifest,
 } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;

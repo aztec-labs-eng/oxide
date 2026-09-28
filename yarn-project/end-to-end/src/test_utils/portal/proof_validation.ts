@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type Abi, type Hex, getContract } from 'viem';
 
-import type { RollupSetup } from './rollup_setup.js';
+import type { RollupSetup } from '../rollup/rollup_setup.js';
 
 /** Repo root, located by walking up from cwd until the Foundry `l1-contracts` project is found.
  *  Keyed on `l1-contracts/foundry.toml` specifically — `yarn-project/l1-contracts` is a separate

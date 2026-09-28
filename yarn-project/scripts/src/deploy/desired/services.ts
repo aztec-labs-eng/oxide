@@ -9,7 +9,7 @@ import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import { type SecretRef, resolverDbSchema } from './spec.js';
+import { type SecretRef, resolverDbSchema, runtimeEnvironmentName } from './spec.js';
 
 export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
@@ -250,7 +250,7 @@ export async function addLabelServices(
       ...(otelEndpoint
         ? {
             OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: otelEndpoint,
-            OTEL_RESOURCE_ATTRIBUTES: `service.version=${label.version}`,
+            OTEL_RESOURCE_ATTRIBUTES: `deployment.environment.name=${runtimeEnvironmentName(spec)},service.version=${label.version}`,
           }
         : {}),
     },

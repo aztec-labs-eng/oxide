@@ -6,7 +6,7 @@ import { predictEnvironment } from './environment_contracts.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
 import { addLabelServices } from './services.js';
-import { DesiredEnvironmentSchema } from './spec.js';
+import { type DesiredEnvironment, DesiredEnvironmentSchema } from './spec.js';
 
 const spec = DesiredEnvironmentSchema.parse(
   JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
@@ -15,9 +15,9 @@ const OTEL_ENDPOINT = 'http://collector.oxide-otel-staging.internal:4318/v1/metr
 const ADDRESS = '0x0000000000000000000000000000000000001234';
 const secret = { source: 'secretsmanager', name: 'test' };
 
-const serviceValues = async (bootstrap: Record<string, string>) => {
+const serviceValues = async (bootstrap: Record<string, string>, environment: DesiredEnvironment = spec) => {
   const context = {
-    spec,
+    spec: environment,
     contracts: predictEnvironment(spec).contracts,
     signer: () => Promise.resolve({ identity: {}, account: { address: ADDRESS } }),
     secret: () => Promise.resolve({ identity: {}, value: () => 'secret' }),
@@ -57,10 +57,26 @@ test('the relayer and the resolver watcher declare the collector endpoint', asyn
   const { relayer, watcher } = await serviceValues({ 'otel/collector-endpoint': OTEL_ENDPOINT });
 
   expect(relayer.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe(OTEL_ENDPOINT);
-  expect(watcher).toMatchObject({
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: OTEL_ENDPOINT,
-    OTEL_RESOURCE_ATTRIBUTES: `service.version=${spec.activeLabel}`,
-  });
+  expect(watcher.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe(OTEL_ENDPOINT);
+});
+
+test('the resolver watcher reports the environment name of its runtime generation', async () => {
+  const { watcher } = await serviceValues({ 'otel/collector-endpoint': OTEL_ENDPOINT });
+
+  expect(watcher.OTEL_RESOURCE_ATTRIBUTES).toBe(
+    `deployment.environment.name=staging-fresh,service.version=${spec.activeLabel}`,
+  );
+});
+
+test('a resolver watcher outside a runtime generation reports the deployment env name', async () => {
+  const { watcher } = await serviceValues(
+    { 'otel/collector-endpoint': OTEL_ENDPOINT },
+    { ...spec, runtimeGeneration: '' },
+  );
+
+  expect(watcher.OTEL_RESOURCE_ATTRIBUTES).toBe(
+    `deployment.environment.name=staging,service.version=${spec.activeLabel}`,
+  );
 });
 
 test('a missing collector endpoint does not block the service deployment', async () => {
