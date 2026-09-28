@@ -7,10 +7,10 @@ This release deploys the L1 `OperationExecutor` and the L2 `Broadcaster`. The ex
 Use Node 24, Aztec 5.2.0, and the same Foundry dependencies as the core deployment:
 
 ```sh
-npm ci
-npm run deploy:build
-npm run deploy -- setup_l1_dependencies
-npm run deploy -- build_l1_operation_executor_contract
+corepack yarn install --immutable
+corepack yarn deploy:build
+corepack yarn deploy setup_l1_dependencies
+corepack yarn deploy build_l1_operation_executor_contract
 (cd etherplan/l1-operations && ../../node_modules/.bin/etherplan validate --workspace local)
 ```
 
@@ -21,9 +21,9 @@ export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
-npm run deploy -- run_etherplan plan etherplan/l1-operations local
-npm run deploy -- run_etherplan apply etherplan/l1-operations local
-npm run deploy -- run_etherplan verify etherplan/l1-operations local
+corepack yarn deploy run_etherplan plan etherplan/l1-operations local
+corepack yarn deploy run_etherplan apply etherplan/l1-operations local
+corepack yarn deploy run_etherplan verify etherplan/l1-operations local
 ```
 
 Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and `operations_id` are examples.
@@ -34,9 +34,9 @@ not be derived from `bridge_id`. For example, after filling in
 `etherplan/backends/dev.json` and preparing reviewed `.ethpvars`:
 
 ```sh
-npm run deploy -- run_l1_operations plan dev ops-001 --var-file path/to/operations.ethpvars
-npm run deploy -- run_l1_operations apply dev ops-001 --var-file path/to/operations.ethpvars
-npm run deploy -- run_l1_operations verify dev ops-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations plan dev ops-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations apply dev ops-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations verify dev ops-001 --var-file path/to/operations.ethpvars
 ```
 
 The helper selects the dev backend settings and scopes the executor's remote
@@ -50,12 +50,12 @@ Etherplan state only.
 The Broadcaster deployment uses the compiled artifact to derive a universal address from a reviewed salt. The command checks for an existing published contract before it asks for the deployer secret. It uses the local SponsoredFPC only when `AZTEC_LOCAL=true`.
 
 ```sh
-npm run deploy -- build_l2_broadcaster
+corepack yarn deploy build_l2_broadcaster
 export AZTEC_NODE_URL=http://localhost:8080
 export AZTEC_LOCAL=true
 export L2_BROADCASTER_SALT=0x0000000000000000000000000000000000000000000000000000000000005678
 # For a new deployment, load AZTEC_DEPLOYER_SECRET from the operator's secret manager.
-npm run --silent deploy -- deploy_l2_broadcaster
+corepack yarn deploy deploy_l2_broadcaster
 ```
 
 Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account with Fee Juice first. The command reports `reused` or `deployed` as JSON and waits for a checkpointed deployment. Confirm the transaction becomes proven, `aztec_getContract` returns the Broadcaster at the reported address, and the address and artifact match the intended Aztec rollup. Record the salt, artifact hash, address, transaction receipt, and rollup identity together. A pending deployment is not yet visible as published; check its transaction status before retrying.

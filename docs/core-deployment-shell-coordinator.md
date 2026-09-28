@@ -5,9 +5,9 @@ builds the core contracts, deploys the L1 core and L2 OxideToken, and binds
 OxidePortal to that token. Run it from the repository root through the deploy
 CLI:
 
-    npm run deploy -- deploy_bridge local
+    corepack yarn deploy deploy_bridge local
     ETHERPLAN_BACKEND_ENVIRONMENT=staging BRIDGE_ID=brg-001 \
-      npm run deploy -- deploy_bridge staging__brg-001 --var-file path/to/core.ethpvars
+      corepack yarn deploy deploy_bridge staging__brg-001 --var-file path/to/core.ethpvars
 
 ## Inputs
 
@@ -26,7 +26,7 @@ Set L1_RPC_URL, AZTEC_NODE_URL, ETHERPLAN_DEPLOYERS, ETHERPLAN_OWNER,
 ETHERPLAN_MAX_SPEND_WEI, L2_TOKEN_NAME, L2_TOKEN_SYMBOL, L2_TOKEN_DECIMALS, and
 L2_DEPLOYMENT_SALT. Set DEPLOYER_PRIVATE_KEY for a new L1 deployment,
 AZTEC_DEPLOYER_SECRET for a new L2 deployment, and OWNER_KEYSTORE if the Portal
-still needs initialization. Install root npm dependencies first with npm ci. The
+still needs initialization. Install root Yarn dependencies first with `corepack yarn install --immutable`. The
 command builds the deploy CLI and installs L1 build dependencies when missing.
 The keystore is passed to `cast send` for the separate Portal initialization
 transaction. The core Etherplan project has no owner calls, so its apply uses
@@ -55,16 +55,16 @@ and Portal-binding check before invoking
 
 The outline below omits parsing and input validation; the script performs them.
 
-    npm run deploy:build
+    corepack yarn deploy:build
     ensure_l1_build_dependencies
     export ETH_RPC_URL="$L1_RPC_URL"
-    npm run deploy -- build_refund_verifiers
-    npm run deploy -- build_l1_contracts
-    npm run deploy -- build_l2_contracts
+    corepack yarn deploy build_refund_verifiers
+    corepack yarn deploy build_l1_contracts
+    corepack yarn deploy build_l2_contracts
 
-    npm run deploy -- run_etherplan plan etherplan/core "$ETHP_WORKSPACE" \
+    corepack yarn deploy run_etherplan plan etherplan/core "$ETHP_WORKSPACE" \
       --var-file "$CORE_VARS_FILE"
-    npm run deploy -- run_etherplan apply etherplan/core "$ETHP_WORKSPACE" \
+    corepack yarn deploy run_etherplan apply etherplan/core "$ETHP_WORKSPACE" \
       --var-file "$CORE_VARS_FILE"
     core_output=$(cd etherplan/core && ../../node_modules/.bin/etherplan output \
       --workspace "$ETHP_WORKSPACE")
@@ -74,7 +74,7 @@ The outline below omits parsing and input validation; the script performs them.
 
     require_aztec_node_matches_intended_rollup
     token_result=$(L1_PORTAL_ADDRESS="$portal" \
-      npm run --silent deploy -- deploy_l2_token)
+      corepack yarn deploy deploy_l2_token)
     token=$(parse_address_from_token_result "$token_result")
 
     # deploy_l2_token checks the actual Aztec node before returning:
@@ -85,7 +85,7 @@ The outline below omits parsing and input validation; the script performs them.
       require_portal_l2_address_equals "$portal" "$token"
     else
       L1_PORTAL_ADDRESS="$portal" L2_TOKEN_ADDRESS="$token" \
-        npm run --silent deploy -- initialize_portal
+        corepack yarn deploy initialize_portal
       require_successful_l1_receipt
       require_portal_initialized_and_bound "$portal" "$token"
     fi

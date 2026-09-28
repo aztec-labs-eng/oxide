@@ -1,5 +1,9 @@
 # Oxide local deployment
 
+For the fresh Sepolia `brg-dev-cust-004` core-to-TEE run, use the
+[dev fleet rerun runbook](dev-fleet-rerun.md). It records the same script entry
+points used by the workflows and has a run record for actual results.
+
 The editable [Etherplan project](../etherplan/core/main.ethp), [variable declarations](../etherplan/core/variables.ethp), and [local values](../etherplan/core/main.local.ethpvars) are the L1 deployment definition. Etherplan loads `main.ethp` and the other root-level `.ethp` files as one project. It contains the eleven original L1 contracts plus `ProverSubsidy`, and optionally `WithdrawalSubsidy`. The Aztec registry and L1 underlying token are external inputs; enabling withdrawal also requires a pinned ETH/USD price feed. `SIPAFactory` remains in the stealth-deposit release, and `DepositSubsidy` remains outside these specs.
 
 `OxidePortal.initialize(bytes32)` is an operator transaction after L2 deployment. It is deliberately absent from the Etherplan spec. Etherplan plans, deploys, and verifies L1 contract resources; the operator verifies the L2 token and records the separate initialization transaction.
@@ -9,13 +13,13 @@ The editable [Etherplan project](../etherplan/core/main.ethp), [variable declara
 Use Node 24 and Aztec 5.2.0. Start the local network with `aztec start --local-network`, then build and install:
 
 ```sh
-npm ci
-npm run deploy:build
-npm run deploy -- setup_l1_dependencies
-npm run deploy -- build_refund_verifiers
-npm run deploy -- build_l1_contracts
-npm run deploy -- build_l2_contracts
-npm exec -- etherplan --version
+corepack yarn install --immutable
+corepack yarn deploy:build
+corepack yarn deploy setup_l1_dependencies
+corepack yarn deploy build_refund_verifiers
+corepack yarn deploy build_l1_contracts
+corepack yarn deploy build_l2_contracts
+corepack yarn etherplan --version
 ```
 
 Review the spec and its `.ethpvars` file for chain ID, `bridge_id`, owner, registry, underlying token, external code hashes, rollup addresses/version, caps, funding inputs, library links, and Portal getter checks. Etherplan derives the core L1 CREATE2 salt from `bridge_id`; no per-contract L1 salts are supplied. Use `aztec get-node-info --json` and `cast codehash <address> --rpc-url http://localhost:8545` to confirm network inputs. Signer keys belong in the process environment, never in these files. The L1 build checks the Solidity mirror constants against Noir and generated TypeScript. The Noir SHA-256 Brillig constraint warning still needs resolution before mainnet use.
@@ -63,7 +67,7 @@ export L2_TOKEN_SYMBOL=OXIDE
 export L2_TOKEN_DECIMALS=18
 export L2_DEPLOYMENT_SALT=0x0000000000000000000000000000000000000000000000000000000000001234
 # Load DEPLOYER_PRIVATE_KEY, AZTEC_DEPLOYER_SECRET and OWNER_KEYSTORE securely.
-npm run deploy -- deploy_bridge local
+corepack yarn deploy deploy_bridge local
 ```
 
 The command emits a final JSON line with the Portal, token, and prover subsidy
@@ -89,9 +93,9 @@ export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
-npm run deploy -- run_etherplan plan etherplan/core local
-npm run deploy -- run_etherplan apply etherplan/core local
-npm run deploy -- run_etherplan verify etherplan/core local
+corepack yarn deploy run_etherplan plan etherplan/core local
+corepack yarn deploy run_etherplan apply etherplan/core local
+corepack yarn deploy run_etherplan verify etherplan/core local
 ```
 
 Set `DEPLOYER_PRIVATE_KEY` for `apply`. The example Portal owner, subsidy owner,
@@ -113,7 +117,7 @@ export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 # Load DEPLOYER_PRIVATE_KEY from the operator's secret manager.
-npm run deploy -- run_etherplan all etherplan/core local
+corepack yarn deploy run_etherplan all etherplan/core local
 ```
 
 Use `plan`, `apply`, and `verify` separately to inspect the saved
@@ -134,8 +138,8 @@ export L2_TOKEN_SYMBOL=OXIDE
 export L2_TOKEN_DECIMALS=18
 export L2_DEPLOYMENT_SALT=0x0000000000000000000000000000000000000000000000000000000000001234
 
-npm run deploy:build
-npm run --silent deploy -- deploy_l2_token
+corepack yarn deploy:build
+corepack yarn deploy deploy_l2_token
 ```
 
 Keep the secret out of the repository and shared shell history. A repeat run after the token is published does not need the secret. Local mode uses the network's SponsoredFPC and skips real proofs. On another network, omit `AZTEC_LOCAL` and fund the derived L2 account with Fee Juice before deployment. Both modes wait for `checkpointed`. The command ends with a JSON line containing `action`, `address`, `portal`, `verifiedAt`, and, for a new deployment, `txHash` and `txStatus`. It checks the live contract instance and Portal storage at that status. A pending deployment is not yet visible as published, so check its transaction status before retrying. Before initializing L1 manually, confirm on the **current** Aztec network:
@@ -158,7 +162,7 @@ export L2_TOKEN_ADDRESS=0x0d7c8a1c88dc0cd3eb94b919a8d3eeaa301865de04c94827ea7da9
 export OWNER_KEYSTORE=/path/to/owner-keystore
 
 cast call "$L1_PORTAL_ADDRESS" '$initialized()(bool)' --rpc-url "$L1_RPC_URL"
-npm run --silent deploy -- initialize_portal
+corepack yarn deploy initialize_portal
 cast call "$L1_PORTAL_ADDRESS" '$l2Portal()(bytes32)' --rpc-url "$L1_RPC_URL"
 cast call "$L1_PORTAL_ADDRESS" '$initialized()(bool)' --rpc-url "$L1_RPC_URL"
 ```

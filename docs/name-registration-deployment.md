@@ -91,11 +91,11 @@ has `getInbox()` equal to the Portal's `INBOX()`.
 Use Node 24 and the L1 dependency setup from the core release:
 
 ```sh
-npm ci
-npm run deploy:build
-npm run deploy -- setup_l1_dependencies
-npm run deploy -- build_l1_stealth_deposit_contracts
-npm run deploy -- build_l1_name_registration_contracts
+corepack yarn install --immutable
+corepack yarn deploy:build
+corepack yarn deploy setup_l1_dependencies
+corepack yarn deploy build_l1_stealth_deposit_contracts
+corepack yarn deploy build_l1_name_registration_contracts
 (cd etherplan/name-registration && ../../node_modules/.bin/etherplan validate --workspace local)
 (cd etherplan/name-registration && ../../node_modules/.bin/etherplan graph --workspace local)
 ```
@@ -116,9 +116,9 @@ export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
-npm run deploy -- run_etherplan plan etherplan/name-registration local
-npm run deploy -- run_etherplan apply etherplan/name-registration local
-npm run deploy -- run_etherplan verify etherplan/name-registration local
+corepack yarn deploy run_etherplan plan etherplan/name-registration local
+corepack yarn deploy run_etherplan apply etherplan/name-registration local
+corepack yarn deploy run_etherplan verify etherplan/name-registration local
 ```
 
 Load `DEPLOYER_PRIVATE_KEY` and `OWNER_PRIVATE_KEY` from the operator's secret

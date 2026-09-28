@@ -20,14 +20,14 @@ The workflow is manually dispatched on `main` and runs only on the labeled nativ
 For a direct invocation on the prepared runner:
 
 ```sh
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
 export PORTAL_ADDRESS=0x... L1_CHAIN_ID=... L2_TOKEN_ADDRESS=0x... ROLLUP_VERSION=...
 export EXPECTED_DOCKER_VERSION=25.0.16 EXPECTED_BUILDX_VERSION=v... EXPECTED_BUILDKIT_VERSION=0.32.2
 export EXPECTED_NITRO_CLI_VERSION=1.5.0 EXPECTED_NITRO_BLOBS_SHA256=...
-npm run deploy -- build_enclave dist/enclave-release/first
-npm run deploy -- build_enclave dist/enclave-release/second
-npm run deploy -- publish_enclave dist/enclave-release/first dist/enclave-release/second "$ENCLAVE_RELEASE_BUCKET"
+corepack yarn deploy build_enclave dist/enclave-release/first
+corepack yarn deploy build_enclave dist/enclave-release/second
+corepack yarn deploy publish_enclave dist/enclave-release/first dist/enclave-release/second "$ENCLAVE_RELEASE_BUCKET"
 ```
 
 Omit the publish command to keep both EIFs locally. The publish script checks

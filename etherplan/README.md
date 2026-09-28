@@ -76,7 +76,7 @@ remote plan, apply, or verify when the local init marker is absent. Init checks
 the connected chain and AWS table, bucket, and KMS key, then creates or checks
 the empty scoped state item. It needs `ETH_RPC_URL`, AWS credentials with init
 permissions, and the same variable files or overrides as the later commands.
-For an explicit check, run `npm run deploy -- run_etherplan init etherplan/core
+For an explicit check, run `corepack yarn deploy run_etherplan init etherplan/core
 <workspace> --var-file <values.ethpvars>` (substitute the release directory).
 After changing a backend file, review the new target and rerun that command
 with `--reconfigure`. Init will reject existing local state, journal, or
@@ -86,7 +86,7 @@ The deployment helper forwards target inputs to all phases. A target script
 can set its workspace and override values supplied by its overlay:
 
 ```sh
-npm run deploy -- run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
+corepack yarn deploy run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
   --var-file "$TARGET_VARS_FILE" \
   --var "chainId=$TARGET_CHAIN_ID" \
   --var "bridge_id=$BRIDGE_ID"

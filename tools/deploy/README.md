@@ -2,13 +2,13 @@
 
 `@oxide/deploy-tools` contains the operator and CI commands for release artifacts,
 TEE deployment locks, and one-shot local contract deployment calls. It is built
-with strict TypeScript and uses the root npm lockfile. Run from the repository root:
+with strict TypeScript and uses the root Yarn lockfile. Run from the repository root:
 
 ```sh
-npm ci
-npm run deploy:build
-npm run deploy -- help
-npm run deploy:test
+corepack yarn install --immutable
+corepack yarn deploy:build
+corepack yarn deploy help
+corepack yarn deploy:test
 ```
 
 TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
@@ -133,7 +133,7 @@ variables; set `ETHERPLAN_SIGNER_MODULE` to use another signer. Set
 `ETHERPLAN_REQUIRE_BACKEND=1` in CI to fail if the selected backend config is
 missing. See [the backend files](../../etherplan/backends/dev.json) for the fields.
 
-`npm run etherplan:stress` rehearses all five split projects on a fresh Aztec
+`corepack yarn etherplan:stress` rehearses all five split projects on a fresh Aztec
 local L1 chain. Build the L1 artifacts and start `aztec start --local-network`
 first. The runner checks apply, verify, repeat plans, two workspaces, a new
 split-file resource, and expected errors. It saves evidence under ignored
@@ -173,7 +173,7 @@ deploy helpers; its ordinary `generate` command remains for test builds.
 `publish_enclave` and `publish_tee_host_bundles` require a clean committed source
 tree. The shell scripts call AWS CLI, Nitro CLI, and `cast` where
 needed. The checked-in source
-and root `package-lock.json` define the CLI build; `dist/` is generated and
+and root `yarn.lock` define the CLI build; `dist/` is generated and
 ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so it
 can be redirected to a file. Build logs go to stderr.
 

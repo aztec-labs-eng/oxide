@@ -46,7 +46,7 @@ The checked-in Oxide release resources are not yet marked sender independent.
 
 ## Reproduce
 
-Install dependencies with `npm ci`, then build the L1 artifacts using the
+Install dependencies with `corepack yarn install --immutable`, then build the L1 artifacts using the
 [core](deployment-pipeline.md), [L1 operations](l1-operations-deployment.md),
 [stealth](stealth-deposit-deployment.md), [name registration](name-registration-deployment.md),
 and [resolver](resolver-deployment.md) build commands. Start
@@ -54,8 +54,8 @@ and [resolver](resolver-deployment.md) build commands. Start
 From the repository root, run:
 
 ```sh
-npm run deploy:build
-npm run etherplan:stress
+corepack yarn deploy:build
+corepack yarn etherplan:stress
 ```
 
 The runner expects empty `.etherplan/` state directories for that fresh chain and uses only the standard first Anvil test key. It writes its result summary to `.context/etherplan-live-005/results.json`. Do not use that key or the test-only Portal binding on a persistent network.

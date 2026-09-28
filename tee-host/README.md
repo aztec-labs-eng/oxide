@@ -9,11 +9,11 @@ The stable AMI needs Node 24 at `/usr/bin/node`, AWS CLI, Nitro CLI, Nitro alloc
 Run from the repository root after reviewing the source and committing the intended version:
 
 ```sh
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
-npm run deploy -- build_tee_proxy_bundle dist/tee-host/proxy.bundle
-npm run deploy -- build_tee_host_bundle dist/tee-host/host-runtime.tar.gz
-npm run deploy -- publish_tee_host_bundles "$ARTIFACT_BUCKET" dist/tee-host/host-runtime.tar.gz dist/tee-host/proxy.bundle
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
+corepack yarn deploy build_tee_proxy_bundle dist/tee-host/proxy.bundle
+corepack yarn deploy build_tee_host_bundle dist/tee-host/host-runtime.tar.gz
+corepack yarn deploy publish_tee_host_bundles "$ARTIFACT_BUCKET" dist/tee-host/host-runtime.tar.gz dist/tee-host/proxy.bundle
 ```
 
 The last command requires a versioned S3 bucket and prints the exact `bucket`, `key`, `versionId`, and `sha256` fields for Terraform. It is a separate publish action; building bundles locally does not upload them. The proxy bundle contains only `package.json`, `dest/framing.js`, and `dest/proxy.js`. The host bundle has one executable and four systemd units. Neither includes release secrets.

@@ -130,7 +130,7 @@ before another apply.
 parameters. It contains generation rules, the Aztec node URL and its public API
 key, and an L1 RPC URL placeholder; it never contains private keys. Run
 `node infra/root/seed_env.mjs` from the repository root after
-`aws sso login --profile zkmoney-dev` and `npm ci`. The seeder checks the AWS
+`aws sso login --profile zkmoney-dev` and `corepack yarn install --immutable`. The seeder checks the AWS
 account ID, creates missing SSM `SecureString` parameters, and prints only the
 new public deployer addresses. Existing parameters are skipped.
 

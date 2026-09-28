@@ -19,17 +19,17 @@ The commands in [`tools/deploy`](../../tools/deploy/) run every stage outside Gi
 ```sh
 config=/path/to/relayer-deployment.json
 out=/path/to/private-relayer-workdir
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
-npm run deploy -- relayer_check_inputs "$config" "$out"
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
+corepack yarn deploy relayer_check_inputs "$config" "$out"
 bash tools/deploy/bash/relayer/build_relayer_image.sh "$out"
 bash tools/deploy/bash/relayer/apply_relayer_foundation.sh "$config" "$out"
 bash tools/deploy/bash/shared/seed_env_secrets.sh infra/relayer/env.json "$out/foundation-outputs.json" --sources "$config"
-npm run deploy -- relayer_check_secrets "$config" "$out"
-npm run deploy -- relayer_publish_image "$out"
+corepack yarn deploy relayer_check_secrets "$config" "$out"
+corepack yarn deploy relayer_publish_image "$out"
 bash tools/deploy/bash/relayer/apply_relayer_runtime.sh "$config" "$out"
-npm run deploy -- relayer_start "$config" "$out"
-npm run deploy -- relayer_check "$config" "$out" sync
+corepack yarn deploy relayer_start "$config" "$out"
+corepack yarn deploy relayer_check "$config" "$out" sync
 ```
 
 `apply_relayer_foundation.sh` and `apply_relayer_runtime.sh` each accept `plan` to save a plan without applying and `apply-plan` to apply that saved plan. The default `all` plans and applies. The output directory holds temporary plans and JSON stage outputs; it is not a durable receipt store. Runtime reads the actual foundation output and published image digest. A normal redeploy preserves the current submission switch. The [deploy workflow](../../.github/workflows/relayer-deploy.yml) calls these same scripts with one command per step; its dispatch accepts public deployment JSON and checks that its `relayer_id` matches the separate concurrency input. Its AWS role and region come from `RELAYER_AWS_ROLE_ARN` and `RELAYER_AWS_REGION` GitHub environment variables. No AWS apply is part of this workspace change.
@@ -40,7 +40,7 @@ The image publisher requires a clean committed source tree and verifies the loca
 
 Foundation creates `l1-rpc-url`, `aztec-node-url`, `aztec-node-api-key`, and `l1-private-key` secret containers under `oxide-relayer-<environment>-<relayer_id>/`, using [`env.json`](env.json) for the slot list. The shared seeder copies supplied values outside Terraform; `relayer_check_secrets` confirms required containers have nonempty current versions. Store plain string values, not JSON wrappers. `l1-rpc-url` and `aztec-node-url` are always required. Set `aztec_api_key_enabled=true` only after seeding its container. The `l1-private-key` is fetched only when `submission_enabled=true`; the key remains in Secrets Manager and the root-only `/run/oxide-relayer/runtime.env` tmpfs file during a running service. Host root and Docker administrators can access it, so limit SSM access and treat the host as a signing machine.
 
-The EC2 instance runs in a private subnet with no public IP. User data installs Docker, mounts the state volume, and installs a systemd relayer service **disabled by default**. The release parameter is read on each service start, so image digest and submission setting updates do not replace the host. The deploy workflow starts the service through SSM with `submission_enabled=false` for a new deployment and checks the mount, running image, cursor, probe, and CloudWatch log stream. The separate [activation workflow](../../.github/workflows/relayer-activate.yml) checks the signer secret and discovery, applies `submission_enabled=true`, restarts through SSM, and checks that the service loaded the new setting. Locally, run `bash tools/deploy/bash/relayer/set_relayer_submission.sh "$config" "$out" on` followed by `npm run deploy -- relayer_check "$config" "$out" submission`.
+The EC2 instance runs in a private subnet with no public IP. User data installs Docker, mounts the state volume, and installs a systemd relayer service **disabled by default**. The release parameter is read on each service start, so image digest and submission setting updates do not replace the host. The deploy workflow starts the service through SSM with `submission_enabled=false` for a new deployment and checks the mount, running image, cursor, probe, and CloudWatch log stream. The separate [activation workflow](../../.github/workflows/relayer-activate.yml) checks the signer secret and discovery, applies `submission_enabled=true`, restarts through SSM, and checks that the service loaded the new setting. Locally, run `bash tools/deploy/bash/relayer/set_relayer_submission.sh "$config" "$out" on` followed by `corepack yarn deploy relayer_check "$config" "$out" submission`.
 
 An optional `operation_id` on the activation workflow makes the check wait for an `l1_operation_executed` log event for that operation and verify its L1 transaction receipt. Without one, activation proves only that the signing service is running. Start the relayer before broadcasting the check operation: the L2 payload is short lived. The workflow does not generate an operation itself.
 

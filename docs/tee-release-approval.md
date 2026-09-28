@@ -61,7 +61,7 @@ OWNER_KEYSTORE=/path/to/owner.json OWNER_KEYSTORE_PASSWORD_FILE=/path/to/passwor
   bash tools/deploy/bash/tee/tee_pcr0_approval.sh approve manifest-ref.json
 ```
 
-Build the deployment tools first with `npm run deploy:build`. The proven check
+Build the deployment tools first with `corepack yarn deploy:build`. The proven check
 runs before a new approval transaction; simulation and transaction recovery do
 not require it. Approval does not renounce Portal ownership.
 

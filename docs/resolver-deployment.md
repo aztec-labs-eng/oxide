@@ -25,20 +25,20 @@ The checked-in local spec targets chain 31337 and the 2026-09-26 name-registrati
 ## Build, plan, and apply
 
 ```sh
-npm run deploy:build
-npm run deploy -- setup_l1_dependencies
-npm run deploy -- build_l1_stealth_deposit_contracts
-npm run deploy -- build_l1_name_registration_contracts
-npm run deploy -- build_l1_resolver_contracts
+corepack yarn deploy:build
+corepack yarn deploy setup_l1_dependencies
+corepack yarn deploy build_l1_stealth_deposit_contracts
+corepack yarn deploy build_l1_name_registration_contracts
+corepack yarn deploy build_l1_resolver_contracts
 (cd etherplan/resolver && ../../node_modules/.bin/etherplan validate --workspace local)
 
 export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
-npm run deploy -- run_etherplan plan etherplan/resolver local
-npm run deploy -- run_etherplan apply etherplan/resolver local
-npm run deploy -- run_etherplan verify etherplan/resolver local
+corepack yarn deploy run_etherplan plan etherplan/resolver local
+corepack yarn deploy run_etherplan apply etherplan/resolver local
+corepack yarn deploy run_etherplan verify etherplan/resolver local
 ```
 
 Load `DEPLOYER_PRIVATE_KEY` in the operator environment for apply. Review the predicted four contract addresses, the two library links, and the zero owner calls before applying. Keep the Etherplan state and journal for the running network; a restarted local network has a new genesis. A repeat plan should reuse all six contract resources and show no calls.

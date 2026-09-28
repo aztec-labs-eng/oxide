@@ -93,8 +93,8 @@ pinned builder versions. Use `AWS_PROFILE=zkmoney-dev` locally if needed.
 Each phase writes its intermediate files under ignored `dist/`:
 
 ```sh
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
 bash tools/deploy/bash/tee/tee_release_prepare.sh
 bash tools/deploy/bash/tee/tee_release_build.sh
 bash tools/deploy/bash/tee/tee_release_publish.sh

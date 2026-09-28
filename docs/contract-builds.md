@@ -7,9 +7,9 @@ The deployment package provides thin commands around the contract tools. Forge c
 Use Node 24 and the Aztec 5.2.0 toolchain (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-forge`). L1 imports come from the pinned npm package and two pinned Git revisions. Install them once per checkout:
 
 ```sh
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
-npm run deploy -- setup_l1_dependencies
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
+corepack yarn deploy setup_l1_dependencies
 ```
 
 `l1-contracts/foundry.toml` sets Solidity 0.8.30, Osaka, optimizer settings, remappings, and the L1 artifact path.
@@ -19,12 +19,12 @@ npm run deploy -- setup_l1_dependencies
 Run from the repository root:
 
 ```sh
-npm run deploy -- build_refund_verifiers
-npm run deploy -- build_l1_contracts
-npm run deploy -- build_l1_stealth_deposit_contracts
-npm run deploy -- build_l2_contracts
-npm run deploy -- build_l1_operation_executor_contract
-npm run deploy -- build_l2_broadcaster
+corepack yarn deploy build_refund_verifiers
+corepack yarn deploy build_l1_contracts
+corepack yarn deploy build_l1_stealth_deposit_contracts
+corepack yarn deploy build_l2_contracts
+corepack yarn deploy build_l1_operation_executor_contract
+corepack yarn deploy build_l2_broadcaster
 ```
 
 | Command | Tool | Output |
