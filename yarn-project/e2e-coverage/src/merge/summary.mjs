@@ -33,7 +33,7 @@ function details(title, rows) {
  * @returns {string}
  */
 function verdict(report) {
-  if (report.collectionFailures.length > 0) {
+  if (!report.collectionComplete) {
     return 'The collection is not valid. The report below is incomplete.';
   }
   if (!report.testsPassed) {
@@ -62,6 +62,7 @@ export function renderSummary(report) {
   out += `| Covered: every mapped anchor ran | ${withStatus('covered').length} |\n`;
   out += `| Partial: reached, some anchors did not run (inferred) | ${partial.length} |\n`;
   out += `| Uncovered: no mapped anchor ran | ${uncovered.length} |\n`;
+  out += `| Unknown: collection is incomplete | ${withStatus('unknown').length} |\n`;
   out += `| Unmapped: no anchors, no evidence either way | ${unmapped.length} |\n`;
   out += `\nNot gated (external or public view and pure): ${report.units.length - gated.length}.\n\n`;
 

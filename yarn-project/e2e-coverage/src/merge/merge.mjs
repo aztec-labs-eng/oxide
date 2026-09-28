@@ -28,6 +28,7 @@ const INDEX_VERSION = 3;
  * @property {string} indexHash
  * @property {ShardResult[]} shards
  * @property {string[]} collectionFailures Problems that make this run's data not valid.
+ * @property {boolean} collectionComplete True when every expected shard has valid data and the index is valid.
  * @property {boolean} testsPassed
  * @property {boolean} enforced True when the gap list decides the verdict.
  * @property {UnitReport[]} units
@@ -46,7 +47,9 @@ function diffReport(units, gaps, diff) {
   const changedUnits = units.filter(unit => {
     const lines = diff.lines.get(unit.file);
     const touched = !!lines && [...lines].some(n => n >= unit.startLine && n <= unit.endLine);
-    return touched && unit.gated && (unit.status !== 'covered' || unit.unmappedStatements > 0);
+    return (
+      touched && unit.gated && unit.status !== 'unknown' && (unit.status !== 'covered' || unit.unmappedStatements > 0)
+    );
   });
   const base = parseGaps(diff.baseGaps ?? '').entries;
   /** @type {GapChange[]} */
@@ -98,6 +101,15 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
   ];
   const testsPassed = shardSet.shards.every(s => s.testOutcome === 'passed');
   const units = unitReports(index, shardSet.anchors, shardSet.entries);
+  const collectionComplete = collectionFailures.length === 0 && shardSet.shards.every(s => s.valid);
+  if (!collectionComplete) {
+    for (const unit of units) {
+      if (unit.status !== 'covered') {
+        unit.status = 'unknown';
+        unit.unreachedLines = [];
+      }
+    }
+  }
   const gate = evaluateGaps(units, gaps);
   const enforced = !reportOnly && collectionFailures.length === 0 && testsPassed;
   const exitCode = collectionFailures.length > 0 || (enforced && gate.failures.length > 0) ? 1 : 0;
@@ -106,6 +118,7 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
     indexHash: index.hash,
     shards: shardSet.shards,
     collectionFailures,
+    collectionComplete,
     testsPassed,
     enforced,
     units,

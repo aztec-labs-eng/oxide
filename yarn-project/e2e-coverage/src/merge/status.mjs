@@ -8,7 +8,7 @@
  * @property {number} startLine
  * @property {number} endLine
  * @property {boolean} gated
- * @property {UnitStatus} status
+ * @property {UnitStatus | 'unknown'} status
  * @property {number[]} unreachedLines Lines of the anchors that did not run, error constructions not counted.
  * @property {number} statements
  * @property {number} unmappedStatements

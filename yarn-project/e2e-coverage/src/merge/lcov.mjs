@@ -7,12 +7,16 @@
  * comes from its anchors, because one line can hold several anchors.
  * @param {L1Index} index
  * @param {Set<number>} hits
+ * @param {boolean} [complete] Whether absent hits prove that a line did not run.
  * @returns {string}
  */
-export function toLcov(index, hits) {
+export function toLcov(index, hits, complete = true) {
   /** @type {Map<number, Map<number, number>>} */
   const files = new Map();
   index.anchors.forEach(([file, , , line], id) => {
+    if (!complete && !hits.has(id)) {
+      return;
+    }
     const lines = files.get(file) ?? new Map();
     files.set(file, lines);
     lines.set(line, Math.max(lines.get(line) ?? 0, hits.has(id) ? 1 : 0));

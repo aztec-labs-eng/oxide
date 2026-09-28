@@ -241,6 +241,38 @@ describe('collection validity', () => {
     expect(report.exitCode).toBe(1);
   });
 
+  it.each([
+    ['missing', undefined],
+    ['invalid', { suite: 'b', noHits: true }],
+    ['failed without data', { suite: 'b', outcome: 'failed', noHits: true }],
+  ] as [string, ShardSpec | undefined][])('marks absent reach unknown with a %s shard', (_, other) => {
+    const { report, hits } = merge({
+      shardsDir: shards({ suite: 'a', anchors: [0, 1] }, ...(other ? [other] : [])),
+      index: INDEX,
+      suites: ['a', 'b'],
+      gaps: NO_GAPS,
+      reportOnly: false,
+      diff: { mergeBase: 'base', lines: new Map([['src/A.sol', new Set([8])]]), baseGaps: '' },
+    });
+    expect(report.collectionComplete).toBe(false);
+    expect(statusOf(report, 'src/A.sol:A.f()')).toBe('covered');
+    expect(report.units.find(u => u.id === 'src/A.sol:A.g()')).toMatchObject({
+      status: 'unknown',
+      unreachedLines: [],
+    });
+    expect(report.diff?.changedUnits).toEqual([]);
+    expect(report.gate.failures).toEqual([]);
+    expect(annotations(report).some(line => line.startsWith('::warning'))).toBe(false);
+    expect(renderSummary(report)).toContain('Unknown: collection is incomplete');
+    expect(toLcov(INDEX, hits, report.collectionComplete)).not.toMatch(/DA:\d+,0/);
+    expect(() => writeGaps([report.units], NO_GAPS)).toThrow('incomplete coverage');
+  });
+
+  it('marks partial coverage unknown when another shard is missing', () => {
+    const report = run(shards({ suite: 'a', anchors: [0] }), ['a', 'b']);
+    expect(report.units[0]).toMatchObject({ status: 'unknown', unreachedLines: [] });
+  });
+
   it('reports a shard whose tests failed without failing the run, and does not enforce the gap list', () => {
     const report = run(shards({ suite: 'a' }, { suite: 'b', outcome: 'failed', noHits: true }), ['a', 'b']);
     expect(report.collectionFailures).toEqual([]);

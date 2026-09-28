@@ -80,7 +80,7 @@ export function evaluateGaps(reports, gaps) {
   const notices = [];
   const byId = new Map(reports.map(r => [r.id, r]));
   for (const report of reports) {
-    if (!report.gated) {
+    if (!report.gated || report.status === 'unknown') {
       continue;
     }
     const entry = gaps.entries.get(report.id);
@@ -124,6 +124,9 @@ export function writeGaps(runs, current) {
   const statuses = new Map();
   for (const run of runs) {
     for (const report of run) {
+      if (report.status === 'unknown') {
+        throw new Error('Cannot build a gap list from incomplete coverage');
+      }
       if (report.gated) {
         statuses.set(report.id, [...(statuses.get(report.id) ?? []), report.status]);
       }
