@@ -31,6 +31,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
 - TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
+- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `account`. Each suite starts its own anvil and Aztec node.
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
 
