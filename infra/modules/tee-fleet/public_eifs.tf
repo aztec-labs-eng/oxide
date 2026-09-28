@@ -96,6 +96,47 @@ resource "aws_cloudfront_cache_policy" "public_eifs_list" {
   }
 }
 
+# The same geo-block as the fleet ALBs and the resolver gateway's CDN, from the same
+# geo_blocked_countries list. A CloudFront web ACL must be created in us-east-1.
+resource "aws_wafv2_web_acl" "public_eifs" {
+  count = local.public_eifs_count
+  name  = "oxide-public-cdn-${var.deployment_env_name}"
+  scope = "CLOUDFRONT"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "geo-block"
+      priority = 1
+      action {
+        block {}
+      }
+      statement {
+        geo_match_statement {
+          country_codes = var.geo_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "oxide-public-cdn-geo-block-${var.deployment_env_name}"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "oxide-public-cdn-webacl-${var.deployment_env_name}"
+    sampled_requests_enabled   = true
+  }
+
+  tags = var.tags
+}
+
 resource "aws_cloudfront_distribution" "public_eifs" {
   # checkov:skip=CKV_AWS_305:Path-served objects only. A default root object would hide a wrong client URL behind a 200 on /.
   count           = local.public_eifs_count
@@ -105,6 +146,7 @@ resource "aws_cloudfront_distribution" "public_eifs" {
   price_class     = "PriceClass_All"
   http_version    = "http2"
   aliases         = [var.public_eifs_dns.domain_name]
+  web_acl_id      = aws_wafv2_web_acl.public_eifs[0].arn
 
   origin {
     domain_name              = module.eif_bucket.bucket_regional_domain_name
@@ -160,6 +202,7 @@ resource "aws_cloudfront_distribution" "public_eifs" {
     minimum_protocol_version = "TLSv1.2_2021"
   }
 
+  # Geo enforcement lives at the WAF above.
   restrictions {
     geo_restriction {
       restriction_type = "none"
