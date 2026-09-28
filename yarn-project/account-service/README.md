@@ -31,6 +31,21 @@ Each service is mounted under `/{name}`:
 | POST   | `/paymaster/sponsor` | `{ userOp }`                | `{ accountGasLimits, preVerificationGas, gasFees, paymasterAndData, validUntil, validAfter }` |
 | POST   | `/domain/sign`       | `{ nameHash, userAddress }` | `{ signature, nonce, deadline }`                                                              |
 
+## Metrics
+
+When an OTLP endpoint is set, the service exports `oxide.account_service.request.count` and `oxide.account_service.request.duration` through `@oxide/telemetry`. Each request that reaches a POST route above records its operation (`bundle`, `receipt`, `sponsor`, or `sign_name`) and one of these outcomes:
+
+| Outcome                | Cause                                                                    |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `success`              | The service answered with a result.                                      |
+| `invalid_request`      | The body failed validation.                                              |
+| `upstream_rejected`    | Pimlico returned a JSON-RPC error.                                       |
+| `upstream_unavailable` | Pimlico was unreachable, returned a non-2xx status, or returned no JSON. |
+| `client_aborted`       | The client closed the connection before the response.                    |
+| `internal_error`       | Any other failure, for example an L1 RPC error in self mode.             |
+
+`/health`, `/{service}/info`, and JSON bodies that fail to parse record nothing.
+
 ## Environment variables
 
 ```
@@ -39,6 +54,7 @@ OXIDE_ACCOUNT_CHAIN_ID
 OXIDE_ACCOUNT_L1_RPC_URL
 OXIDE_ACCOUNT_HTTP_HOST                       # default 127.0.0.1
 OXIDE_ACCOUNT_HTTP_PORT                       # default 8082
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT           # optional; unset makes every metric a no-op (see @oxide/telemetry)
 
 # pimlico mode (set the key to enable; the self-mode vars below are then unused)
 OXIDE_ACCOUNT_PIMLICO_API_KEY

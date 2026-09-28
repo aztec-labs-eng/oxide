@@ -123,6 +123,10 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
         metric_name_selectors: ["^oxide\\.resolver\\.resolutions$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             oxide.account_service.operation, oxide.account_service.outcome]
+        metric_name_selectors: ["^oxide\\.account_service\\.request\\.(count|duration)$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
   awsemf/internal:

@@ -14,11 +14,11 @@ export function bundlerRouter(service: BundlerService): Router {
   router.get('/info', (_req, res) => {
     res.json(service.getInfo());
   });
-  post(router, '/bundle', body => {
+  post(router, '/bundle', 'bundle', body => {
     const { userOp } = bundleSchema.parse(body);
     return service.bundle(userOp);
   });
-  post(router, '/receipt', async body => {
+  post(router, '/receipt', 'receipt', async body => {
     const { userOpHash } = receiptSchema.parse(body);
     return { receipt: await service.getReceipt(userOpHash) };
   });

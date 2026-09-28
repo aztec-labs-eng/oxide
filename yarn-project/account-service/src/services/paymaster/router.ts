@@ -13,7 +13,7 @@ export function paymasterRouter(service: PaymasterService): Router {
   router.get('/info', (_req, res) => {
     res.json(service.getInfo());
   });
-  post(router, '/sponsor', async body => {
+  post(router, '/sponsor', 'sponsor', async body => {
     const { userOp } = sponsorSchema.parse(body);
     const s = await service.sponsor(userOp);
     return {

@@ -147,6 +147,10 @@ export async function addAccountService(
     OXIDE_ACCOUNT_NAME_REGISTRY: context.contracts.nameRegistry.address,
     OXIDE_ACCOUNT_FACTORY: context.contracts.accountFactory.address,
   };
+  const otelEndpoint = artifacts.bootstrap['otel/collector-endpoint'];
+  if (otelEndpoint) {
+    values.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
+  }
   const secrets: Record<string, SecretRef> = {
     OXIDE_ACCOUNT_L1_RPC_URL: spec.l1.rpc,
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: spec.services.domainOwner.key,

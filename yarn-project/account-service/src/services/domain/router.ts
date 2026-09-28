@@ -16,7 +16,7 @@ export function domainRouter(service: DomainSignerService): Router {
   router.get('/info', (_req, res) => {
     res.json(service.getInfo());
   });
-  post(router, '/sign', async body => {
+  post(router, '/sign', 'sign_name', async body => {
     const { nameHash, userAddress } = nameSignSchema.parse(body);
     const result = await service.signName(nameHash, userAddress);
     return { signature: result.signature, nonce: result.nonce.toString(), deadline: result.deadline.toString() };

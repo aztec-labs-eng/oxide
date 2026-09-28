@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_SERVICE_OPERATION,
+  ACCOUNT_SERVICE_OUTCOME,
   ATTRIBUTE_DEFINITIONS,
   HTTP_RESPONSE_STATUS_CODE,
   HTTP_ROUTE,
@@ -497,6 +499,32 @@ export const L1_OBSERVER_REGISTRATION_FEES = defineMetric({
   optionalAttributes: [],
 });
 
+// ── Account service ───────────────────────────────────────────────────────────
+// One HTTP server holds the bundler, paymaster and domain signer. Health and info requests are not counted.
+
+const ACCOUNT_SERVICE_REQUEST_ATTRIBUTES = [ACCOUNT_SERVICE_OPERATION, ACCOUNT_SERVICE_OUTCOME] as const;
+
+export const ACCOUNT_SERVICE_REQUEST_COUNT = defineMetric({
+  kind: 'counter',
+  name: 'oxide.account_service.request.count',
+  description: 'Account service requests completed, by operation and outcome.',
+  unit: '{request}',
+  valueType: 'int',
+  requiredAttributes: ACCOUNT_SERVICE_REQUEST_ATTRIBUTES,
+  optionalAttributes: [],
+});
+
+export const ACCOUNT_SERVICE_REQUEST_DURATION = defineMetric({
+  kind: 'histogram',
+  name: 'oxide.account_service.request.duration',
+  description: 'End-to-end duration of account service requests.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: ACCOUNT_SERVICE_REQUEST_ATTRIBUTES,
+  optionalAttributes: [],
+  histogramBoundaries: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -554,6 +582,8 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_TIP_RELEASED_VOLUME,
   L1_OBSERVER_REGISTRATION_COUNT,
   L1_OBSERVER_REGISTRATION_FEES,
+  ACCOUNT_SERVICE_REQUEST_COUNT,
+  ACCOUNT_SERVICE_REQUEST_DURATION,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

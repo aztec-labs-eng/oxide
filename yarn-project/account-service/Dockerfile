@@ -42,6 +42,7 @@ COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
+COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/account-service /repo/yarn-project/account-service
@@ -49,6 +50,7 @@ COPY yarn-project/account-service /repo/yarn-project/account-service
 # Install, build, then prune node_modules.
 RUN cd yarn-project && \
     yarn install --immutable && \
+    yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build && \
     yarn workspace @oxide/account-service build && \

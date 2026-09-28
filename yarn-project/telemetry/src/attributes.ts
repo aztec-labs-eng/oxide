@@ -152,6 +152,29 @@ export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
   privacy: 'The value is public ERC-20 contract metadata or a public contract address; it contains no user data.',
 });
 
+export const ACCOUNT_SERVICE_OPERATION = defineAttribute({
+  name: 'oxide.account_service.operation',
+  description: 'Account service operation that a request called.',
+  valueType: 'string',
+  allowedValues: ['bundle', 'receipt', 'sponsor', 'sign_name'] as const,
+  privacy: 'A fixed operation enum; UserOps, names, addresses, and hashes are excluded.',
+});
+
+export const ACCOUNT_SERVICE_OUTCOME = defineAttribute({
+  name: 'oxide.account_service.outcome',
+  description: 'Normalized outcome of one account service request.',
+  valueType: 'string',
+  allowedValues: [
+    'success',
+    'invalid_request',
+    'upstream_rejected',
+    'upstream_unavailable',
+    'client_aborted',
+    'internal_error',
+  ] as const,
+  privacy: 'A fixed operational enum; request contents and error messages are excluded.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -167,4 +190,6 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,
   L1_OBSERVER_TOKEN_SYMBOL,
+  ACCOUNT_SERVICE_OPERATION,
+  ACCOUNT_SERVICE_OUTCOME,
 ] as const;

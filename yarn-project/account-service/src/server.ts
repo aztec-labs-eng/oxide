@@ -3,8 +3,9 @@ import { createLogger } from '@aztec/foundation/log';
 import express, { type Express, json } from 'express';
 import type { Server } from 'node:http';
 
+import type { AccountServiceTelemetry } from './account_service_telemetry.js';
 import { optionalEnv } from './env.js';
-import { errorHandler } from './http.js';
+import { errorHandler, meterRequests } from './http.js';
 import type { SubService } from './sub_service.js';
 
 const log = createLogger('oxide:account-service:server');
@@ -18,10 +19,11 @@ export function loadServerConfig(): ServerConfig {
   };
 }
 
-/** Mounts each sub-service under `/{name}` */
-export function createApp(services: SubService[]): Express {
+/** Mounts each sub-service under `/{name}` and meters the requests that reach one of their operations. */
+export function createApp(services: SubService[], telemetry: AccountServiceTelemetry): Express {
   const app = express();
 
+  app.use(meterRequests(telemetry));
   app.use(json({ limit: '256kb' }));
 
   app.get('/health', (_req, res) => {
@@ -42,8 +44,12 @@ export type RunningServer = {
   close: () => Promise<void>;
 };
 
-export async function startServer(services: SubService[], config: ServerConfig): Promise<RunningServer> {
-  const app = createApp(services);
+export async function startServer(
+  services: SubService[],
+  config: ServerConfig,
+  telemetry: AccountServiceTelemetry,
+): Promise<RunningServer> {
+  const app = createApp(services, telemetry);
   const server = await new Promise<Server>((resolve, reject) => {
     const s = app.listen(config.httpPort, config.httpHost, () => resolve(s));
     s.once('error', reject);

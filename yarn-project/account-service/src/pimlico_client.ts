@@ -10,6 +10,7 @@ import {
 import { type Hex, hexToBigInt, size, slice, toHex } from 'viem';
 
 import { optionalEnv } from './env.js';
+import { UpstreamError } from './upstream_error.js';
 
 export type PimlicoConfig = {
   url: string;
@@ -106,18 +107,25 @@ export class PimlicoClient {
     return result && { txHash: result.receipt.transactionHash, success: result.success };
   }
 
+  /** A JSON-RPC error is a refusal; a failed connection, a non-2xx status, or a body that is not JSON is an outage. */
   private async rpc(method: string, params: unknown[]): Promise<unknown> {
+    const unavailable = (detail: string, cause?: unknown) =>
+      new UpstreamError('unavailable', `pimlico ${method} → ${detail}`, { cause });
     const res = await fetch(this.config.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }).catch(err => {
+      throw unavailable((err as Error).message, err);
     });
     if (!res.ok) {
-      throw new Error(`pimlico ${method} → HTTP ${res.status}: ${await res.text()}`);
+      throw unavailable(`HTTP ${res.status}: ${await res.text().catch(() => '')}`);
     }
-    const body = (await res.json()) as { result?: unknown; error?: { code: number; message: string } };
+    const body = (await res.json().catch(err => {
+      throw unavailable('response is not JSON', err);
+    })) as { result?: unknown; error?: { code: number; message: string } };
     if (body.error) {
-      throw new Error(`pimlico ${method} → ${body.error.code}: ${body.error.message}`);
+      throw new UpstreamError('rejected', `pimlico ${method} → ${body.error.code}: ${body.error.message}`);
     }
     return body.result;
   }
