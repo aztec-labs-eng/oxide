@@ -10,7 +10,7 @@ The release artifact is an EIF plus a JSON manifest that binds its exact file SH
 
 1. Commit the complete Docker build context and run this from a clean checkout of the intended release commit. The script rejects dirty trees.
 2. Prepare a native Linux x86_64 `enclave-builder` GitHub Actions runner in `aztec-ci` eu-west-2 with Docker Engine 25.0.16, BuildKit 0.32.2, Nitro CLI 1.5.0, AWS CLI, Bash, `jq`, OpenSSL, GNU coreutils, and Foundry `cast`. Install the matching Nitro CLI blobs under `/usr/share/nitro_enclaves/blobs`. Each build checks versions and the blob content hash. A future version change is a deliberate remeasurement.
-3. Create a **pre-existing** S3 bucket for release artifacts and give the runner's IAM role `s3:PutObject` and `s3:GetObject` on `enclave/releases/*`. Configure bucket versioning and appropriate retention; deployment should read only objects referenced by a reviewed manifest. If using KMS encryption, grant the runner the KMS permissions required for S3 checksum reads. Set repository variables `ENCLAVE_RELEASE_BUCKET`, `ENCLAVE_BUILDX_VERSION`, and `ENCLAVE_NITRO_BLOBS_SHA256`, plus the `ENCLAVE_L1_RPC_URL` secret for the read-only Portal simulation. Obtain the buildx version with `docker buildx version`. Calculate the blob hash on the prepared runner with the `blobs_sha256` command in `tools/deploy/bash/tee/build_enclave.sh`; record both in the runner image or provisioning code.
+3. Create a **pre-existing** S3 bucket for release artifacts and give the runner's IAM role `s3:PutObject` and `s3:GetObject` on `artifacts/enclave/*`. Configure bucket versioning and appropriate retention; deployment should read only objects referenced by a reviewed manifest. If using KMS encryption, grant the runner the KMS permissions required for S3 checksum reads. Set repository variables `ENCLAVE_RELEASE_BUCKET`, `ENCLAVE_BUILDX_VERSION`, and `ENCLAVE_NITRO_BLOBS_SHA256`, plus the `ENCLAVE_L1_RPC_URL` secret for the read-only Portal simulation. Obtain the buildx version with `docker buildx version`. Calculate the blob hash on the prepared runner with the `blobs_sha256` command in `tools/deploy/bash/tee/build_enclave.sh`; record both in the runner image or provisioning code.
 4. Supply the four deployed bridge inputs: `PORTAL_ADDRESS` (20 byte Ethereum address), `L1_CHAIN_ID`, `L2_TOKEN_ADDRESS` (32 byte Aztec address), and `ROLLUP_VERSION`. These are part of the image and therefore part of the measurement. Placeholder inputs only produce test artifacts.
 
 The workflow is manually dispatched on `main` and runs only on the labeled native x86 runner. It uses that runner's AWS identity. The workflow, runner, bucket, role, and repository variables must exist before it can publish; this repository currently supplies the workflow and build script, not the AWS infrastructure.
@@ -34,7 +34,7 @@ Omit the publish command to keep both EIFs locally. The publish script checks
 matching source commits, input context, builder fingerprint, Docker image ID,
 and PCR0/1/2 before writing `release.json`. It also checks that the commit
 recorded at build time matches the publication checkout. The S3 release keys
-are `enclave/releases/<source commit>/<EIF SHA256>/oxide.eif` and
+are `artifacts/enclave/<source commit>/<EIF SHA256>/oxide.eif` and
 `release.json`. The EIF is uploaded first; the manifest is uploaded last. The
 publisher returns a JSON receipt with the exact S3 versions and SHA256 values;
 an optional fourth argument writes that receipt to a file. Conditional S3

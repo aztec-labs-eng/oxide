@@ -7,11 +7,6 @@ on:
         description: Exact core receipt {bucket,key,versionId,sha256} from the core deployment
         required: true
         type: string
-      publish_lock:
-        description: Publish the candidate lock to versioned S3 after validation
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -26,14 +21,12 @@ jobs:
     env:
       AWS_REGION: eu-west-2
       CORE_RECEIPT_REFERENCE: ${{ inputs.core_receipt_reference }}
-      PUBLISH_LOCK: ${{ inputs.publish_lock }}
       EXPECTED_DOCKER_VERSION: '25.0.16'
       EXPECTED_BUILDX_VERSION: ${{ vars.ENCLAVE_BUILDX_VERSION }}
       EXPECTED_BUILDKIT_VERSION: '0.32.2'
       EXPECTED_NITRO_CLI_VERSION: '1.5.0'
       EXPECTED_NITRO_BLOBS_SHA256: ${{ vars.ENCLAVE_NITRO_BLOBS_SHA256 }}
       ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-      TEE_RELEASE_LOCK_BUCKET: ${{ vars.TEE_RELEASE_LOCK_BUCKET }}
       TEE_REGISTRAR_ECR_REPOSITORY: ${{ vars.TEE_REGISTRAR_ECR_REPOSITORY }}
       TEE_ROUTER_ECR_REPOSITORY: ${{ vars.TEE_ROUTER_ECR_REPOSITORY }}
       L1_RPC_URL: ${{ secrets.ENCLAVE_L1_RPC_URL }}
@@ -67,7 +60,7 @@ jobs:
       - name: Save release receipts and candidate lock
         uses: actions/upload-artifact@v4
         with:
-          name: tee-release-${{ steps.identity.outputs.release_id }}-${{ github.sha }}
+          name: tee-release-${{ steps.identity.outputs.enclave_id }}-${{ github.sha }}
           path: |
             dist/tee-release/*.json
             dist/enclave-release/first/release.json

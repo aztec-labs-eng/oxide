@@ -9,7 +9,7 @@ releases = [{
   id       = "reviewed-release-id"
   asg_name = "oxide-tee-<fleet_id>-reviewed-release-id"
   manifest = {
-    bucket = "reviewed-artifact-bucket", key = "enclave/releases/.../release.json"
+    bucket = "reviewed-artifact-bucket", key = "artifacts/enclave/.../release.json"
     version_id = "reviewed-s3-version", sha256 = "reviewed-64-character-sha256"
   }
   portal_deployment_block = "reviewed-L1-block-number"

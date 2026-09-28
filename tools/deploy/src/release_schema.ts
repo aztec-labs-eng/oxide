@@ -2,8 +2,9 @@ import { address, bytes32, hex40, hex64, hex96, record, requireValue, stringFiel
 
 export type ObjectRef = { bucket: string; key: string; versionId: string; sha256: string };
 export type ReleaseLock = {
-  schemaVersion: 1;
-  releaseId: string;
+  schemaVersion: 2;
+  environment: string;
+  enclaveId: string;
   manifest: ObjectRef;
   hostRuntimeBundle: ObjectRef;
   proxyBundle: ObjectRef;
@@ -48,7 +49,7 @@ export function parseManifest(value: unknown, key?: string): ReleaseManifest {
   const sourceCommit = stringField(m.sourceCommit, 'sourceCommit', hex40);
   const eifSha256 = stringField(m.eifSha256, 'eifSha256', hex64);
   const eifObjectKey = stringField(m.eifObjectKey, 'eifObjectKey');
-  const prefix = `enclave/releases/${sourceCommit}/${eifSha256}/`;
+  const prefix = `artifacts/enclave/${sourceCommit}/${eifSha256}/`;
   requireValue(eifObjectKey === `${prefix}oxide.eif`, 'invalid eifObjectKey');
   if (key !== undefined) requireValue(key === `${prefix}release.json`, 'manifest S3 key disagrees with source commit and EIF SHA256');
   return { schemaVersion: 1, sourceCommit, eifSha256, eifObjectKey,
@@ -78,10 +79,14 @@ export function parseBundleReceipt(value: unknown): { sourceCommit: string; host
 
 export function parseReleaseLock(value: unknown): ReleaseLock {
   const r = record(value, 'TEE release lock');
-  requireValue(r.schemaVersion === 1, 'unsupported TEE release lock schema');
+  requireValue(r.schemaVersion === 2, 'unsupported TEE release lock schema');
+  const environment = stringField(r.environment, 'environment', /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  const enclaveId = stringField(r.enclaveId, 'enclaveId', /^enc-[a-z0-9-]{1,27}$/);
+  requireValue(enclaveId.startsWith(`enc-${environment}-`), 'enclaveId differs from environment');
   return {
-    schemaVersion: 1,
-    releaseId: stringField(r.releaseId, 'releaseId', /^[a-z0-9][a-z0-9-]{2,30}$/),
+    schemaVersion: 2,
+    environment,
+    enclaveId,
     manifest: parseObjectRef(r.manifest, 'manifest'),
     hostRuntimeBundle: parseObjectRef(r.hostRuntimeBundle, 'hostRuntimeBundle'),
     proxyBundle: parseObjectRef(r.proxyBundle, 'proxyBundle'),

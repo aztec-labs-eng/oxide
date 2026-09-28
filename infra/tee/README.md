@@ -48,13 +48,14 @@ AMI_ID=$(AWS_PROFILE=zkmoney-dev node infra/tee/resolve_host_ami.mjs)
 npm run --silent deploy -- publish_tee_host_bundles "$ARTIFACT_BUCKET" \
   dist/tee-host/host-runtime.tar.gz dist/tee-host/proxy.bundle > .context/tee-bundles.json
 npm run deploy -- prepare_lock \
-  --release-id my-release \
-  --manifest-uri s3://$ARTIFACT_BUCKET/enclave/releases/COMMIT/EIF_SHA256/release.json \
+  --enclave-id enc-dev-cust-003-0123456789ab \
+  --environment dev \
+  --manifest-uri s3://$ARTIFACT_BUCKET/artifacts/enclave/COMMIT/EIF_SHA256/release.json \
   --manifest-version-id MANIFEST_VERSION_ID \
   --expected-manifest-sha256 MANIFEST_SHA256 \
   --bundle-receipt .context/tee-bundles.json \
   --ami-id "$AMI_ID" \
-  --output infra/tee/releases/locks/my-release.json
+  --output infra/tee/releases/locks/enc-dev-cust-003-0123456789ab.json
 ```
 
 The generator downloads the selected manifest version and verifies its SHA256
@@ -83,8 +84,9 @@ The lock format is:
 
 ```json
 {
-  "schemaVersion": 1,
-  "releaseId": "my-release",
+  "schemaVersion": 2,
+  "environment": "dev",
+  "enclaveId": "enc-dev-cust-003-0123456789ab",
   "manifest": { "bucket": "...", "key": ".../release.json", "versionId": "...", "sha256": "..." },
   "hostRuntimeBundle": { "bucket": "...", "key": ".../host-runtime.tar.gz", "versionId": "...", "sha256": "..." },
   "proxyBundle": { "bucket": "...", "key": ".../proxy.bundle", "versionId": "...", "sha256": "..." },
@@ -101,17 +103,17 @@ instance/enclave sizing once per environment. Select a reviewed local lock:
 ```sh
 cd infra/tee/releases
 terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=tee/dev/<fleet_id>/releases/terraform.tfstate"
-terraform plan -var='release_ids=["my-release"]' -out=release.tfplan
+terraform plan -var='enclave_ids=["enc-dev-cust-003-0123456789ab"]' -out=release.tfplan
 ```
 
 For a published lock, set `lock_refs` in a reviewed `.tfvars` file instead of
-`release_ids`. Copy the exact reference returned by the lock publisher:
+`enclave_ids`. Copy the exact reference returned by the lock publisher:
 
 ```hcl
 lock_refs = {
-  my-release = {
+  enc-dev-cust-003-0123456789ab = {
     bucket    = "reviewed-artifact-bucket"
-    key       = "tee/releases/locks/my-release/LOCK_SHA256/lock.json"
+    key       = "deployments/dev/enclave/enc-dev-cust-003-0123456789ab/locks/LOCK_SHA256.json"
     versionId = "reviewed-s3-version"
     sha256    = "LOCK_SHA256"
   }
@@ -119,7 +121,7 @@ lock_refs = {
 ```
 
 Terraform downloads that version and checks its raw SHA256 before decoding the
-lock. A release ID cannot be selected from both a local file and S3 in one
+lock. An enclave ID cannot be selected from both a local file and S3 in one
 plan. The lock bucket needs read permission for the Terraform runner.
 
 Terraform reads the exact manifest version using its S3 data source. It checks
@@ -153,7 +155,7 @@ sizing. Its shape is:
 {
   "schemaVersion": 2,
   "awsRegion": "eu-west-2",
-  "releaseId": "my-release",
+  "releaseId": "enc-dev-cust-003-0123456789ab",
   "manifest": { "bucket": "...", "key": ".../release.json", "versionId": "...", "sha256": "..." },
   "eif": { "bucket": "...", "key": ".../oxide.eif", "sha256": "..." },
   "measurements": { "PCR0": "...", "PCR1": "...", "PCR2": "..." },
@@ -172,7 +174,7 @@ sizing. Its shape is:
 }
 ```
 
-Add a second reviewed release ID to `release_ids` to plan a second pool while
+Add a second reviewed enclave ID to `enclave_ids` to plan a second pool while
 the first remains active. Remove the old ID only after its drain is complete.
 
 The `tee-admission` launch hook defaults to `ABANDON` after an hour. A future

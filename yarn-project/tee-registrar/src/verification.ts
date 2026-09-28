@@ -54,7 +54,7 @@ export function parseReleaseManifest(raw: Buffer, expectedSha256: string): Relea
   if (manifest.schemaVersion !== 1) throw new Error('unsupported release.json schema');
   requireMatch(manifest.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
   requireMatch(manifest.eifSha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
-  if (manifest.eifObjectKey !== `enclave/releases/${manifest.sourceCommit}/${manifest.eifSha256}/oxide.eif`) {
+  if (manifest.eifObjectKey !== `artifacts/enclave/${manifest.sourceCommit}/${manifest.eifSha256}/oxide.eif`) {
     throw new Error('release.json EIF key is not content addressed');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {

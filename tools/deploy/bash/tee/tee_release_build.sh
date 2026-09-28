@@ -86,17 +86,17 @@ release_inputs=(
 )
 
 suffix=$(printf '%s\0' "${release_inputs[@]}" | sha256sum | cut -c1-12)
-release_id="$fleet_id-$suffix"
+enclave_id="enc-${fleet_id#flt-}-$suffix"
 
-[[ $release_id =~ ^[a-z0-9][a-z0-9-]{2,30}$ ]] || {
-  echo "Derived release ID is invalid: $release_id" >&2
+[[ $enclave_id =~ ^enc-[a-z0-9-]{1,27}$ ]] || {
+  echo "Derived enclave ID is invalid: $enclave_id" >&2
   exit 2
 }
 
-printf '%s\n' "$release_id" > "$output_dir/release-id"
+printf '%s\n' "$enclave_id" > "$output_dir/enclave-id"
 
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
-  printf 'release_id=%s\n' "$release_id" >> "$GITHUB_OUTPUT"
+  printf 'enclave_id=%s\n' "$enclave_id" >> "$GITHUB_OUTPUT"
 fi
 
-printf 'Built release %s\n' "$release_id"
+printf 'Built enclave %s\n' "$enclave_id"

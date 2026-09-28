@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args[0] !== 's3api' || args[args.indexOf('--region') + 1] !== 'eu-west-2') process.exit(2);
 const key = args[args.indexOf('--key') + 1];
-const lock = key?.startsWith('tee/releases/locks/');
+const lock = key?.startsWith('deployments/dev/enclave/');
 const uploaded = process.env.FAKE_AWS_UPLOAD;
 if (args[1] === 'put-object') {
   if (!lock || existsSync(uploaded)) {
@@ -60,7 +60,7 @@ function fixture(t: TestContext) {
 
   const commit = 'a'.repeat(40);
   const eifSha = 'b'.repeat(64);
-  const manifestKey = `enclave/releases/${commit}/${eifSha}/release.json`;
+  const manifestKey = `artifacts/enclave/${commit}/${eifSha}/release.json`;
   const manifestBytes = Buffer.from(JSON.stringify({
     schemaVersion: 1,
     sourceCommit: commit,
@@ -76,8 +76,8 @@ function fixture(t: TestContext) {
   }));
   const objects: Record<string, Buffer> = {
     [manifestKey]: manifestBytes,
-    'tee/host/runtime': Buffer.from('host runtime bytes'),
-    'tee/host/proxy': Buffer.from('proxy bytes'),
+    'artifacts/tee-host/runtime': Buffer.from('host runtime bytes'),
+    'artifacts/tee-host/proxy': Buffer.from('proxy bytes'),
   };
   const ref = (key: string) => ({ bucket: 'test-bucket', key, versionId: 'v1', sha256: hash(objects[key]!) });
   const receipt = path.join(root, 'bundles.json');
@@ -85,8 +85,8 @@ function fixture(t: TestContext) {
   const upload = path.join(root, 'uploaded-lock.json');
   const receiptValue = {
     sourceCommit: commit,
-    hostRuntimeBundle: ref('tee/host/runtime'),
-    proxyBundle: ref('tee/host/proxy'),
+    hostRuntimeBundle: ref('artifacts/tee-host/runtime'),
+    proxyBundle: ref('artifacts/tee-host/proxy'),
   };
   let headCommit = commit;
   const run = (...extra: string[]) => {
@@ -94,7 +94,8 @@ function fixture(t: TestContext) {
     const expectedSha = extra.includes('--expected-manifest-sha256') ? [] :
       ['--expected-manifest-sha256', hash(manifestBytes)];
     return spawnSync(process.execPath, [generator, 'prepare_lock',
-      '--release-id', 'test-release',
+      '--enclave-id', 'enc-dev-test-001',
+      '--environment', 'dev',
       '--manifest-uri', `s3://test-bucket/${manifestKey}`,
       ...expectedSha,
       '--bundle-receipt', receipt,
@@ -136,8 +137,8 @@ test('writes exact verified references without copying manifest fields', t => {
   assert.equal(result.status, 0, result.stderr);
   const lock = JSON.parse(readFileSync(f.output, 'utf8'));
   assert.deepEqual(lock.manifest, f.ref(f.manifestKey));
-  assert.deepEqual(lock.hostRuntimeBundle, f.ref('tee/host/runtime'));
-  assert.deepEqual(lock.proxyBundle, f.ref('tee/host/proxy'));
+  assert.deepEqual(lock.hostRuntimeBundle, f.ref('artifacts/tee-host/runtime'));
+  assert.deepEqual(lock.proxyBundle, f.ref('artifacts/tee-host/proxy'));
   assert.equal(lock.amiId, 'ami-1234abcd');
   assert.equal('measurements' in lock, false);
   assert.equal('bridgeContext' in lock, false);
@@ -146,7 +147,7 @@ test('writes exact verified references without copying manifest fields', t => {
 
 test('rejects changed bundle bytes before writing a lock', t => {
   const f = fixture(t);
-  f.objects['tee/host/proxy'] = Buffer.from('changed proxy');
+  f.objects['artifacts/tee-host/proxy'] = Buffer.from('changed proxy');
   const result = f.run();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /proxyBundle S3 bytes differ/);
@@ -188,7 +189,7 @@ test('optionally publishes the verified lock and returns an exact S3 reference',
   assert.deepEqual(readFileSync(f.upload), bytes);
   assert.deepEqual(ref, {
     bucket: 'test-bucket',
-    key: `tee/releases/locks/test-release/${hash(bytes)}/lock.json`,
+    key: `deployments/dev/enclave/enc-dev-test-001/locks/${hash(bytes)}.json`,
     versionId: 'lock-v1',
     sha256: hash(bytes),
   });

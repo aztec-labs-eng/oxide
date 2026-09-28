@@ -31,7 +31,7 @@ function fixture() {
   };
   const measurements = { PCR0: pcr('A'), PCR1: pcr('B'), PCR2: pcr('C') };
   const sourceCommit = 'a'.repeat(40);
-  const eifKey = `enclave/releases/${sourceCommit}/${hash(eif)}/oxide.eif`;
+  const eifKey = `artifacts/enclave/${sourceCommit}/${hash(eif)}/oxide.eif`;
   const manifest = {
     schemaVersion: 1, sourceCommit, bridgeContext, measurements,
     eifObjectKey: eifKey, eifSha256: hash(eif),

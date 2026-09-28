@@ -33,12 +33,13 @@ if (command === 'keccak') console.log(args[1] === '0x6000' ? process.env.FAKE_CO
 else if (command === 'block-number') console.log('100');
 else if (command === 'chain-id') console.log('1');
 else if (command === 'code') console.log('0x6000');
+else if (command === 'to-dec') console.log(args[1]);
 else if (command === 'calldata') console.log('0x1234');
 else if (command === 'sig-event') console.log(process.env.FAKE_EVENT_TOPIC);
 else if (command === 'wallet' && args[1] === 'address') console.log(process.env.FAKE_SIGNER);
 else if (command === 'call') {
   if (args.includes('owner()(address)')) console.log(process.env.FAKE_OWNER);
-  else if (args.includes('ROLLUP_VERSION()(uint256)')) console.log('0');
+  else if (args.includes('ROLLUP_VERSION()')) console.log('0');
   else if (args.includes('$initialized()(bool)')) console.log('true');
   else if (args.includes('$l2Portal()(bytes32)')) console.log('0x' + '7'.repeat(64));
   else if (args.includes('$approvedTeePcr0(bytes32)(bool)')) console.log(approved());
@@ -69,9 +70,9 @@ function fixture(t: TestContext) {
 
   const commit = 'a'.repeat(40);
   const eifSha = 'b'.repeat(64);
-  const key = `enclave/releases/${commit}/${eifSha}/release.json`;
+  const key = `artifacts/enclave/${commit}/${eifSha}/release.json`;
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 1, sourceCommit: commit, eifSha256: eifSha,
-    eifObjectKey: `enclave/releases/${commit}/${eifSha}/oxide.eif`,
+    eifObjectKey: `artifacts/enclave/${commit}/${eifSha}/oxide.eif`,
     bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
     measurements: { PCR0: 'A'.repeat(96) } }));
   const reference = path.join(directory, 'reference.json');

@@ -16,7 +16,8 @@ manifest_version=$(jq -er .manifest.versionId "$output_dir/manifest-receipt.json
 manifest_sha=$(jq -er .manifest.sha256 "$output_dir/manifest-receipt.json")
 
 lock_args=(
-  --release-id "$(cat "$output_dir/release-id")"
+  --enclave-id "$(cat "$output_dir/enclave-id")"
+  --environment "$(jq -er .environment "$output_dir/core.json")"
   --manifest-uri "$manifest_uri"
   --manifest-version-id "$manifest_version"
   --expected-manifest-sha256 "$manifest_sha"
@@ -25,28 +26,9 @@ lock_args=(
   --output "$output_dir/lock.json"
 )
 
-case ${PUBLISH_LOCK:-false} in
-  true)
-    lock_args+=(--publish-lock)
-
-    if [[ -n ${TEE_RELEASE_LOCK_BUCKET:-} ]]; then
-      lock_args+=(--lock-bucket "$TEE_RELEASE_LOCK_BUCKET")
-    fi
-
-    npm run --silent deploy -- prepare_lock "${lock_args[@]}" \
-      > "$output_dir/lock-ref.json"
-    ;;
-
-  false)
-    npm run --silent deploy -- prepare_lock "${lock_args[@]}"
-    printf 'null\n' > "$output_dir/lock-ref.json"
-    ;;
-
-  *)
-    echo 'PUBLISH_LOCK must be true or false' >&2
-    exit 2
-    ;;
-esac
+lock_args+=(--publish-lock)
+npm run --silent deploy -- prepare_lock "${lock_args[@]}" \
+  > "$output_dir/lock-ref.json"
 
 source_commit=$(git rev-parse HEAD)
 
@@ -59,7 +41,8 @@ lock_sha=$(sha256sum "$output_dir/lock.json" | cut -d' ' -f1)
 
 jq -n -S \
   --arg fleetId "$(cat "$output_dir/fleet-id")" \
-  --arg releaseId "$(cat "$output_dir/release-id")" \
+  --arg enclaveId "$(cat "$output_dir/enclave-id")" \
+  --arg environment "$(jq -er .environment "$output_dir/core.json")" \
   --arg sourceCommit "$source_commit" \
   --arg amiId "$(cat "$output_dir/ami-id")" \
   --arg lockSha256 "$lock_sha" \
@@ -71,9 +54,10 @@ jq -n -S \
   --slurpfile lockRef "$output_dir/lock-ref.json" \
   --slurpfile approval "$output_dir/approval-simulation.json" \
   '{
-    schemaVersion: 1,
+    schemaVersion: 2,
+    environment: $environment,
     fleetId: $fleetId,
-    releaseId: $releaseId,
+    enclaveId: $enclaveId,
     sourceCommit: $sourceCommit,
     amiId: $amiId,
     coreReceipt: $coreRef[0],
@@ -83,6 +67,10 @@ jq -n -S \
     lock: {sha256: $lockSha256, s3: $lockRef[0]},
     approvalSimulation: $approval[0]
   }' > "$output_dir/release-receipt.json"
+
+npm run --silent deploy -- publish_tee_receipt \
+  "$output_dir/release-receipt.json" "$ENCLAVE_RELEASE_BUCKET" \
+  > "$output_dir/release-receipt-ref.json"
 
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   {

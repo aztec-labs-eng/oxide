@@ -23,6 +23,7 @@ import { publishResolverImage } from './publish_resolver_image.js';
 import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, publishRelayerImage, restartRelayer, startRelayer, writeRelayerConfig } from './relayer.js';
 import { publishHostBundles } from './publish_tee_host_bundles.js';
 import { publishTeeLock } from './publish_tee_lock.js';
+import { publishTeeReceipt } from './publish_tee_receipt.js';
 import { setupL1Dependencies } from './setup_l1_dependencies.js';
 import { buildTeeServiceImage, publishTeeServiceImage } from './tee_service_image.js';
 
@@ -51,6 +52,7 @@ const commands: Record<string, (args: string[]) => void | Promise<void>> = {
   prepare_lock: prepareLock,
   publish_tee_host_bundles: publishHostBundles,
   publish_tee_lock: publishTeeLock,
+  publish_tee_receipt: publishTeeReceipt,
   publish_tee_service_image: publishTeeServiceImage,
   publish_core_receipt: publishCoreReceipt,
   publish_resolver_image: publishResolverImage,

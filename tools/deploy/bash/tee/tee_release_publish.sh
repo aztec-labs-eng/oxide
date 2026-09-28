@@ -10,7 +10,7 @@ enclave_dir=dist/enclave-release
 : "${TEE_REGISTRAR_ECR_REPOSITORY:?TEE_REGISTRAR_ECR_REPOSITORY is required}"
 : "${TEE_ROUTER_ECR_REPOSITORY:?TEE_ROUTER_ECR_REPOSITORY is required}"
 
-release_id=$(cat "$output_dir/release-id")
+enclave_id=$(cat "$output_dir/enclave-id")
 
 npm run deploy -- publish_enclave \
   "$enclave_dir/first" "$enclave_dir/second" \
@@ -23,12 +23,12 @@ npm run --silent deploy -- publish_tee_host_bundles \
 
 npm run --silent deploy -- publish_tee_service_image \
   "$output_dir/registrar-build.json" \
-  "$TEE_REGISTRAR_ECR_REPOSITORY" "$release_id" \
+  "$TEE_REGISTRAR_ECR_REPOSITORY" "$enclave_id" \
   > "$output_dir/registrar-image.json"
 
 npm run --silent deploy -- publish_tee_service_image \
   "$output_dir/router-build.json" \
-  "$TEE_ROUTER_ECR_REPOSITORY" "$release_id" \
+  "$TEE_ROUTER_ECR_REPOSITORY" "$enclave_id" \
   > "$output_dir/router-image.json"
 
-printf 'Published artifacts for %s\n' "$release_id"
+printf 'Published artifacts for %s\n' "$enclave_id"

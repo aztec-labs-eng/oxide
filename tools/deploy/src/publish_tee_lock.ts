@@ -26,7 +26,7 @@ export async function publishLockFile(file: string, bucket: string, region: stri
   const digest = createHash('sha256').update(bytes).digest();
   const sha256 = digest.toString('hex');
   const checksum = digest.toString('base64');
-  const key = `tee/releases/locks/${lock.releaseId}/${sha256}/lock.json`;
+  const key = `deployments/${lock.environment}/enclave/${lock.enclaveId}/locks/${sha256}.json`;
   const attempted = run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', key,
     '--body', file, '--content-type', 'application/json', '--checksum-sha256', checksum,
     '--if-none-match', '*', '--region', region, '--no-cli-pager'], { allowFailure: true });

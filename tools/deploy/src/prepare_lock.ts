@@ -14,7 +14,8 @@ function parseS3Uri(uri: string): { bucket: string; key: string } {
 
 export async function prepareLock(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: {
-    'release-id': { type: 'string' },
+    'enclave-id': { type: 'string' },
+    environment: { type: 'string' },
     'manifest-uri': { type: 'string' },
     'manifest-version-id': { type: 'string' },
     'expected-manifest-sha256': { type: 'string' },
@@ -25,7 +26,9 @@ export async function prepareLock(args: string[]): Promise<void> {
     'publish-lock': { type: 'boolean', default: false },
     'lock-bucket': { type: 'string' },
   }, allowPositionals: false });
-  const releaseId = stringField(values['release-id'], 'release ID', /^[a-z0-9][a-z0-9-]{2,30}$/);
+  const environment = stringField(values.environment, 'environment', /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  const enclaveId = stringField(values['enclave-id'], 'enclave ID', /^enc-[a-z0-9-]{1,27}$/);
+  requireValue(enclaveId.startsWith(`enc-${environment}-`), 'enclave ID differs from environment');
   const amiId = stringField(values['ami-id'], 'AMI ID', /^ami-[a-fA-F0-9]+$/);
   requireValue(values.region === 'eu-west-2', 'the first fleet is scoped to eu-west-2');
   const receiptPath = stringField(values['bundle-receipt'], '--bundle-receipt');
@@ -51,7 +54,7 @@ export async function prepareLock(args: string[]): Promise<void> {
   }
   const objects = [manifestRef, receipt.hostRuntimeBundle, receipt.proxyBundle].map(ref => `${ref.bucket}/${ref.key}`);
   requireValue(new Set(objects).size === 3, 'manifest and bundles must use distinct S3 objects');
-  const lock = { schemaVersion: 1, releaseId,
+  const lock = { schemaVersion: 2, environment, enclaveId,
     manifest: { ...manifestRef, sha256: manifestDownload.sha256 },
     hostRuntimeBundle: receipt.hostRuntimeBundle, proxyBundle: receipt.proxyBundle, amiId };
   mkdirSync(path.dirname(output), { recursive: true });

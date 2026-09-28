@@ -40,8 +40,8 @@ state bucket uses SSE-S3. State roots use S3 `.tflock` objects; the Etherplan
 DynamoDB table is for Etherplan's own journal and signer leases, not Terraform
 locking.
 
-The releases bucket deliberately retains the existing private release key
-layout, including `enclave/releases/...` and `tee/releases/...`. CloudFront
+The private releases bucket holds `deployments/...` records and
+`artifacts/...` build outputs. CloudFront
 uses `/manifest` as its S3 origin path. Thus a future request for
 `https://oxide.dev.zk.money/dev/v5/<chosen-name>` maps to
 `s3://<releases-bucket>/manifest/dev/v5/<chosen-name>`. The final public path
@@ -74,8 +74,8 @@ resolver, relayer, and TEE share Terraform state:
   from `etherplan_backend`. The dev Sepolia deployment policy uses 12 canonical
   block confirmations; the Terraform output leaves this chain-specific value
   as a review placeholder.
-- `ENCLAVE_RELEASE_BUCKET` and `TEE_RELEASE_LOCK_BUCKET` may use the one
-  `releases_bucket`. TEE services also need `releases_kms_key_arn` for access
+- `ENCLAVE_RELEASE_BUCKET` uses `releases_bucket`. TEE services also need
+  `releases_kms_key_arn` for access
   to reviewed release objects.
 
 The TEE service endpoint and resolver gateway will need their own names and

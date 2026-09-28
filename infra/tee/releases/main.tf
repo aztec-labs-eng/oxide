@@ -1,5 +1,5 @@
 locals {
-  local_locks    = { for id in var.release_ids : id => jsondecode(file("${path.module}/locks/${id}.json")) }
+  local_locks    = { for id in var.enclave_ids : id => jsondecode(file("${path.module}/locks/${id}.json")) }
   remote_locks   = { for id, object in data.aws_s3_object.lock : id => jsondecode(base64decode(object.body_base64)) }
   locks          = merge(local.local_locks, local.remote_locks)
   manifest_texts = { for id, object in data.aws_s3_object.manifest : id => base64decode(object.body_base64) }
@@ -56,7 +56,7 @@ resource "terraform_data" "release_selection" {
       error_message = "Releases fleet_id must match the selected platform state."
     }
     precondition {
-      condition     = length(local.locks) > 0 && length(setintersection(var.release_ids, keys(var.lock_refs))) == 0
+      condition     = length(local.locks) > 0 && length(setintersection(var.enclave_ids, keys(var.lock_refs))) == 0
       error_message = "Select at least one release and do not select the same ID from local and S3 locks."
     }
   }
@@ -69,8 +69,10 @@ resource "terraform_data" "release_gate" {
   lifecycle {
     precondition {
       condition = try(
-        each.value.schemaVersion == 1 &&
-        each.value.releaseId == each.key &&
+        each.value.schemaVersion == 2 &&
+        each.value.environment == "dev" &&
+        each.value.enclaveId == each.key &&
+        startswith(each.value.enclaveId, "enc-${substr(var.fleet_id, 4, length(var.fleet_id) - 4)}-") &&
         can(regex("^[a-f0-9]{64}$", each.value.manifest.sha256)) &&
         each.value.manifest.versionId != "null" &&
         length(each.value.manifest.versionId) > 0 &&
@@ -90,8 +92,8 @@ resource "terraform_data" "release_gate" {
         local.manifests[each.key].schemaVersion == 1 &&
         can(regex("^[a-f0-9]{40}$", local.manifests[each.key].sourceCommit)) &&
         can(regex("^[a-f0-9]{64}$", local.manifests[each.key].eifSha256)) &&
-        each.value.manifest.key == "enclave/releases/${local.manifests[each.key].sourceCommit}/${local.manifests[each.key].eifSha256}/release.json" &&
-        local.manifests[each.key].eifObjectKey == "enclave/releases/${local.manifests[each.key].sourceCommit}/${local.manifests[each.key].eifSha256}/oxide.eif" &&
+        each.value.manifest.key == "artifacts/enclave/${local.manifests[each.key].sourceCommit}/${local.manifests[each.key].eifSha256}/release.json" &&
+        local.manifests[each.key].eifObjectKey == "artifacts/enclave/${local.manifests[each.key].sourceCommit}/${local.manifests[each.key].eifSha256}/oxide.eif" &&
         alltrue([for pcr in [local.manifests[each.key].measurements.PCR0, local.manifests[each.key].measurements.PCR1, local.manifests[each.key].measurements.PCR2] : can(regex("^[a-fA-F0-9]{96}$", pcr))]),
         false
       )

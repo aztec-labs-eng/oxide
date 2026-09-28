@@ -58,7 +58,7 @@ load_manifest() {
   jq -e '.schemaVersion == 1' "$manifest" > /dev/null || fail 'unsupported release manifest schema'
   source_commit=$(jq -er '.sourceCommit | select(test("^[a-f0-9]{40}$"))' "$manifest")
   eif_sha=$(jq -er '.eifSha256 | select(test("^[a-f0-9]{64}$"))' "$manifest")
-  expected_root="enclave/releases/$source_commit/$eif_sha"
+  expected_root="artifacts/enclave/$source_commit/$eif_sha"
   [[ $key == "$expected_root/release.json" ]] || fail 'manifest key disagrees with its contents'
   [[ $(jq -er .eifObjectKey "$manifest") == "$expected_root/oxide.eif" ]] || fail 'invalid EIF key'
 

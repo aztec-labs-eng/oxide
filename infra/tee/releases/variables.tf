@@ -10,8 +10,8 @@ variable "aws_region" {
 variable "fleet_id" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.fleet_id))
-    error_message = "fleet_id must be 2-16 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit."
+    condition     = can(regex("^flt-[a-z0-9-]{1,12}$", var.fleet_id))
+    error_message = "fleet_id must start with flt- and contain at most 16 lowercase letters, digits, or hyphens."
   }
 }
 
@@ -19,12 +19,12 @@ variable "platform_state_bucket" {
   type = string
 }
 
-variable "release_ids" {
+variable "enclave_ids" {
   type    = set(string)
   default = []
   validation {
-    condition     = alltrue([for id in var.release_ids : can(regex("^[a-z0-9][a-z0-9-]{2,30}$", id))])
-    error_message = "release_ids must contain valid lowercase release IDs."
+    condition     = alltrue([for id in var.enclave_ids : can(regex("^enc-[a-z0-9-]{1,27}$", id))])
+    error_message = "enclave_ids must contain valid enclave IDs."
   }
 }
 
@@ -39,13 +39,13 @@ variable "lock_refs" {
   validation {
     condition = alltrue([
       for id, ref in var.lock_refs :
-      can(regex("^[a-z0-9][a-z0-9-]{2,30}$", id)) &&
+      can(regex("^enc-[a-z0-9-]{1,27}$", id)) &&
       can(regex("^[a-z0-9][a-z0-9.-]+$", ref.bucket)) &&
-      ref.key == "tee/releases/locks/${id}/${ref.sha256}/lock.json" &&
+      ref.key == "deployments/dev/enclave/${id}/locks/${ref.sha256}.json" &&
       length(ref.versionId) > 0 && ref.versionId != "null" &&
       can(regex("^[a-f0-9]{64}$", ref.sha256))
     ])
-    error_message = "lock_refs must contain release IDs and pinned S3 lock versions with SHA256 values."
+    error_message = "lock_refs must contain enclave IDs and pinned S3 lock versions with SHA256 values."
   }
 }
 variable "instance_type" {

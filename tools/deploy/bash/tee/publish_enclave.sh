@@ -29,7 +29,7 @@ source_commit=$(cat "$first/source.commit")
   echo 'EIF build source commit differs from publication checkout' >&2
   exit 1
 }
-key_root="enclave/releases/$source_commit/$eif_sha256"
+key_root="artifacts/enclave/$source_commit/$eif_sha256"
 eif_key="$key_root/oxide.eif"
 manifest_key="$key_root/release.json"
 

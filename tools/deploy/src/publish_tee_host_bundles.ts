@@ -12,7 +12,7 @@ function publish(region: string, bucket: string, label: string, file: string, fi
   const digest = createHash('sha256').update(bytes).digest();
   const sha256 = digest.toString('hex');
   const checksum = digest.toString('base64');
-  const key = `tee/host/${label}/${sha256}/${filename}`;
+  const key = `artifacts/tee-host/${label}/${sha256}/${filename}`;
   const attempted = run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', key,
     '--body', file, '--checksum-sha256', checksum, '--if-none-match', '*', '--region', region, '--no-cli-pager'], { allowFailure: true });
   if (attempted.error) throw attempted.error;
