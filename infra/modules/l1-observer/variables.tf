@@ -31,3 +31,34 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic the observer alarms notify. Slack delivery goes through the EventBridge rules in the bootstrap alerting file."
+  type        = string
+  default     = ""
+}
+
+variable "deposit_subsidy_low_tokens" {
+  description = "Deposit subsidy balance, in tokens, below which the deposit subsidy alarm is active."
+  type        = number
+}
+
+variable "withdrawal_subsidy_low_tokens" {
+  description = "Withdrawal subsidy balance, in tokens, below which the withdrawal subsidy alarm is active."
+  type        = number
+}
+
+variable "fpc_funder_bounty_tokens" {
+  description = "FPC funder caller bounty, in tokens, at or above which a conversion is clearly profitable for the relayer."
+  type        = number
+}
+
+variable "fpc_funder_bounty_minutes" {
+  description = "Minutes the FPC funder bounty must stay at or above the threshold before the stuck alarm is active."
+  type        = number
+
+  validation {
+    condition     = var.fpc_funder_bounty_minutes >= 5 && var.fpc_funder_bounty_minutes <= 180 && var.fpc_funder_bounty_minutes % 5 == 0
+    error_message = "fpc_funder_bounty_minutes must be a multiple of 5 from 5 to 180: the observer reports every 5 minutes, and a Metrics Insights alarm evaluates at most 3 hours of data."
+  }
+}
