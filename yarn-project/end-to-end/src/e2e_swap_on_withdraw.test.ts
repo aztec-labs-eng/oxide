@@ -58,14 +58,15 @@ const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
 // Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
-// dropped or applied at the wrong stage shows in the balance assertions.
-const WITHDRAWAL_RELAYER_TIP = 30n * 10n ** 18n;
+// dropped or applied at the wrong stage shows in the balance assertions. The relayer tip is the relayer's payout for
+// the withdrawal and clears its gas-priced `minPayout` (about 37 DAI at the stubbed 2000 USD/ETH feed answer).
+const WITHDRAWAL_RELAYER_TIP = 100n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
 /** What the escrow receives once the withdrawal is processed on L1. */
 const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
 /**
  * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
- * answer and anvil gas prices — a break-even of a few DAI — so 100 DAI clears `minPayout` with a wide margin.
+ * answer and anvil gas prices — a break-even of about 50 DAI — so 100 DAI clears `minPayout`.
  *
  * TODO(benesjan): This tip only exists because the deploy-and-swap is not atomic with withdrawal processing that funds
  * the escrow. To make it atomic (and drop this second tip), we need a withdraw-and-execute flow where processing
@@ -86,7 +87,7 @@ describe('e2e_swap_on_withdraw', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'prover' });
+    rollupSetup = await RollupSetup.create();
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

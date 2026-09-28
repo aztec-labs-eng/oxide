@@ -56,7 +56,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
     jest.setTimeout(TIMEOUT);
 
     beforeAll(async () => {
-      rollupSetup = await RollupSetup.create({ mode: 'prover' });
+      rollupSetup = await RollupSetup.create();
     }, TIMEOUT);
 
     afterAll(() => rollupSetup.teardown());
