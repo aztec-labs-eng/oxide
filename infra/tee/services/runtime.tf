@@ -1,5 +1,6 @@
 locals {
-  platform = data.terraform_remote_state.platform.outputs
+  platform    = data.terraform_remote_state.platform.outputs
+  domain_name = "${var.fleet_id}.oxide.dev.zk.money"
   releases_json = jsonencode([for release in var.releases : {
     id      = release.id
     asgName = release.asg_name
@@ -95,7 +96,7 @@ resource "aws_lb_listener" "https" {
 }
 resource "aws_route53_record" "router" {
   zone_id = var.public_zone_id
-  name    = var.domain_name
+  name    = local.domain_name
   type    = "A"
   alias {
     name                   = aws_lb.public.dns_name

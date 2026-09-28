@@ -38,6 +38,12 @@ done
 
 lock_sha=$(sha256sum "$output_dir/lock.json" | cut -d' ' -f1)
 
+jq -e '.schemaVersion == 2 and .portalDeployment.blockNumber and .l2Artifact.versionId' \
+  "$output_dir/core.json" > /dev/null
+jq -e --slurpfile core "$output_dir/core.json" \
+  '(.portalCodeHash | ascii_downcase) == ($core[0].portalDeployment.codeHash | ascii_downcase)' \
+  "$output_dir/approval-simulation.json" > /dev/null
+
 jq -n -S \
   --arg fleetId "$(cat "$output_dir/fleet-id")" \
   --arg enclaveId "$(cat "$output_dir/enclave-id")" \
@@ -46,6 +52,7 @@ jq -n -S \
   --arg amiId "$(cat "$output_dir/ami-id")" \
   --arg lockSha256 "$lock_sha" \
   --slurpfile coreRef "$output_dir/core-ref.json" \
+  --slurpfile core "$output_dir/core.json" \
   --slurpfile enclave "$output_dir/manifest-receipt.json" \
   --slurpfile bundles "$output_dir/bundle-receipt.json" \
   --slurpfile registrar "$output_dir/registrar-image.json" \
@@ -53,13 +60,15 @@ jq -n -S \
   --slurpfile lockRef "$output_dir/lock-ref.json" \
   --slurpfile approval "$output_dir/approval-simulation.json" \
   '{
-    schemaVersion: 2,
+    schemaVersion: 3,
     environment: $environment,
     fleetId: $fleetId,
     enclaveId: $enclaveId,
     sourceCommit: $sourceCommit,
     amiId: $amiId,
     coreReceipt: $coreRef[0],
+    portalDeployment: $core[0].portalDeployment,
+    l2Artifact: $core[0].l2Artifact,
     enclave: $enclave[0],
     bundles: $bundles[0],
     images: {registrar: $registrar[0], router: $router[0]},

@@ -11,7 +11,7 @@ const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 type CoreReceipt = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   stage: 'core';
   environment: string;
   bridgeId: string;
@@ -28,11 +28,14 @@ type CoreReceipt = {
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
   claimFpc: { beneficiary: string; classId: string; salt: string };
+  portalDeployment?: { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
+  l2Artifact?: ObjectRef & { classId: string };
 };
 
 function parseCoreReceipt(value: unknown): CoreReceipt {
   const r = record(value, 'core receipt');
-  requireValue(r.schemaVersion === 1 && r.stage === 'core', 'unsupported core receipt schema or stage');
+  requireValue((r.schemaVersion === 1 || r.schemaVersion === 2) && r.stage === 'core',
+    'unsupported core receipt schema or stage');
   const environment = stringField(r.environment, 'environment', label);
   const bridgeId = stringField(r.bridgeId, 'bridgeId', label);
   requireValue(bridgeId.startsWith(`brg-${environment}-`), 'bridgeId differs from environment');
@@ -48,12 +51,31 @@ function parseCoreReceipt(value: unknown): CoreReceipt {
   requireValue(stringField(l2.portal, 'l2Deployment.portal', address).toLowerCase() === portal.toLowerCase(),
     'L2 deployment Portal differs from core Portal');
   requireValue(l2.verifiedAt === 'checkpointed', 'L2 token has not reached the checkpointed gate');
+  let portalDeployment: CoreReceipt['portalDeployment'];
+  let l2Artifact: CoreReceipt['l2Artifact'];
+  if (r.schemaVersion === 2) {
+    const proof = record(r.portalDeployment, 'portalDeployment');
+    portalDeployment = {
+      blockNumber: stringField(proof.blockNumber, 'portalDeployment.blockNumber', /^[1-9][0-9]*$/),
+      transactionHash: stringField(proof.transactionHash, 'portalDeployment.transactionHash', bytes32),
+      blockHash: stringField(proof.blockHash, 'portalDeployment.blockHash', bytes32),
+      codeHash: stringField(proof.codeHash, 'portalDeployment.codeHash', bytes32),
+    };
+    const artifact = record(r.l2Artifact, 'l2Artifact');
+    const ref = parseObjectRef(artifact, 'l2Artifact');
+    requireValue(ref.key === `artifacts/l2-token/${ref.sha256}/OxideToken.json`,
+      'L2 artifact key disagrees with its SHA256');
+    const classId = stringField(artifact.classId, 'l2Artifact.classId', bytes32);
+    requireValue(classId.toLowerCase() === stringField(l2.classId, 'l2Deployment.classId', bytes32).toLowerCase(),
+      'L2 artifact class ID differs from deployed token');
+    l2Artifact = { ...ref, classId };
+  }
   const initialization = record(r.initialization, 'initialization');
   requireValue(initialization.action === 'initialized' || initialization.action === 'reused',
     'Portal initialization was not verified');
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   return {
-    schemaVersion: 1,
+    schemaVersion: r.schemaVersion as 1 | 2,
     stage: 'core',
     environment,
     bridgeId,
@@ -74,6 +96,8 @@ function parseCoreReceipt(value: unknown): CoreReceipt {
       classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
       salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
     },
+    ...(portalDeployment ? { portalDeployment } : {}),
+    ...(l2Artifact ? { l2Artifact } : {}),
   };
 }
 
@@ -115,7 +139,9 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   const sourceCommit = cleanCommit();
   const bytes = readFileSync(requireIgnoredOutput(file));
   const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
+  requireValue(receipt.schemaVersion === 2, 'new core receipts must include Portal proof and L2 artifact');
   requireValue(receipt.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
+  requireValue(receipt.l2Artifact?.bucket === bucket, 'L2 artifact must use the selected releases bucket');
   requireValue(receipt.workspace === `${receipt.environment}__${receipt.bridgeId}`, 'core workspace differs from bridge identity');
   const base = prefix(receipt);
   const listed = awsJson(region, ['list-objects-v2', '--bucket', bucket, '--prefix', base]);

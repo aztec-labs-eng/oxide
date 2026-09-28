@@ -58,7 +58,7 @@ variable "host_proxy_port" {
 
 variable "registrar_rpc_cidrs" {
   type    = set(string)
-  default = []
+  default = ["0.0.0.0/0"]
   validation {
     condition     = alltrue([for cidr in var.registrar_rpc_cidrs : can(cidrnetmask(cidr))])
     error_message = "registrar_rpc_cidrs must contain valid IPv4 CIDRs."

@@ -57,7 +57,7 @@ resource "aws_vpc_security_group_egress_rule" "registrar_https" {
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
-  description       = "Reviewed L1/L2 RPC destination via service NAT"
+  description       = "Dev L1/L2 RPC HTTPS via service NAT"
 }
 
 resource "aws_vpc_security_group_egress_rule" "registrar_to_endpoints" {

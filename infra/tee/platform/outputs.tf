@@ -6,6 +6,7 @@ output "service_subnet_ids" { value = aws_subnet.service[*].id }
 output "host_security_group_id" { value = aws_security_group.host.id }
 output "router_security_group_id" { value = aws_security_group.router.id }
 output "registrar_security_group_id" { value = aws_security_group.registrar.id }
+output "registrar_rpc_cidrs" { value = var.registrar_rpc_cidrs }
 output "host_proxy_port" { value = var.host_proxy_port }
 output "identity_registry_table" { value = aws_dynamodb_table.identity_registry.name }
 output "identity_registry_table_arn" { value = aws_dynamodb_table.identity_registry.arn }

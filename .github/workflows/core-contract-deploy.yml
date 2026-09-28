@@ -88,6 +88,10 @@ jobs:
           path: |
             ${{ env.CORE_OUTPUT_DIR }}/core.json
             ${{ env.CORE_OUTPUT_DIR }}/core-ref.json
+            ${{ env.CORE_OUTPUT_DIR }}/l2-artifact-ref.json
+            ${{ env.CORE_OUTPUT_DIR }}/portal-deployment.json
+            ${{ env.CORE_OUTPUT_DIR }}/deployment-plan.json
+            ${{ env.CORE_OUTPUT_DIR }}/verified-plan.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4

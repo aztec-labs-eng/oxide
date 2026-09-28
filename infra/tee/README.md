@@ -1,5 +1,50 @@
 # TEE Terraform foundation
 
+## Fleet apply entry point
+
+Pass the exact TEE release receipt reference, either as JSON text or as the
+existing `dist/tee-release/release-receipt-ref.json` file. The apply script calls
+[`prepare_tee_tfvars.sh`](../../tools/deploy/bash/tee/prepare_tee_tfvars.sh),
+which downloads that pinned version, checks its SHA256, and writes only the
+release-specific Terraform variables. Account and environment values live in
+the Terraform roots as defaults.
+The apply script only selects `tee/dev/<fleet_id>/<root>/terraform.tfstate`,
+plans, and applies. The services root reads the shared ingress certificate
+from SSM.
+
+Run the stages in this order, using the same receipt reference each time:
+
+```sh
+export AWS_PROFILE=zkmoney-dev
+ref=dist/tee-release/release-receipt-ref.json
+out=.context/tee-infra
+bash tools/deploy/bash/tee/apply_tee.sh platform "$ref" "$out"
+bash tools/deploy/bash/tee/apply_tee.sh services "$ref" "$out" all 0
+export TEE_REGISTRAR_FUNDED_KEYS_FILE=/private/path/registrar-funded-keys.json
+bash tools/deploy/bash/shared/seed_env_secrets.sh infra/tee/env.json \
+  "$out/services-outputs.json" --require TEE_REGISTRAR_FUNDED_KEYS
+bash tools/deploy/bash/tee/apply_tee.sh services "$ref" "$out" all 1
+bash tools/deploy/bash/tee/apply_tee.sh releases "$ref" "$out"
+```
+
+The registrar must be running before the releases apply creates a host pool;
+the apply script checks that condition. For a separate plan review, use `plan`
+instead of `all`, then `apply-plan` with the same root, receipt reference,
+output directory, and registrar count. The saved plan is tied to the prepared
+inputs. The
+[`Apply TEE infrastructure`](../../.github/workflows/tee-infra.yml) workflow
+offers these same five stages and calls the same script and secret seeder. Its
+runner needs AWS credentials for the configured account. The `seed-registrar`
+stage reads the `TEE_REGISTRAR_FUNDED_KEYS` GitHub environment secret; its
+value is the JSON object described by [`env.json`](env.json).
+
+The services variables include the Portal creation block and a class-matched,
+versioned `OxideToken.json` from the pinned TEE release receipt. The dev
+registrar can reach external RPC hosts over HTTPS through the service NAT;
+these hosts use changing IPs, so the port-443 CIDR default is `0.0.0.0/0`.
+Its funded-keys secret must include the Aztec node API key when the selected
+endpoint requires one.
+
 `platform/` defines the dedicated `eu-west-2` network. `releases/` defines a
 one-host Nitro pool selected by a reviewed deployment lock. The lock may be a
 local file or an exact S3 object version and SHA256. The roots have separate
@@ -11,7 +56,7 @@ The platform has public subnets for later ingress, private service subnets with
 NAT for reviewed registrar RPC destinations, and private host subnets with no
 default route. Hosts fetch artifacts through an S3 gateway endpoint and use
 interface endpoints for SSM and CloudWatch Logs. The registrar security group
-has no internet egress until `registrar_rpc_cidrs` is set. Router, registrar,
+has outbound HTTPS through the service NAT. Router, registrar,
 and public listener runtimes are later integrations. The platform now includes
 the package 5 DynamoDB identity table, its gateway endpoint, and separate
 router-read and registrar-write policies. The policies are attached when those
@@ -20,20 +65,19 @@ runtime roles are created; hosts receive neither policy. See
 
 ## 1. Plan the platform
 
-Copy `backend.hcl.example` to `backend.hcl` and set the existing state bucket.
-Supply the same `fleet_id` in each root's variables and state key. Resource
-names derive from `oxide-tee-<fleet_id>`.
+The dev backend bucket and region are configured in each root. Supply the same
+`fleet_id` in each root's variables and state key. Resource names derive from
+`oxide-tee-<fleet_id>`.
 
 ```sh
 cd infra/tee/platform
-terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=tee/dev/<fleet_id>/platform/terraform.tfstate"
+terraform init -reconfigure -backend-config="key=tee/dev/<fleet_id>/platform/terraform.tfstate"
 terraform plan -out=platform.tfplan
 ```
 
 The release root reads the platform's subnet IDs, host security group, and
-proxy port from that state. Its backend and platform-state lookup use the same
-bucket, configured separately because Terraform cannot reference backend
-settings in expressions.
+proxy port from that state. The platform-state bucket is also the default in
+the services and releases variables.
 
 ## 2. Generate and review a deployment lock
 
@@ -42,12 +86,12 @@ prints a JSON receipt with exact `bucket`, `key`, `versionId`, and `sha256`
 values for the host runtime and proxy. Save that receipt and generate a lock:
 
 ```sh
-npm ci --workspace @oxide/deploy-tools --include-workspace-root=false --ignore-scripts
-npm run deploy:build
+YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn deploy:build
 AMI_ID=$(AWS_PROFILE=zkmoney-dev node infra/tee/resolve_host_ami.mjs)
-npm run --silent deploy -- publish_tee_host_bundles "$ARTIFACT_BUCKET" \
+corepack yarn deploy publish_tee_host_bundles "$ARTIFACT_BUCKET" \
   dist/tee-host/host-runtime.tar.gz dist/tee-host/proxy.bundle > .context/tee-bundles.json
-npm run deploy -- prepare_lock \
+corepack yarn deploy prepare_lock \
   --enclave-id enc-dev-cust-003-0123456789ab \
   --environment dev \
   --manifest-uri s3://$ARTIFACT_BUCKET/artifacts/enclave/COMMIT/EIF_SHA256/release.json \
@@ -68,7 +112,7 @@ approval before using the lock. Add `--publish-lock` to the preparation command
 to publish the candidate's exact bytes to a versioned S3 bucket. It prints a
 `{bucket,key,versionId,sha256}` reference. Use `--lock-bucket BUCKET` if the
 lock belongs in a separate bucket. Alternatively, publish the reviewed local
-candidate later with `npm run --silent deploy -- publish_tee_lock LOCK_FILE
+candidate later with `corepack yarn deploy publish_tee_lock LOCK_FILE
 BUCKET`. The lock selects exact objects and the stable AMI; it contains no
 copied PCRs or bridge values. Preparation refuses to overwrite an existing
 local lock file.
@@ -96,14 +140,15 @@ The lock format is:
 
 ## 3. Plan one reviewed host
 
-Copy `releases/environment.auto.tfvars.example` to
-`releases/environment.auto.tfvars`. Set the platform state bucket and measured
-instance/enclave sizing once per environment. Select a reviewed local lock:
+The releases root has dev defaults for the platform state bucket and host
+sizing. For manual Terraform use, supply the fleet ID and a reviewed local
+lock:
 
 ```sh
 cd infra/tee/releases
-terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=tee/dev/<fleet_id>/releases/terraform.tfstate"
-terraform plan -var='enclave_ids=["enc-dev-cust-003-0123456789ab"]' -out=release.tfplan
+terraform init -reconfigure -backend-config="key=tee/dev/<fleet_id>/releases/terraform.tfstate"
+terraform plan -var='fleet_id=flt-dev-cust-003' \
+  -var='enclave_ids=["enc-dev-cust-003-0123456789ab"]' -out=release.tfplan
 ```
 
 For a published lock, set `lock_refs` in a reviewed `.tfvars` file instead of

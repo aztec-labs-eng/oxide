@@ -6,6 +6,7 @@ import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { createAztecNodeClient, waitForTx } from '@aztec/aztec.js/node';
 import { TxHash, TxStatus } from '@aztec/aztec.js/tx';
 import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
+import { makeFetch, type JsonRpcFetch } from '@aztec/foundation/json-rpc/client';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
@@ -19,6 +20,15 @@ import { readFileSync } from 'node:fs';
 import type { TokenPort } from './registrar.js';
 import type { ReleaseManifest } from './verification.js';
 
+function aztecNode(url: string) {
+  const apiKey = process.env.AZTEC_NODE_API_KEY?.trim();
+  if (!apiKey) return createAztecNodeClient(url);
+  const base = makeFetch([1, 2, 3], false);
+  const authenticated: JsonRpcFetch = (host, body, headers, noRetry) =>
+    base(host, body, { ...headers, 'x-api-key': apiKey }, noRetry);
+  return createAztecNodeClient(url, {}, authenticated);
+}
+
 export class TokenAdapter implements TokenPort {
   private readonly node;
   private readonly address;
@@ -26,14 +36,14 @@ export class TokenAdapter implements TokenPort {
   private readonly artifact;
 
   private constructor(
-    nodeUrl: string,
+    node: ReturnType<typeof createAztecNodeClient>,
     tokenAddress: string,
     private readonly wallet: EmbeddedWallet,
     private readonly operatorAddress: AztecAddress,
     artifactPath: string,
     expectedArtifactSha256: string,
   ) {
-    this.node = createAztecNodeClient(nodeUrl);
+    this.node = node;
     this.address = AztecAddress.fromStringUnsafe(tokenAddress);
     const artifactBytes = readFileSync(artifactPath);
     if (createHash('sha256').update(artifactBytes).digest('hex') !== expectedArtifactSha256) {
@@ -50,13 +60,14 @@ export class TokenAdapter implements TokenPort {
     nodeUrl: string; tokenAddress: string; artifactPath: string; artifactSha256: string;
     operatorSecret: string; operatorSalt: string;
   }): Promise<TokenAdapter> {
-    const wallet = await EmbeddedWallet.create(input.nodeUrl, { ephemeral: true, pxe: { proverEnabled: true } });
+    const node = aztecNode(input.nodeUrl);
+    const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
     try {
       const secret = Fr.fromString(input.operatorSecret);
       const account = await wallet.createSchnorrInitializerlessAccount(
         secret, Fr.fromString(input.operatorSalt), deriveMasterMessageSigningSecretKey(secret),
       );
-      const adapter = new TokenAdapter(input.nodeUrl, input.tokenAddress, wallet, account.address,
+      const adapter = new TokenAdapter(node, input.tokenAddress, wallet, account.address,
         input.artifactPath, input.artifactSha256);
       const deployed = await adapter.node.getContract(adapter.address);
       const contractClass = await getContractClassFromArtifact(adapter.artifact);

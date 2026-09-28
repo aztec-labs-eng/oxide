@@ -4,13 +4,16 @@ terraform {
     aws = { source = "hashicorp/aws", version = "~> 6.0" }
   }
   backend "s3" {
+    bucket       = "oxidepoc-tee-tfstate-dev-537528034684"
+    region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
   }
 }
 
 provider "aws" {
-  region = var.aws_region
+  region              = var.aws_region
+  allowed_account_ids = ["537528034684"]
   default_tags {
     tags = { Project = "oxide-tee", FleetId = var.fleet_id, ManagedBy = "terraform", Stack = "services" }
   }
@@ -46,6 +49,10 @@ resource "terraform_data" "namespace" {
     precondition {
       condition     = alltrue([for release in var.releases : release.asg_name == "${local.name}-${release.id}"])
       error_message = "Every release ASG name must belong to this fleet_id."
+    }
+    precondition {
+      condition     = var.registrar_desired_count == 0 || length(data.terraform_remote_state.platform.outputs.registrar_rpc_cidrs) > 0
+      error_message = "Add reviewed registrar RPC egress CIDRs to the platform defaults before starting the registrar."
     }
   }
 }

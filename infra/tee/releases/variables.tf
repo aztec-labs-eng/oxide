@@ -16,7 +16,8 @@ variable "fleet_id" {
 }
 
 variable "platform_state_bucket" {
-  type = string
+  type    = string
+  default = "oxidepoc-tee-tfstate-dev-537528034684"
 }
 
 variable "enclave_ids" {
@@ -49,18 +50,21 @@ variable "lock_refs" {
   }
 }
 variable "instance_type" {
-  type = string
+  type    = string
+  default = "m6i.xlarge"
 }
 
 variable "enclave_cpu_count" {
-  type = number
+  type    = number
+  default = 2
 }
 
 variable "enclave_memory_mib" {
-  type = number
+  type    = number
+  default = 2048
 }
 
 variable "artifact_kms_key_arn" {
   type    = string
-  default = null
+  default = "arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"
 }

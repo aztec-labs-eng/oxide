@@ -1,0 +1,75 @@
+name: Apply TEE infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: AWS environment for this fleet
+        required: true
+        type: environment
+      release_receipt_reference:
+        description: Exact TEE release receipt {bucket,key,versionId,sha256}
+        required: true
+        type: string
+      stage:
+        description: Run one ordered infrastructure stage
+        required: true
+        type: choice
+        options:
+          - platform
+          - services-bootstrap
+          - seed-registrar
+          - services-start
+          - releases
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tee-infra-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: [self-hosted, Linux, X64]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      AWS_REGION: eu-west-2
+      AWS_DEFAULT_REGION: eu-west-2
+      TEE_RELEASE_RECEIPT_REFERENCE: ${{ inputs.release_receipt_reference }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Apply TEE platform
+        if: inputs.stage == 'platform'
+        run: bash tools/deploy/bash/tee/apply_tee.sh platform "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra"
+
+      - name: Create TEE services and registrar secret
+        if: inputs.stage == 'services-bootstrap'
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" all 0
+
+      - name: Read TEE services outputs
+        if: inputs.stage == 'seed-registrar'
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" outputs
+
+      - name: Seed registrar funded keys
+        if: inputs.stage == 'seed-registrar'
+        env:
+          TEE_REGISTRAR_FUNDED_KEYS: ${{ secrets.TEE_REGISTRAR_FUNDED_KEYS }}
+        run: bash tools/deploy/bash/shared/seed_env_secrets.sh infra/tee/env.json "$RUNNER_TEMP/tee-infra/services-outputs.json" --require TEE_REGISTRAR_FUNDED_KEYS
+
+      - name: Start TEE registrar
+        if: inputs.stage == 'services-start'
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" all 1
+
+      - name: Apply TEE release host pool
+        if: inputs.stage == 'releases'
+        run: bash tools/deploy/bash/tee/apply_tee.sh releases "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra"

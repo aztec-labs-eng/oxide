@@ -9,7 +9,10 @@ variable "fleet_id" {
     error_message = "fleet_id must be 2-16 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit."
   }
 }
-variable "platform_state_bucket" { type = string }
+variable "platform_state_bucket" {
+  type    = string
+  default = "oxidepoc-tee-tfstate-dev-537528034684"
+}
 variable "router_image" {
   type = string
   validation {
@@ -26,19 +29,19 @@ variable "registrar_image" {
 }
 variable "router_version" { type = string }
 variable "registrar_version" { type = string }
-variable "domain_name" {
-  type = string
-  validation {
-    condition     = can(regex("^[a-z0-9-]+\\.oxide\\.dev\\.zk\\.money$", var.domain_name))
-    error_message = "domain_name must be one label under oxide.dev.zk.money to match the shared certificate."
-  }
+variable "public_zone_id" {
+  type    = string
+  default = "Z01715522FIDASW0IGSKG"
 }
-variable "public_zone_id" { type = string }
-variable "alarm_topic_arn" { type = string }
+variable "alarm_topic_arn" {
+  type    = string
+  default = "arn:aws:sns:eu-west-2:537528034684:oxidepoc-dev-alerts"
+}
 variable "release_artifact_kms_key_arns" {
   type    = set(string)
-  default = []
+  default = ["arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"]
 }
+
 variable "router_ip_budget_mb" {
   type    = number
   default = 2048
@@ -96,7 +99,7 @@ variable "releases" {
       length(distinct([for release in var.releases : release.asg_name])) == length(var.releases) && alltrue([
         for release in var.releases :
         can(regex("^[a-z0-9][a-z0-9-]{2,30}$", release.id)) &&
-        can(regex("^[0-9]+$", release.portal_deployment_block)) &&
+        can(regex("^[1-9][0-9]*$", release.portal_deployment_block)) &&
         can(regex("^0x[0-9a-fA-F]{64}$", release.portal_code_hash)) &&
         can(regex("^[a-f0-9]{64}$", release.manifest.sha256)) &&
         can(regex("^[a-f0-9]{64}$", release.l2_artifact.sha256)) &&

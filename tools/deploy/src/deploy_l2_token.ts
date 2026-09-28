@@ -10,7 +10,7 @@ import { TxStatus } from '@aztec/aztec.js/tx';
 import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
-import type { ContractInstanceWithAddress } from '@aztec/stdlib/contract';
+import { getContractClassFromArtifact, type ContractInstanceWithAddress } from '@aztec/stdlib/contract';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import { address, bytes32, noArgs, requireValue, root } from './lib/commands.js';
@@ -67,6 +67,7 @@ export async function deployL2Token(args: string[]): Promise<void> {
   }
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'OxideToken', `Expected OxideToken artifact, found ${artifact.name}`);
+  const classId = (await getContractClassFromArtifact(artifact)).id.toString();
   const portalSlot = artifact.storageLayout.portal_address?.slot;
   if (!portalSlot) throw new Error('OxideToken artifact has no portal_address storage slot');
   const node = deploymentAztecNode(nodeUrl);
@@ -119,7 +120,7 @@ export async function deployL2Token(args: string[]): Promise<void> {
         `Contract at ${instance.address} is published but its initializer is not confirmed`);
       await verifyLiveToken(instance, portalSlot);
       console.log(JSON.stringify({ action: 'reused', address: instance.address.toString(), portal,
-        salt: instance.salt.toString(),
+        salt: instance.salt.toString(), classId,
         verifiedAt: requiredStatus }));
       return;
     }
@@ -148,7 +149,7 @@ export async function deployL2Token(args: string[]): Promise<void> {
       `Deployment ${receipt.txHash} has not confirmed an initialized contract at ${instance.address}`);
     await verifyLiveToken(instance, portalSlot);
     console.log(JSON.stringify({ action: 'deployed', address: instance.address.toString(), portal,
-      salt: instance.salt.toString(),
+      salt: instance.salt.toString(), classId,
       txHash: receipt.txHash.toString(), txStatus: receipt.status, verifiedAt: requiredStatus }));
   } finally {
     await wallet.stop();

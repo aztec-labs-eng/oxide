@@ -1,6 +1,0 @@
-# Copy to environment.auto.tfvars and set once per fleet.
-fleet_id              = "REPLACE_WITH_FLEET_ID"
-platform_state_bucket = "REPLACE_WITH_TERRAFORM_STATE_BUCKET"
-instance_type         = "m6i.xlarge"
-enclave_cpu_count     = 2
-enclave_memory_mib    = 2048

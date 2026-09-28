@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { cleanCommit, hex64, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
 import { bucketPattern, parseObjectRef } from './release_schema.js';
 import { awsJson, downloadAndHash } from './s3.js';
@@ -13,11 +14,28 @@ export async function publishTeeReceipt(args: string[]): Promise<void> {
 
   const bytes = readFileSync(file);
   const receipt = record(parseJson(bytes, 'TEE release receipt'), 'TEE release receipt');
-  requireValue(receipt.schemaVersion === 2, 'unsupported TEE release receipt schema');
+  requireValue(receipt.schemaVersion === 3, 'TEE release receipt needs pinned core deployment facts');
   const environment = stringField(receipt.environment, 'environment', /^[a-z][a-z0-9-]*[a-z0-9]$/);
   const enclaveId = stringField(receipt.enclaveId, 'enclaveId', /^enc-[a-z0-9-]{1,27}$/);
   requireValue(enclaveId.startsWith(`enc-${environment}-`), 'enclave ID differs from environment');
   requireValue(receipt.sourceCommit === cleanCommit(), 'receipt source differs from clean checkout');
+  const coreRef = parseObjectRef(receipt.coreReceipt, 'core receipt reference');
+  requireValue(coreRef.bucket === bucket, 'core receipt belongs in the selected releases bucket');
+  const coreBytes = await downloadAndHash(region, coreRef, true);
+  requireValue(coreBytes.sha256 === coreRef.sha256, 'core receipt differs from its pinned SHA256');
+  const core = record(parseJson(coreBytes.bytes!, 'core receipt'), 'core receipt');
+  requireValue(core.schemaVersion === 2 && core.stage === 'core' && core.environment === environment,
+    'TEE release needs a matching core receipt');
+  requireValue(isDeepStrictEqual(receipt.portalDeployment, core.portalDeployment) &&
+    isDeepStrictEqual(receipt.l2Artifact, core.l2Artifact),
+  'TEE release Portal proof or L2 artifact differs from its pinned core receipt');
+  const approval = record(receipt.approvalSimulation, 'approval simulation');
+  const proof = record(receipt.portalDeployment, 'Portal deployment proof');
+  requireValue(typeof core.portal === 'string' && typeof approval.portal === 'string' &&
+    core.portal.toLowerCase() === approval.portal.toLowerCase() &&
+    typeof proof.codeHash === 'string' && typeof approval.portalCodeHash === 'string' &&
+    proof.codeHash.toLowerCase() === approval.portalCodeHash.toLowerCase(),
+  'Portal approval simulation differs from core deployment proof');
   const lock = record(receipt.lock, 'receipt lock');
   const lockRef = parseObjectRef(lock.s3, 'receipt lock reference');
   requireValue(lockRef.bucket === bucket && lockRef.sha256 === stringField(lock.sha256, 'lock SHA256', hex64),

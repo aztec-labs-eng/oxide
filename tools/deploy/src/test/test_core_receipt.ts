@@ -60,7 +60,7 @@ test('core receipt publication reuses the original pinned object across clean re
   const keyFile = path.join(fake, 'key.txt');
   const firstCommit = 'a'.repeat(40);
   const receipt = {
-    schemaVersion: 1, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-003',
+    schemaVersion: 2, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-003',
     workspace: 'dev__brg-dev-cust-003', sourceCommit: firstCommit,
     targetSha256: 'b'.repeat(64), l1ChainId: 11155111,
     l1GenesisHash: `0x${'c'.repeat(64)}`, rollupVersion: '1821665230',
@@ -68,8 +68,14 @@ test('core receipt publication reuses the original pinned object across clean re
     token: `0x${'3'.repeat(64)}`, proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null, withdrawalPriceFeed: null,
     l2Deployment: { action: 'deployed', address: `0x${'3'.repeat(64)}`,
-      portal: `0x${'2'.repeat(40)}`, txHash: `0x${'5'.repeat(64)}`, verifiedAt: 'checkpointed' },
+      portal: `0x${'2'.repeat(40)}`, txHash: `0x${'5'.repeat(64)}`,
+      classId: `0x${'a'.repeat(64)}`, verifiedAt: 'checkpointed' },
     initialization: { action: 'initialized', txHash: `0x${'6'.repeat(64)}` },
+    portalDeployment: { blockNumber: '11796733', transactionHash: `0x${'b'.repeat(64)}`,
+      blockHash: `0x${'c'.repeat(64)}`, codeHash: `0x${'d'.repeat(64)}` },
+    l2Artifact: { bucket: 'oxidepoc-releases-dev-test',
+      key: `artifacts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
+      versionId: 'artifact-v1', sha256: 'e'.repeat(64), classId: `0x${'a'.repeat(64)}` },
     claimFpc: { beneficiary: `0x${'7'.repeat(64)}`,
       classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` },
   };

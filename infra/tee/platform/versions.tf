@@ -7,13 +7,16 @@ terraform {
     }
   }
   backend "s3" {
+    bucket       = "oxidepoc-tee-tfstate-dev-537528034684"
+    region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
   }
 }
 
 provider "aws" {
-  region = var.aws_region
+  region              = var.aws_region
+  allowed_account_ids = ["537528034684"]
   default_tags {
     tags = {
       Project   = "oxide-tee"

@@ -23,6 +23,7 @@ import { prepareLock } from './prepare_lock.js';
 import { publishResolverImage } from './publish_resolver_image.js';
 import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, publishRelayerImage, restartRelayer, startRelayer, writeRelayerConfig } from './relayer.js';
 import { publishHostBundles } from './publish_tee_host_bundles.js';
+import { publishL2TokenArtifact } from './publish_l2_token_artifact.js';
 import { publishTeeLock } from './publish_tee_lock.js';
 import { publishTeeReceipt } from './publish_tee_receipt.js';
 import { setupL1Dependencies } from './setup_l1_dependencies.js';
@@ -53,6 +54,7 @@ const commands: Record<string, (args: string[]) => void | Promise<void>> = {
   name_stack_inputs: nameStackInputs,
   prepare_lock: prepareLock,
   publish_tee_host_bundles: publishHostBundles,
+  publish_l2_token_artifact: publishL2TokenArtifact,
   publish_tee_lock: publishTeeLock,
   publish_tee_receipt: publishTeeReceipt,
   publish_tee_service_image: publishTeeServiceImage,
@@ -90,9 +92,9 @@ const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'help' && args.length === 0) {
-  console.log(`usage: npm run deploy -- COMMAND [ARGS]\ncommands: ${available}`);
+  console.log(`usage: corepack yarn deploy COMMAND [ARGS]\ncommands: ${available}`);
 } else if (!command || (!commands[command] && !shellCommands[command])) {
-  console.error(`usage: npm run deploy -- COMMAND [ARGS]\ncommands: ${available}`);
+  console.error(`usage: corepack yarn deploy COMMAND [ARGS]\ncommands: ${available}`);
   process.exitCode = 2;
 } else if (shellCommands[command]) {
   const { group, interpreter } = shellCommands[command];

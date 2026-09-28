@@ -63,22 +63,56 @@ printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$temp_dir/owner-password"
 export OWNER_KEYSTORE="$temp_dir/owner.json"
 export OWNER_KEYSTORE_PASSWORD_FILE="$temp_dir/owner-password"
 
-npm run --silent deploy -- deploy_bridge "$WORKSPACE" \
+corepack yarn deploy deploy_bridge "$WORKSPACE" \
   --var-file "$CORE_VARS_FILE" |
   tee "$CORE_OUTPUT_DIR/core-deployment.log"
-tail -n 1 "$CORE_OUTPUT_DIR/core-deployment.log" |
+core_result=$(tail -n 1 "$CORE_OUTPUT_DIR/core-deployment.log")
+portal=$(jq -er .portal <<< "$core_result")
+token_class_id=$(jq -er .l2Deployment.classId <<< "$core_result")
+
+corepack yarn deploy publish_l2_token_artifact \
+  dist/l2_contracts/artifacts/OxideToken.json "$CORE_RELEASE_BUCKET" "$token_class_id" \
+  > "$CORE_OUTPUT_DIR/l2-artifact-ref.json"
+
+# A fresh plan reads Etherplan's verified creation proof from remote state.
+# Keep the deployment plan as evidence before replacing its local saved path.
+cp "etherplan/core/.etherplan/$WORKSPACE/plan.json" "$CORE_OUTPUT_DIR/deployment-plan.json"
+ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} ETHERPLAN_OWNER='' \
+  corepack yarn deploy run_etherplan plan etherplan/core "$WORKSPACE" \
+    --pipeline --var-file "$CORE_VARS_FILE" \
+  > "$CORE_OUTPUT_DIR/post-apply-plan.log"
+cp "etherplan/core/.etherplan/$WORKSPACE/plan.json" "$CORE_OUTPUT_DIR/verified-plan.json"
+
+jq -e --arg portal "$portal" --arg genesis "$EXPECTED_L1_GENESIS_HASH" \
+  --argjson chainId "$(jq -er .l1ChainId <<< "$core_result")" '
+  select(all(.resources[]; .action == "reuse")) |
+  [.resources[] | select(.id == "contract:oxidePortal" and .observation.status == "verified") |
+    .observation.creationProof] |
+  select(length == 1) | .[0] |
+  select((.address | ascii_downcase) == ($portal | ascii_downcase) and
+    .chain.id == $chainId and
+    (.chain.genesisHash | ascii_downcase) == ($genesis | ascii_downcase) and
+    (.blockNumber | test("^[1-9][0-9]*$")) and
+    (.transactionHash | test("^0x[0-9a-fA-F]{64}$"))) |
+  {blockNumber, transactionHash, blockHash, codeHash}
+' "$CORE_OUTPUT_DIR/verified-plan.json" > "$CORE_OUTPUT_DIR/portal-deployment.json"
+
+printf '%s\n' "$core_result" |
   jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --arg sourceCommit "$source_commit" --arg targetSha256 "$CORE_TARGET_SHA256" \
     --arg rollupVersion "$CORE_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
     --arg beneficiary "$CORE_FPC_BENEFICIARY" \
     --arg classId "$CORE_CLAIM_FPC_CLASS_ID" --arg salt "$CORE_CLAIM_FPC_SALT" \
+    --slurpfile portalDeployment "$CORE_OUTPUT_DIR/portal-deployment.json" \
+    --slurpfile l2Artifact "$CORE_OUTPUT_DIR/l2-artifact-ref.json" \
     'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .initialization.action) |
-    . + {schemaVersion: 1, stage: "core", environment: $environment,
+    . + {schemaVersion: 2, stage: "core", environment: $environment,
       sourceCommit: $sourceCommit, targetSha256: $targetSha256,
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,
+      portalDeployment: $portalDeployment[0], l2Artifact: $l2Artifact[0],
       claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt}}' \
     > "$CORE_OUTPUT_DIR/core.json"
-npm run --silent deploy -- publish_core_receipt "$CORE_OUTPUT_DIR/core.json" \
+corepack yarn deploy publish_core_receipt "$CORE_OUTPUT_DIR/core.json" \
   "$CORE_RELEASE_BUCKET" > "$CORE_OUTPUT_DIR/core-ref.json"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
   echo '### Core deployment'
