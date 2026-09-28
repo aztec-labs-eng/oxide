@@ -3,7 +3,17 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import { type Hex, type Log, pad, toEventSelector } from 'viem';
+import {
+  type Hex,
+  type Log,
+  concatHex,
+  encodeAbiParameters,
+  numberToHex,
+  pad,
+  size,
+  stringToHex,
+  toEventSelector,
+} from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
@@ -18,6 +28,12 @@ const ETH_PSEUDO_TOKEN = `0x${'ee'.repeat(20)}` as Hex;
 
 const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 const APPROVAL = toEventSelector('Approval(address,address,uint256)');
+const DEPOSIT_FOR_BURN = toEventSelector(
+  'DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)',
+);
+const FORWARD_MAGIC = stringToHex('cctp-forward', { size: 24 });
+const FORWARD_HOOK_VERSION = '0x00000000';
+const HYPERCORE_SPOT_DEX = '0xffffffff';
 
 const OPERATION: PendingL1Operation = {
   operationId: `0x${'ab'.repeat(32)}`,
@@ -42,6 +58,27 @@ function log(address: EthAddress | Hex, topics: Hex[]): Log {
     topics,
     data: '0x',
   } as unknown as Log;
+}
+
+function burnLog(mintRecipient: Hex, hookData: Hex): Log {
+  const data = encodeAbiParameters(
+    [
+      { type: 'uint256' },
+      { type: 'bytes32' },
+      { type: 'uint32' },
+      { type: 'bytes32' },
+      { type: 'bytes32' },
+      { type: 'uint256' },
+      { type: 'bytes' },
+    ],
+    [1_000_000n, mintRecipient, 6, pad('0x01'), pad('0x'), 1_000n, hookData],
+  );
+  const topics = [DEPOSIT_FOR_BURN, topic(PAYOUT_TOKEN), topic(TARGET), pad('0x03e8')];
+  return { ...log(EMITTER, topics), data } as Log;
+}
+
+function forwardHook(data: Hex): Hex {
+  return concatHex([FORWARD_MAGIC, FORWARD_HOOK_VERSION, numberToHex(size(data), { size: 4 }), data]);
 }
 
 function keys(addresses: EthAddress[]): string[] {
@@ -83,6 +120,49 @@ describe('L1OperationScreener.screen collects', () => {
     const tokenId = pad('0x2a', { size: 32 });
     const logs = [log(EMITTER, [TRANSFER, topic(FROM)]), log(EMITTER, [TRANSFER, topic(FROM), topic(TO), tokenId])];
     expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(keys([TARGET, PAYOUT_TOKEN, EMITTER]));
+  });
+
+  it('collects the mint recipient of a CCTP burn', async () => {
+    const logs = [burnLog(topic(TO), forwardHook('0x'))];
+    expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(keys([TARGET, PAYOUT_TOKEN, EMITTER, TO]));
+  });
+
+  it('collects the HyperCore recipient of a CCTP forward to HyperCore', async () => {
+    const hookData = forwardHook(concatHex([TO.toString() as Hex, HYPERCORE_SPOT_DEX]));
+    const logs = [burnLog(topic(FROM), hookData)];
+    expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(
+      keys([TARGET, PAYOUT_TOKEN, EMITTER, FROM, TO]),
+    );
+  });
+
+  it('ignores a hook that is not a forward or is too short to hold a recipient', async () => {
+    const notForward = concatHex([
+      pad('0x01', { size: 24 }),
+      FORWARD_HOOK_VERSION,
+      numberToHex(20, { size: 4 }),
+      FROM.toString() as Hex,
+    ]);
+    const logs = [burnLog(topic(TO), notForward), burnLog(topic(TO), forwardHook('0x1234'))];
+    expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(keys([TARGET, PAYOUT_TOKEN, EMITTER, TO]));
+  });
+
+  it('rejects a forward hook of an unknown version', async () => {
+    const hookData = concatHex([
+      FORWARD_MAGIC,
+      numberToHex(1, { size: 4 }),
+      numberToHex(20, { size: 4 }),
+      FROM.toString() as Hex,
+    ]);
+    await expect(collectScreenedAddresses(OPERATION, [burnLog(topic(TO), hookData)])).rejects.toThrow(
+      `CCTP burn carries a forward hook that cannot be screened: ${hookData}`,
+    );
+  });
+
+  it('rejects a CCTP burn to a recipient that is not an Ethereum address', async () => {
+    const mintRecipient: Hex = `0x${'11'.repeat(32)}`;
+    await expect(collectScreenedAddresses(OPERATION, [burnLog(mintRecipient, '0x')])).rejects.toThrow(
+      `CCTP burn mints to non-EVM recipient ${mintRecipient}, which cannot be screened`,
+    );
   });
 
   it('deduplicates addresses across the tuple and the logs', async () => {

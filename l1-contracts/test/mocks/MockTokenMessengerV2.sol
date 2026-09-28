@@ -17,6 +17,19 @@ contract MockTokenMessengerV2 is ITokenMessengerV2 {
     address sender;
   }
 
+  event DepositForBurn(
+    address indexed burnToken,
+    uint256 amount,
+    address indexed depositor,
+    bytes32 mintRecipient,
+    uint32 destinationDomain,
+    bytes32 destinationTokenMessenger,
+    bytes32 destinationCaller,
+    uint256 maxFee,
+    uint32 indexed minFinalityThreshold,
+    bytes hookData
+  );
+
   Burn internal $lastBurn;
   uint256 public burnCount;
 
@@ -47,5 +60,17 @@ contract MockTokenMessengerV2 is ITokenMessengerV2 {
       hookData: _hookData,
       sender: msg.sender
     });
+    emit DepositForBurn(
+      _burnToken,
+      _amount,
+      msg.sender,
+      _mintRecipient,
+      _destinationDomain,
+      bytes32(0),
+      _destinationCaller,
+      _maxFee,
+      _minFinalityThreshold,
+      _hookData
+    );
   }
 }

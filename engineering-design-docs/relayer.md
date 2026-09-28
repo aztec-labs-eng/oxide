@@ -63,8 +63,12 @@ None of the calldata makes it to Ethereum blobs.
 
 The relayer supports screening of the addresses touched by the L1 operation.
 
-This is achieved by simulating the operation with `eth_simulateV1` and then loading the ERC20 `Transfer` events from the simulation.
-Then we screen the contract address that emitted each event, the `from` and `to` of each event, and the `payoutToken` and `target` of the operation.
+We simulate the operation with `eth_simulateV1` and read the logs that the simulation emits. We screen:
+
+- the `target` and `payoutToken` of the operation,
+- the contract that emitted each log,
+- the `from` and `to` of each ERC-20 `Transfer` event,
+- the mint recipient of each CCTP `DepositForBurn` event, and the HyperCore recipient when the burn forwards to HyperCore. A CCTP burn mints USDC on another chain, so no `Transfer` event names its recipient.
 
 These addresses are screened against the OFAC SDN list, and then against Predicate when configured.
 

@@ -11,6 +11,8 @@ import {
   MockOperationBytecode,
   MockPortalAbi,
   MockPortalBytecode,
+  MockTokenMessengerV2Abi,
+  MockTokenMessengerV2Bytecode,
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -30,7 +32,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, encodeFunctionData, getContract } from 'viem';
+import {
+  type Address,
+  type Hex,
+  concatHex,
+  encodeFunctionData,
+  getContract,
+  numberToHex,
+  pad,
+  size,
+  stringToHex,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -53,6 +65,13 @@ const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 const REWARD = 100n * 10n ** 18n;
 /** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
+const CCTP_FORWARD_MAGIC = stringToHex('cctp-forward', { size: 24 });
+const CCTP_FORWARD_HOOK_VERSION = '0x00000000';
+const HYPERCORE_SPOT_DEX = '0xffffffff';
+/** CCTP's domain for HyperEVM, where CCTPBridgeEscrow sends a HyperCore forward. */
+const HYPEREVM_DOMAIN = 19;
+/** CCTP's finality threshold for a fast transfer. */
+const FAST_TRANSFER_FINALITY = 1000;
 
 describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
@@ -439,4 +458,33 @@ describe('e2e_l1_operation_relayer_submission', () => {
     },
     TIMEOUT,
   );
+
+  it(
+    'blocks a CCTP forward that credits a listed HyperCore recipient',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      const forwarder = pad(`0x${'cf'.repeat(20)}`);
+      const hookData = forwardHook(concatHex([SDN_LISTED_ADDRESS, HYPERCORE_SPOT_DEX]));
+      const tokenMessenger = await deploy(l1Client, MockTokenMessengerV2Abi, MockTokenMessengerV2Bytecode);
+      const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
+      const burnCalldata = encodeFunctionData({
+        abi: MockTokenMessengerV2Abi,
+        functionName: 'depositForBurnWithHook',
+        args: [0n, HYPEREVM_DOMAIN, forwarder, token, pad('0x'), 0n, FAST_TRANSFER_FINALITY, hookData],
+      });
+      const operationId = await broadcast(tokenMessenger, Buffer.from(burnCalldata.slice(2), 'hex'));
+
+      await waitForStatus(operationId, 'blocked');
+
+      const burnCount = getContract({ address: tokenMessenger, abi: MockTokenMessengerV2Abi, client: l1Client }).read
+        .burnCount;
+      expect(await burnCount()).toBe(0n);
+      expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
+    },
+    TIMEOUT,
+  );
 });
+
+function forwardHook(data: Hex): Hex {
+  return concatHex([CCTP_FORWARD_MAGIC, CCTP_FORWARD_HOOK_VERSION, numberToHex(size(data), { size: 4 }), data]);
+}
