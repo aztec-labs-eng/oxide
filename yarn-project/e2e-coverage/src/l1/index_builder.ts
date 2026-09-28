@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 
 import type { E2ECoverageConfig } from '../config.js';
 import { pathMatcher } from '../glob.js';
+import { creationMetadata } from './code_lookup.js';
 import { INDEX_VERSION, type L1Code, type L1Index, type L1Unit } from './index_format.js';
 import {
   bytecodeToBytes,
@@ -301,6 +302,33 @@ function fileAstOf(ast: AstNode, file: number, path: string, text: Buffer): File
   return { lineStarts, structural, errorRanges, units, bases };
 }
 
+function readCacheText(project: string): string {
+  return readFileSync(join(project, 'cache', 'solidity-files-cache.json'), 'utf8');
+}
+
+/** sha256 of the forge caches of the external projects, so a new version of one rebuilds the index. */
+function externalProjectsHash(config: E2ECoverageConfig): string {
+  return sha256(config.l1.externalProjects.map(({ project }) => sha256(readCacheText(project))).join(','));
+}
+
+/** The last solc metadata of each creation object in the external projects. */
+function externalTailsOf(config: E2ECoverageConfig): string[] {
+  const tails = new Set<string>();
+  for (const { project } of config.l1.externalProjects) {
+    const cache = JSON.parse(readCacheText(project)) as ForgeCache;
+    for (const entry of artifactEntries(cache)) {
+      const artifact = JSON.parse(
+        readFileSync(join(project, cache.paths.artifacts, entry.path), 'utf8'),
+      ) as ForgeArtifact;
+      const metadata = artifact.bytecode && creationMetadata(artifact.bytecode.object);
+      if (metadata) {
+        tails.add(metadata);
+      }
+    }
+  }
+  return [...tails].sort();
+}
+
 function artifactEntries(cache: ForgeCache): ArtifactEntry[] {
   const entries = new Map<string, ArtifactEntry>();
   for (const [source, file] of Object.entries(cache.files)) {
@@ -321,7 +349,7 @@ function artifactEntries(cache: ForgeCache): ArtifactEntry[] {
  */
 export function buildL1Index(config: E2ECoverageConfig): L1Index {
   const project = config.l1.project;
-  const cacheText = readFileSync(join(project, 'cache', 'solidity-files-cache.json'), 'utf8');
+  const cacheText = readCacheText(project);
   const cache = JSON.parse(cacheText) as ForgeCache;
   const outDir = join(project, cache.paths.artifacts);
   const buildInfoDir = join(project, cache.paths.build_infos);
@@ -504,12 +532,17 @@ export function buildL1Index(config: E2ECoverageConfig): L1Index {
     anchors,
     units,
     codes,
+    externalTails: externalTailsOf(config),
     errors,
   };
   return {
     ...content,
     hash: sha256(JSON.stringify(content)),
-    inputs: { forgeCache: sha256(cacheText), config: sha256(readFileSync(config.configPath, 'utf8')) },
+    inputs: {
+      forgeCache: sha256(cacheText),
+      config: sha256(readFileSync(config.configPath, 'utf8')),
+      externalProjects: externalProjectsHash(config),
+    },
   };
 }
 
@@ -526,10 +559,12 @@ export function writeL1Index(config: E2ECoverageConfig, force = false): { index:
   const path = config.l1.index;
   if (!force && existsSync(path)) {
     const current = readL1Index(path);
-    const cacheText = readFileSync(join(config.l1.project, 'cache', 'solidity-files-cache.json'), 'utf8');
+    const cacheText = readCacheText(config.l1.project);
     const configText = readFileSync(config.configPath, 'utf8');
     const sameInputs =
-      current.inputs?.forgeCache === sha256(cacheText) && current.inputs?.config === sha256(configText);
+      current.inputs?.forgeCache === sha256(cacheText) &&
+      current.inputs?.config === sha256(configText) &&
+      current.inputs?.externalProjects === externalProjectsHash(config);
     if (current.version === INDEX_VERSION && sameInputs) {
       return { index: current, built: false };
     }

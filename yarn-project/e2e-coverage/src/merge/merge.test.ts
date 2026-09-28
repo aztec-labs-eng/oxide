@@ -12,9 +12,9 @@ import { unitReports } from './status.mjs';
 import { annotations, renderSummary } from './summary.mjs';
 
 const INDEX: L1Index = {
-  version: 2,
+  version: 3,
   hash: 'index-1',
-  inputs: { forgeCache: '', config: '' },
+  inputs: { forgeCache: '', config: '', externalProjects: '' },
   files: ['src/A.sol'],
   anchors: [
     [0, 10, 5, 3, 0],
@@ -29,6 +29,7 @@ const INDEX: L1Index = {
     { ...unit('src/A.sol:A.v()', 12, 13, []), gated: false },
   ],
   codes: [],
+  externalTails: [],
   errors: [],
 };
 
@@ -194,7 +195,7 @@ describe('index format', () => {
       reportOnly: true,
     }).report;
     expect(report.collectionFailures).toEqual([
-      expect.stringMatching(/^index: index format 1, but this merge reads format 2/),
+      expect.stringMatching(/^index: index format 1, but this merge reads format 3/),
     ]);
     expect(report.exitCode).toBe(1);
   });

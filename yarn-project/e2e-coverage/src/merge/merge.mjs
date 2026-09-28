@@ -3,7 +3,7 @@ import { readShards } from './shards.mjs';
 import { STATUS_ORDER, unitReports } from './status.mjs';
 
 /** The index format this merge reads: `INDEX_VERSION` in `src/l1/index_format.ts`. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 /**
  * @typedef {import('../l1/index_format.js').L1Index} L1Index

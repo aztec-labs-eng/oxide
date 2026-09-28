@@ -8,7 +8,7 @@ import { foundry } from 'viem/chains';
 
 import { loadConfig } from '../config.js';
 import { unitReports } from '../merge/status.mjs';
-import { CodeLookup } from './code_lookup.js';
+import { CodeLookup, creationMetadata } from './code_lookup.js';
 import { buildL1Index } from './index_builder.js';
 import type { L1Index } from './index_format.js';
 import { L1Collector, type L1Reached } from './l1_collector.js';
@@ -280,6 +280,23 @@ describe('L1Collector on anvil', () => {
     await deploy('Factory.sol/Child.json', [12n]);
     const external = [{ codeHash: keccak256(bytecode), reason: 'test' }];
     await collector.flush(new CodeLookup(withoutChild), external, FAR_FUTURE());
+    expect(collector.meta.errors).toEqual([]);
+  }, 60_000);
+
+  it('accepts a create of code from an external project, from a contract or a transaction', async () => {
+    const { bytecode } = artifact('Factory.sol/Child.json');
+    const external: L1Index = {
+      ...index,
+      codes: index.codes.filter(c => !c.artifact.endsWith(':Child')),
+      externalTails: [creationMetadata(bytecode)!],
+    };
+    const { collector } = await collect(
+      async () => {
+        await send(factory, 'Factory.sol/Factory.json', 'make', [7n]);
+        await deploy('Factory.sol/Child.json', [13n]);
+      },
+      { index: external },
+    );
     expect(collector.meta.errors).toEqual([]);
   }, 60_000);
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { keccak256 } from 'viem';
 
 import { loadConfig } from '../config.js';
-import { cloneImplementation, creationCodeHash } from './code_lookup.js';
+import { cloneImplementation, creationCodeHash, creationMetadata } from './code_lookup.js';
 import { buildL1Index, normalizeType, readL1Index, writeL1Index } from './index_builder.js';
 
 const config = loadConfig(new URL('../../fixtures/forge-project/e2e-coverage.config.json', import.meta.url));
@@ -117,6 +117,16 @@ describe('buildL1Index on the fixture project', () => {
     expect(harness?.runtimeTail).toMatch(/^0xa2/);
     expect(harness?.runtimePcs).toBeUndefined();
   });
+
+  it('lists the creation metadata of each external project', () => {
+    const external = {
+      ...config,
+      l1: { ...config.l1, externalProjects: [{ project: config.l1.project, reason: 'test' }] },
+    };
+    const child = JSON.parse(readFileSync(join(config.l1.project, 'out/Factory.sol/Child.json'), 'utf8'));
+    expect(index.externalTails).toEqual([]);
+    expect(buildL1Index(external).externalTails).toContain(creationMetadata(child.bytecode.object));
+  });
 });
 
 describe('writeL1Index', () => {
@@ -147,6 +157,15 @@ describe('creationCodeHash', () => {
     const withArgs = `${object}${'22'.repeat(32)}`;
     expect(creationCodeHash(withArgs)).toBe(keccak256(object as `0x${string}`));
     expect(creationCodeHash('0x6001600200')).toBe(keccak256('0x6001600200'));
+  });
+});
+
+describe('creationMetadata', () => {
+  it('reads the last solc metadata, so link placeholders and constructor arguments do not change it', () => {
+    const metadata = `a264697066735822${'11'.repeat(34)}64736f6c634300081e0033`;
+    const object = `0x6080__$${'ab'.repeat(17)}$__${'00'.repeat(4)}${metadata}`;
+    expect(creationMetadata(`${object}${'22'.repeat(32)}`)).toBe(`0x${metadata}`);
+    expect(creationMetadata('0x6001600200')).toBeUndefined();
   });
 });
 

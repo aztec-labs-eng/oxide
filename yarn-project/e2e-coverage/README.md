@@ -53,7 +53,7 @@ The merge fails when the data of a suite whose tests passed is not complete. Mis
 
 - it has one `shard.json`, `l1-hits.json` from the same index, and at least one collector;
 - each collector finished, traced every block of its interval, and saw no bad frame;
-- each create matches an artifact, a supported clone template, or an entry in `l1.externalCreates`;
+- each create matches an artifact, a supported clone template, the code of a forge project in `l1.externalProjects` (by its solc metadata), or an entry in `l1.externalCreates`;
 - each contract that a matched create made runs the runtime of the same artifact;
 - no cheat code reorged L1. The collector does not support reorgs.
 

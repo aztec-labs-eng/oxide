@@ -2,7 +2,7 @@
  * The format of the index. Change it with every change to the index format: the index CLI rebuilds an index of
  * another format, and the merge rejects one. The merge keeps its own copy in `src/merge/merge.mjs`.
  */
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 3;
 
 /**
  * The L1 index: everything the collector and the merge need from one forge build, in a compact file that the build
@@ -13,7 +13,7 @@ export interface L1Index {
   /** sha256 of the content: everything except `hash` and `inputs`. It is the build identity of every shard. */
   hash: string;
   /** Hashes of the inputs, so the index CLI can skip a rebuild when nothing changed. */
-  inputs: { forgeCache: string; config: string };
+  inputs: { forgeCache: string; config: string; externalProjects: string };
   /** The measured source files. Anchors and units refer to them by position. */
   files: string[];
   /**
@@ -23,6 +23,11 @@ export interface L1Index {
   anchors: [number, number, number, number, 0 | 1][];
   units: L1Unit[];
   codes: L1Code[];
+  /**
+   * The last solc metadata of each creation object in the external projects (see `creationMetadata`). A create that
+   * matches no artifact but carries one of them is external code, which the suites deploy on purpose.
+   */
+  externalTails: string[];
   /** Problems that make the index unusable, for example a measured file with no AST. */
   errors: string[];
 }

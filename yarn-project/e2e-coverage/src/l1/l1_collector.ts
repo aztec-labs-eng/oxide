@@ -216,7 +216,7 @@ export class L1Collector {
           }
         } else if (match?.kind === 'clone') {
           this.meta.clones++;
-        } else {
+        } else if (!lookup.isExternal(traced.key)) {
           const codeHash = creationCodeHash(traced.key);
           if (!allowed.has(codeHash)) {
             const at = addressOf.get(codeIndex) ?? 'an unknown address';

@@ -10,6 +10,14 @@ export interface ExternalCreate {
   reason: string;
 }
 
+/** A forge project whose contracts the suites deploy on purpose, for example the Aztec L1 contracts. */
+export interface ExternalProject {
+  /** The forge project directory, with its `cache` and artifacts. */
+  project: string;
+  /** Why the suites deploy its contracts. */
+  reason: string;
+}
+
 /**
  * The shape of `e2e-coverage.config.json`. `root` is relative to the config file. All other paths are relative to
  * `root`, except the L1 globs, which are relative to the forge project.
@@ -30,6 +38,7 @@ export interface E2ECoverageConfigFile {
     include: string[];
     exclude?: string[];
     externalCreates?: ExternalCreate[];
+    externalProjects?: ExternalProject[];
     /** The time limit for tracing all L1 blocks of one test file. */
     flushBudgetMs?: number;
   };
@@ -47,6 +56,7 @@ export interface E2ECoverageConfig {
     include: string[];
     exclude: string[];
     externalCreates: ExternalCreate[];
+    externalProjects: ExternalProject[];
     flushBudgetMs: number;
   };
 }
@@ -69,6 +79,7 @@ export function loadConfig(path: string | URL): E2ECoverageConfig {
       include: file.l1.include,
       exclude: file.l1.exclude ?? [],
       externalCreates: (file.l1.externalCreates ?? []).map(c => ({ ...c, codeHash: c.codeHash.toLowerCase() })),
+      externalProjects: (file.l1.externalProjects ?? []).map(p => ({ ...p, project: resolve(root, p.project) })),
       flushBudgetMs: file.l1.flushBudgetMs ?? DEFAULT_FLUSH_BUDGET_MS,
     },
   };
