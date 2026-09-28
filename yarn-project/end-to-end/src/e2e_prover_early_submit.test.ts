@@ -6,9 +6,9 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
-import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
+import { ChainlinkPriceOracle } from '@oxide/oxide-relayer/price_oracle/chainlink_price_oracle.js';
+import { ProfitablePartialEpochProofStarter } from '@oxide/oxide-relayer/prover/prover_claim/profitable_partial_epoch_proof_starter.js';
 
-import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';

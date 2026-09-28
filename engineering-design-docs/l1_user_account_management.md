@@ -79,6 +79,18 @@ The name portal sends an L1 -> L2 message that reports the name a user holds. `n
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
 
+## Metadata updates
+
+An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+
+After the metadata registry is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new registry.
+
+The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
+
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
+
+The update intent contains the rollup version. The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
@@ -87,4 +99,4 @@ Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentO
 
 That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 
-Every reader outside the chain takes the resolver address from the recorded deployment env state, which names the module clients must reach: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts.
+Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. The deploy owns the ENS record for this reason. It points the record at the module it deploys, and it configures the gateway with that same address, so the record and the gateway cannot disagree after a deploy completes.

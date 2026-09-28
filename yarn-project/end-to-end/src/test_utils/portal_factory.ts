@@ -221,6 +221,8 @@ export class PortalFactory {
     subsidyPricing,
     subsidyBudget = 0n,
     fpcCut = 0n,
+    sipaFactory,
+    priceFeed,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -250,6 +252,14 @@ export class PortalFactory {
     subsidyBudget?: bigint;
     /** Flat FPC cut every plain withdrawal of this harness pays, out of its user payload, to `fpcFunderAddress`. */
     fpcCut?: bigint;
+    /**
+     * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
+     * A suite that blesses its implementations on a second factory must name that factory here, or the
+     * subsidy pays out for no sweep.
+     */
+    sipaFactory?: EthAddress;
+    /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
+    priceFeed?: EthAddress;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
@@ -320,12 +330,13 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
+    const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
     const depositSubsidyAddress = await deployDepositSubsidy(
       l1Client,
       owner,
       portal.address,
-      this.rollupSetup.priceFeed,
-      this.rollupSetup.sipaFactory,
+      subsidyPriceFeed,
+      sipaFactory ?? this.rollupSetup.sipaFactory,
     );
     const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client, portal.address);
     const withdrawalSubsidyAddress = await deployWithdrawalSubsidy(
@@ -333,7 +344,7 @@ export class PortalFactory {
       owner,
       portal.address,
       plainWithdrawalExecutorAddress,
-      this.rollupSetup.priceFeed,
+      subsidyPriceFeed,
     );
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 

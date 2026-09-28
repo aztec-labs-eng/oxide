@@ -9,12 +9,12 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import { type L1OperationBroadcaster, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import type { Hex } from 'viem';
 
-import { broadcastL1Operation } from './broadcaster_calls.js';
+import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster_calls.js';
 import type { Operation } from './l2_operations.js';
 
 export interface SwapOnWithdrawArgs {

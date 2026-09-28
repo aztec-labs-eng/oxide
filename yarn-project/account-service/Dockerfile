@@ -22,8 +22,6 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # Yarn workspace skeleton — every workspace's package.json must be visible so
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
-COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json

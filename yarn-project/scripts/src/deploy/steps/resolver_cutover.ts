@@ -125,9 +125,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ deploymentEnv, version, role: 'resolver' });
 
-  // 1. The watcher and the gateway come up against this version before the record can route anything to it. The
-  // svc host keeps only the deposit watcher/broadcaster (on the shared SQL store); the elastic gateway fleet serves
-  // CCIP. The watcher broadcasts SIPA notes from `l2Account`, whose address the record write below publishes.
+  // 1. The watcher and the gateway come up against this version before the record can route anything to it.
   const [aztecNodeUrl, aztecNodeApiKey] = await Promise.all([
     versionState.aztecNodeUrl(),
     deploymentEnvState.aztecNodeApiKey(),

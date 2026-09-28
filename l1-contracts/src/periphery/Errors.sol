@@ -2,6 +2,11 @@
 pragma solidity >=0.8.27;
 
 library Errors {
+  error MetadataUpdate__Resweepable();
+  error MetadataUpdate__WrongRegistry();
+  error MetadataUpdate__WrongNamePortal();
+  error MetadataUpdate__StaleRecord();
+  error MetadataUpdate__InvalidConsent();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__UnauthorizedCaller();

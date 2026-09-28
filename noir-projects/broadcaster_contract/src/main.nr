@@ -1,23 +1,14 @@
 use aztec::macros::aztec;
 
 pub mod condition;
-pub mod sipa_note;
 
 #[aztec]
 pub contract Broadcaster {
     use crate::condition::Condition;
-    use crate::sipa_note::SIPANote;
     use aztec::{
         context::PrivateContext,
-        macros::{events::event, functions::external, storage::storage},
-        messages::delivery::MessageDelivery,
-        note::{constants::MAX_NOTES_PER_PAGE, note_viewer_options::NoteViewerOptions},
-        protocol::{
-            abis::function_selector::FunctionSelector,
-            address::{AztecAddress, EthAddress},
-            traits::{Serialize, ToField},
-        },
-        state_vars::{Owned, PrivateSet},
+        macros::{events::event, functions::external},
+        protocol::{abis::function_selector::FunctionSelector, address::EthAddress, traits::{Serialize, ToField}},
     };
     use oxide_lib::constants::{
         L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_2K,
@@ -27,43 +18,6 @@ pub contract Broadcaster {
 
     #[event]
     struct L1Operation {}
-
-    #[storage]
-    struct Storage<Context> {
-        notes: Owned<PrivateSet<SIPANote, Context>, Context>,
-    }
-
-    #[external("private")]
-    fn broadcast_sipa(
-        recipient: AztecAddress,
-        shared_secret_salt: Field,
-        resweepable: bool,
-        intent_hash_hi: u128,
-        intent_hash_lo: u128,
-        target: EthAddress,
-        payout_token: EthAddress,
-        l1_calldata_bytes_len: u32,
-        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
-        condition: Condition,
-    ) {
-        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
-
-        enqueue_l1_operation(
-            self.context,
-            target,
-            payout_token,
-            l1_calldata_bytes_len,
-            l1_calldata,
-            condition,
-        );
-    }
-
-    #[external("utility")]
-    unconstrained fn get_sipa_notes(recipient: AztecAddress, offset: u32) -> BoundedVec<SIPANote, MAX_NOTES_PER_PAGE> {
-        let options = NoteViewerOptions::new().set_offset(offset);
-        self.storage.notes.at(recipient).view_notes(options)
-    }
 
     // L1 operation broadcasts come in size tiers so a broadcast only proves the capacity it needs;
     // tier sizes live in oxide_lib::constants and are mirrored to TS for the relayer decoder.
