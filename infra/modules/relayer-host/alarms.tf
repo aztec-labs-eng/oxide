@@ -47,13 +47,15 @@ resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_blocked" {
   tags = var.tags
 }
 
+# Fires on one bad window and clears after 30 quiet minutes, so an ongoing fault stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_screening_error" {
   alarm_name        = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
   alarm_description = "The relayer cannot complete the screen of an L1 operation, so it defers the operation and retries it after the L1 operations retry backoff, 30 seconds by default. The Predicate policy call is the usual cause. That operation (a deposit sweep, usually) stops moving until the screen answers. This is a fault, not a compliance event. First, read the relayer host logs for the operation, then inspect its row in pending_l1_operations in the relayer store."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   treat_missing_data  = "notBreaching"
 
   metric_query {

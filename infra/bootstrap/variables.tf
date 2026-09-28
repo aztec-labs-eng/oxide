@@ -186,9 +186,9 @@ variable "alert_thresholds" {
     tee_unavailable_minutes                   = optional(number, 15)
     tee_failure_count                         = optional(number, 15)
     tee_failure_window_minutes                = optional(number, 5)
-    resolver_lambda_error_count               = optional(number, 1)
+    resolver_lambda_error_count               = optional(number, 3)
     resolver_lambda_throttle_count            = optional(number, 1)
-    resolver_lambda_diagnostic_window_minutes = optional(number, 5)
+    resolver_lambda_diagnostic_window_minutes = optional(number, 15)
   })
   default = {}
 

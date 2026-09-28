@@ -1,7 +1,8 @@
 # Operational alerting for public user paths and Slack delivery.
 #
 # Existing service modules own alarms that understand their application signals. This file owns the two
-# environment-wide concerns: probes from outside the workload and delivery of selected critical alarms to Slack.
+# environment-wide concerns: probes from outside the workload and delivery of selected alarms to Slack, as critical
+# or warning. Slack posts once when an alarm enters ALARM and once when it recovers.
 
 locals {
   slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
@@ -67,6 +68,39 @@ locals {
     }
   ]...)
 
+  # Resolver warnings, one set per runtime generation gateway, as for the critical resolver alerts.
+  resolver_warning_alerts = merge([
+    for generation, resolver in local.resolver_gateways : {
+      "resolver_fee_juice_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-watcher-fee-juice-low-${resolver.name}"
+        title              = "Resolver fee juice low"
+        impact             = "SIPA broadcasts stop when the resolver's L2 account runs out of fee juice."
+        condition          = "The resolver watcher fee juice balance is below its funding threshold."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Fund the resolver L2 account with fee juice."
+      }
+      "resolver_lambda_errors_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-lambda-errors-${resolver.name}"
+        title              = "Resolver Lambda errors"
+        impact             = "The resolver Lambda returned an unhandled error."
+        condition          = "At least ${var.alert_thresholds.resolver_lambda_error_count} Lambda errors within ${var.alert_thresholds.resolver_lambda_diagnostic_window_minutes} minutes."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Read the resolver Lambda log group at the alarm time."
+      }
+      "rate_limiter_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-${resolver.name}-rate-limiter-unavailable"
+        title              = "Resolver rate limiter unavailable"
+        impact             = "The resolver refuses resolves while its rate-limiter store is unreachable."
+        condition          = "The gateway reported an unreachable rate-limiter store."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the resolver cache cluster and its AUTH token."
+      }
+    }
+  ]...)
+
   critical_alerts = merge(
     {
       deployment_manifest = {
@@ -119,6 +153,66 @@ locals {
       }
     },
   )
+
+  # Each warning needs an operator action, and none fires on missing telemetry alone. bootstrap_alerting.test.ts
+  # fails when an alarm that Terraform or the fleet scripts define is neither routed here nor listed as not posted.
+  warning_alerts = merge(local.resolver_warning_alerts, {
+    registrar_eth = {
+      alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
+      title              = "TEE registrar ETH low"
+      impact             = "New enclaves cannot register on L1 when the registrar key runs out of ETH."
+      condition          = "The registrar key ETH balance is below its funding threshold."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Send ETH to the registrar address."
+    }
+    tee_fee_juice = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-fee-juice-low"
+      title              = "TEE fee payer fee juice low"
+      impact             = "L2 signer consumes fail when the version's operator account runs out of fee juice."
+      condition          = "The version's L2 fee payer balance is below its funding threshold."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Fund the version's L2 operator account with fee juice."
+    }
+    tee_registrar_errors = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-registrar-errors"
+      title              = "TEE registrar failing"
+      impact             = "Launching enclave hosts are abandoned and replaced, which churns identities and gas. The fleet cannot grow while this lasts."
+      condition          = "The version's registrar Lambda returned 2 or more errors within 15 minutes."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Read the registrar Lambda logs and check the registrar ETH balance."
+    }
+    tee_below_floor = {
+      alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-below-floor"
+      title              = "TEE fleet below its floor"
+      impact             = "Fewer in-service enclave hosts than the configured floor, so the fleet has less capacity and redundancy."
+      condition          = "The version's in-service instance count has been below the fleet floor for 90 minutes."
+      dashboard_url      = local.tee_dashboard_url
+      dashboard_label    = "TEE dashboard"
+      first_step         = "Check the version's Auto Scaling group and the host boot logs."
+    }
+    relayer_screening_error = {
+      alarm_name_pattern = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
+      title              = "Relayer screening failing"
+      impact             = "The relayer cannot screen L1 operations, so it defers them."
+      condition          = "The relayer reported screening errors."
+      dashboard_url      = local.relayer_dashboard_url
+      dashboard_label    = "relayer dashboard"
+      first_step         = "Check the relayer logs for the Predicate policy call."
+    }
+  })
+
+  slack_alerts = merge(
+    { for key, alert in local.critical_alerts : key => merge(alert, { severity = "critical", emoji = ":rotating_light:" }) },
+    { for key, alert in local.warning_alerts : key => merge(alert, { severity = "warning", emoji = ":warning:" }) },
+  )
+
+  # EventBridge allows at most 30 wildcard rules per event bus, so only a pattern with "*" uses the wildcard matcher.
+  slack_alarm_name_matchers = {
+    for key, alert in local.slack_alerts : key => strcontains(alert.alarm_name_pattern, "*") ? jsonencode([{ wildcard = alert.alarm_name_pattern }]) : jsonencode([alert.alarm_name_pattern])
+  }
 }
 
 check "slack_alerting_inputs" {
@@ -246,22 +340,22 @@ resource "aws_chatbot_slack_channel_configuration" "alerts" {
 }
 
 resource "aws_cloudwatch_event_rule" "critical_alarm" {
-  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+  for_each = local.slack_alerting_enabled ? local.slack_alerts : {}
 
   name        = "oxide-critical-${var.deployment_env_name}-${each.key}-alarm"
-  description = "Send the ${each.value.title} critical notification to Slack."
+  description = "Send the ${each.value.title} ${each.value.severity} notification to Slack."
   event_pattern = jsonencode({
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
-      alarmName = [{ wildcard = each.value.alarm_name_pattern }]
+      alarmName = jsondecode(local.slack_alarm_name_matchers[each.key])
       state     = { value = ["ALARM"] }
     }
   })
 }
 
 resource "aws_cloudwatch_event_target" "critical_alarm" {
-  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+  for_each = local.slack_alerting_enabled ? local.slack_alerts : {}
 
   rule = aws_cloudwatch_event_rule.critical_alarm[each.key].name
   arn  = aws_sns_topic.critical_alerts[0].arn
@@ -273,14 +367,14 @@ resource "aws_cloudwatch_event_target" "critical_alarm" {
       source  = "custom"
       content = {
         textType    = "client-markdown"
-        title       = ":rotating_light: ${each.value.title} | ${var.deployment_env_name}"
+        title       = "${each.value.emoji} ${each.value.title} | ${var.deployment_env_name}"
         description = "${each.value.impact}\n\n*Condition:* ${each.value.condition}\n\n*Alarm:* `<alarm_name>`"
         nextSteps = [
           each.value.first_step,
           "<${each.value.dashboard_url}|Open ${each.value.dashboard_label}>",
           "<${local.alarm_console_url}<alarm_name>|Open this alarm>",
         ]
-        keywords = ["critical", var.deployment_env_name]
+        keywords = [each.value.severity, var.deployment_env_name]
       }
       metadata = {
         threadId            = "<alarm_name>"
@@ -294,7 +388,7 @@ resource "aws_cloudwatch_event_target" "critical_alarm" {
 }
 
 resource "aws_cloudwatch_event_rule" "critical_recovery" {
-  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+  for_each = local.slack_alerting_enabled ? local.slack_alerts : {}
 
   name        = "oxide-critical-${var.deployment_env_name}-${each.key}-recovery"
   description = "Send the ${each.value.title} recovery notification to Slack."
@@ -302,7 +396,7 @@ resource "aws_cloudwatch_event_rule" "critical_recovery" {
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
-      alarmName     = [{ wildcard = each.value.alarm_name_pattern }]
+      alarmName     = jsondecode(local.slack_alarm_name_matchers[each.key])
       previousState = { value = ["ALARM"] }
       state         = { value = ["OK"] }
     }
@@ -310,7 +404,7 @@ resource "aws_cloudwatch_event_rule" "critical_recovery" {
 }
 
 resource "aws_cloudwatch_event_target" "critical_recovery" {
-  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+  for_each = local.slack_alerting_enabled ? local.slack_alerts : {}
 
   rule = aws_cloudwatch_event_rule.critical_recovery[each.key].name
   arn  = aws_sns_topic.critical_alerts[0].arn
@@ -323,7 +417,7 @@ resource "aws_cloudwatch_event_target" "critical_recovery" {
       content = {
         textType    = "client-markdown"
         title       = ":white_check_mark: ${each.value.title} recovered | ${var.deployment_env_name}"
-        description = "The critical condition has cleared.\n\n*Alarm:* `<alarm_name>`"
+        description = "The ${each.value.severity} condition has cleared.\n\n*Alarm:* `<alarm_name>`"
         nextSteps = [
           "<${each.value.dashboard_url}|Open ${each.value.dashboard_label}>",
           "<${local.alarm_console_url}<alarm_name>|Open this alarm>",
@@ -446,6 +540,7 @@ resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
 
 # These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
 # external health check supplies steady low-volume traffic, so a hard outage cannot hide behind missing data.
+# The errors alarm fires on one bad window and clears after 30 quiet minutes, so an ongoing fault stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
   for_each = local.resolver_gateways
 
@@ -457,7 +552,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
 
   statistic           = "Sum"
   period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
-  evaluation_periods  = 1
+  evaluation_periods  = 2
+  datapoints_to_alarm = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.alert_thresholds.resolver_lambda_error_count
   treat_missing_data  = "notBreaching"
