@@ -17,4 +17,6 @@ export * from './produce_tx_effects_hints.js';
 export * from './published_withdrawal.js';
 export * from './broadcaster.js';
 export * from './withdraw_escrows/swap.js';
+export * from './withdraw_escrows/cctp_bridge.js';
+export * from './withdraw_escrows/cctp_api.js';
 export * from './token_operations_collector.js';
