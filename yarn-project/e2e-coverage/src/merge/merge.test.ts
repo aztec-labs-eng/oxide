@@ -88,7 +88,7 @@ interface ShardSpec {
   noTs?: boolean;
 }
 
-const TS_LCOV = 'SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,0\nend_of_record\n';
+const TS_LCOV = 'SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n';
 
 function shards(...specs: ShardSpec[]): string {
   const root = mkdtempSync(join(tmpdir(), 'e2e-coverage-merge-'));
@@ -255,13 +255,20 @@ describe('collection validity', () => {
     ['invalid', { suite: 'b', noHits: true }],
     ['failed without data', { suite: 'b', outcome: 'failed', noHits: true }],
   ] as [string, ShardSpec | undefined][])('marks absent reach unknown with a %s shard', (_, other) => {
-    const { report, hits } = merge({
+    const { report, hits, tsLines } = merge({
       shardsDir: shards({ suite: 'a', anchors: [0, 1] }, ...(other ? [other] : [])),
       index: INDEX,
       suites: ['a', 'b'],
       gaps: NO_GAPS,
       reportOnly: false,
-      diff: { mergeBase: 'base', lines: new Map([['src/A.sol', new Set([8])]]), baseGaps: '' },
+      diff: {
+        mergeBase: 'base',
+        lines: new Map([
+          ['src/A.sol', new Set([8])],
+          ['yarn-project/x/src/a.ts', new Set([2])],
+        ]),
+        baseGaps: '',
+      },
     });
     expect(report.collectionComplete).toBe(false);
     expect(statusOf(report, 'src/A.sol:A.f()')).toBe('covered');
@@ -270,6 +277,9 @@ describe('collection validity', () => {
       unreachedLines: [],
     });
     expect(report.diff?.changedUnits).toEqual([]);
+    expect(report.diff?.tsChanges).toEqual([]);
+    expect(lineHitsToLcov(tsLines, report.collectionComplete)).not.toMatch(/DA:\d+,0/);
+    expect(renderSummary(report)).toContain('Other TS reach is unknown');
     expect(report.gate.failures).toEqual([]);
     expect(annotations(report).some(line => line.startsWith('::warning'))).toBe(false);
     expect(renderSummary(report)).toContain('Unknown: collection is incomplete');
@@ -430,7 +440,7 @@ describe('diff section', () => {
 
 describe('TS report', () => {
   it('lists the TS files that run no line, and the changed TS lines that did not run', () => {
-    const never = 'SF:yarn-project/x/src/never.ts\nDA:1,0\nDA:2,0\nend_of_record\n';
+    const never = 'SF:yarn-project/x/src/never.ts\nDA:1,0\nDA:2,0\nLF:2\nLH:0\nend_of_record\n';
     const report = merge({
       shardsDir: shards({ suite: 'a', tsLcov: TS_LCOV + never }, { suite: 'b', tsLcov: TS_LCOV }),
       index: INDEX,
@@ -459,9 +469,32 @@ describe('TS report', () => {
     expect(summary).toContain('(no suite loads the file)');
   });
 
+  it.each([
+    '',
+    'SF:a.ts\nDA:1,1\n',
+    'SF:a.ts\nDA:1,1\nSF:b.ts\nDA:2,0\nLF:1\nLH:0\nend_of_record\n',
+    'SF:a.ts\nDA:1,nope\nLF:1\nLH:0\nend_of_record\n',
+    'SF:a.ts\nDA:1,-1\nLF:1\nLH:0\nend_of_record\n',
+    'SF:a.ts\nDA:1,1\nLF:2\nLH:1\nend_of_record\n',
+    'SF:a.ts\nDA:1,1\nend_of_record\n',
+    'SF:a.ts\nLF:0\nLH:0\nend_of_record\n',
+    TS_LCOV + 'SF:b.ts\nDA:1,1\n',
+  ])('rejects incomplete or malformed TS coverage: %j', tsLcov => {
+    const report = run(shards({ suite: 'a', tsLcov }), ['a'], { reportOnly: true });
+    expect(report.exitCode).toBe(1);
+    expect(report.collectionComplete).toBe(false);
+    expect(report.collectionFailures).toEqual([expect.stringContaining('invalid ts/lcov.info')]);
+    expect(report.ts).toEqual([]);
+  });
+
+  it('accepts complete records with zero hits and empty source files', () => {
+    const tsLcov = 'SF:a.ts\nDA:1,0\nLF:1\nLH:0\nend_of_record\n' + 'SF:types.ts\nLF:0\nLH:0\nend_of_record\n';
+    expect(run(shards({ suite: 'a', tsLcov }), ['a'], { reportOnly: true }).collectionComplete).toBe(true);
+  });
+
   it('merges lcov line hits', () => {
     const merged = parseLcov(TS_LCOV);
-    mergeLineHits(merged, parseLcov('SF:yarn-project/x/src/a.ts\nDA:2,3\nend_of_record\n'));
+    mergeLineHits(merged, parseLcov('SF:yarn-project/x/src/a.ts\nDA:2,3\nLF:1\nLH:1\nend_of_record\n'));
     expect(lineHitsToLcov(merged)).toBe('SF:yarn-project/x/src/a.ts\nDA:1,1\nDA:2,3\nLF:2\nLH:2\nend_of_record\n');
   });
 });

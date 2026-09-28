@@ -44,17 +44,61 @@ export function parseLcov(text) {
   const files = new Map();
   /** @type {Map<number, number> | undefined} */
   let lines;
-  for (const line of text.split('\n')) {
+  let path = '';
+  let found = -1;
+  let hit = -1;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
     if (line.startsWith('SF:')) {
-      const path = line.slice(3).trim();
-      lines = files.get(path) ?? new Map();
-      files.set(path, lines);
-    } else if (line.startsWith('DA:') && lines) {
-      const [n, count] = line.slice(3).split(',').map(Number);
-      lines.set(n, (lines.get(n) ?? 0) + count);
-    } else if (line.startsWith('end_of_record')) {
+      if (lines) {
+        throw new Error('missing end_of_record');
+      }
+      path = line.slice(3).trim();
+      if (!path) {
+        throw new Error('empty source path');
+      }
+      lines = new Map();
+      found = -1;
+      hit = -1;
+    } else if (line.startsWith('DA:')) {
+      const match = /^DA:([1-9]\d*),(\d+)(?:,[^,]+)?$/.exec(line);
+      if (!lines || !match) {
+        throw new Error('invalid DA record');
+      }
+      const n = Number(match[1]);
+      const count = Number(match[2]);
+      if (!Number.isSafeInteger(n) || !Number.isSafeInteger(count) || lines.has(n)) {
+        throw new Error('invalid or duplicate line count');
+      }
+      lines.set(n, count);
+    } else if (line.startsWith('LF:') || line.startsWith('LH:')) {
+      if (!lines || !/^(LF|LH):\d+$/.test(line)) {
+        throw new Error('invalid line summary');
+      }
+      if (line.startsWith('LF:')) {
+        if (found !== -1) {
+          throw new Error('duplicate LF record');
+        }
+        found = Number(line.slice(3));
+      } else {
+        if (hit !== -1) {
+          throw new Error('duplicate LH record');
+        }
+        hit = Number(line.slice(3));
+      }
+    } else if (line === 'end_of_record') {
+      if (!lines || found !== lines.size || hit !== [...lines.values()].filter(c => c > 0).length) {
+        throw new Error('missing or inconsistent line summary');
+      }
+      mergeLineHits(files, new Map([[path, lines]]));
       lines = undefined;
     }
+  }
+  if (lines) {
+    throw new Error('missing end_of_record');
+  }
+  if (files.size === 0 || ![...files.values()].some(records => records.size > 0)) {
+    throw new Error('no line coverage records');
   }
   return files;
 }
@@ -77,12 +121,13 @@ export function mergeLineHits(into, from) {
 /**
  * Lcov with `DA` records only.
  * @param {LineHits} files
+ * @param {boolean} [complete] Whether zero counts prove that a line did not run.
  * @returns {string}
  */
-export function lineHitsToLcov(files) {
+export function lineHitsToLcov(files, complete = true) {
   let out = '';
   for (const [path, lines] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
-    const sorted = [...lines].sort(([a], [b]) => a - b);
+    const sorted = [...lines].filter(([, count]) => complete || count > 0).sort(([a], [b]) => a - b);
     out += `SF:${path}\n`;
     for (const [n, count] of sorted) {
       out += `DA:${n},${count}\n`;

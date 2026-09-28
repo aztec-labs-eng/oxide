@@ -125,6 +125,9 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
   ];
   const testsPassed = shardSet.shards.every(s => s.testOutcome === 'passed');
   const units = unitReports(index, shardSet.anchors, shardSet.entries);
+  const ts = [...shardSet.tsLines]
+    .map(([path, lines]) => ({ path, lines: lines.size, hit: [...lines.values()].filter(c => c > 0).length }))
+    .sort((a, b) => a.path.localeCompare(b.path));
   const collectionComplete = collectionFailures.length === 0 && shardSet.shards.every(s => s.valid);
   if (!collectionComplete) {
     for (const unit of units) {
@@ -134,9 +137,6 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
       }
     }
   }
-  const ts = [...shardSet.tsLines]
-    .map(([path, lines]) => ({ path, lines: lines.size, hit: [...lines.values()].filter(c => c > 0).length }))
-    .sort((a, b) => a.path.localeCompare(b.path));
   const gate = evaluateGaps(units, gaps);
   const enforced = !reportOnly && collectionFailures.length === 0 && testsPassed;
   const exitCode = collectionFailures.length > 0 || (enforced && gate.failures.length > 0) ? 1 : 0;
@@ -151,7 +151,7 @@ export function merge({ shardsDir, index, suites, gaps, reportOnly, diff }) {
     units,
     gate,
     ts,
-    diff: diff ? diffReport(units, gaps, shardSet.tsLines, diff) : undefined,
+    diff: diff ? diffReport(units, gaps, collectionComplete ? shardSet.tsLines : new Map(), diff) : undefined,
     exitCode,
   };
   return { report, hits: shardSet.anchors, tsLines: shardSet.tsLines };

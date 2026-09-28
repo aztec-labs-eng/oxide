@@ -70,7 +70,10 @@ export function runMergeCli(argv) {
     diff,
   });
   mkdirSync(values.out, { recursive: true });
-  writeFileSync(join(values.out, 'lcov.info'), toLcov(index, hits, report.collectionComplete) + lineHitsToLcov(tsLines));
+  writeFileSync(
+    join(values.out, 'lcov.info'),
+    toLcov(index, hits, report.collectionComplete) + lineHitsToLcov(tsLines, report.collectionComplete),
+  );
   writeFileSync(join(values.out, 'report.json'), JSON.stringify(report, null, 2));
   const summary = renderSummary(report);
   const summaryPath = values.summary ?? process.env.GITHUB_STEP_SUMMARY;

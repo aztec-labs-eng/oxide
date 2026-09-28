@@ -91,7 +91,11 @@ function checkShard(dir, indexHash) {
   if (!existsSync(tsPath)) {
     problems.push('no ts/lcov.info');
   } else {
-    tsLines = parseLcov(readFileSync(tsPath, 'utf8'));
+    try {
+      tsLines = parseLcov(readFileSync(tsPath, 'utf8'));
+    } catch (error) {
+      problems.push(`invalid ts/lcov.info: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   return { problems, collectors, anchors, entries, tsLines };
 }

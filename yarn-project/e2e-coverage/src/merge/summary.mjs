@@ -138,9 +138,11 @@ export function renderSummary(report) {
   );
   const tsLines = report.ts.reduce((sum, f) => sum + f.lines, 0);
   const tsHit = report.ts.reduce((sum, f) => sum + f.hit, 0);
-  const notLoaded = report.ts.filter(f => f.hit === 0);
+  const notLoaded = report.collectionComplete ? report.ts.filter(f => f.hit === 0) : [];
   out += `## E2E reach coverage (TS, report only)\n\n`;
-  out += `${report.ts.length} files, ${tsHit} of ${tsLines} lines run. ${notLoaded.length} files run no line.\n\n`;
+  out += report.collectionComplete
+    ? `${report.ts.length} files, ${tsHit} of ${tsLines} lines run. ${notLoaded.length} files run no line.\n\n`
+    : `${tsHit} lines confirmed reached. Other TS reach is unknown because collection is incomplete.\n\n`;
   out += details(
     `Files that run no line (${notLoaded.length})`,
     notLoaded.map(f => `- ${code(f.path)}`),
