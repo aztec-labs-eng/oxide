@@ -65,6 +65,12 @@ variable "fleet_dns_enabled" {
   default     = false
 }
 
+variable "public_eifs_enabled" {
+  description = "Serve this deployment env's measured EIFs and their measurements to the public through CloudFront. With fleet_dns_enabled, the EIFs are at cdn.<fleet domain>/enclaves/."
+  type        = bool
+  default     = false
+}
+
 variable "geo_blocked_countries" {
   description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
   type        = list(string)

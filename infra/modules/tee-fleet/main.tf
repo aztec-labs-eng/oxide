@@ -18,6 +18,7 @@ terraform {
 #     public address, so the ALB is the only way in from the internet,
 #   - the baked host AMI (ami.tf): the whole host toolchain, so a booting host installs nothing,
 #   - the EIF artifacts bucket (the deploy builds the EIF locally, hosts pull it at boot),
+#   - optionally, a public CloudFront distribution for the measured EIFs (public_eifs.tf),
 #   - the ECS cluster the per-version router services run on,
 #   - the Cloud Map HTTP namespace fleet hosts register into (API discovery only, no VPC DNS),
 #   - IAM: router task + execution roles, registrar Lambda role, and the fleet additions to the

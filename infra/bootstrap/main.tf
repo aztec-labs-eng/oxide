@@ -113,6 +113,16 @@ data "aws_ssm_parameter" "fleet_route53_zone_id" {
   name  = "${local.ssm_path_prefix}/shared/fleet/route53-zone-id"
 }
 
+data "aws_ssm_parameter" "fleet_domain_name" {
+  count = var.fleet_dns_enabled ? 1 : 0
+  name  = "${local.ssm_path_prefix}/shared/fleet/domain-name"
+}
+
+data "aws_ssm_parameter" "fleet_acm_certificate_arn" {
+  count = var.fleet_dns_enabled ? 1 : 0
+  name  = "${local.ssm_path_prefix}/shared/fleet/acm-certificate-arn"
+}
+
 # =============================================================================
 #  Terraform state backend
 # =============================================================================
@@ -252,8 +262,8 @@ moved {
   to   = module.app_kms.aws_kms_alias.this
 }
 
-# CloudFront serves the deployment-env manifest objects, which are SSE-KMS
-# encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
+# CloudFront serves the deployment-env manifest objects and, where public EIFs
+# are on, the measured EIFs. Both are SSE-KMS encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
 # service principal, which the default root-only key policy doesn't cover — so
 # every KMS-encrypted object would 403 at the edge. Grant Decrypt to CloudFront,
 # scoped by SourceArn to exactly the distributions fronting this key's buckets.
@@ -286,9 +296,10 @@ data "aws_iam_policy_document" "app_kms" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values = [
-        module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
-      ]
+      values = concat(
+        [module.deployment_env_manifest_bucket.cloudfront_distribution_arn],
+        module.tee_fleet.public_eifs_distribution_arns,
+      )
     }
   }
 }
@@ -733,6 +744,13 @@ module "tee_fleet" {
   deploy_role_arn       = local.deploy_role_arn
   container_insights    = var.tee_fleet_container_insights
   geo_blocked_countries = var.geo_blocked_countries
+  public_eifs_enabled   = var.public_eifs_enabled
+  # The public CDN host. The wildcard fleet certificate covers cdn.<fleet domain>.
+  public_eifs_dns = var.fleet_dns_enabled ? {
+    domain_name         = "cdn.${nonsensitive(data.aws_ssm_parameter.fleet_domain_name[0].value)}"
+    zone_id             = nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)
+    acm_certificate_arn = nonsensitive(data.aws_ssm_parameter.fleet_acm_certificate_arn[0].value)
+  } : null
 }
 
 # =============================================================================
