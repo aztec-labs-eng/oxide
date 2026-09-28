@@ -58,11 +58,12 @@ jobs:
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then a suite matrix runs
-              // one e2e file per shard. The build check must be listed too —
-              // a failed `build` skips the shards, and a skipped shard counts
-              // as passing, so without this a broken bootstrap would slip
-              // through.
+              // ci-e2e: a build job bootstraps once, then lint, jest, the
+              // deploy rehearsal and a suite matrix (one e2e file per shard)
+              // run on its output. The build check must be listed too — a
+              // failed `build` skips every job after it, and a skipped check
+              // counts as passing, so without this a broken bootstrap would
+              // slip through.
               { name: 'e2e build (bootstrap)' },
               { name: 'deploy rehearsal: staging L1 on a Sepolia fork' },
               { name: 'e2e: account' },
