@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
+import {IAddrResolver} from "./interfaces/IAddrResolver.sol";
+import {IAddressResolver} from "./interfaces/IAddressResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
@@ -15,9 +17,7 @@ import {Errors} from "@periphery/Errors.sol";
 contract Resolver is IExtendedResolver, SupportsInterface {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
-  bytes4 private constant ADDR_SELECTOR = 0x3b3b57de;
-  bytes4 private constant MULTICHAIN_ADDR_SELECTOR = 0xf1cb7e06;
-  uint256 private constant ETH_COIN_TYPE = 60;
+  uint256 private constant COIN_TYPE_ETH = 60;
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
@@ -69,14 +69,15 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     (bytes32 nameHash, bool multichain, uint256 coinType) = _parseResolveData(data);
-    if (multichain && coinType != ETH_COIN_TYPE) return abi.encode(bytes(""));
+    if (multichain && coinType != COIN_TYPE_ETH) return abi.encode(bytes(""));
     (,, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
 
-    bytes memory callData =
-      abi.encodeWithSelector(Resolver.resolve.selector, name, abi.encodeWithSelector(ADDR_SELECTOR, nameHash));
+    bytes memory callData = abi.encodeWithSelector(
+      Resolver.resolve.selector, name, abi.encodeWithSelector(IAddrResolver.addr.selector, nameHash)
+    );
     bytes4 callback = multichain ? this.resolveMultichainWithProof.selector : this.resolveWithProof.selector;
     revert OffchainLookup(address(this), urls, callData, callback, abi.encode(nameHash));
   }
@@ -89,11 +90,11 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     if (data.length == 36) {
       // forge-lint: disable-next-line(unsafe-typecast)
       bytes4 selector = bytes4(data);
-      if (selector != ADDR_SELECTOR) revert Errors.Resolver__UnsupportedResolverFunction(selector);
-      return (bytes32(data[4:36]), false, ETH_COIN_TYPE);
+      if (selector != IAddrResolver.addr.selector) revert Errors.Resolver__UnsupportedResolverFunction(selector);
+      return (bytes32(data[4:36]), false, COIN_TYPE_ETH);
     }
     // forge-lint: disable-next-line(unsafe-typecast)
-    if (data.length == 68 && bytes4(data) == MULTICHAIN_ADDR_SELECTOR) {
+    if (data.length == 68 && bytes4(data) == IAddressResolver.addr.selector) {
       return (bytes32(data[4:36]), true, uint256(bytes32(data[36:68])));
     }
     revert Errors.Resolver__MalformedResolveData();

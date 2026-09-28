@@ -18,7 +18,7 @@ contract ResolutionTest is RegistriesTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
   uint256 internal constant DAY_BOUNDARY_GRACE = 30 minutes;
   bytes4 internal constant MULTICHAIN_ADDR_SELECTOR = 0xf1cb7e06;
-  uint256 internal constant ETH_COIN_TYPE = 60;
+  uint256 internal constant COIN_TYPE_ETH = 60;
 
   bytes internal constant PROOF = hex"50524f4f46";
 
@@ -174,11 +174,11 @@ contract ResolutionTest is RegistriesTestBase {
         abi.encode(NAME_HASH)
       )
     );
-    resolver.resolve(name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, NAME_HASH, ETH_COIN_TYPE));
+    resolver.resolve(name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, NAME_HASH, COIN_TYPE_ETH));
   }
 
   function testFuzz_resolve_multichainOtherCoinType_returnsEmpty(uint256 coinType) public view {
-    vm.assume(coinType != ETH_COIN_TYPE);
+    vm.assume(coinType != COIN_TYPE_ETH);
     bytes memory result = resolver.resolve(name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, NAME_HASH, coinType));
     assertEq(abi.decode(result, (bytes)).length, 0);
   }
@@ -186,7 +186,7 @@ contract ResolutionTest is RegistriesTestBase {
   function test_resolve_multichainEth_revertsOnUnknownName() public {
     vm.expectRevert(Errors.Resolver__UserNotFound.selector);
     resolver.resolve(
-      name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)"), ETH_COIN_TYPE)
+      name, abi.encodeWithSelector(MULTICHAIN_ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)"), COIN_TYPE_ETH)
     );
   }
 
