@@ -67,40 +67,65 @@
 #####################################################
 # SDK
 #
-/yarn-project/oxide-client/ @sirasistant @LeilaWang
-/yarn-project/oxide-lib/ @sirasistant @LeilaWang
-/yarn-project/noir-contracts.js/ @sirasistant @LeilaWang
-/noir-projects/oxide_lib/ @sirasistant @LeilaWang
+/yarn-project/oxide-client/ @LeilaWang @sirasistant
+/yarn-project/oxide-lib/ @LeilaWang @sirasistant
+/yarn-project/noir-contracts.js/ @LeilaWang @sirasistant
+/noir-projects/oxide_lib/ @LeilaWang @sirasistant
 #####################################################
 
 #####################################################
-# ENS and SIPA layer, L1 account contracts
+# ENS and SIPA layer
 #
-# Every L1 contract under periphery/ belongs here. This includes the SIPAs,
-# name registry, CCIP resolver, OxideAccount, subsidies, and executors.
+# Owns every periphery L1 contract that a later section does not list.
 /l1-contracts/src/periphery/ @benesjan @nchamo
-/l1-contracts/src/pinned/ @benesjan @nchamo
 /l1-contracts/test/periphery/ @benesjan @nchamo
 /l1-contracts/test/fork/ @benesjan @nchamo
 /noir-projects/broadcaster_contract/ @benesjan @nchamo
 /noir-projects/name_notification_test_contract/ @benesjan @nchamo
-/yarn-project/account-service/ @benesjan @nchamo
+#####################################################
+
+#####################################################
+# Subsidies
+#
+/l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
+/l1-contracts/src/periphery/interfaces/IWithdrawalSubsidy.sol @nchamo @benesjan
+/l1-contracts/src/periphery/fpc_funder/ @nchamo @benesjan
+/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @nchamo @benesjan
+/l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
+/l1-contracts/test/periphery/SweepGasFixture.sol @nchamo @benesjan
+/l1-contracts/test/periphery/FPCFunder* @nchamo @benesjan
+/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @nchamo @benesjan
+#####################################################
+
+#####################################################
+# L1 account contracts
+#
+/l1-contracts/src/periphery/OxideAccount.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/OxideAccountFactory.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/OxidePaymaster.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/interfaces/IOxideAccountFactory.sol @sirasistant @benesjan
+/l1-contracts/test/periphery/account/ @sirasistant @benesjan
+/l1-contracts/test/periphery/OxidePaymaster.t.sol @sirasistant @benesjan
+/yarn-project/account-service/ @sirasistant @benesjan
 #####################################################
 
 #####################################################
 # Resolver
 #
-/noir-projects/resolver_circuit/ @benesjan @nchamo
-/yarn-project/resolver-lib/ @benesjan @nchamo
-/yarn-project/resolver-proof/ @benesjan @nchamo
-/yarn-project/resolver-service/ @benesjan @nchamo
+/l1-contracts/src/periphery/Resolver.sol @benesjan @defkit
+/l1-contracts/src/pinned/ @benesjan @defkit
+/l1-contracts/test/periphery/resolver/ @benesjan @defkit
+/noir-projects/resolver_circuit/ @benesjan @defkit
+/yarn-project/resolver-lib/ @benesjan @defkit
+/yarn-project/resolver-proof/ @benesjan @defkit
+/yarn-project/resolver-service/ @benesjan @defkit
 #####################################################
 
 #####################################################
 # Relayer
 #
-/yarn-project/oxide-relayer/ @benesjan @nchamo
-/yarn-project/watcher-lib/ @benesjan @nchamo
+/yarn-project/oxide-relayer/ @spypsy @benesjan
+/yarn-project/watcher-lib/ @spypsy @benesjan
 #####################################################
 
 #####################################################
@@ -110,26 +135,23 @@
 #####################################################
 
 #####################################################
+# Docs
+#
+# Component owners own the scorecards for their components.
+/README.md @benesjan @LeilaWang
+/engineering-design-docs/ @benesjan @LeilaWang
+/scorecards/ @benesjan @LeilaWang
+/scorecards/oxide-core-scorecard.md @sirasistant @LeilaWang
+/scorecards/tee-scorecard.md @sirasistant @LeilaWang
+/scorecards/oxide-periphery-scorecard.md @benesjan @nchamo
+/scorecards/relayer-scorecard.md @spypsy @benesjan
+/scorecards/resolver-scorecard.md @benesjan @defkit
+#####################################################
+
+#####################################################
 # Security
 #
 /.gitleaks.toml @sirasistant @LeilaWang
 /.github/workflows/gitleaks.yml @sirasistant @LeilaWang
 /engineering-design-docs/trust_model.md @sirasistant @LeilaWang
-#####################################################
-
-#####################################################
-# Docs
-#
-# Component owners own the design docs and scorecards for their components.
-/README.md @sirasistant @LeilaWang
-/engineering-design-docs/ @sirasistant @LeilaWang
-/scorecards/ @sirasistant @LeilaWang
-/engineering-design-docs/relayer.md @benesjan @nchamo
-/engineering-design-docs/resolver_gateway.md @benesjan @nchamo
-/engineering-design-docs/l1_user_account_management.md @benesjan @nchamo
-/engineering-design-docs/fpc_funding.md @benesjan @nchamo
-/engineering-design-docs/withdraw_and_execute.md @benesjan @nchamo
-/scorecards/relayer-scorecard.md @benesjan @nchamo
-/scorecards/resolver-scorecard.md @benesjan @nchamo
-/scorecards/oxide-periphery-scorecard.md @benesjan @nchamo
 #####################################################
