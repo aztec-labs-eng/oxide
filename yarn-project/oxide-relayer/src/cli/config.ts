@@ -52,6 +52,12 @@ export interface RunConfig extends ProverRunConfig {
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
+  /**
+   * Run every check up to the L1 send, then skip the send: nothing is signed or broadcast. The flows continue as if
+   * the tx was mined, so metrics show what a real relayer would do. With no signer key configured, the signer is an
+   * ephemeral key.
+   */
+  fisherman?: boolean;
   /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
@@ -127,6 +133,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
+  fisherman?: boolean;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

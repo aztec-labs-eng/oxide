@@ -4,15 +4,26 @@ import { Wallet } from 'ethers';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { type Address, type Hex, nonceManager } from 'viem';
-import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
+import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import type { SignerConfig } from '../cli/config.js';
 
 /** A local account ready for later transaction signing, plus the backend that produced it. */
 export interface LoadedSigner {
-  backend: 'env' | 'keystore';
+  backend: 'env' | 'keystore' | 'ephemeral';
   address: Address;
   account: PrivateKeyAccount;
+}
+
+/** Whether the config points at key material: the private-key env var is set, or a keystore path is given. */
+export function hasSignerKey(config: SignerConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  return config.backend === 'env' ? !!env[config.privateKeyEnvVar] : config.keystorePath !== undefined;
+}
+
+/** A random in-memory key for fisherman mode, which simulates as a sender but never signs. */
+export function createEphemeralSigner(): LoadedSigner {
+  const account = privateKeyToAccount(generatePrivateKey());
+  return { backend: 'ephemeral', account, address: account.address };
 }
 
 /**

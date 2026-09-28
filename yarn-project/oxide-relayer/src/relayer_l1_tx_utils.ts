@@ -14,7 +14,8 @@ import {
 import type { ViemClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { Hex, TransactionReceipt } from 'viem';
+import { randomBytes } from 'node:crypto';
+import { type Hex, type TransactionReceipt, toHex, zeroHash } from 'viem';
 
 const PROTECT_TX_STATUS_TIMEOUT_MS = 5_000;
 
@@ -37,6 +38,8 @@ export interface RelayerL1TxUtilsOptions {
   signer: SigningCallback;
   config?: Partial<L1TxUtilsConfig>;
   protectTxStatusUrl?: string;
+  /** Skip each send instead of signing and broadcasting it, and report it as mined. */
+  fisherman?: boolean;
 }
 
 /**
@@ -49,10 +52,16 @@ export class RelayerL1TxUtils extends L1TxUtils {
   private lastBroadcast: Promise<void> = Promise.resolve();
   private gasPriceOverride: GasPrice | undefined;
   private readonly protectTxStatusUrl: string | undefined;
+  private readonly fisherman: boolean;
 
   constructor(options: RelayerL1TxUtilsOptions) {
     super(options.client, options.address, options.signer, undefined, undefined, options.config, false);
     this.protectTxStatusUrl = options.protectTxStatusUrl;
+    this.fisherman = options.fisherman ?? false;
+  }
+
+  isFisherman(): boolean {
+    return this.fisherman;
   }
 
   hasProtectTxStatusEndpoint(): boolean {
@@ -90,6 +99,9 @@ export class RelayerL1TxUtils extends L1TxUtils {
     blobInputs?: L1BlobInputs,
     stateChange?: TxUtilsState,
   ): Promise<SentL1Tx> {
+    if (this.fisherman) {
+      return this.skipSend(request, gasConfigOverrides);
+    }
     return this.sendInOrder(() => super.sendTransaction(request, gasConfigOverrides, blobInputs, stateChange));
   }
 
@@ -98,6 +110,9 @@ export class RelayerL1TxUtils extends L1TxUtils {
     gasConfigOverrides: L1TxConfig | undefined,
     gasPrice: GasPrice,
   ): Promise<SentL1Tx> {
+    if (this.fisherman) {
+      return this.skipSend(request, gasConfigOverrides, gasPrice);
+    }
     return this.sendInOrder(async () => {
       this.gasPriceOverride = gasPrice;
       try {
@@ -130,12 +145,60 @@ export class RelayerL1TxUtils extends L1TxUtils {
       markBroadcastDone();
     }
   }
+
+  /**
+   * The fisherman send. The callers already simulated the tx, so we just skip.
+   * We return a fake receipt of a successful tx. We cannot know the gas that the tx uses or its gas price, so the
+   * receipt uses the gas limit and `maxFeePerGas`: the most that the tx can cost.
+   */
+  private async skipSend(
+    request: L1TxRequest,
+    gasConfigOverrides: L1TxConfig | undefined,
+    gasPrice?: GasPrice,
+  ): Promise<SentL1Tx> {
+    const price = gasPrice ?? (await this.getGasPrice(gasConfigOverrides));
+    const gasLimit = gasConfigOverrides?.gasLimit ?? 0n;
+    const txHash = toHex(randomBytes(32));
+    const now = new Date();
+    const state: L1TxState = {
+      id: 0,
+      txHashes: [txHash],
+      cancelTxHashes: [],
+      gasLimit,
+      gasPrice: price,
+      txConfigOverrides: gasConfigOverrides ?? {},
+      request,
+      status: TxUtilsState.MINED,
+      nonce: 0,
+      sentAtL1Ts: now,
+      lastSentAtL1Ts: now,
+      blobInputs: undefined,
+    };
+    const receipt: TransactionReceipt = {
+      status: 'success',
+      type: 'eip1559',
+      transactionHash: txHash,
+      transactionIndex: 0,
+      blockHash: zeroHash,
+      blockNumber: 0n,
+      from: this.getSenderAddress().toString(),
+      to: request.to,
+      contractAddress: null,
+      gasUsed: gasLimit,
+      cumulativeGasUsed: gasLimit,
+      effectiveGasPrice: price.maxFeePerGas,
+      logs: [],
+      logsBloom: `0x${'00'.repeat(256)}`,
+    };
+    return { txHash, state, settled: Promise.resolve(receipt) };
+  }
 }
 
 export function createRelayerL1TxUtils(
   wallet: L1SignerSource,
   config?: Partial<L1TxUtilsConfig>,
   protectTxStatusUrl?: string,
+  fisherman?: boolean,
 ): RelayerL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
   return new RelayerL1TxUtils({
@@ -144,5 +207,6 @@ export function createRelayerL1TxUtils(
     signer: signingCallback,
     config: { ...config, cancelTxOnTimeout: false },
     protectTxStatusUrl,
+    fisherman,
   });
 }

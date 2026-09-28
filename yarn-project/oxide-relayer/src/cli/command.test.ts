@@ -246,6 +246,21 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
+  it('parses fisherman mode from the CLI and the environment', async () => {
+    expect((await parseRunConfig(REQUIRED_ARGS, {})).fisherman).toBe(false);
+    expect((await parseRunConfig([...REQUIRED_ARGS, '--fisherman'], {})).fisherman).toBe(true);
+    expect((await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_FISHERMAN: '1' })).fisherman).toBe(true);
+  });
+
+  it('rejects fisherman mode with disabled submission or epoch proofs', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--fisherman', '--disable-submission'], {})).rejects.toThrow(
+      /--fisherman and --disable-submission/,
+    );
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--fisherman', '--modes', 'l1-operations,epoch-proofs'], {}),
+    ).rejects.toThrow(/--fisherman does not support the epoch-proofs mode/);
+  });
+
   it('rejects the removed deposits mode and its flags', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
       /invalid relayer mode 'deposits'/,

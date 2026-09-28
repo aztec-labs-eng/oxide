@@ -71,6 +71,14 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  const fisherman = opts.fisherman ?? false;
+  if (fisherman && disableSubmission) {
+    throw new Error('--fisherman and --disable-submission cannot be used together.');
+  }
+  // The early proof starter starts real proving jobs, and only the first prover can claim tips.
+  if (fisherman && modes.includes('epoch-proofs')) {
+    throw new Error('--fisherman does not support the epoch-proofs mode.');
+  }
   const prover = toProverRunConfig(opts, modes);
 
   const l1OperationsSubmission =
@@ -101,6 +109,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
+    fisherman,
     allowUnprofitable: opts.allowUnprofitable!,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,

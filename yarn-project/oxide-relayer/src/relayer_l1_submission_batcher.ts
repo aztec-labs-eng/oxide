@@ -132,7 +132,7 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
         }
       }
 
-      if (sent.length > 0 && !this.stopped) {
+      if (sent.length > 0 && !this.stopped && !this.l1TxUtils.isFisherman()) {
         await this.waitForBatchWindow(sent);
       }
     }

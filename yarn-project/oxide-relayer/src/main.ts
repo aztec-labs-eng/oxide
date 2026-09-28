@@ -27,7 +27,7 @@ import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
-import { type LoadedSigner, loadSigner } from './signers/index.js';
+import { type LoadedSigner, createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
 import { statePathForPortal } from './state/path.js';
 import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
 import { relayerVersion } from './version.js';
@@ -83,7 +83,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
   let submissionHost: string | undefined;
   if (!config.disableSubmission) {
-    signer = await loadSigner(config.signer);
+    signer =
+      config.fisherman && !hasSignerKey(config.signer) ? createEphemeralSigner() : await loadSigner(config.signer);
     const submission = createRelayerSubmission({
       chainId,
       flashbotsBlockRange: config.flashbotsBlockRange,
@@ -93,7 +94,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       chain: publicClient.chain,
     });
     submissionHost = submission.submissionHost;
-    l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig, submission.protectTxStatusUrl);
+    l1TxUtils = createRelayerL1TxUtils(
+      submission.client,
+      submission.txUtilsConfig,
+      submission.protectTxStatusUrl,
+      config.fisherman,
+    );
     l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
       l1TxUtils,
       blockWindow: config.flashbotsBlockRange,
@@ -136,7 +142,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `enclaveUrl=${currentPublicConfig.enclaveUrl || '(none)'}`,
         `state=${currentStatePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
-        `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
+        `submission=${submissionLabel(config)}`,
         `priceFeed=${priceOracle.feed.toString()}`,
         `sdn=${sdn ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
         `l1OperationScreening=${
@@ -148,8 +154,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     if (config.disableSubmission) {
       console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
     }
+    if (config.fisherman) {
+      console.log('fisherman mode is active; relayer will skip L1 transaction sends and treat them as mined.');
+    }
 
-    if (signer) {
+    // The ephemeral fisherman key holds no ETH, so its balance tells nothing.
+    if (signer && signer.backend !== 'ephemeral') {
       // Capture the address in a const: `signer` is a `let` and would not narrow inside the observer closure.
       const { address } = signer;
       telemetry.observeSignerBalance(() => publicClient.getBalance({ address }));
@@ -295,6 +305,13 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await state?.close();
     sdn?.stop();
   }
+}
+
+function submissionLabel(config: RunConfig): string {
+  if (config.disableSubmission) {
+    return 'disabled';
+  }
+  return config.fisherman ? 'fisherman' : 'enabled';
 }
 
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */

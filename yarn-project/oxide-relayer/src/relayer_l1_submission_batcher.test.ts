@@ -11,7 +11,7 @@ import type { ProtectTxStatus, RelayerL1TxUtils, SentL1Tx } from './relayer_l1_t
 const REQUEST = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x' as Hex };
 const GAS_PRICE = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
-function fakeL1TxUtils(hasProtectEndpoint = true) {
+function fakeL1TxUtils(hasProtectEndpoint = true, fisherman = false) {
   let blockNumber = 100n;
   let latestNonce = 0;
   let nextNonce = 0;
@@ -61,6 +61,7 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
     },
     getSenderAddress: () => EthAddress.random(),
     hasProtectTxStatusEndpoint: () => hasProtectEndpoint,
+    isFisherman: () => fisherman,
     getProtectTxStatus: (hash: Hex) => Promise.resolve(statuses.get(hash)),
     resetNonce,
     sendTransaction: (request: { to: Hex }) => send(request),
@@ -227,6 +228,21 @@ describe('RelayerL1SubmissionBatcher', () => {
     fake.mine(first.txHash);
     fake.setLatestNonce(first.state.nonce + 1);
     await expect(secondPromise).resolves.toBeDefined();
+    expect(fake.resetNonce).not.toHaveBeenCalled();
+    await batcher.stop();
+  });
+
+  it('opens the next snapshot without waiting on status or nonces in fisherman mode', async () => {
+    const fake = fakeL1TxUtils(true, true);
+    const batcher = new RelayerL1SubmissionBatcher({
+      l1TxUtils: fake.l1TxUtils,
+      blockWindow: 5,
+      statusPollIntervalMs: 1,
+    });
+    await enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'first');
+    await expect(enqueueSend(batcher, fake, L1SubmissionType.FpcFunding, 'second')).resolves.toBeDefined();
+
+    expect(fake.sends.map(send => send.label)).toEqual(['first', 'second']);
     expect(fake.resetNonce).not.toHaveBeenCalled();
     await batcher.stop();
   });

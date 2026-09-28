@@ -43,6 +43,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_SDN_URL',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
+  'OXIDE_RELAYER_FISHERMAN',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -170,6 +171,14 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
+  },
+  {
+    flags: '--fisherman [value]',
+    description:
+      'run all checks but skip each L1 tx send, and continue as if it was mined; uses a random key if no signer key is set',
+    env: 'OXIDE_RELAYER_FISHERMAN',
+    defaultValue: false,
+    parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_FISHERMAN'),
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',
