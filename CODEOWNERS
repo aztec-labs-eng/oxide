@@ -89,12 +89,17 @@
 #
 /l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
 /l1-contracts/src/periphery/interfaces/IWithdrawalSubsidy.sol @nchamo @benesjan
-/l1-contracts/src/periphery/fpc_funder/ @nchamo @benesjan
-/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @nchamo @benesjan
 /l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
 /l1-contracts/test/periphery/SweepGasFixture.sol @nchamo @benesjan
-/l1-contracts/test/periphery/FPCFunder* @nchamo @benesjan
-/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @nchamo @benesjan
+#####################################################
+
+#####################################################
+# FPC funder
+#
+/l1-contracts/src/periphery/fpc_funder/ @sirasistant
+/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @sirasistant
+/l1-contracts/test/periphery/FPCFunder* @sirasistant
+/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @sirasistant
 #####################################################
 
 #####################################################
