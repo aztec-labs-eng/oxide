@@ -50,6 +50,7 @@ const CALLDATA = Buffer.from('deadbeef', 'hex');
 const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
 const RECIPIENT = EthAddress.random();
+const MAX_PENDING_AGE_MS = 48 * 60 * 60_000;
 const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 
 /** The log the payout token emits when the target pays `RECIPIENT`. */
@@ -222,6 +223,7 @@ function buildSubmitter(
     config: {
       retryBackoffMs: 0,
       maxRetries: 2,
+      maxPendingAgeMs: MAX_PENDING_AGE_MS,
       ...overrides.config,
     },
     withdrawalCompletion: NO_WITHDRAWALS,
@@ -410,7 +412,7 @@ describe('L1OperationSubmitter', () => {
       let error = executorRevert(GLOBAL_LIMIT_SURPASSED);
       const { submitter } = buildSubmitter(store, {
         quote: () => Promise.resolve({ status: 'failure', error }),
-        config: { retryBackoffMs: 30_000, maxRetries: 10 },
+        config: { retryBackoffMs: 30_000, maxRetries: 10, maxPendingAgeMs: MAX_PENDING_AGE_MS },
         dateProvider,
       });
       const pollAndReadBackoffMs = async () => {
@@ -512,6 +514,57 @@ describe('L1OperationSubmitter', () => {
         lastReason: 'simulation_reverted',
       });
     }, operation);
+  });
+
+  describe('max pending age', () => {
+    const STALE = { ...OPERATION, createdAt: new Date(Date.now() - MAX_PENDING_AGE_MS) };
+
+    it('drops an unprofitable operation instead of deferring it', async () => {
+      await withStore(async store => {
+        // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
+        const { submitter, sendTransaction } = buildSubmitter(store, {
+          gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+        expect(sendTransaction).not.toHaveBeenCalled();
+      }, STALE);
+    });
+
+    it('drops an operation that hits the portal global limit instead of deferring it', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, {
+          quote: () => Promise.resolve({ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+      }, STALE);
+    });
+
+    it('still executes an old operation that succeeds', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store);
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ confirmed: 1, dropped: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
+      }, STALE);
+    });
+
+    it('keeps deferring an operation below the max age', async () => {
+      await withStore(
+        async store => {
+          const { submitter } = buildSubmitter(store, {
+            gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
+          });
+
+          await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+          await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+        },
+        { ...OPERATION, createdAt: new Date(Date.now() - MAX_PENDING_AGE_MS + 60_000) },
+      );
+    });
   });
 
   it('defers an expired tx and re-sends it on the next poll', async () => {

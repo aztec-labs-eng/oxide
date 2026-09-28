@@ -215,7 +215,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       // below read back, not the relayer's own floor.
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: 2_000,
-      l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+      l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10, maxPendingAgeMs: 48 * 60 * 60_000 },
     };
 
     relayerPromise = runRelayer(relayerConfig, {

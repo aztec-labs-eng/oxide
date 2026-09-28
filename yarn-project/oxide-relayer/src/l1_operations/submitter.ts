@@ -557,6 +557,10 @@ export class L1OperationSubmitter {
     },
   ): Promise<boolean> {
     const now = this.now();
+    if (this.isStale(operation, now)) {
+      await this.dropStale(operation, opts.cause, summary);
+      return false;
+    }
     const updated = await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
       lastCheckedAt: now,
       nextCheckAt: new Date(now.getTime() + (opts.backoffMs ?? this.deps.config.retryBackoffMs)),
@@ -579,6 +583,31 @@ export class L1OperationSubmitter {
       summary.deferredChanged++;
     }
     return changed;
+  }
+
+  /**
+   * The age counts from when the operation was recorded, so it includes time spent `waiting` for its condition. Only
+   * a deferral checks it: an operation that executes on its first pending check is never dropped for its age.
+   */
+  private isStale(operation: PendingL1Operation, now: Date): boolean {
+    return (
+      operation.createdAt !== undefined &&
+      now.getTime() - operation.createdAt.getTime() >= this.deps.config.maxPendingAgeMs
+    );
+  }
+
+  private async dropStale(operation: PendingL1Operation, cause: string, summary: L1OperationRunSummary): Promise<void> {
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
+    this.deferrals.forget(operation.operationId);
+    this.globalLimitHits.delete(operation.operationId);
+    summary.dropped++;
+    this.deps.telemetry?.l1OperationOutcome('dropped');
+    this.log.warn('L1 operation dropped after exceeding the max pending age', {
+      event: 'l1_operation_dropped',
+      cause,
+      createdAt: operation.createdAt?.toISOString(),
+      ...operationLogFields(operation),
+    });
   }
 
   private now(): Date {

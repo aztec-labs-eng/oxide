@@ -132,6 +132,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       l1OperationsSubmission: {
         retryBackoffMs: 0,
         maxRetries: 10,
+        maxPendingAgeMs: 48 * 60 * 60_000,
       },
     };
 

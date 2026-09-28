@@ -210,6 +210,7 @@ describe('e2e_swap_on_withdraw', () => {
           l1OperationsSubmission: {
             retryBackoffMs: 0,
             maxRetries: 10,
+            maxPendingAgeMs: 48 * 60 * 60_000,
           },
         };
 

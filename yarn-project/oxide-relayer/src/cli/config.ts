@@ -24,6 +24,8 @@ export interface L1OperationsSubmissionConfig {
   retryBackoffMs: number;
   /** Failed executor simulations before an operation is dropped. */
   maxRetries: number;
+  /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
+  maxPendingAgeMs: number;
 }
 
 /**
@@ -106,6 +108,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;
+  l1OperationsMaxPendingAgeMs?: number;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
