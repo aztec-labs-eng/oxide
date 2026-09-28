@@ -135,25 +135,34 @@ describe('L1OperationScreener.screen collects', () => {
     );
   });
 
-  it('ignores a hook that is not a forward or is too short to hold a recipient', async () => {
+  it('ignores a hook that is not a forward', async () => {
     const notForward = concatHex([
       pad('0x01', { size: 24 }),
       FORWARD_HOOK_VERSION,
       numberToHex(20, { size: 4 }),
       FROM.toString() as Hex,
     ]);
-    const logs = [burnLog(topic(TO), notForward), burnLog(topic(TO), forwardHook('0x1234'))];
+    const logs = [burnLog(topic(TO), notForward)];
     expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(keys([TARGET, PAYOUT_TOKEN, EMITTER, TO]));
   });
 
-  it('rejects a forward hook of an unknown version', async () => {
-    const hookData = concatHex([
-      FORWARD_MAGIC,
-      numberToHex(1, { size: 4 }),
-      numberToHex(20, { size: 4 }),
-      FROM.toString() as Hex,
-    ]);
-    await expect(collectScreenedAddresses(OPERATION, [burnLog(topic(TO), hookData)])).rejects.toThrow(
+  const hyperCoreData = concatHex([FROM.toString() as Hex, HYPERCORE_SPOT_DEX]);
+  it.each([
+    [
+      'an unknown version',
+      concatHex([FORWARD_MAGIC, numberToHex(1, { size: 4 }), numberToHex(24, { size: 4 }), hyperCoreData]),
+    ],
+    [
+      'a declared length above the data',
+      concatHex([FORWARD_MAGIC, FORWARD_HOOK_VERSION, numberToHex(24, { size: 4 }), '0x1234']),
+    ],
+    [
+      'a declared length below the data',
+      concatHex([FORWARD_MAGIC, FORWARD_HOOK_VERSION, numberToHex(0, { size: 4 }), hyperCoreData]),
+    ],
+    ['data that is neither empty nor a HyperCore forward', forwardHook('0x1234')],
+  ])('rejects a forward hook with %s', async (_case, hookData) => {
+    await expect(collectScreenedAddresses(OPERATION, [burnLog(topic(TO), hookData as Hex)])).rejects.toThrow(
       `CCTP burn carries a forward hook that cannot be screened: ${hookData}`,
     );
   });

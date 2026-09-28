@@ -87,6 +87,8 @@ function transferParties(log: Log): EthAddress[] {
 const FORWARD_MAGIC = stringToHex('cctp-forward', { size: 24 });
 const FORWARD_HOOK_VERSION = 0;
 const FORWARD_HOOK_HEADER_SIZE = 24 + 4 + 4;
+/** A HyperCore forward's data: the recipient, then a `uint32` dex. */
+const HYPERCORE_FORWARD_DATA_SIZE = 20 + 4;
 
 function burnParties(log: Log): EthAddress[] {
   const { mintRecipient, hookData } = decodeEventLog({
@@ -102,12 +104,17 @@ function burnParties(log: Log): EthAddress[] {
   if (size(hookData) < FORWARD_HOOK_HEADER_SIZE || slice(hookData, 0, 24) !== FORWARD_MAGIC) {
     return parties;
   }
-  if (hexToNumber(slice(hookData, 24, 28)) !== FORWARD_HOOK_VERSION) {
+  const version = hexToNumber(slice(hookData, 24, 28));
+  const dataSize = hexToNumber(slice(hookData, 28, FORWARD_HOOK_HEADER_SIZE));
+  // Only a direct forward (no data) and a HyperCore forward have a known recipient.
+  if (
+    version !== FORWARD_HOOK_VERSION ||
+    dataSize !== size(hookData) - FORWARD_HOOK_HEADER_SIZE ||
+    (dataSize !== 0 && dataSize !== HYPERCORE_FORWARD_DATA_SIZE)
+  ) {
     throw new Error(`CCTP burn carries a forward hook that cannot be screened: ${hookData}`);
   }
-
-  // A HyperCore forward's data starts with the recipient.
-  if (size(hookData) >= FORWARD_HOOK_HEADER_SIZE + 20) {
+  if (dataSize === HYPERCORE_FORWARD_DATA_SIZE) {
     parties.push(EthAddress.fromString(slice(hookData, FORWARD_HOOK_HEADER_SIZE, FORWARD_HOOK_HEADER_SIZE + 20)));
   }
   return parties;
