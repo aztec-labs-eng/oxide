@@ -109,7 +109,7 @@ variable "tags" {
 }
 
 variable "deployment_env_name" {
-  description = "Deployment env this substrate belongs to. Names the resolver-watcher log group."
+  description = "Deployment env this substrate belongs to. Names the container log groups."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
