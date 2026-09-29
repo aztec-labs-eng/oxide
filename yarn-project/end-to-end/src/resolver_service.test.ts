@@ -47,11 +47,14 @@ import {
   createWalletClient,
   decodeAbiParameters,
   decodeFunctionData,
+  decodeFunctionResult,
   encodeFunctionData,
+  getAddress,
   http,
   multicall3Abi,
   parseAbi,
   parseAbiParameters,
+  size,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -79,6 +82,8 @@ const ERC20_ABI = parseAbi([
   'function mint(address to, uint256 amount)',
   'function transfer(address to, uint256 amount) returns (bool)',
 ]);
+
+const MULTICHAIN_ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node, uint256 coinType) view returns (bytes)']);
 
 const TIMEOUT = 600_000;
 const POLL_INTERVAL_MS = 500;
@@ -262,6 +267,19 @@ describe('resolver service e2e', () => {
     return sipa;
   };
 
+  /** Resolves ENSIP-9 `addr(node, coinType)` and decodes the result as viem's `getEnsAddress` does. */
+  const resolveMultichainAddr = async (coinType: bigint): Promise<Hex> => {
+    const args = [NAME_HASH, coinType] as const;
+    const resolveData = encodeFunctionData({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args });
+    const result = await publicClient.readContract({
+      address: sipaResolverAddress,
+      abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+      functionName: 'resolve',
+      args: [NAME, resolveData],
+    });
+    return decodeFunctionResult({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args, data: result });
+  };
+
   const mint = async (to: Address) => {
     const hash = await deployerWallet.writeContract({
       address: depositToken,
@@ -381,6 +399,29 @@ describe('resolver service e2e', () => {
       // The recipient's SIPA event was emitted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.privateLogs.length).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'resolves addr(node, 60) through the gateway to a SIPA that is broadcast once funded',
+    async () => {
+      const node = rollupSetup.context.aztecNode;
+      const resolved = await resolveMultichainAddr(60n);
+      expect(size(resolved)).toBe(20);
+      const sipa = getAddress(resolved);
+
+      const fromBlock = await node.getBlockNumber();
+      await mint(sipa);
+      await retryUntil(
+        async () => (await broadcastSipasSince(fromBlock)).includes(sipa.toLowerCase()),
+        'coin type 60 SIPA broadcast to L2',
+        120,
+        1,
+      );
+
+      const baseCoinType = 0x80000000n | 8453n;
+      expect(await resolveMultichainAddr(baseCoinType)).toBe('0x');
     },
     TIMEOUT,
   );
