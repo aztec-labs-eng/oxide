@@ -2,8 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
-import {IAddrResolver} from "./interfaces/IAddrResolver.sol";
-import {IAddressResolver} from "./interfaces/IAddressResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
@@ -17,6 +15,8 @@ import {Errors} from "@periphery/Errors.sol";
 contract Resolver is IExtendedResolver, SupportsInterface {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
+  bytes4 private constant ADDR_SELECTOR = bytes4(keccak256("addr(bytes32)"));
+  bytes4 private constant MULTICHAIN_ADDR_SELECTOR = bytes4(keccak256("addr(bytes32,uint256)"));
   uint256 private constant COIN_TYPE_ETH = 60;
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
@@ -75,9 +75,8 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
 
-    bytes memory callData = abi.encodeWithSelector(
-      Resolver.resolve.selector, name, abi.encodeWithSelector(IAddrResolver.addr.selector, nameHash)
-    );
+    bytes memory callData =
+      abi.encodeWithSelector(Resolver.resolve.selector, name, abi.encodeWithSelector(ADDR_SELECTOR, nameHash));
     revert OffchainLookup(
       address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash, multichain)
     );
@@ -91,11 +90,11 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     if (data.length == 36) {
       // forge-lint: disable-next-line(unsafe-typecast)
       bytes4 selector = bytes4(data);
-      if (selector != IAddrResolver.addr.selector) revert Errors.Resolver__UnsupportedResolverFunction(selector);
+      if (selector != ADDR_SELECTOR) revert Errors.Resolver__UnsupportedResolverFunction(selector);
       return (bytes32(data[4:36]), false, COIN_TYPE_ETH);
     }
     // forge-lint: disable-next-line(unsafe-typecast)
-    if (data.length == 68 && bytes4(data) == IAddressResolver.addr.selector) {
+    if (data.length == 68 && bytes4(data) == MULTICHAIN_ADDR_SELECTOR) {
       return (bytes32(data[4:36]), true, uint256(bytes32(data[36:68])));
     }
     revert Errors.Resolver__MalformedResolveData();
