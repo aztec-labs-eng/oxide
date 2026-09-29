@@ -1,5 +1,5 @@
-import type { InputMap } from '@aztec/noir-noir_js';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import type { InputMap } from '@aztec/noir-noir_js';
 
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
