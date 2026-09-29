@@ -85,3 +85,5 @@ Run full `./bootstrap.sh lint` when TypeScript changes cross workspace boundarie
 ## Pull requests: open as drafts
 
 `gh pr create` MUST include `--draft`. Only mark a PR ready for review when the user explicitly asks to.
+
+Ask the user before you apply the `ci-draft` label to a draft PR, because the label starts CI on the draft. Apply it with `gh pr edit --add-label ci-draft` only after the user explicitly agrees.
