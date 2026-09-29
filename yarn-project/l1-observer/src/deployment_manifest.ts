@@ -121,7 +121,9 @@ const LEGACY_FIELD_NAMES: Record<string, string> = {
 };
 
 function parseDeployment(value: unknown, where: string): Deployment {
-  const entry = withLegacyFieldNames(asRecord(value));
+  const raw = asRecord(value);
+  const legacy = Object.values(LEGACY_FIELD_NAMES).some(name => raw[name] !== undefined);
+  const entry = withLegacyFieldNames(raw);
   return {
     portal: contractField(entry, 'portal', where),
     label: stringField(entry, 'label', where),
@@ -132,7 +134,8 @@ function parseDeployment(value: unknown, where: string): Deployment {
     nameRegistry: contractField(entry, 'nameRegistry', where),
     depositSubsidy: addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
-    proverSubsidy: entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
+    proverSubsidy:
+      legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
     fpcFunder: addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),

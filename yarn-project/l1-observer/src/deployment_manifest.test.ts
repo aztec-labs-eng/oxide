@@ -176,6 +176,13 @@ describe('parseManifest', () => {
     });
   });
 
+  it('rejects an entry with the new names and no prover subsidy', () => {
+    const current = entry({});
+    delete current.proverSubsidy;
+
+    expect(() => parseManifest(MANIFEST_URL, manifestDocument([current]))).toThrow('proverSubsidy');
+  });
+
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       MANIFEST_URL,
