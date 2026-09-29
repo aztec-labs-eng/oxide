@@ -359,7 +359,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 
   it(
-    'holds an operation whose payout does not cover its gas',
+    'defers an operation whose payout does not cover its gas',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       // One base unit of the underlying is below the gas-priced `minPayout` at any non-zero gas price.
