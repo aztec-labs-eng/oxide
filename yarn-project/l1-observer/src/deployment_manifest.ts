@@ -114,7 +114,6 @@ function agreedValue<K extends keyof Deployment>(manifest: DeploymentManifest, f
   return first[field];
 }
 
-// Entries published before #857 name these fields the old way and have no prover subsidy.
 const LEGACY_FIELD_NAMES: Record<string, string> = {
   depositSubsidy: 'depositSubsidyManager',
   withdrawalSubsidy: 'withdrawalSubsidyManager',
