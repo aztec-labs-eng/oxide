@@ -42,6 +42,8 @@ const PAYOUT_TOKEN = EthAddress.random();
 const CALLDATA = Buffer.from('deadbeef', 'hex');
 const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
+/** Gas a successful simulation uses unless the quote sets it; equal to the default gas estimate. */
+const SIMULATED_GAS_USED = 100_000n;
 const RECIPIENT = EthAddress.random();
 const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 
@@ -53,7 +55,7 @@ const RECIPIENT_TRANSFER_LOG = {
 } as unknown as Log;
 
 type SimulatedCall =
-  | { status: 'success'; result: bigint; logs?: Log[] }
+  | { status: 'success'; result: bigint; logs?: Log[]; gasUsed?: bigint }
   | { status: 'failure'; error: Error; logs?: Log[] };
 
 const OPERATION: PendingL1Operation = {
@@ -142,7 +144,9 @@ function buildSubmitter(
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
-  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
+  const simulateBlocks = jest.fn(async (args: unknown) => [
+    { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
+  ]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
@@ -174,10 +178,19 @@ function buildSubmitter(
 describe('L1OperationSubmitter', () => {
   it('defers when successful target execution costs more than its payout', async () => {
     await withStore(async store => {
-      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store);
+      // A target can skip an inner call at low gas. Requiring payment forces the full execution path.
+      const quote = jest.fn((request: unknown) => {
+        const args = request as { blocks: Array<{ calls: Array<{ args: readonly unknown[] }> }> };
+        const minPayout = args.blocks[0].calls[0].args[3];
+        return Promise.resolve({
+          status: 'success' as const,
+          result: PAYOUT,
+          gasUsed: minPayout === 0n ? 10_000n : 600_000n,
+        });
+      });
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { quote });
       estimateGas.mockImplementation(request => {
         const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
-        // A target can skip an inner call at low gas. Requiring payment forces the full execution path.
         return Promise.resolve(args[3] === 0n ? 10_000n : 600_000n);
       });
 
@@ -186,6 +199,49 @@ describe('L1OperationSubmitter', () => {
       expect(summary).toMatchObject({ submitted: 0, deferred: 1 });
       expect(sendTransaction).not.toHaveBeenCalled();
       expect((await store.getPendingL1Operation(OPERATION_ID))?.status).toBe('pending');
+      // The gas simulation carries the quoted payout as its minimum payout.
+      const gasSimulation = quote.mock.calls[1][0] as { blocks: Array<{ calls: Array<{ args: readonly unknown[] }> }> };
+      expect(gasSimulation.blocks[0].calls[0].args[3]).toBe(PAYOUT);
+    });
+  });
+
+  it('prices minPayout on the simulated gas used, not on the gas limit', async () => {
+    await withStore(async store => {
+      const gasPrice = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
+      // Break-even on the gas used after refunds, below the break-even on the 130k gas limit.
+      const payout = (SIMULATED_GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas;
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, {
+        gasPrice,
+        quote: () => Promise.resolve({ status: 'success' as const, result: payout }),
+      });
+      estimateGas.mockResolvedValue(130_000n);
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      const [request, gasConfig] = sendTransaction.mock.calls[0];
+      // The tx still carries the estimated gas limit.
+      expect(gasConfig).toEqual({ gasLimit: 130_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS });
+      expect(decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex }).args[3]).toBe(payout);
+    });
+  });
+
+  it('defers when the gas simulation fails', async () => {
+    await withStore(async store => {
+      let calls = 0;
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        quote: () =>
+          Promise.resolve(
+            calls++ === 0
+              ? { status: 'success' as const, result: PAYOUT }
+              : { status: 'failure' as const, error: new Error('reverted') },
+          ),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+      expect(sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+      });
     });
   });
 
@@ -206,7 +262,8 @@ describe('L1OperationSubmitter', () => {
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
-      expect(quote).toHaveBeenCalledTimes(1);
+      // The payout quote and the gas simulation.
+      expect(quote).toHaveBeenCalledTimes(2);
       expect(sendTransaction).toHaveBeenCalledTimes(1);
       const estimateRequest = estimateGas.mock.calls[0][0] as { data: Hex };
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
