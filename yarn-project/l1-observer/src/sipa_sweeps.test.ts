@@ -236,14 +236,14 @@ describe('updateSipaSweeps', () => {
     const mainnet = {
       entryOverrides: { chainId: '1', token: dai },
       code: [dai],
-      decimals: { [dai]: 18, [usdc]: 6, [usdt]: 6 },
+      depositFee: 2n * 10n ** 18n,
     };
 
     await run({ ...mainnet, node, store, balances: {} });
     expect(store.state.rows.map(row => [row.token, row.depositFee, row.unfunded])).toEqual([
       [dai, '2000000000000000000', true],
-      [usdc, '2000000', true],
-      [usdt, '2000000', true],
+      [usdc, '2000000000000000000', true],
+      [usdt, '2000000000000000000', true],
     ]);
 
     const funded = await run({ ...mainnet, node, store, balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n } });
@@ -304,7 +304,6 @@ async function run(args: {
   nowSeconds?: number;
   entryOverrides?: Record<string, unknown>;
   code?: Address[];
-  decimals?: Record<string, number>;
   depositFee?: bigint;
 }) {
   const client = fakeClient({
@@ -312,8 +311,7 @@ async function run(args: {
     blessed: args.blessed ?? { [SIPA_FACTORY]: [SIPA_A, SIPA_B] },
     predicted: args.predicted,
     code: args.code,
-    decimals: args.decimals,
-    depositFee: args.depositFee ?? (args.decimals ? 2n * 10n ** 18n : undefined),
+    depositFee: args.depositFee,
   });
   const result = await updateSipaSweeps({
     client: client as unknown as PublicClient,
@@ -414,7 +412,6 @@ function fakeClient(args: {
   blessed?: Record<string, Address[]>;
   predicted?: Record<Hex, Address>;
   code?: Address[];
-  decimals?: Record<string, number>;
   depositFee?: bigint;
 }) {
   const feeReads: Address[] = [];
@@ -429,8 +426,6 @@ function fakeClient(args: {
           const balance = args.balances?.[`${sipa}:${call.address}`] ?? args.balances?.[sipa] ?? 0n;
           return balance instanceof Error ? Promise.reject(balance) : Promise.resolve(balance);
         }
-        case 'decimals':
-          return Promise.resolve(args.decimals![call.address]);
         case 'depositFee':
           feeReads.push(call.address);
           return Promise.resolve(args.depositFee ?? 2n);
