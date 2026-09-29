@@ -108,7 +108,9 @@ describe('e2e_epoch_proofs_relayer', () => {
         300,
         2,
       );
-      // The prover node proves an epoch only after it ends, so a proof of the current epoch is the starter's.
+      // The prover node proves an epoch only after it ends, so a proof of the current epoch is the starter's. The
+      // starter's request reached the prover node through its API key check, because the harness serves the prover
+      // node behind one.
       expect(await rollupSetup.rollup.getEpochNumberForCheckpoint(provenAfter)).toBe(
         await rollupSetup.rollup.getCurrentEpochNumber(),
       );

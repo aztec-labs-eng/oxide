@@ -19,7 +19,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Hex } from 'viem';
 
-import { type AztecNodeRpcServer, startAztecNodeRpcServer, stopAztecNodeRpcServer } from './aztec_node_rpc.js';
+import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  startProverNodeAdminRpcServer,
+  stopAztecNodeRpcServer,
+} from './aztec_node_rpc.js';
 import type { Portal } from './portal/portal.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
@@ -53,7 +58,10 @@ export interface RelayerHarnessStartArgs {
   historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
   teeSigner?: TeeSigner;
-  /** Serve the suite's prover node next to the Aztec node and point the relayer's `proverNodeUrl` at it. */
+  /**
+   * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
+   * `proverNodeUrl` and `proverNodeApiKey` at it.
+   */
   serveProverNode?: boolean;
 }
 
@@ -61,6 +69,8 @@ const SDN_FIXTURE = readFileSync(new URL('../../../watcher-lib/src/sanctions/fix
 
 /** The relayer keeps one SQLite file per deployment and puts the portal address in its name. */
 const STATE_PATH_TEMPLATE = 'state-{portal}.sqlite';
+
+const PROVER_NODE_API_KEY = 'e2e-prover-node-api-key';
 
 export class RelayerHarness {
   private stopped = false;
@@ -74,6 +84,7 @@ export class RelayerHarness {
     private readonly envVar: string,
     private readonly previousPrivateKey: string | undefined,
     private readonly nodeHttpServer: AztecNodeRpcServer,
+    private readonly proverNodeHttpServer: AztecNodeRpcServer | undefined,
     private readonly sdnServer: Server,
     private readonly shutdownRelayer: AbortController,
     private readonly relayerPromise: Promise<void>,
@@ -86,6 +97,7 @@ export class RelayerHarness {
     const historical = args.historical ?? [];
     const stores: SqliteStateStore[] = [];
     let nodeHttpServer: AztecNodeRpcServer | undefined;
+    let proverNodeHttpServer: AztecNodeRpcServer | undefined;
     let sdnServer: Server | undefined;
     const envVar = args.config.signer.privateKeyEnvVar;
     const previousPrivateKey = process.env[envVar];
@@ -103,7 +115,10 @@ export class RelayerHarness {
         );
       }
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment, historical);
-      nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup, { serveProverNode: args.serveProverNode });
+      nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
+      if (args.serveProverNode) {
+        proverNodeHttpServer = await startProverNodeAdminRpcServer(args.rollupSetup, PROVER_NODE_API_KEY);
+      }
       sdnServer = await startSdnFixtureServer();
       process.env[envVar] = args.relayerPrivateKey;
 
@@ -114,7 +129,9 @@ export class RelayerHarness {
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
         aztecNodeUrl: nodeHttpServer.url,
-        ...(args.serveProverNode ? { proverNodeUrl: nodeHttpServer.url } : {}),
+        ...(proverNodeHttpServer
+          ? { proverNodeUrl: proverNodeHttpServer.url, proverNodeApiKey: PROVER_NODE_API_KEY }
+          : {}),
         state: { backend: 'sqlite', sqlitePath: stateTemplate },
         sdnUrl: sdnFixtureUrl(sdnServer),
       };
@@ -134,6 +151,7 @@ export class RelayerHarness {
         envVar,
         previousPrivateKey,
         nodeHttpServer,
+        proverNodeHttpServer,
         sdnServer,
         shutdownRelayer,
         relayerPromise,
@@ -145,6 +163,7 @@ export class RelayerHarness {
         envVar,
         previousPrivateKey,
         nodeHttpServer,
+        proverNodeHttpServer,
         sdnServer,
       });
       throw err;
@@ -206,6 +225,7 @@ export class RelayerHarness {
       envVar: this.envVar,
       previousPrivateKey: this.previousPrivateKey,
       nodeHttpServer: this.nodeHttpServer,
+      proverNodeHttpServer: this.proverNodeHttpServer,
       sdnServer: this.sdnServer,
     });
   }
@@ -325,6 +345,7 @@ async function cleanupRelayerHarness(args: {
   envVar: string;
   previousPrivateKey: string | undefined;
   nodeHttpServer: AztecNodeRpcServer | undefined;
+  proverNodeHttpServer: AztecNodeRpcServer | undefined;
   sdnServer: Server | undefined;
 }): Promise<void> {
   if (args.previousPrivateKey === undefined) {
@@ -334,6 +355,9 @@ async function cleanupRelayerHarness(args: {
   }
   if (args.nodeHttpServer) {
     await stopAztecNodeRpcServer(args.nodeHttpServer);
+  }
+  if (args.proverNodeHttpServer) {
+    await stopAztecNodeRpcServer(args.proverNodeHttpServer);
   }
   args.sdnServer?.close();
   for (const store of args.stores) {
