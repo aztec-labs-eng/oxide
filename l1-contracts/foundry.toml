@@ -56,6 +56,10 @@ remappings = [
 ]
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
+  # DeFi contract addresses per L1 network, and the mainnet bytecode that DeploySepoliaDefi.s.sol copies.
+  { access = "read", path = "./defi" },
+  # DeploySepoliaDefi.s.sol writes the addresses of the Sepolia DeFi deployment here.
+  { access = "read-write", path = "./defi/sepolia.json" },
   # DeployOxide.s.sol writes its address manifest here for the orchestrator to read back.
   { access = "write", path = "./out" },
 ]
