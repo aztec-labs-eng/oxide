@@ -114,8 +114,16 @@ function agreedValue<K extends keyof Deployment>(manifest: DeploymentManifest, f
   return first[field];
 }
 
+const LEGACY_FIELD_NAMES: Record<string, string> = {
+  depositSubsidy: 'depositSubsidyManager',
+  withdrawalSubsidy: 'withdrawalSubsidyManager',
+  l2Broadcaster: 'l2SipaBroadcaster',
+};
+
 function parseDeployment(value: unknown, where: string): Deployment {
-  const entry = asRecord(value);
+  const raw = asRecord(value);
+  const legacy = Object.values(LEGACY_FIELD_NAMES).some(name => raw[name] !== undefined);
+  const entry = withLegacyFieldNames(raw);
   return {
     portal: contractField(entry, 'portal', where),
     label: stringField(entry, 'label', where),
@@ -126,12 +134,23 @@ function parseDeployment(value: unknown, where: string): Deployment {
     nameRegistry: contractField(entry, 'nameRegistry', where),
     depositSubsidy: addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
-    proverSubsidy: addressField(entry, 'proverSubsidy', where),
+    proverSubsidy:
+      legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
     fpcFunder: addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
   };
+}
+
+function withLegacyFieldNames(entry: Record<string, unknown>): Record<string, unknown> {
+  const renamed = { ...entry };
+  for (const [name, legacyName] of Object.entries(LEGACY_FIELD_NAMES)) {
+    if (renamed[name] === undefined && renamed[legacyName] !== undefined) {
+      renamed[name] = renamed[legacyName];
+    }
+  }
+  return renamed;
 }
 
 function aztecAddressField(entry: Record<string, unknown>, name: string, where: string): string {
