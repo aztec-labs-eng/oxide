@@ -22,12 +22,13 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 |---|---|
 | `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts), `inbox.ts` (Inbox checkpoints and sibling paths) |
 | `portal/` | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts` |
-| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee and the ETH/USD price), `settlement.ts` (reads a relayer's settlement), `price_feed_stub.ts`, `entry_point.ts` |
+| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee, a base fee held on each block, and the ETH/USD price), `settlement.ts` (reads a relayer's settlement), `price_feed_stub.ts`, `entry_point.ts` |
 | `tee/` | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts` |
 | `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
+| `deposit/` | `deposit_l1.ts` (a portal with its deposit path, and SIPA helpers) |
 | `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
 | `bench/` | `instrumented_node_client.ts` (node RPC counters for the benchmark) |
-| root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that settles the withdrawals of one portal), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
+| root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that settles the withdrawals of one portal), `gas_ladder.ts` (the gas ladder), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
 
 ## Gas scenarios
 
@@ -46,6 +47,12 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 
 - To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
 - To add a knob, put it in `l1/gas.ts` together with its first caller.
+
+The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer settles the user's operation under every rung's L1 condition. Each rung asserts that the operation settles and that the settlement pays at least its gas. `e2e_withdrawal_relayer_economics` runs it for withdrawals and `e2e_deposit_relayer_economics` for deposit sweeps.
+
+- The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+- The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
+- To add a rung, add it to `GAS_LADDER`. Both ladders run it.
 
 ## Rules
 
