@@ -9,7 +9,7 @@ import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import { type SecretRef, resolverDbSchema, runtimeEnvironmentName } from './spec.js';
+import { type SecretRef, resolverDbSchema, resolverDepositTokens, runtimeEnvironmentName } from './spec.js';
 
 export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
@@ -242,7 +242,7 @@ export async function addLabelServices(
       ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
       OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-      OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
+      OXIDE_RESOLVER_DEPOSIT_TOKENS: resolverDepositTokens(spec),
       OXIDE_RESOLVER_DATA_DIR: `/var/lib/oxide-resolver-watcher/${label.version}`,
       OXIDE_RESOLVER_AZTEC_NODE_URL: label.config.aztecNodeUrl,
       OXIDE_RESOLVER_BROADCASTER_ADDRESS: label.l2.broadcaster.instance.address,

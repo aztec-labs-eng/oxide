@@ -13,7 +13,7 @@ import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
-import { resolverDbSchema, runtimeEnvironmentName, runtimeGeneration } from './spec.js';
+import { resolverDbSchema, resolverDepositTokens, runtimeEnvironmentName, runtimeGeneration } from './spec.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -254,7 +254,7 @@ export async function addEnvironmentCloud(
     ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
     OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: resolverDepositTokens(spec),
     OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
     OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${runtimeEnvironmentName(spec)}`,

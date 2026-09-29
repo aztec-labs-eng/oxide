@@ -1,6 +1,7 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
+import { CANONICAL_ENTRY_POINT_V08, depositTokensFor } from '@oxide/l1-contracts';
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -356,6 +357,14 @@ export function runtimeGeneration(spec: DesiredEnvironment): string {
 export function runtimeEnvironmentName(spec: DesiredEnvironment): string {
   const generation = runtimeGeneration(spec);
   return generation ? `${spec.environment}-${generation}` : spec.environment;
+}
+
+/**
+ * The comma-separated ERC20s that the resolver watcher scans for deposits and the gateway configures: DAI, USDC and
+ * USDT on mainnet, and the portal token on other chains.
+ */
+export function resolverDepositTokens(spec: DesiredEnvironment): string {
+  return depositTokensFor(BigInt(spec.l1.chainId), EthAddress.fromString(spec.l1.token.address)).join(',');
 }
 
 /**

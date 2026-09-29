@@ -2,7 +2,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { AztecAsyncMap } from '@aztec/kv-store';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { MAINNET_DEPOSIT_TOKENS } from '@oxide/l1-contracts';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { BlockRef } from '@oxide/watcher-lib/cursor';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import pg from 'pg';
@@ -17,6 +19,7 @@ const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce
 
 const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+const SIPA_C = EthAddress.fromString('0x0000000000000000000000000000000000000003');
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
@@ -219,6 +222,19 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
     let store: ResolverStore;
     const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
     const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
+    const TOKEN_C = EthAddress.fromString('0x000000000000000000000000000000000000cccc');
+    const CURSOR = { block: 1000n, hash: '0x03e8' as Hex };
+    const TARGET = { block: 400n, hash: '0x0190' as Hex };
+
+    /** A rescan-start callback that records the days it gets and returns `target`. */
+    const rescanFrom = (target: BlockRef = TARGET) => {
+      const days: number[] = [];
+      const fn = (day: number) => {
+        days.push(day);
+        return Promise.resolve(target);
+      };
+      return { fn, days };
+    };
 
     beforeEach(async () => {
       store = await openStore();
@@ -227,24 +243,89 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       await store.close();
     });
 
-    it('pins the set on first use and accepts it again', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).resolves.toBeUndefined();
+    it('pins the set on first use and then accepts an equal set with no change', async () => {
+      await store.setLastScannedBlock(CURSOR.block, CURSOR.hash);
+      const rescan = rescanFrom();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescan.fn);
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescan.fn);
+
+      expect(rescan.days).toEqual([]);
+      expect(await store.getLastScannedBlock()).toEqual(CURSOR);
     });
 
     it('ignores ordering', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_B, TOKEN_A])).resolves.toBeUndefined();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescanFrom().fn);
+      await expect(store.pinDepositTokens([TOKEN_B, TOKEN_A], rescanFrom().fn)).resolves.toBeUndefined();
     });
 
-    it('rejects an added token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).rejects.toThrow(/deposit tokens changed/);
+    it('accepts an added token, pins the new set, and moves the cursor back to the rescan start', async () => {
+      await store.setLastScannedBlock(CURSOR.block, CURSOR.hash);
+      await store.pinDepositTokens([TOKEN_A], rescanFrom().fn);
+      await seed(store, record(SIPA_A, { day: 7 }));
+      await seed(store, record(SIPA_B, { day: 5 }));
+      await seed(store, record(SIPA_C, { day: 3, sipaState: SIPAState.FUNDED }));
+
+      const rescan = rescanFrom();
+      await store.pinDepositTokens([TOKEN_B, TOKEN_A], rescan.fn);
+
+      // Only an unfunded resolution waits for a deposit that the watcher did not scan for.
+      expect(rescan.days).toEqual([5]);
+      expect(await store.getLastScannedBlock()).toEqual(TARGET);
+      const again = rescanFrom();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], again.fn);
+      expect(again.days).toEqual([]);
     });
 
-    it('rejects a removed token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A])).rejects.toThrow(/deposit tokens changed/);
+    it('keeps a cursor that is already below the rescan start', async () => {
+      await store.setLastScannedBlock(TARGET.block, TARGET.hash);
+      await store.pinDepositTokens([TOKEN_A], rescanFrom().fn);
+      await seed(store, record(SIPA_A, { day: 5 }));
+
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescanFrom(CURSOR).fn);
+
+      expect(await store.getLastScannedBlock()).toEqual(TARGET);
+    });
+
+    it('pins an added token with no rescan when no resolution is unfunded', async () => {
+      await store.setLastScannedBlock(CURSOR.block, CURSOR.hash);
+      await store.pinDepositTokens([TOKEN_A], rescanFrom().fn);
+      await seed(store, record(SIPA_A, { day: 5, sipaState: SIPAState.BROADCASTED }));
+
+      const rescan = rescanFrom();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescan.fn);
+
+      expect(rescan.days).toEqual([]);
+      expect(await store.getLastScannedBlock()).toEqual(CURSOR);
+      await expect(store.pinDepositTokens([TOKEN_A], rescanFrom().fn)).rejects.toThrow(/deposit tokens changed/);
+    });
+
+    it('keeps the old pin and the cursor when the rescan start fails', async () => {
+      await store.setLastScannedBlock(CURSOR.block, CURSOR.hash);
+      await store.pinDepositTokens([TOKEN_A], rescanFrom().fn);
+      await seed(store, record(SIPA_A, { day: 5 }));
+
+      await expect(
+        store.pinDepositTokens([TOKEN_A, TOKEN_B], () => Promise.reject(new Error('rpc down'))),
+      ).rejects.toThrow('rpc down');
+
+      expect(await store.getLastScannedBlock()).toEqual(CURSOR);
+      // The next start sees the same added token and tries the rescan again.
+      const rescan = rescanFrom();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescan.fn);
+      expect(rescan.days).toEqual([5]);
+    });
+
+    it('rejects a removed token and keeps the pin', async () => {
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescanFrom().fn);
+      await expect(store.pinDepositTokens([TOKEN_A], rescanFrom().fn)).rejects.toThrow(/deposit tokens changed/);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B], rescanFrom().fn)).resolves.toBeUndefined();
+    });
+
+    it('rejects a set that adds one token and removes another', async () => {
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B], rescanFrom().fn);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_C], rescanFrom().fn)).rejects.toThrow(
+        /deposit tokens changed/,
+      );
     });
   });
 }
@@ -282,5 +363,23 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
         [user, day, n],
       );
     },
+  });
+
+  it('accepts the mainnet deposit tokens against a pin that an operator wrote by hand', async () => {
+    const store = await PgResolverStore.open(PG_URL!, { poolMax: 5 });
+    try {
+      await pool.query('TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat');
+      await pool.query('INSERT INTO deposit_tokens (id, tokens) VALUES (TRUE, $1)', [
+        '0x6b175474e89094c44da98b954eedeac495271d0f,0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48,0xdac17f958d2ee523a2206206994597c13d831ec7',
+      ]);
+      await store.setLastScannedBlock(1000n, '0x03e8' as Hex);
+      await seed(store, record(SIPA_A, { day: 5 }));
+
+      await store.pinDepositTokens(MAINNET_DEPOSIT_TOKENS, () => Promise.reject(new Error('no rescan expected')));
+
+      expect(await store.getLastScannedBlock()).toEqual({ block: 1000n, hash: '0x03e8' });
+    } finally {
+      await store.close();
+    }
   });
 });

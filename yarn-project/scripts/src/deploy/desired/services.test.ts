@@ -1,3 +1,5 @@
+import { MAINNET_DEPOSIT_TOKENS } from '@oxide/l1-contracts';
+
 import { expect, test } from '@jest/globals';
 import * as fs from 'node:fs';
 
@@ -91,6 +93,18 @@ test('the resolver watcher ships its container logs to the watcher log group, on
 
   expect(watcher.OXIDE_HOST_LOG_GROUP).toBe('/oxide/staging/resolver-watcher');
   expect(watcher.OXIDE_HOST_LOG_STREAM).toBe(spec.activeLabel);
+});
+
+test('the resolver watcher on a testnet scans only the portal token', async () => {
+  const { watcher } = await serviceValues({});
+
+  expect(watcher.OXIDE_RESOLVER_DEPOSIT_TOKENS).toBe(spec.l1.token.address);
+});
+
+test('the resolver watcher on mainnet scans DAI, USDC and USDT', async () => {
+  const { watcher } = await serviceValues({}, { ...spec, l1: { ...spec.l1, chainId: '1' } });
+
+  expect(watcher.OXIDE_RESOLVER_DEPOSIT_TOKENS).toBe(MAINNET_DEPOSIT_TOKENS.join(','));
 });
 
 test('a missing collector endpoint does not block the service deployment', async () => {

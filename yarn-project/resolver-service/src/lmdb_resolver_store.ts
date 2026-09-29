@@ -4,10 +4,18 @@ import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec/kv-stor
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { BlockRef } from '@oxide/watcher-lib/cursor';
 
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  EXPIRATION_TIME_DAYS,
+  type ResolutionRecord,
+  type ResolverStore,
+  SIPAState,
+  addsDepositTokens,
+  depositTokenKeys,
+} from './resolver_store.js';
 
 type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'portal'> & {
   sipa: string;
@@ -182,16 +190,30 @@ export class LmdbResolverStore implements ResolverStore {
     return timestamp === undefined ? undefined : new Date(timestamp);
   }
 
-  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
-    const configured = tokens.map(t => t.toString()).sort();
+  async pinDepositTokens(
+    tokens: EthAddress[],
+    rescanFrom: (oldestUnfundedDay: number) => Promise<BlockRef>,
+  ): Promise<void> {
+    const configured = depositTokenKeys(tokens);
     const pinned = await this.depositTokens.getAsync();
-    if (!pinned) {
+    if (pinned === undefined) {
       await this.depositTokens.set(configured);
       return;
     }
-    if (pinned.join(',') !== configured.join(',')) {
-      throw new Error(`deposit tokens changed from [${pinned.join(', ')}] to [${configured.join(', ')}]`);
+    if (!addsDepositTokens(pinned, configured)) {
+      return;
     }
+    const unfunded = await this.#resolutionsInState(SIPAState.UNFUNDED);
+    // Found before the write transaction, because an LMDB transaction cannot wait for L1 reads.
+    const start =
+      unfunded.length > 0 ? await rescanFrom(unfunded.reduce((day, r) => Math.min(day, r.day), Infinity)) : undefined;
+    await this.store.transactionAsync(async () => {
+      const cursor = await this.lastScannedBlock.getAsync();
+      if (start && cursor && start.block < BigInt(cursor.block)) {
+        await this.lastScannedBlock.set({ block: Number(start.block), hash: start.hash });
+      }
+      await this.depositTokens.set(configured);
+    });
   }
 
   async close(): Promise<void> {
