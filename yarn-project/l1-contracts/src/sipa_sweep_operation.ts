@@ -3,8 +3,17 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  decodeFunctionData,
+  encodeFunctionData,
+  getAddress,
+  multicall3Abi,
+} from 'viem';
 
+import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaDeployArgs, encodeDeploySIPA } from './sipa_factory.js';
@@ -94,4 +103,55 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
     calldata: Buffer.from(encodeAggregate3([deploy, sweepCall(params)]).slice(2), 'hex'),
     condition: params.condition,
   };
+}
+
+/** The SIPA and the token a broadcast sweep operation drains, for any of the three sweep shapes. */
+export interface SipaSweepTarget {
+  sipa: Address;
+  token: Address;
+}
+
+/**
+ * Decode the SIPA and the token of a sweep operation: `sweep(...)` on the SIPA, `sweepForSubsidy(sipa, ...)` on the
+ * deposit subsidy, or a Multicall3 `aggregate3` batch that holds one of the two. Undefined for any other operation.
+ */
+export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaSweepTarget | undefined {
+  const target = getAddress(operation.target.toString());
+  const data: Hex = `0x${operation.calldata.toString('hex')}`;
+  const batch = decodeAggregate3(data);
+  if (batch !== undefined) {
+    return batch
+      .map(call => decodeSweepCall(getAddress(call.target), call.callData))
+      .find(sweep => sweep !== undefined);
+  }
+  return decodeSweepCall(target, data);
+}
+
+function decodeAggregate3(data: Hex): Aggregate3Call[] | undefined {
+  try {
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data });
+    return decoded.functionName === 'aggregate3' ? [...decoded.args[0]] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeSweepCall(target: Address, data: Hex): SipaSweepTarget | undefined {
+  try {
+    const subsidy = decodeFunctionData({ abi: DepositSubsidyAbi, data });
+    if (subsidy.functionName === 'sweepForSubsidy') {
+      return { sipa: getAddress(subsidy.args[0]), token: getAddress(subsidy.args[1]) };
+    }
+  } catch {
+    /* not a subsidy call */
+  }
+  try {
+    const sweep = decodeFunctionData({ abi: SIPAAbi, data });
+    if (sweep.functionName === 'sweep') {
+      return { sipa: target, token: getAddress(sweep.args[0]) };
+    }
+  } catch {
+    /* not a sweep call */
+  }
+  return undefined;
 }

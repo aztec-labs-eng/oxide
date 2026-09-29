@@ -23,6 +23,7 @@ locals {
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 }
 
@@ -260,6 +261,28 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   metric_query {
     id          = "unclaimed"
     expression  = local.observer_alarm_mi.unclaimed
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
+  alarm_name        = "oxide-l1-observer-sipa-sweeps-unswept-${var.deployment_env_name}"
+  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), for 15 minutes. The resolver broadcast the sweep, so the relayers that serve the label are not executing it, or every execution reverts. A user's deposit is not credited on L2. First check the relayers that serve the label and their L1 operation outcomes. Then check the deposit subsidy balance and the L1 gas price. The observer log names the SIPA and the token of every row it drops after the TTL."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "unswept"
+    expression  = local.observer_alarm_mi.unswept
     period      = 300
     return_data = true
   }

@@ -11,6 +11,7 @@ import {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  decodeSipaSweepOperation,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -137,5 +138,38 @@ describe('encodeAggregate3', () => {
     ];
     const encoded = Buffer.from(encodeAggregate3(calls).slice(2), 'hex');
     expect(decodeAggregate3(encoded)).toEqual(calls);
+  });
+});
+
+describe('decodeSipaSweepOperation', () => {
+  test('reads the SIPA and the token of a direct sweep', () => {
+    expect(decodeSipaSweepOperation(buildSipaSweepOperation(BASE))).toEqual({ sipa: SIPA, token: TOKEN });
+  });
+
+  test('reads the SIPA and the token of a subsidised sweep', () => {
+    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidy: DEPOSIT_SUBSIDY });
+    expect(operation.target.toString().toLowerCase()).toBe(DEPOSIT_SUBSIDY);
+    expect(decodeSipaSweepOperation(operation)).toEqual({ sipa: SIPA, token: TOKEN });
+  });
+
+  test('reads the sweep inside a deploy-and-sweep batch', () => {
+    expect(decodeSipaSweepOperation(buildSipaDeployAndSweepOperation(DEPLOY_BASE))).toEqual({
+      sipa: SIPA,
+      token: TOKEN,
+    });
+    expect(
+      decodeSipaSweepOperation(buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidy: DEPOSIT_SUBSIDY })),
+    ).toEqual({ sipa: SIPA, token: TOKEN });
+  });
+
+  test('returns undefined for an operation that is not a sweep', () => {
+    const foreign = {
+      target: EthAddress.fromString(EXECUTOR),
+      payoutToken: EthAddress.fromString(TOKEN),
+      calldata: Buffer.from('a9059cbb' + '00'.repeat(64), 'hex'),
+      condition: L1OperationCondition.immediate(),
+    };
+    expect(decodeSipaSweepOperation(foreign)).toBeUndefined();
+    expect(decodeSipaSweepOperation({ ...foreign, calldata: Buffer.alloc(0) })).toBeUndefined();
   });
 });
