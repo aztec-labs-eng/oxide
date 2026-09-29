@@ -166,8 +166,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--disable-submission [value]',
-    description:
-      'run all checks but skip each L1 tx send, and continue as if it was mined; uses a random key if no signer key is set',
+    description: 'run all checks but skip each L1 tx send, and continue as if it was mined',
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),

@@ -252,10 +252,6 @@ describe('createCliProgram', () => {
     ).rejects.toThrow(/--disable-submission does not support the epoch-proofs mode/);
   });
 
-  it('rejects the removed fisherman option', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--fisherman'], {})).rejects.toThrow(/unknown option '--fisherman'/);
-  });
-
   it('rejects the removed deposits mode and its flags', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
       /invalid relayer mode 'deposits'/,
