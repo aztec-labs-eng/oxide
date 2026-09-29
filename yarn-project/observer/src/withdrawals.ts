@@ -18,7 +18,7 @@ import type { NodesByLabel, ObserverNode } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 
-const log = createLogger('oxide:l1-observer:withdrawals');
+const log = createLogger('oxide:observer:withdrawals');
 
 export interface WithdrawalCheckConfig {
   lookbackBlocks: number;

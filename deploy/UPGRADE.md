@@ -49,6 +49,6 @@ The command reads the contracts and the enclave URL of the label from its publis
 
 Plans, logs and the resolved desired file are under `.deploy-plans/<env>/`. A stopped run resumes its pending plan on the next `--execute`. A changed desired file needs a new session: inspect the pending plan, then delete `.deploy-plans/<env>/upgrade-session.json`.
 
-## L1 observer
+## Observer
 
-The rollout does not deploy the L1 observer. Run `deploy/observer --env <env>` after the first rollout of a new deployment env, after a change to the observer sources, and after a rollout that changes the manifest schema or the portal or registry events. See [`../infra/observer/README.md`](../infra/observer/README.md).
+The rollout does not deploy the observer. Run `deploy/observer --env <env>` after the first rollout of a new deployment env, after a change to the observer sources, and after a rollout that changes the manifest schema or the portal or registry events. See [`../infra/observer/README.md`](../infra/observer/README.md).

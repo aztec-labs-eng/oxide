@@ -1,5 +1,5 @@
 {
-  "name": "@oxide/l1-observer",
+  "name": "@oxide/observer",
   "version": "0.0.0",
   "private": true,
   "type": "module",

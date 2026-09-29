@@ -11,7 +11,7 @@ import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 
 const NODE_URL_KEY = 'aztec-node-url';
 const NODE_API_KEY_SUFFIX = '/aztec-node-api-key';
-const log = createLogger('oxide:l1-observer:aztec-node');
+const log = createLogger('oxide:observer:aztec-node');
 
 export type ObserverNode = Pick<
   AztecNode,

@@ -34,7 +34,7 @@ bootstrap/                 # the account bootstrap (Terraform root)
   deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
 environment/               # the deployment env's service host and resolver gateway (Terraform root).
                            #   One state per env; applied by the desired-state deploy.
-observer/                  # the L1 observer Lambda and its schedule (Terraform root).
+observer/                  # the observer Lambda and its schedule (Terraform root).
                            #   One state per env; applied by `deploy/observer`, not by the rollout.
 version/                   # the per-version fleet (Terraform root): Cloud Map service, launch
                            #   template + ASG, ALB + router service, registrar Lambda, alarms.

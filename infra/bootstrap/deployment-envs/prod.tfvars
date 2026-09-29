@@ -37,5 +37,5 @@ geo_blocked_countries = []
 
 runtime_generations = ["next", "edf0c"]
 
-# The portal token symbol that the L1 observer reads from the token contract.
+# The portal token symbol that the observer reads from the token contract.
 l1_observer_token_symbol = "DAI"

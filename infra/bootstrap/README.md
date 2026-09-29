@@ -178,7 +178,7 @@ targets that deployment env's state while planning against this deployment env's
 CloudTrail records the SSO identity that applied, so the audit trail is intact
 without a CI apply path.
 
-## L1 observer
+## Observer
 
 The bootstrap creates the substrate of the L1 observer: the execution role, the security group, the log group, the state parameter, the dashboard and the `shared/l1-observer/*` handles. `deploy/observer --env <deployment-env>` deploys the function and its schedule from the [`infra/observer`](../observer/README.md) root.
 
@@ -286,4 +286,4 @@ With the shared L1 handles in place and the deployment env signing keys seeded a
    account's own `oxide-infra-tfstate-<account-id>` bucket; `scripts/bootstrap.sh`
    reads the account id and region from the tfvars, so the backend needs no edit).
 5. Then follow the flow above for the deployment env: seed the secret values, the shared L1
-   deploy, and the environment deploy. Then deploy the L1 observer with `deploy/observer --env <deployment-env>`.
+   deploy, and the environment deploy. Then deploy the observer with `deploy/observer --env <deployment-env>`.

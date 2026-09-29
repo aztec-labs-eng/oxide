@@ -1,4 +1,4 @@
-# ---------- L1 observer alarms ----------
+# ---------- Observer alarms ----------
 
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
 # gauge once per run. The balances are sums over every contract of one kind in the manifest, which is one contract
@@ -162,7 +162,7 @@ resource "aws_cloudwatch_metric_alarm" "escrow_drop" {
 # Only missing data breaches: a stopped observer, a failed run and a broken metrics path all stop the escrow gauge.
 resource "aws_cloudwatch_metric_alarm" "stopped" {
   alarm_name        = "oxide-l1-observer-stopped-${var.deployment_env_name}"
-  alarm_description = "The L1 observer has not published the escrow balance for ${var.missing_alarm_minutes} minutes. The freeze, escrow and subsidy alarms cannot fire while this is active. First, read the observer Lambda log group, then check the L1 RPC."
+  alarm_description = "The observer has not published the escrow balance for ${var.missing_alarm_minutes} minutes. The freeze, escrow and subsidy alarms cannot fire while this is active. First, read the observer Lambda log group, then check the L1 RPC."
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
@@ -184,7 +184,7 @@ resource "aws_cloudwatch_metric_alarm" "stopped" {
 
 resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   alarm_name        = "oxide-l1-observer-errors-${var.deployment_env_name}"
-  alarm_description = "The L1 observer Lambda failed at least ${var.lambda_error_alarm_count} times within 15 minutes. The Lambda runtime writes each error and its stack trace to the observer log group."
+  alarm_description = "The observer Lambda failed at least ${var.lambda_error_alarm_count} times within 15 minutes. The Lambda runtime writes each error and its stack trace to the observer log group."
   namespace         = "AWS/Lambda"
   metric_name       = "Errors"
   dimensions        = { FunctionName = local.name }

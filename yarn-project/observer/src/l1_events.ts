@@ -230,7 +230,7 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
 export function parseEventState(value: string): L1EventStats {
   const parsed = JSON.parse(value) as Record<string, unknown>;
   if (parsed.schemaVersion !== STATE_SCHEMA_VERSION) {
-    throw new Error(`unsupported L1 observer state schema: ${String(parsed.schemaVersion)}`);
+    throw new Error(`unsupported observer state schema: ${String(parsed.schemaVersion)}`);
   }
   return {
     lastFinalizedBlock: optionalBigInt(parsed.lastFinalizedBlock, 'lastFinalizedBlock'),
@@ -291,7 +291,7 @@ function optionalBigInt(value: unknown, name: string): bigint | undefined {
     return undefined;
   }
   if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) {
-    throw new Error(`invalid L1 observer state field ${name}`);
+    throw new Error(`invalid observer state field ${name}`);
   }
   return BigInt(value);
 }
@@ -301,7 +301,7 @@ function stateAddresses(value: unknown): Address[] {
     return [];
   }
   if (!Array.isArray(value) || value.some(address => typeof address !== 'string')) {
-    throw new Error('invalid L1 observer state registrationControllers');
+    throw new Error('invalid observer state registrationControllers');
   }
   return value.map(address => getAddress(address as string));
 }

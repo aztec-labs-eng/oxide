@@ -31,7 +31,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
+COPY yarn-project/observer/package.json /repo/yarn-project/observer/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json

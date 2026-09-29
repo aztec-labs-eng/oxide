@@ -1,6 +1,6 @@
 import { createLogger } from '@aztec/foundation/log';
 
-const log = createLogger('oxide:l1-observer:checks');
+const log = createLogger('oxide:observer:checks');
 
 export type CheckName = 'nodes' | 'l2_tips' | 'withdrawals' | 'sipa_sweeps';
 

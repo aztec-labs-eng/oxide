@@ -605,7 +605,7 @@ export const L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE = defineMetric({
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
-  description: 'Number of L1 observer runs in which an L2 check failed for at least one label or did not finish.',
+  description: 'Number of observer runs in which an L2 check failed for at least one label or did not finish.',
   unit: '{failure}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_CHECK] as const,

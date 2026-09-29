@@ -148,7 +148,7 @@ variable "budget_alert_email" {
 }
 
 variable "l1_observer_token_symbol" {
-  description = "ERC-20 symbol of the portal token, as the L1 observer publishes it. The escrow-drop alarm needs it; empty skips that alarm."
+  description = "ERC-20 symbol of the portal token, as the observer publishes it. The escrow-drop alarm needs it; empty skips that alarm."
   type        = string
   default     = ""
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys the L1 observer of one deployment env from infra/observer. See infra/observer/README.md.
+# Deploys the observer of one deployment env from infra/observer. See infra/observer/README.md.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

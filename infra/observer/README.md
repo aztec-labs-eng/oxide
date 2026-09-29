@@ -1,6 +1,6 @@
-# L1 observer
+# Observer
 
-One Terraform root per deployment env. It deploys the L1 observer Lambda (`yarn-project/l1-observer`), its 5-minute EventBridge schedule and the permission that lets the schedule invoke it. The bootstrap module `infra/modules/l1-observer` owns the substrate: the execution role, the security group, the log group, the state parameter and the dashboard.
+One Terraform root per deployment env. It deploys the observer Lambda (`yarn-project/observer`), its 5-minute EventBridge schedule and the permission that lets the schedule invoke it. The bootstrap module `infra/modules/observer` owns the substrate: the execution role, the security group, the log group, the state parameter and the dashboard.
 
 `deploy/observer --env <env>` applies this root. The rollout does not, so a deploy of the observer never slows down or stops a rollout.
 
@@ -34,6 +34,8 @@ Run it in these cases:
 
   In a deployment env that has no function, the flag is false and the plan creates the 4 resources.
 
+The runtime names keep the `l1-observer` prefix: the Lambda `oxide-l1-observer-<env>`, its role and log group, the ECR repository `oxide-l1-observer`, the SSM handles under `shared/l1-observer/`, the dashboard, the alarm names, and the `oxide.l1_observer.*` metrics. Only the code, the module, and the Lambda environment variables use `observer`.
+
 The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`. It passes the Lambda the prefix of the per-label runtime documents, `/oxide/<env>/versions`, which name the Aztec node and API key of each label. The bootstrap module grants the execution role the reads of both. The `l1-observer/state-bucket` handle names the S3 bucket the bootstrap module creates for the SIPA sweep rows, so apply the bootstrap before this root.
 
 The Lambda runs with 1024 MB and a 120-second timeout.
@@ -42,4 +44,4 @@ The Lambda runs with 1024 MB and a 120-second timeout.
 
 `s3://oxide-infra-tfstate-<account-id>/oxide-infra/<env>/observer/terraform.tfstate`, with the S3 lockfile beside it.
 
-The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `/oxide/<env>/runtime/l1-observer/state`, and the SIPA sweep rows at `l1-observer/sipa-sweeps.json` in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete the object to reset the sweep check; the next run starts at the proven L2 tip.
+The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `/oxide/<env>/runtime/l1-observer/state`, and the SIPA sweep rows at `observer/sipa-sweeps.json` in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete the object to reset the sweep check; the next run starts at the proven L2 tip.

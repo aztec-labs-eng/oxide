@@ -209,18 +209,18 @@ describe('parseEventState', () => {
   });
 
   it('rejects an unsupported schema', () => {
-    expect(() => parseEventState('{"schemaVersion":2}')).toThrow('unsupported L1 observer state schema');
+    expect(() => parseEventState('{"schemaVersion":2}')).toThrow('unsupported observer state schema');
   });
 
   it('rejects a non-numeric counter', () => {
     expect(() => parseEventState('{"schemaVersion":1,"depositCount":"x"}')).toThrow(
-      'invalid L1 observer state field depositCount',
+      'invalid observer state field depositCount',
     );
   });
 
   it('rejects a malformed controller list', () => {
     expect(() => parseEventState('{"schemaVersion":1,"registrationControllers":[1]}')).toThrow(
-      'invalid L1 observer state registrationControllers',
+      'invalid observer state registrationControllers',
     );
   });
 });

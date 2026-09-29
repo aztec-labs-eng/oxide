@@ -20,7 +20,7 @@ import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
 import type { DeploymentManifest } from './deployment_manifest.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStore } from './sipa_sweep_store.js';
 
-const log = createLogger('oxide:l1-observer:sipa-sweeps');
+const log = createLogger('oxide:observer:sipa-sweeps');
 
 export interface SipaSweepCheckConfig {
   stuckAfterSeconds: number;

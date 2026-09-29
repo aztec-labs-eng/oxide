@@ -35,7 +35,7 @@ locals {
 
   # ECR repos for the off-chain services. The per-deployment-env service deploy pushes here.
   ecr_account_service_repo  = "oxide-account-service"
-  ecr_l1_observer_repo      = "oxide-l1-observer"
+  ecr_observer_repo         = "oxide-l1-observer"
   ecr_resolver_service_repo = "oxide-resolver-service"
   ecr_relayer_repo          = "oxide-relayer"
 
@@ -400,8 +400,8 @@ module "ecr" {
     (local.ecr_account_service_repo) = {
       description = "account-service image: bundler + paymaster + domain signer."
     }
-    (local.ecr_l1_observer_repo) = {
-      description = "L1 observer Lambda image: portal escrow metrics."
+    (local.ecr_observer_repo) = {
+      description = "Observer Lambda image: protocol metrics and L2 checks."
     }
     (local.ecr_resolver_service_repo) = {
       description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
@@ -510,7 +510,7 @@ module "l1_rpc_url" {
   description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
-  allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
+  allowed_reader_arns = [local.deploy_role_arn, module.observer.execution_role_arn]
 }
 
 # Etherscan V2 API key (one key authorizes every chain). Both L1 deploys verify
@@ -555,10 +555,10 @@ module "domain_owner_key" {
 module "aztec_node_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/aztec-node-api-key"
-  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher, the L1 observer and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher, the observer and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
-  allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
+  allowed_reader_arns = [local.deploy_role_arn, module.observer.execution_role_arn]
 }
 
 module "pimlico_api_key" {
@@ -1058,8 +1058,8 @@ check "resolver_throttle_fits_concurrency" {
 # Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
 # security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
 
-module "l1_observer" {
-  source              = "../modules/l1-observer"
+module "observer" {
+  source              = "../modules/observer"
   account_id          = var.account_id
   deployment_env_name = var.deployment_env_name
   kms_key_arn         = module.app_kms.arn
@@ -1081,6 +1081,11 @@ module "l1_observer" {
   check_failure_count           = var.alert_thresholds.l1_observer_check_failure_count
 }
 
+moved {
+  from = module.l1_observer
+  to   = module.observer
+}
+
 module "otel_collector" {
   source     = "../modules/otel-collector"
   env_name   = var.deployment_env_name
@@ -1094,7 +1099,7 @@ module "otel_collector" {
   producer_security_group_ids = {
     tee-router    = module.tee_fleet.router_security_group_id
     tee-registrar = module.tee_fleet.registrar_security_group_id
-    l1-observer   = module.l1_observer.security_group_id
+    l1-observer   = module.observer.security_group_id
     svc-host      = module.service_host.security_group_id
     relayer-host  = module.relayer_host.security_group_id
   }
@@ -1233,8 +1238,8 @@ module "shared_config" {
       value       = module.ecr.repository_urls[local.ecr_account_service_repo]
     }
     "shared/ecr/oxide-l1-observer-uri" = {
-      description = "ECR repo URI for the L1 observer Lambda image."
-      value       = module.ecr.repository_urls[local.ecr_l1_observer_repo]
+      description = "ECR repo URI for the observer Lambda image."
+      value       = module.ecr.repository_urls[local.ecr_observer_repo]
     }
     "shared/ecr/oxide-resolver-service-uri" = {
       description = "ECR repo URI for the resolver-service image."
@@ -1254,7 +1259,7 @@ module "shared_config" {
       value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
     }
     "shared/deployment-env-manifest-url" = {
-      description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
+      description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the observer, the wallet profiles."
       value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${local.deployment_env_manifest_key}"
     }
 
@@ -1423,24 +1428,24 @@ module "shared_config" {
       value       = tostring(var.resolver_gateway_reserved_concurrency)
     }
     "shared/l1-observer/function-name" = {
-      description = "Name of the scheduled L1 observer Lambda."
-      value       = module.l1_observer.function_name
+      description = "Name of the scheduled observer Lambda."
+      value       = module.observer.function_name
     }
     "shared/l1-observer/execution-role-arn" = {
-      description = "Execution role for the scheduled L1 observer Lambda."
-      value       = module.l1_observer.execution_role_arn
+      description = "Execution role for the scheduled observer Lambda."
+      value       = module.observer.execution_role_arn
     }
     "shared/l1-observer/security-group-id" = {
-      description = "Security group for the L1 observer Lambda ENIs."
-      value       = module.l1_observer.security_group_id
+      description = "Security group for the observer Lambda ENIs."
+      value       = module.observer.security_group_id
     }
     "shared/l1-observer/subnet-ids" = {
-      description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
+      description = "Private subnet IDs for the observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
     }
     "shared/l1-observer/state-bucket" = {
-      description = "S3 bucket that holds the SIPA sweep rows of the L1 observer."
-      value       = module.l1_observer.state_bucket_name
+      description = "S3 bucket that holds the SIPA sweep rows of the observer."
+      value       = module.observer.state_bucket_name
     }
     "shared/resolver-gateway/provisioned-concurrency" = {
       description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."

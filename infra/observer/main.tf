@@ -82,18 +82,18 @@ resource "aws_lambda_function" "observer" {
 
   environment {
     variables = {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL                = data.aws_ssm_parameter.manifest_url.insecure_value
-      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-rpc-url"
-      OXIDE_L1_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
-      OXIDE_L1_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
-      OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
-      OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
-      OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
-      OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]
-      OXIDE_L1_OBSERVER_SIPA_STATE_KEY                 = "l1-observer/sipa-sweeps.json"
-      OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
-      OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL             = data.aws_ssm_parameter.manifest_url.insecure_value
+      OXIDE_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-rpc-url"
+      OXIDE_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
+      OXIDE_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
+      OXIDE_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
+      OXIDE_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
+      OXIDE_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
+      OXIDE_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]
+      OXIDE_OBSERVER_SIPA_STATE_KEY                 = "observer/sipa-sweeps.json"
+      OXIDE_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
+      OXIDE_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT           = data.aws_ssm_parameter.otel_endpoint.insecure_value
     }
   }
 }

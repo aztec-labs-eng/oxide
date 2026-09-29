@@ -9,7 +9,7 @@ COPY yarn-project/account-service/package.json /repo/yarn-project/account-servic
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
+COPY yarn-project/observer/package.json /repo/yarn-project/observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
@@ -30,9 +30,9 @@ COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/packag
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
-COPY yarn-project/l1-observer /repo/yarn-project/l1-observer
+COPY yarn-project/observer /repo/yarn-project/observer
 
-RUN cd yarn-project && yarn install --immutable && yarn workspace @oxide/telemetry build && yarn workspace @oxide/oxide-lib build && yarn workspace @oxide/l1-contracts build && yarn workspace @oxide/l1-observer build && yarn workspaces focus @oxide/l1-observer --production
+RUN cd yarn-project && yarn install --immutable && yarn workspace @oxide/telemetry build && yarn workspace @oxide/oxide-lib build && yarn workspace @oxide/l1-contracts build && yarn workspace @oxide/observer build && yarn workspaces focus @oxide/observer --production
 
 RUN mkdir -p /ric && cd /ric && npm install --no-save aws-lambda-ric@3
 
@@ -49,4 +49,4 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 COPY --from=builder /ric/node_modules /ric/node_modules
 
 ENTRYPOINT ["node", "/ric/node_modules/aws-lambda-ric/bin/index.mjs"]
-CMD ["l1-observer/dest/handler.handler"]
+CMD ["observer/dest/handler.handler"]

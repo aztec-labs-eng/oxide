@@ -28,7 +28,7 @@ data "aws_iam_policy_document" "trust" {
 
 resource "aws_iam_role" "execution" {
   name               = local.name
-  description        = "Execution role for the Oxide L1 observer."
+  description        = "Execution role for the Oxide observer."
   assume_role_policy = data.aws_iam_policy_document.trust.json
   tags               = var.tags
 }
@@ -124,7 +124,7 @@ resource "aws_iam_role_policy" "execution" {
 
 resource "aws_security_group" "this" {
   name        = local.name
-  description = "Oxide L1 observer Lambda egress."
+  description = "Oxide observer Lambda egress."
   vpc_id      = var.vpc_id
   tags        = var.tags
 }
@@ -152,7 +152,7 @@ module "sipa_state_bucket" {
 
 resource "aws_ssm_parameter" "event_state" {
   name        = local.state_parameter_name
-  description = "Finalized L1 event cursor and cumulative protocol totals for the L1 observer."
+  description = "Finalized L1 event cursor and cumulative protocol totals for the observer."
   type        = "String"
   value       = jsonencode({ schemaVersion = 1 })
   tags        = var.tags

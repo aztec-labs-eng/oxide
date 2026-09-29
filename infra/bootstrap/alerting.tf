@@ -137,7 +137,7 @@ locals {
         impact             = "Deposits and withdrawals on the portal stop. Users can only take refunds."
         condition          = "A portal in the manifest reports $frozen() = true."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "Read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
       }
       escrow_drop = {
@@ -146,16 +146,16 @@ locals {
         impact             = "Escrowed tokens are leaving faster than the alarm threshold. This can be a drain."
         condition          = "Portal escrow fell by more than ${var.alert_thresholds.l1_observer_escrow_drop_tokens} tokens from one hour to the next, net of deposits."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "List the portal's recent WithdrawalOrRefund and Transfer events on L1 and compare them with the TEE router logs."
       }
       observer_stopped = {
         alarm_name_pattern = "oxide-l1-observer-stopped-${var.deployment_env_name}"
-        title              = "L1 observer stopped"
+        title              = "Observer stopped"
         impact             = "The freeze, escrow and subsidy alarms cannot fire."
         condition          = "No escrow balance from the observer for ${var.alert_thresholds.l1_observer_missing_minutes} minutes."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "Read the observer Lambda log group, then check the L1 RPC."
       }
       l2_proven_tip_stale = {
@@ -164,7 +164,7 @@ locals {
         impact             = "Users cannot claim withdrawals on L1 until the rollup proves new epochs."
         condition          = "The rollup of a deployment has not proven an epoch within its proof submission window, about 77 minutes on testnet, for 15 minutes."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "Check the observer dashboard, then the Aztec node of the label and the rollup's proving status."
       }
       withdrawals_unclaimed = {
@@ -173,7 +173,7 @@ locals {
         impact             = "A user's funds are burned on L2 and not paid on L1."
         condition          = "A deployment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (2 hours by default), for 15 minutes."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "Check the relayers that serve the label, then the withdrawal subsidy balance and the L1 gas price."
       }
       sipa_sweeps_unswept = {
@@ -182,7 +182,7 @@ locals {
         impact             = "A user's deposit sits in a SIPA and is not credited on L2."
         condition          = "A deployment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (1 hour by default), for 15 minutes."
         dashboard_url      = local.observer_dashboard_url
-        dashboard_label    = "L1 observer dashboard"
+        dashboard_label    = "observer dashboard"
         first_step         = "Check the relayers that serve the label and their L1 operation outcomes, then the deposit subsidy balance."
       }
       telemetry_missing = {
@@ -218,7 +218,7 @@ locals {
       impact             = "Relayers lose the deposit sweep subsidy when the contract runs out, so sweeps can stop."
       condition          = "The deposit subsidy holds less than ${var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens} tokens."
       dashboard_url      = local.observer_dashboard_url
-      dashboard_label    = "L1 observer dashboard"
+      dashboard_label    = "observer dashboard"
       first_step         = "Fund the deposit subsidy contract."
     }
     withdrawal_subsidy_low = {
@@ -227,7 +227,7 @@ locals {
       impact             = "Relayers lose the withdrawal and refund subsidy when the contract runs out."
       condition          = "The withdrawal subsidy holds less than ${var.alert_thresholds.l1_observer_withdrawal_subsidy_low_tokens} tokens."
       dashboard_url      = local.observer_dashboard_url
-      dashboard_label    = "L1 observer dashboard"
+      dashboard_label    = "observer dashboard"
       first_step         = "Fund the withdrawal subsidy contract."
     }
     fpc_funder_stuck = {
@@ -236,25 +236,25 @@ locals {
       impact             = "The L2 ClaimFPC is not refilled, so new users can run out of paid L2 fees."
       condition          = "A profitable FPC conversion (bounty of at least ${var.alert_thresholds.l1_observer_fpc_funder_bounty_tokens} tokens) has gone untaken for ${var.alert_thresholds.l1_observer_fpc_funder_bounty_minutes} minutes."
       dashboard_url      = local.observer_dashboard_url
-      dashboard_label    = "L1 observer dashboard"
+      dashboard_label    = "observer dashboard"
       first_step         = "Check the relayer that calls swapAndDepositAsFeeJuice() and its ETH balance. Anyone can make the call by hand."
     }
     observer_errors = {
       alarm_name_pattern = "oxide-l1-observer-errors-${var.deployment_env_name}"
-      title              = "L1 observer failing"
+      title              = "Observer failing"
       impact             = "Failed observer runs publish no metrics."
       condition          = "At least ${var.alert_thresholds.l1_observer_error_count} observer Lambda errors within 15 minutes."
       dashboard_url      = local.observer_dashboard_url
-      dashboard_label    = "L1 observer dashboard"
+      dashboard_label    = "observer dashboard"
       first_step         = "Read the errors in the observer Lambda log group."
     }
     observer_check_failed = {
       alarm_name_pattern = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
-      title              = "L1 observer check failed"
+      title              = "Observer check failed"
       impact             = "An L2 check of the observer failed for a label or did not finish, so the alarms on its metrics are blind for that label."
       condition          = "At least ${var.alert_thresholds.l1_observer_check_failure_count} observer runs within ${var.alert_thresholds.l1_observer_check_failure_minutes} minutes had a failed L2 check."
       dashboard_url      = local.observer_dashboard_url
-      dashboard_label    = "L1 observer dashboard"
+      dashboard_label    = "observer dashboard"
       first_step         = "Read the observer log for the failed check, then check the Aztec node URL in the label's runtime state."
     }
     registrar_eth = {

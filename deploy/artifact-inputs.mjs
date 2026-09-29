@@ -57,7 +57,7 @@ if (kind === "bundle") {
     relayer: "yarn-project/oxide-relayer/Dockerfile",
     resolver: "yarn-project/resolver-service/Dockerfile",
     account: "yarn-project/account-service/Dockerfile",
-    observer: "yarn-project/l1-observer/Dockerfile",
+    observer: "yarn-project/observer/Dockerfile",
   }[kind];
   if (existsSync(path.join(root, `${dockerfile}.dockerignore`))) {
     throw new Error("Dockerfile-specific ignore files need explicit artifact snapshot rules.");

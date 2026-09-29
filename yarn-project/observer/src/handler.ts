@@ -48,9 +48,9 @@ interface Config {
 function readConfig(env: NodeJS.ProcessEnv): Config {
   return {
     manifestUrl: requiredEnv(env, 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    secretId: requiredEnv(env, 'OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID'),
-    serviceVersion: requiredEnv(env, 'OXIDE_L1_OBSERVER_VERSION'),
-    stateParameter: requiredEnv(env, 'OXIDE_L1_OBSERVER_STATE_PARAMETER'),
+    secretId: requiredEnv(env, 'OXIDE_OBSERVER_L1_RPC_SECRET_ID'),
+    serviceVersion: requiredEnv(env, 'OXIDE_OBSERVER_VERSION'),
+    stateParameter: requiredEnv(env, 'OXIDE_OBSERVER_STATE_PARAMETER'),
   };
 }
 
@@ -96,15 +96,15 @@ async function runL2Checks(args: {
 
 function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
   return {
-    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS', 3_600),
-    rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS', 1_209_600),
+    stuckAfterSeconds: integerEnv(env, 'OXIDE_OBSERVER_SIPA_STUCK_AFTER_SECONDS', 3_600),
+    rowTtlSeconds: integerEnv(env, 'OXIDE_OBSERVER_SIPA_ROW_TTL_SECONDS', 1_209_600),
   };
 }
 
 function sipaStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
   return {
-    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
-    key: env.OXIDE_L1_OBSERVER_SIPA_STATE_KEY?.trim() || 'l1-observer/sipa-sweeps.json',
+    bucket: requiredEnv(env, 'OXIDE_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_OBSERVER_SIPA_STATE_KEY?.trim() || 'observer/sipa-sweeps.json',
   };
 }
 
@@ -115,7 +115,7 @@ function runNodesCheck(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Pr
       connectManifestNodes(manifest, {
         ssm,
         secrets: secretsManager,
-        versionsParameterPrefix: requiredEnv(env, 'OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX'),
+        versionsParameterPrefix: requiredEnv(env, 'OXIDE_OBSERVER_VERSIONS_PARAMETER_PREFIX'),
       }),
     NODES_TIMEOUT_MS,
   );
@@ -123,8 +123,8 @@ function runNodesCheck(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Pr
 
 function withdrawalConfig(env: NodeJS.ProcessEnv): WithdrawalCheckConfig {
   return {
-    lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS', 20_000),
-    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS', 7_200),
+    lookbackBlocks: integerEnv(env, 'OXIDE_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS', 20_000),
+    stuckAfterSeconds: integerEnv(env, 'OXIDE_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS', 7_200),
   };
 }
 

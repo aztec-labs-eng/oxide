@@ -164,7 +164,7 @@ service_image() {
       relayer) dockerfile="yarn-project/oxide-relayer/Dockerfile" ;;
       resolver) dockerfile="yarn-project/resolver-service/Dockerfile" ;;
       account) dockerfile="yarn-project/account-service/Dockerfile" ;;
-      observer) dockerfile="yarn-project/l1-observer/Dockerfile" ;;
+      observer) dockerfile="yarn-project/observer/Dockerfile" ;;
     esac
     tag="inputs-${hash}"
     if ! digest="$(aws ecr describe-images --repository-name "${uri#*/}" --image-ids "imageTag=${tag}" \

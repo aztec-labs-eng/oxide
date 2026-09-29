@@ -163,7 +163,7 @@ export const L1_OBSERVER_DEPLOYMENT_LABEL = defineAttribute({
 
 export const L1_OBSERVER_CHECK = defineAttribute({
   name: 'oxide.l1_observer.check',
-  description: 'The L2 check of the L1 observer that a failure belongs to.',
+  description: 'The L2 check of the observer that a failure belongs to.',
   valueType: 'string',
   allowedValues: ['nodes', 'l2_tips', 'withdrawals', 'sipa_sweeps'] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
