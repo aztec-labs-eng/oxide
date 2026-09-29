@@ -376,9 +376,9 @@ describe('L1OperationSubmitter', () => {
   it('simulates and estimates with the fee settings the transaction carries', async () => {
     await withStore(async store => {
       const { submitter, simulateBlocks, estimateGas, sendTransaction } = buildSubmitter(store, {
-        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        // Clears the break-even at the bumped ceiling, which the default payout does not.
-        quote: () => Promise.resolve({ status: 'success' as const, result: 1_000_000n }),
+        gasPrice: { maxFeePerGas: 16n, maxPriorityFeePerGas: 2n },
+        // Clears the break-even at the ceiling, which the default payout does not.
+        quote: () => Promise.resolve({ status: 'success' as const, result: 2_000_000n }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
@@ -386,9 +386,9 @@ describe('L1OperationSubmitter', () => {
       const [simulation] = simulateBlocks.mock.calls[0] as [
         { blocks: [{ calls: [GasPrice & { gasPrice?: bigint }] }] },
       ];
-      expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+      expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
       expect(simulation.blocks[0].calls[0].gasPrice).toBeUndefined();
-      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
 
       const [request] = estimateGas.mock.calls[0] as [
         {
@@ -398,10 +398,42 @@ describe('L1OperationSubmitter', () => {
           stateOverride: Array<{ address: string; balance: bigint }>;
         },
       ];
-      // The ceiling the transaction carries is the market fee plus the 12.5% tick, and `minPayout` follows it.
-      expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+      // The ceiling the transaction carries is the market fee plus the default 6.25% headroom; `minPayout` follows it.
+      expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
       // The balance override is what lets each priced call run without being capped by what the sender holds.
       expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: maxUint256 }]);
+    });
+  });
+
+  it('prices the fee ceiling and minPayout with the configured max fee headroom', async () => {
+    await withStore(async store => {
+      const gasLimit = 100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+      // Break-even at the 12 ceiling that a 50% headroom puts on the market fee of 8.
+      const payout = gasLimit * 12n;
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        config: { maxFeeHeadroomPercent: 50 },
+        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+        quote: () => Promise.resolve({ status: 'success' as const, result: payout }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      const [request, , fee] = sendTransaction.mock.calls[0];
+      expect(fee).toEqual({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
+      expect(decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex }).args[3]).toBe(payout);
+    });
+  });
+
+  it('defers a payout below the break-even at the configured fee ceiling', async () => {
+    await withStore(async store => {
+      const gasLimit = 100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        config: { maxFeeHeadroomPercent: 50 },
+        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 12n - 1n }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+      expect(sendTransaction).not.toHaveBeenCalled();
     });
   });
 
