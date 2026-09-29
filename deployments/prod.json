@@ -50,7 +50,7 @@
       "address": "0xbf058d54c5033f4cb45c6e1eba103caef232e451"
     },
     "registrationMin": "9500000000000000000",
-    "registrationFee": "5000000000000000000"
+    "registrationFee": "4900000000000000000"
   },
   "services": {
     "resolverImage": {

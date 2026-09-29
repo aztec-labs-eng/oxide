@@ -44,7 +44,7 @@
       "address": "0x9f25090667ac08ca153a37ed1d6d7c9b665a06dd"
     },
     "registrationMin": "9500000000000000000",
-    "registrationFee": "5000000000000000000"
+    "registrationFee": "4900000000000000000"
   },
   "services": {
     "resolverImage": {
