@@ -14,10 +14,7 @@ use aztec::{
         encoding::MAX_MESSAGE_CONTENT_LEN,
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         msg_type::custom_msg_type_id,
-        processing::{
-            offchain::OffchainInboxSync, ResolvedTx,
-            validate_and_store_enqueued_notes_and_events,
-        },
+        processing::{offchain::OffchainInboxSync, ResolvedTx, validate_and_store_enqueued_notes_and_events},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::{get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
@@ -199,9 +196,7 @@ pub unconstrained fn sync_state_batched(
     let pending_count = pending.len();
     if pending_count != 0 {
         // Batched so the node round-trips stay constant per sync instead of per note.
-        let effects = get_tx_effects(pending.map(|request: DiscoveredNote| {
-            request.tx_hash
-        }));
+        let effects = get_tx_effects(pending.map(|request: DiscoveredNote| request.tx_hash));
         let l1_portal = get_immutables(contract_address).portal;
 
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
@@ -229,8 +224,7 @@ pub unconstrained fn sync_state_batched(
                 head_header,
                 passers.map(|passer: ValidatedNote| passer.anchor_block_hash),
             );
-            let queue: EphemeralArray<DiscoveredNote> =
-                EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
+            let queue: EphemeralArray<DiscoveredNote> = EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
             for i in 0..passer_count {
                 let passer = passers.get(i);
                 // The head's own hash is never in its archive; accept it by equality.

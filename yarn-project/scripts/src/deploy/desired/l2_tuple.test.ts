@@ -3,7 +3,10 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { UPDATES_VALUE_SIZE } from '@aztec-labs/constants';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
 import {
   DelayedPublicMutableValues,
   DelayedPublicMutableValuesWithHash,

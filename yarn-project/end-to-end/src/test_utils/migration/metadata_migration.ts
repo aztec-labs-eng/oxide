@@ -1,3 +1,4 @@
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts/RegistryAbi';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall, type ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
@@ -10,7 +11,6 @@ import { SecretValue } from '@aztec-labs/foundation/config';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
-import { RegistryAbi } from '@aztec-foundation/l1-artifacts/RegistryAbi';
 
 import {
   DepositSubsidyAbi,

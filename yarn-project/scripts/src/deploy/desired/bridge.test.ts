@@ -1,5 +1,5 @@
-import { Fr } from '@aztec-labs/aztec.js/fields';
 import { FeeJuicePortalAbi } from '@aztec-foundation/l1-artifacts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 import { computeSecretHash } from '@aztec-labs/stdlib/hash';
 
 import { expect, jest, test } from '@jest/globals';
