@@ -24,7 +24,7 @@ The observer scans finalized L1 logs and publishes cumulative deposit, withdrawa
 
 ## L2 checks
 
-The observer also reads the L2 chain of each manifest entry. It reads the Aztec node URL of each entry, and the node API key when the label uses one, from the desired runtime document of its label at `<OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX>/<label>/desired-runtime`. It fails a label without that document, and it rejects a node that serves a rollup other than the entry's `rollupVersion`.
+The observer also reads the L2 chain of each manifest entry. It reads the Aztec node URL of each entry, and the node API key when the label uses one, from the desired runtime document of its label at `<OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX>/<label>/desired-runtime`. It skips a label without that document, because a label that predates the desired-state deploy has none. It rejects a node that serves a rollup other than the entry's `rollupVersion`.
 
 Each L2 check has a time limit, so a node that does not answer cannot stop the L1 metrics. A failed check keeps the labels that worked and counts once in `oxide.l1_observer.check.failed`, so one run counts once per check that fails. The `oxide.l1_observer.check_name` attribute names the check: `nodes`, `l2_tips`, `withdrawals`, or `sipa_sweeps`.
 

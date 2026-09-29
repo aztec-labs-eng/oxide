@@ -10,7 +10,7 @@ const NODE_B = 'https://node-b.example';
 const KEY_SECRET = 'oxide/dev/aztec-node-api-key';
 
 describe('connectManifestNodes', () => {
-  it('connects each label through its runtime document, with the key only where the document names one', async () => {
+  it('connects each label through its runtime document, with the key only where the document names one, and skips a label without one', async () => {
     const ssm = fakeSsm({
       [`${PREFIX}/v1/desired-runtime`]: runtimeDocument('v1', NODE_A, { keyed: true }),
       [`${PREFIX}/v2/desired-runtime`]: runtimeDocument('v2', NODE_B, { keyed: false }),
@@ -29,9 +29,7 @@ describe('connectManifestNodes', () => {
       create,
     });
 
-    expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([
-      ['v9', `label v9 has no ${PREFIX}/v9/desired-runtime`],
-    ]);
+    expect(failures).toEqual([]);
     expect([...value.keys()]).toEqual(['v1', 'v2']);
     expect(created).toEqual([{ url: NODE_A, apiKey: 'key-7' }, { url: NODE_B }]);
     expect(secrets.reads).toEqual([{ SecretId: KEY_SECRET, VersionId: '7' }]);

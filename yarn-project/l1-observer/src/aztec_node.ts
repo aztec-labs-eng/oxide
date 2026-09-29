@@ -1,4 +1,5 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
+import { createLogger } from '@aztec/foundation/log';
 
 import { type AztecNodeEndpoint, createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -10,6 +11,8 @@ import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 
 const NODE_URL_KEY = 'aztec-node-url';
 const NODE_API_KEY_SUFFIX = '/aztec-node-api-key';
+
+const log = createLogger('oxide:l1-observer:aztec-node');
 
 export type ObserverNode = Pick<
   AztecNode,
@@ -78,6 +81,8 @@ async function readEndpoints(
     const { label } = deployments[index];
     if (result.status === 'rejected') {
       failures.push(labelFailure(label, result.reason));
+    } else if (result.value === undefined) {
+      log.info(`label ${label} has no runtime document; the L2 checks skip it`);
     } else {
       endpoints.set(label, result.value);
     }
@@ -85,12 +90,12 @@ async function readEndpoints(
   return endpoints;
 }
 
-async function readEndpoint(source: NodeSource, label: string): Promise<NodeEndpoint> {
+async function readEndpoint(source: NodeSource, label: string): Promise<NodeEndpoint | undefined> {
   const prefix = source.versionsParameterPrefix;
   const name = `${prefix}/${label}/desired-runtime`;
   const raw = await readParameter(source.ssm, name);
   if (raw === undefined) {
-    throw new Error(`label ${label} has no ${name}`);
+    return undefined;
   }
   const document = parseRuntimeDocument(raw, name);
   const url = document.values[`${prefix}/${label}/${NODE_URL_KEY}`];
