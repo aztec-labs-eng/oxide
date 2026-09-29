@@ -20,7 +20,7 @@
     "@aztec-labs/foundation": "6.0.0-nightly.20260929",
     "@aztec-labs/stdlib": "6.0.0-nightly.20260929",
     "@oxide/oxide-lib": "workspace:^",
-    "viem": "npm:@aztec/viem@2.38.2",
+    "viem": "npm:@aztec/viem@2.38.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {

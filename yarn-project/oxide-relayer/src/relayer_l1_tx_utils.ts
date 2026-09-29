@@ -1,5 +1,5 @@
 import {
-  type GasPrice,
+  type FeesPerGas,
   type L1BlobInputs,
   type L1SignerSource,
   type L1TxConfig,
@@ -52,7 +52,7 @@ export interface RelayerL1TxUtilsOptions {
 export class RelayerL1TxUtils extends L1TxUtils {
   /** Resolves when the in-flight broadcast finishes. The next send waits on this, not on mining. */
   private lastBroadcast: Promise<void> = Promise.resolve();
-  private gasPriceOverride: GasPrice | undefined;
+  private gasPriceOverride: FeesPerGas | undefined;
   private readonly protectTxStatusUrl: string | undefined;
   private readonly disableSubmission: boolean;
   /**
@@ -89,16 +89,16 @@ export class RelayerL1TxUtils extends L1TxUtils {
     return (await response.json()) as ProtectTxStatus;
   }
 
-  override getGasPrice(
+  override getFeesPerGas(
     gasConfigOverrides?: L1TxUtilsConfig,
     isBlobTx: boolean = false,
     attempt: number = 0,
-    previousGasPrice?: GasPrice,
-  ): Promise<GasPrice> {
-    if (this.gasPriceOverride && attempt === 0 && previousGasPrice === undefined) {
+    previousFeesPerGas?: FeesPerGas,
+  ): Promise<FeesPerGas> {
+    if (this.gasPriceOverride && attempt === 0 && previousFeesPerGas === undefined) {
       return Promise.resolve(this.gasPriceOverride);
     }
-    return super.getGasPrice(gasConfigOverrides, isBlobTx, attempt, previousGasPrice);
+    return super.getFeesPerGas(gasConfigOverrides, isBlobTx, attempt, previousFeesPerGas);
   }
 
   override sendTransaction(
@@ -116,7 +116,7 @@ export class RelayerL1TxUtils extends L1TxUtils {
   sendTransactionWithGasPrice(
     request: L1TxRequest,
     gasConfigOverrides: L1TxConfig | undefined,
-    gasPrice: GasPrice,
+    gasPrice: FeesPerGas,
   ): Promise<SentL1Tx> {
     if (this.disableSubmission) {
       return this.skipSend(request, gasConfigOverrides, gasPrice);
@@ -162,9 +162,9 @@ export class RelayerL1TxUtils extends L1TxUtils {
   private async skipSend(
     request: L1TxRequest,
     gasConfigOverrides: L1TxConfig | undefined,
-    gasPrice?: GasPrice,
+    gasPrice?: FeesPerGas,
   ): Promise<SentL1Tx> {
-    const price = gasPrice ?? (await this.getGasPrice(gasConfigOverrides));
+    const price = gasPrice ?? (await this.getFeesPerGas(gasConfigOverrides));
     const gasLimit = gasConfigOverrides?.gasLimit ?? 0n;
     const txHash = toHex(randomBytes(32));
     const now = new Date();
@@ -173,7 +173,7 @@ export class RelayerL1TxUtils extends L1TxUtils {
       txHashes: [txHash],
       cancelTxHashes: [],
       gasLimit,
-      gasPrice: price,
+      feesPerGas: price,
       txConfigOverrides: gasConfigOverrides ?? {},
       request,
       status: TxUtilsState.MINED,

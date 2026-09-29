@@ -24,7 +24,7 @@
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/refund-proof": "workspace:^",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "npm:@aztec/viem@2.38.3"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

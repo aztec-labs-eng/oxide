@@ -135,7 +135,7 @@ export class FpcFunderCaller {
     );
     // Non-zero `minPayout` costs extra calldata gas, so add it here.
     const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-    const price = await l1TxUtils.getGasPrice();
+    const price = await l1TxUtils.getFeesPerGas();
     if (isAboveMaxFeePerGas(l1TxUtils, price.maxFeePerGas)) {
       const changed = this.deferrals.changed(this.deferralKey(), 'gas_price_above_max');
       const write = changed ? this.log.info : this.log.debug;

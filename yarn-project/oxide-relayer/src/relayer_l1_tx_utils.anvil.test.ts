@@ -9,7 +9,7 @@
  * clock, so a test that only sleeps never expires anything and a node with mining off never expires anything
  * either.
  */
-import type { GasPrice } from '@aztec-labs/ethereum/l1-tx-utils';
+import type { FeesPerGas } from '@aztec-labs/ethereum/l1-tx-utils';
 import { startAnvil } from '@aztec-labs/ethereum/test';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 
@@ -103,7 +103,7 @@ describe('RelayerL1TxUtils against anvil', () => {
     return tx;
   }
 
-  async function sendWithGasPrice(gasPrice: GasPrice): Promise<SentL1Tx> {
+  async function sendWithGasPrice(gasPrice: FeesPerGas): Promise<SentL1Tx> {
     const tx = await utils.sendTransactionWithGasPrice(REQUEST, { gasLimit: 21_000n }, gasPrice);
     sent.push(tx);
     return tx;
@@ -127,7 +127,7 @@ describe('RelayerL1TxUtils against anvil', () => {
 
   it('broadcasts a sequential nonce batch before any transaction is mined', async () => {
     const before = await senderNonce();
-    const gasPrices: GasPrice[] = [
+    const gasPrices: FeesPerGas[] = [
       { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n },
       { maxFeePerGas: 3_000_000_000n, maxPriorityFeePerGas: 200_000_000n },
       { maxFeePerGas: 4_000_000_000n, maxPriorityFeePerGas: 300_000_000n },

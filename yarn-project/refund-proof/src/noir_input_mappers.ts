@@ -87,6 +87,7 @@ export function mapBlockHeader(header: BlockHeader): Record<string, unknown> {
       },
     },
     sponge_blob_hash: fieldStr(header.spongeBlobHash),
+    tx_effects_tree_root: fieldStr(header.txEffectsTreeRoot),
     global_variables: {
       chain_id: fieldStr(header.globalVariables.chainId),
       version: fieldStr(header.globalVariables.version),

@@ -32,35 +32,35 @@ async function spongeHash(fields: Fr[]): Promise<Constrained<Fr>> {
 }
 
 describe('verifyAndDecodeBlockBlobFields', () => {
-  const blockBlobData = makeBlockBlobData({ numTxs: 2, isFirstBlock: true });
+  const blockBlobData = makeBlockBlobData({ numTxs: 2 });
   const fields = encodeBlockBlobData(blockBlobData);
 
   it('decodes a stream that matches the expected sponge blob hash', async () => {
-    const decoded = await verifyAndDecodeBlockBlobFields(initSponge(), fields, true, await spongeHash(fields));
+    const decoded = await verifyAndDecodeBlockBlobFields(initSponge(), fields, await spongeHash(fields));
     expect(decoded.txs.length).toBe(2);
     expect(encodeBlockBlobData(decoded)).toEqual(fields);
   });
 
   it('rejects a stream whose sponge blob hash does not match', async () => {
-    await expect(
-      verifyAndDecodeBlockBlobFields(initSponge(), fields, true, testConstrained(Fr.random())),
-    ).rejects.toThrow('Sponge blob hash mismatch');
+    await expect(verifyAndDecodeBlockBlobFields(initSponge(), fields, testConstrained(Fr.random()))).rejects.toThrow(
+      'Sponge blob hash mismatch',
+    );
   });
 
   it('rejects trailing fields even when the sponge blob hash matches', async () => {
     // squeeze() does not bind the absorbed field count, so a hash over a zero-extended stream can collide with the
     // committed one; the exhaustion check must reject the extension regardless.
     const extended = [...fields, Fr.ZERO];
-    await expect(
-      verifyAndDecodeBlockBlobFields(initSponge(), extended, true, await spongeHash(extended)),
-    ).rejects.toThrow('trailing fields');
+    await expect(verifyAndDecodeBlockBlobFields(initSponge(), extended, await spongeHash(extended))).rejects.toThrow(
+      'trailing fields',
+    );
   });
 
   it('rejects a truncated stream with a decode error', async () => {
     const truncated = fields.slice(0, -1);
-    await expect(
-      verifyAndDecodeBlockBlobFields(initSponge(), truncated, true, await spongeHash(truncated)),
-    ).rejects.toThrow('Failed to decode verified block blob fields');
+    await expect(verifyAndDecodeBlockBlobFields(initSponge(), truncated, await spongeHash(truncated))).rejects.toThrow(
+      'Failed to decode verified block blob fields',
+    );
   });
 });
 
@@ -79,10 +79,12 @@ async function archiveProof(header: BlockHeader) {
 }
 
 async function makeHints(firstInCheckpoint = false, opaquePrefixLength = 0) {
-  const precedingBlocks = [
-    makeBlockBlobData({ numTxs: 1, isFirstBlock: true, seed: 1 }),
-    makeBlockBlobData({ numTxs: 1, isFirstBlock: false, seed: 2 }),
-  ];
+  const precedingBlocks = [makeBlockBlobData({ numTxs: 1, seed: 1 }), makeBlockBlobData({ numTxs: 1, seed: 2 })];
+  // Empty blocks pad the prefix so that the target block starts on a sponge absorption boundary (rate 3). The tests
+  // that alter the first fields of the target block rely on that.
+  while (precedingBlocks.flatMap(encodeBlockBlobData).length % 3 !== 0) {
+    precedingBlocks.push(makeBlockBlobData({ numTxs: 0, seed: 10 + precedingBlocks.length }));
+  }
   const previousBlocksBlobFields = firstInCheckpoint
     ? []
     : opaquePrefixLength > 0
@@ -90,7 +92,6 @@ async function makeHints(firstInCheckpoint = false, opaquePrefixLength = 0) {
       : precedingBlocks.flatMap(encodeBlockBlobData);
   const blockBlobData = makeBlockBlobData({
     numTxs: 2,
-    isFirstBlock: firstInCheckpoint,
     seed: 3,
     blockEndMarker: { blockNumber: BlockNumber(3), numTxs: 2 },
   });

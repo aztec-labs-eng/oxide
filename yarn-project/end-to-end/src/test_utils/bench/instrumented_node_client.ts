@@ -67,7 +67,7 @@ export class InstrumentedNodeClient {
         this.roundTrips.push(record);
       }
     };
-    this.node = createAztecNodeClient(url, {}, fetch, batchWindowMS);
+    this.node = createAztecNodeClient(url, { versions: {}, fetch, batchWindowMS });
   }
 
   /** Attribute subsequent round trips to `section` (by request start time). */
