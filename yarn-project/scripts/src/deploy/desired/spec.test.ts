@@ -31,3 +31,15 @@ test('the provisioned concurrency of the gateway fits in its reserved concurrenc
   expect(withProvisioned(fixture.services.gatewayConcurrency).success).toBe(true);
   expect(withProvisioned(fixture.services.gatewayConcurrency + 1).success).toBe(false);
 });
+
+test('a relayer needs a signer unless submission is disabled', () => {
+  const [name, label] = Object.entries(staging.labels).find(([, label]) => label.mode === 'managed')!;
+  const { signer: _signer, ...relayer } = label.relayer as Record<string, unknown>;
+  const withRelayer = (value: object) => ({
+    ...staging,
+    labels: { ...staging.labels, [name]: { ...label, relayer: value } },
+  });
+  expect(DesiredEnvironmentSchema.safeParse(withRelayer(relayer)).success).toBe(false);
+  expect(DesiredEnvironmentSchema.safeParse(withRelayer({ ...relayer, disableSubmission: false })).success).toBe(false);
+  expect(DesiredEnvironmentSchema.safeParse(withRelayer({ ...relayer, disableSubmission: true })).success).toBe(true);
+});

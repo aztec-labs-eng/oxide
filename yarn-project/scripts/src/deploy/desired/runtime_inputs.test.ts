@@ -8,7 +8,7 @@ import { runtimeInputs } from './runtime_inputs.js';
 const address = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
 const relayer = { signer: { address: address(0x5e), key: { service: 'ssm', name: '/relayer', version: '1' } } };
 
-const inputsFor = (withRelayer: boolean) => {
+const inputsFor = (withRelayer: boolean | object) => {
   const context = {
     spec: {
       environment: 'staging',
@@ -54,7 +54,7 @@ const inputsFor = (withRelayer: boolean) => {
       registrar: { key: { service: 'ssm', name: '/registrar', version: '1' } },
       operator: { key: { service: 'ssm', name: '/operator', version: '1' }, salt: '0x02' },
       resolver: { key: { service: 'ssm', name: '/resolver', version: '1' }, salt: '0x03' },
-      ...(withRelayer ? { relayer } : {}),
+      ...(withRelayer ? { relayer: withRelayer === true ? relayer : withRelayer } : {}),
     },
   } as unknown as ResolvedLabel;
   const l2 = {
@@ -77,4 +77,11 @@ test('runtime inputs carry the relayer address and key only for a label with a r
   const { '/oxide/staging/versions/v10/relayer-key': _k, ...secrets } = withRelayer.secrets;
   expect(withoutRelayer.values).toEqual(values);
   expect(withoutRelayer.secrets).toEqual(secrets);
+});
+
+test('runtime inputs carry no relayer address or key for a relayer without a signer', async () => {
+  const withoutSigner = await inputsFor({ disableSubmission: true });
+  const withoutRelayer = await inputsFor(false);
+  expect(withoutSigner.values).toEqual(withoutRelayer.values);
+  expect(withoutSigner.secrets).toEqual(withoutRelayer.secrets);
 });

@@ -42,7 +42,11 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         properties = {
           markdown = join(" ", [
             "## Relayer (${var.deployment_env_name})",
-            "",
+            var.deployment_env_name == "prod" ? join(" ", [
+              "\n\nThe Labs relayer in prod runs with submission disabled: it runs every check but sends no L1 tx.",
+              "Submitted and confirmed mean that it would send and execute the operation. Gas spent is the fee ceiling of the tx that it did not send.",
+              "The signer has no ETH, so the balance panel has no data.",
+            ]) : "",
           ])
         }
       },
