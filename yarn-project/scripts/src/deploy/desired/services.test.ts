@@ -15,7 +15,11 @@ const OTEL_ENDPOINT = 'http://collector.oxide-otel-staging.internal:4318/v1/metr
 const ADDRESS = '0x0000000000000000000000000000000000001234';
 const secret = { source: 'secretsmanager', name: 'test' };
 
-const serviceValues = async (bootstrap: Record<string, string>, environment: DesiredEnvironment = spec) => {
+const serviceValues = async (
+  bootstrap: Record<string, string>,
+  environment: DesiredEnvironment = spec,
+  relayerConfig: object = { signer: { key: secret }, modes: ['l1-operations'], allowUnprofitable: false },
+) => {
   const context = {
     spec: environment,
     contracts: predictEnvironment(spec).contracts,
@@ -29,7 +33,7 @@ const serviceValues = async (bootstrap: Record<string, string>, environment: Des
     config: {
       aztecNodeUrl: 'https://aztec.example',
       resolver: { key: secret, salt: '0x01' },
-      relayer: { signer: { key: secret }, modes: ['l1-operations'], allowUnprofitable: false },
+      relayer: relayerConfig,
     },
   } as unknown as ResolvedLabel;
   const read = () => Promise.resolve(null);
@@ -48,9 +52,12 @@ const serviceValues = async (bootstrap: Record<string, string>, environment: Des
 
   const resources = new Resources();
   const { relayer, watcher } = await addLabelServices(resources, context, label, options);
-  const values = (id: string | undefined) =>
-    (resources.byId.get(id!)!.declaration.inputs as { values: Record<string, string> }).values;
-  return { relayer: values(relayer), watcher: values(watcher) };
+  const inputs = (id: string | undefined) =>
+    resources.byId.get(id!)!.declaration.inputs as {
+      values: Record<string, string>;
+      secrets: Record<string, unknown>;
+    };
+  return { relayer: inputs(relayer).values, relayerSecrets: inputs(relayer).secrets, watcher: inputs(watcher).values };
 };
 
 test('the relayer and the resolver watcher declare the collector endpoint', async () => {
@@ -113,4 +120,23 @@ test('the account service ships its container logs to the account log group, one
 
   expect(values.OXIDE_HOST_LOG_GROUP).toBe('/oxide/staging/account-service');
   expect(values.OXIDE_HOST_LOG_STREAM).toBe(runtimeEnvironmentName(spec));
+});
+
+test('a relayer with a signer submits and gets its key', async () => {
+  const { relayer, relayerSecrets } = await serviceValues({});
+
+  expect(relayer).not.toHaveProperty('DISABLE_SUBMISSION');
+  expect(relayerSecrets).toHaveProperty('L1_PRIVATE_KEY');
+});
+
+test('a relayer with submission disabled and no signer gets no key', async () => {
+  const { relayer, relayerSecrets } = await serviceValues({}, spec, {
+    modes: ['l1-operations', 'fpc-funding'],
+    allowUnprofitable: false,
+    disableSubmission: true,
+  });
+
+  expect(relayer.DISABLE_SUBMISSION).toBe('true');
+  expect(relayerSecrets).not.toHaveProperty('L1_PRIVATE_KEY');
+  expect(relayerSecrets).toHaveProperty('READ_L1_RPC_URL');
 });

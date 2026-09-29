@@ -151,13 +151,20 @@ export const ManagedLabelSchema = z.strictObject({
   registrar: SignerSchema,
   fleet: FleetSchema,
   // A label without a relayer block runs no relayer host or service; its manifest entry carries no relayer address.
+  // With `disableSubmission`, the relayer runs every check but sends no L1 tx, and it is not published as a
+  // relayer. It needs no signer: without one, it uses a random key.
   relayer: z
     .strictObject({
-      signer: SignerSchema,
+      signer: SignerSchema.optional(),
       image: ImageSchema,
       modes: z.array(z.enum(['l1-operations', 'fpc-funding'])).min(1),
       allowUnprofitable: z.boolean(),
       proverNodeUrl: HttpUrl.optional(),
+      disableSubmission: z.boolean().optional(),
+    })
+    .refine(relayer => relayer.signer !== undefined || relayer.disableSubmission === true, {
+      path: ['signer'],
+      message: 'A relayer that submits L1 transactions needs a signer.',
     })
     .optional(),
   swapEscrowFactory: NonzeroAddress.optional(),

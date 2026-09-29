@@ -241,6 +241,8 @@ export {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  decodeSipaSweepOperation,
+  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -248,6 +250,9 @@ export type {
   Aggregate3Call,
   BuildSipaDeployAndSweepOperationParams,
   BuildSipaSweepOperationParams,
+  SipaDeployCall,
+  SipaSweepTarget,
+  SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export * from './metadata_update.js';

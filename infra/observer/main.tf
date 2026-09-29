@@ -33,6 +33,24 @@ variable "withdrawal_stuck_after_seconds" {
     error_message = "withdrawal_stuck_after_seconds must be a positive integer."
   }
 }
+variable "sipa_stuck_after_seconds" {
+  description = "Age of a sweep broadcast, in seconds, from which the observer counts a SIPA that still holds a balance as unswept."
+  type        = number
+  default     = 3600
+  validation {
+    condition     = var.sipa_stuck_after_seconds >= 1 && floor(var.sipa_stuck_after_seconds) == var.sipa_stuck_after_seconds
+    error_message = "sipa_stuck_after_seconds must be a positive integer."
+  }
+}
+variable "sipa_row_ttl_seconds" {
+  description = "Age, in seconds, after which the observer drops an open SIPA sweep row and logs it."
+  type        = number
+  default     = 1209600
+  validation {
+    condition     = var.sipa_row_ttl_seconds >= 1 && floor(var.sipa_row_ttl_seconds) == var.sipa_row_ttl_seconds
+    error_message = "sipa_row_ttl_seconds must be a positive integer."
+  }
+}
 variable "adopt_existing" {
   description = "True when the function oxide-l1-observer-<env> is in the account. The import blocks then import the function, its schedule, the schedule target and the invoke permission. Terraform skips an import whose target is already in state."
   type        = bool
@@ -87,6 +105,10 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
       OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
       OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
+      OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]
+      OXIDE_L1_OBSERVER_SIPA_STATE_KEY                 = "l1-observer/sipa-sweeps.json"
+      OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
+      OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
     }
   }

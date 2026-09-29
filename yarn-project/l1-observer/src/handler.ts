@@ -1,5 +1,6 @@
 import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
+import { S3Client } from '@aws-sdk/client-s3';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
@@ -10,6 +11,8 @@ import { type DeploymentManifest, readManifest } from './deployment_manifest.js'
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { S3SipaSweepStore } from './sipa_sweep_store.js';
+import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -21,6 +24,7 @@ const NODES_TIMEOUT_MS = 30_000;
 const CHECK_TIMEOUT_MS = 60_000;
 const secretsManager = new SecretsManagerClient({});
 const ssm = new SSMClient({});
+const s3 = new S3Client({});
 
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
@@ -54,6 +58,7 @@ export interface L2Checks {
   nodes: CheckOutcome<NodesByLabel>;
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
+  sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
 }
 
 async function runL2Checks(args: {
@@ -63,7 +68,48 @@ async function runL2Checks(args: {
 }): Promise<L2Checks> {
   const { client, manifest, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const nodes = await runCheck(
+  const nodes = await runNodesCheck(manifest, env);
+  const connected = nodes.value ?? new Map();
+  const [tips, withdrawals, sipaSweeps] = await Promise.all([
+    runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
+    runCheck(
+      'withdrawals',
+      () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
+      CHECK_TIMEOUT_MS,
+    ),
+    runCheck(
+      'sipa_sweeps',
+      () =>
+        updateSipaSweeps({
+          client,
+          manifest,
+          nodes: connected,
+          store: new S3SipaSweepStore(sipaStateLocation(env), s3),
+          config: sipaSweepConfig(env),
+          nowSeconds,
+        }),
+      CHECK_TIMEOUT_MS,
+    ),
+  ]);
+  return { nodes, tips, withdrawals, sipaSweeps };
+}
+
+function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
+  return {
+    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS', 3_600),
+    rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS', 1_209_600),
+  };
+}
+
+function sipaStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_SIPA_STATE_KEY?.trim() || 'l1-observer/sipa-sweeps.json',
+  };
+}
+
+function runNodesCheck(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Promise<CheckOutcome<NodesByLabel>> {
+  return runCheck(
     'nodes',
     () =>
       connectManifestNodes(manifest, {
@@ -73,16 +119,6 @@ async function runL2Checks(args: {
       }),
     NODES_TIMEOUT_MS,
   );
-  const connected = nodes.value ?? new Map();
-  const [tips, withdrawals] = await Promise.all([
-    runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
-    runCheck(
-      'withdrawals',
-      () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
-      CHECK_TIMEOUT_MS,
-    ),
-  ]);
-  return { nodes, tips, withdrawals };
 }
 
 function withdrawalConfig(env: NodeJS.ProcessEnv): WithdrawalCheckConfig {
@@ -193,8 +229,20 @@ function recordL2Metrics(meter: Meter, l2: L2Checks, token: { decimals: number; 
       .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
       .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
   }
+  recordSipaSweepMetrics(meter, l2);
+}
+
+function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, sweeps] of l2.sipaSweeps.value ?? []) {
+    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_OPEN).record(sweeps.open, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT).record(sweeps.unswept, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_DUST).record(sweeps.dust, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
+      .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
+  }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals]) {
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }

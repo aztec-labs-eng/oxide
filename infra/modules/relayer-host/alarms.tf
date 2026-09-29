@@ -70,3 +70,28 @@ resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_screening_error" {
 
   tags = var.tags
 }
+
+# Needs 3 of 4 bad windows, so a brief gas spike clears and a sustained stretch stays one Slack thread.
+# A relayer that runs with --allow-unprofitable never defers as unprofitable, so this alarm has no data for it.
+resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_unprofitable" {
+  alarm_name        = "oxide-relayer-l1-operation-unprofitable-${var.deployment_env_name}"
+  alarm_description = "The relayer keeps deferring L1 operations as unprofitable: the payout of each one is less than its gas cost at the fee ceiling. The relayer checks each one again after the L1 operations retry backoff, 30 seconds by default. A relayer with the default settings does not execute these operations (deposit sweeps, usually), so the deposit is not credited on L2 until a relayer that accepts the loss executes it. In prod, the Labs relayer runs with submission disabled and reports this metric. It uses the default profit settings. First, read the relayer host logs: each deferral gives the payout and the minimum payout. Then check the L1 gas price and the deposit subsidy balance."
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  evaluation_periods  = 4
+  datapoints_to_alarm = 3
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "unprofitable"
+    expression  = local.relayer_alarm_mi.l1_operation_unprofitable
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}

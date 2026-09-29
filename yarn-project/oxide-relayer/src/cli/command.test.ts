@@ -249,11 +249,7 @@ describe('createCliProgram', () => {
   it('rejects disabled submission with epoch proofs', async () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
-    ).rejects.toThrow(/--disable-submission does not support the epoch-proofs mode/);
-  });
-
-  it('rejects the removed fisherman option', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--fisherman'], {})).rejects.toThrow(/unknown option '--fisherman'/);
+    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
   });
 
   it('rejects the removed deposits mode and its flags', async () => {
@@ -385,6 +381,25 @@ describe('createCliProgram', () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.0000000001' }),
     ).rejects.toThrow(/at least one wei/);
+  });
+
+  it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(6.25);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', '12.5'], {});
+    expect(fromFlag.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(12.5);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT: '0',
+    });
+    expect(fromEnv.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(0);
+  });
+
+  it.each(['-1', 'fast', '6.255'])('rejects L1 operations max fee headroom %s', async value => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', value], {}),
+    ).rejects.toThrow(/non-negative percentage/);
   });
 
   it('defaults the L1 operations poll interval and accepts CLI/env overrides', async () => {

@@ -272,7 +272,9 @@ async function addRelayerService(
 ) {
   const { spec } = context;
   const artifact = options.artifacts.versions.get(label.version)!;
-  await context.signer(relayer.signer);
+  if (relayer.signer) {
+    await context.signer(relayer.signer);
+  }
   const relayerValues: Record<string, string> = {
     OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: spec.manifest.publicUrl,
     OXIDE_PORTAL: label.predicted.addresses.portal,
@@ -294,10 +296,13 @@ async function addRelayerService(
   if (spec.l1.priorityFeeGwei) {
     relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
   }
-  const relayerSecrets: Record<string, SecretRef> = {
-    READ_L1_RPC_URL: spec.l1.rpc,
-    L1_PRIVATE_KEY: relayer.signer.key,
-  };
+  if (relayer.disableSubmission) {
+    relayerValues.DISABLE_SUBMISSION = 'true';
+  }
+  const relayerSecrets: Record<string, SecretRef> = { READ_L1_RPC_URL: spec.l1.rpc };
+  if (relayer.signer) {
+    relayerSecrets.L1_PRIVATE_KEY = relayer.signer.key;
+  }
   if (label.config.aztecNodeApiKey) {
     relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }

@@ -6044,6 +6044,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/l1-observer@workspace:l1-observer"
   dependencies:
+    "@aws-sdk/client-s3": "npm:^3.1045.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1124.0"
     "@aztec/aztec.js": "npm:5.2.0"

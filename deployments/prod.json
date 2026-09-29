@@ -193,6 +193,14 @@
         }
       },
       "swapEscrowFactory": "0x03b21bba8e75a1bd0354c5ecbec078cf59c85343",
+      "relayer": {
+        "image": {
+          "kind": "source"
+        },
+        "modes": ["l1-operations", "fpc-funding"],
+        "allowUnprofitable": false,
+        "disableSubmission": true
+      },
       "retired": false,
       "aztecNodeApiKey": {
         "service": "secrets-manager",
