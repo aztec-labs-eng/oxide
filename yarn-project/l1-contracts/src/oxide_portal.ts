@@ -542,9 +542,9 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
-    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
-    // tx out of gas — pad the estimate by half.
+    // The inbox insertion cost jumps when the message opens a new Inbox bucket instead of joining the
+    // open one. viem sends with its raw pre-send estimate, so state drift between estimate and
+    // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
@@ -648,7 +648,6 @@ export class OxidePortalContract {
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
-    inboxSiblingPath: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
@@ -662,7 +661,6 @@ export class OxidePortalContract {
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
-            inboxSiblingPath: inboxSiblingPath.map(s => s.toString() as Hex),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
           },
