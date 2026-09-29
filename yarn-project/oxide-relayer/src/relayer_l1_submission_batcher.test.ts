@@ -11,7 +11,7 @@ import type { ProtectTxStatus, RelayerL1TxUtils, SentL1Tx } from './relayer_l1_t
 const REQUEST = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x' as Hex };
 const GAS_PRICE = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
-function fakeL1TxUtils(hasProtectEndpoint = true, fisherman = false) {
+function fakeL1TxUtils(hasProtectEndpoint = true, disableSubmission = false) {
   let blockNumber = 100n;
   let latestNonce = 0;
   let nextNonce = 0;
@@ -61,7 +61,7 @@ function fakeL1TxUtils(hasProtectEndpoint = true, fisherman = false) {
     },
     getSenderAddress: () => EthAddress.random(),
     hasProtectTxStatusEndpoint: () => hasProtectEndpoint,
-    isFisherman: () => fisherman,
+    isSubmissionDisabled: () => disableSubmission,
     getProtectTxStatus: (hash: Hex) => Promise.resolve(statuses.get(hash)),
     resetNonce,
     sendTransaction: (request: { to: Hex }) => send(request),
@@ -232,7 +232,7 @@ describe('RelayerL1SubmissionBatcher', () => {
     await batcher.stop();
   });
 
-  it('opens the next snapshot without waiting on status or nonces in fisherman mode', async () => {
+  it('opens the next snapshot without waiting on status or nonces with submission disabled', async () => {
     const fake = fakeL1TxUtils(true, true);
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,

@@ -282,7 +282,7 @@ describe('RelayerL1TxUtils sendInOrder', () => {
   });
 });
 
-describe('RelayerL1TxUtils fisherman', () => {
+describe('RelayerL1TxUtils with submission disabled', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -290,14 +290,14 @@ describe('RelayerL1TxUtils fisherman', () => {
   const request: L1TxRequest = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x1234' as Hex };
   const gasPrice: GasPrice = { maxFeePerGas: 100n, maxPriorityFeePerGas: 2n };
 
-  function makeFisherman() {
+  function makeWrapperWithSubmissionDisabled() {
     const signer = jest.fn();
     const client = {};
     const wrapper = new RelayerL1TxUtils({
       client: client as any,
       address: EthAddress.random(),
       signer: signer as any,
-      fisherman: true,
+      disableSubmission: true,
     });
     return { wrapper, signer };
   }
@@ -305,7 +305,7 @@ describe('RelayerL1TxUtils fisherman', () => {
   it('skips the send and resolves a mined receipt without signing, broadcasting, or reading the chain', async () => {
     const sendSpy = jest.spyOn(L1TxUtils.prototype, 'sendTransaction');
     const monitorSpy = jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any);
-    const { wrapper, signer } = makeFisherman();
+    const { wrapper, signer } = makeWrapperWithSubmissionDisabled();
 
     const sent = await wrapper.sendTransactionWithGasPrice(request, { gasLimit: 60_000n }, gasPrice);
 
@@ -323,7 +323,7 @@ describe('RelayerL1TxUtils fisherman', () => {
 
   it('prices a plain sendTransaction at the market gas price', async () => {
     jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(gasPrice as never);
-    const { wrapper } = makeFisherman();
+    const { wrapper } = makeWrapperWithSubmissionDisabled();
 
     const sent = await wrapper.sendTransaction(request);
 

@@ -129,7 +129,7 @@ export class FpcFunderCaller {
         account,
         to,
         data: this.executeCalldata(inputToken, 0n),
-        // A fisherman's random key holds no ETH.
+        // A random key, used when submission is disabled, holds no ETH.
         stateOverride: [{ address: account, balance: maxUint256 }],
       }),
     );
@@ -205,7 +205,7 @@ export class FpcFunderCaller {
         0n,
       ],
       account: sender,
-      // A fisherman's random key holds no ETH.
+      // A random key, used when submission is disabled, holds no ETH.
       stateOverride: [{ address: sender, balance: maxUint256 }],
     });
     return result;

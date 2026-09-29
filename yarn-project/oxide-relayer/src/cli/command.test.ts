@@ -246,19 +246,14 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
-  it('parses fisherman mode from the CLI and the environment', async () => {
-    expect((await parseRunConfig(REQUIRED_ARGS, {})).fisherman).toBe(false);
-    expect((await parseRunConfig([...REQUIRED_ARGS, '--fisherman'], {})).fisherman).toBe(true);
-    expect((await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_FISHERMAN: '1' })).fisherman).toBe(true);
+  it('rejects disabled submission with epoch proofs', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
+    ).rejects.toThrow(/--disable-submission does not support the epoch-proofs mode/);
   });
 
-  it('rejects fisherman mode with disabled submission or epoch proofs', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--fisherman', '--disable-submission'], {})).rejects.toThrow(
-      /--fisherman and --disable-submission/,
-    );
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--fisherman', '--modes', 'l1-operations,epoch-proofs'], {}),
-    ).rejects.toThrow(/--fisherman does not support the epoch-proofs mode/);
+  it('rejects the removed fisherman option', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--fisherman'], {})).rejects.toThrow(/unknown option '--fisherman'/);
   });
 
   it('rejects the removed deposits mode and its flags', async () => {
@@ -292,9 +287,9 @@ describe('createCliProgram', () => {
     expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
-  it('omits the L1 operation submission policy when submission is disabled', async () => {
+  it('keeps the L1 operation submission policy when submission is disabled', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'l1-operations', '--disable-submission'], {});
-    expect(config.l1OperationsSubmission).toBeUndefined();
+    expect(config.l1OperationsSubmission).toBeDefined();
   });
 
   it('parses the unprofitable opt-in', async () => {

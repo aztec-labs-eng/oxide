@@ -6,10 +6,10 @@ import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { startEarlyProofStarter } from './start_early_proof_starter.js';
 import { startProverClaimCollector } from './start_prover_claim_collector.js';
 
-/** The relayer services that the epoch-proofs mode uses. The submission services are unset when submission is off. */
+/** The relayer services that the epoch-proofs mode uses. */
 export interface EpochProofsDeps {
-  l1TxUtils?: RelayerL1TxUtils;
-  l1SubmissionBatcher?: L1SubmissionBatcher;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
 }
 
@@ -25,12 +25,6 @@ export async function startEpochProofs(
   deps: EpochProofsDeps,
 ): Promise<{ stop(): Promise<void> }> {
   const { l1TxUtils, l1SubmissionBatcher, priceOracle } = deps;
-  if (!l1TxUtils || !l1SubmissionBatcher) {
-    console.log(
-      'epoch-proofs mode is enabled but submission is disabled; early proof starter and claim collector will not start.',
-    );
-    return { stop: () => Promise.resolve() };
-  }
   assertProverSubsidyPublished(deployment);
 
   const services: { stop(): Promise<void> }[] = [];

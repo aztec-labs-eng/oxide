@@ -20,7 +20,7 @@ export function hasSignerKey(config: SignerConfig, env: NodeJS.ProcessEnv = proc
   return config.backend === 'env' ? !!env[config.privateKeyEnvVar] : config.keystorePath !== undefined;
 }
 
-/** A random in-memory key for fisherman mode, which simulates as a sender but never signs. */
+/** A random in-memory key for disabled submission, which simulates as a sender but never signs. */
 export function createEphemeralSigner(): LoadedSigner {
   const account = privateKeyToAccount(generatePrivateKey());
   return { backend: 'ephemeral', account, address: account.address };
@@ -29,8 +29,7 @@ export function createEphemeralSigner(): LoadedSigner {
 /**
  * Load the configured signer backend.
  *
- * The caller should skip this entirely when `disableSubmission` is set, so those runs never decrypt
- * keystores or require private-key env vars.
+ * When `disableSubmission` is set and no key is configured, the caller uses `createEphemeralSigner` instead.
  */
 export async function loadSigner(config: SignerConfig, env: NodeJS.ProcessEnv = process.env): Promise<LoadedSigner> {
   switch (config.backend) {

@@ -39,7 +39,7 @@ export interface RelayerL1TxUtilsOptions {
   config?: Partial<L1TxUtilsConfig>;
   protectTxStatusUrl?: string;
   /** Skip each send instead of signing and broadcasting it, and report it as mined. */
-  fisherman?: boolean;
+  disableSubmission?: boolean;
 }
 
 /**
@@ -52,16 +52,16 @@ export class RelayerL1TxUtils extends L1TxUtils {
   private lastBroadcast: Promise<void> = Promise.resolve();
   private gasPriceOverride: GasPrice | undefined;
   private readonly protectTxStatusUrl: string | undefined;
-  private readonly fisherman: boolean;
+  private readonly disableSubmission: boolean;
 
   constructor(options: RelayerL1TxUtilsOptions) {
     super(options.client, options.address, options.signer, undefined, undefined, options.config, false);
     this.protectTxStatusUrl = options.protectTxStatusUrl;
-    this.fisherman = options.fisherman ?? false;
+    this.disableSubmission = options.disableSubmission ?? false;
   }
 
-  isFisherman(): boolean {
-    return this.fisherman;
+  isSubmissionDisabled(): boolean {
+    return this.disableSubmission;
   }
 
   hasProtectTxStatusEndpoint(): boolean {
@@ -99,7 +99,7 @@ export class RelayerL1TxUtils extends L1TxUtils {
     blobInputs?: L1BlobInputs,
     stateChange?: TxUtilsState,
   ): Promise<SentL1Tx> {
-    if (this.fisherman) {
+    if (this.disableSubmission) {
       return this.skipSend(request, gasConfigOverrides);
     }
     return this.sendInOrder(() => super.sendTransaction(request, gasConfigOverrides, blobInputs, stateChange));
@@ -110,7 +110,7 @@ export class RelayerL1TxUtils extends L1TxUtils {
     gasConfigOverrides: L1TxConfig | undefined,
     gasPrice: GasPrice,
   ): Promise<SentL1Tx> {
-    if (this.fisherman) {
+    if (this.disableSubmission) {
       return this.skipSend(request, gasConfigOverrides, gasPrice);
     }
     return this.sendInOrder(async () => {
@@ -147,7 +147,7 @@ export class RelayerL1TxUtils extends L1TxUtils {
   }
 
   /**
-   * The fisherman send. The callers already simulated the tx, so we just skip.
+   * The send when submission is disabled. The callers already simulated the tx, so we just skip.
    * We return a fake receipt of a successful tx. We cannot know the gas that the tx uses or its gas price, so the
    * receipt uses the gas limit and `maxFeePerGas`: the most that the tx can cost.
    */
@@ -198,7 +198,7 @@ export function createRelayerL1TxUtils(
   wallet: L1SignerSource,
   config?: Partial<L1TxUtilsConfig>,
   protectTxStatusUrl?: string,
-  fisherman?: boolean,
+  disableSubmission?: boolean,
 ): RelayerL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
   return new RelayerL1TxUtils({
@@ -207,6 +207,6 @@ export function createRelayerL1TxUtils(
     signer: signingCallback,
     config: { ...config, cancelTxOnTimeout: false },
     protectTxStatusUrl,
-    fisherman,
+    disableSubmission,
   });
 }

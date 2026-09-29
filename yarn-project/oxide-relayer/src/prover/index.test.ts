@@ -22,12 +22,4 @@ describe('startEpochProofs', () => {
       /zero address for proverSubsidy/,
     );
   });
-
-  it('starts nothing while submission is disabled', async () => {
-    const deps = { priceOracle: {} } as unknown as EpochProofsDeps;
-
-    const service = await startEpochProofs(config, deploymentWithProverSubsidy(EthAddress.ZERO), deps);
-
-    await expect(service.stop()).resolves.toBeUndefined();
-  });
 });

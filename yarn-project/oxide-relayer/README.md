@@ -35,9 +35,7 @@ These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path
 
 Mainnet submissions use Flashbots Protect. Sepolia submissions use the public mempool through the configured read RPC, which must accept transaction submission. Give `--read-l1-rpc` a normal RPC that supports `eth_simulateV1` for L1 operations. `--flashbots-block-range` defaults to 5: it controls the Protect drop window on mainnet and the local transaction expiry on Sepolia. Expiry on Sepolia does not cancel a transaction or release its nonce.
 
-`--disable-submission` (`DISABLE_SUBMISSION=1`) disables signing and submission. L1 operations still discover and store broadcasts, but skip screening and simulation. FPC funding and epoch-proof services do not start. Restart the process to apply environment changes; this setting does not cancel transactions already submitted.
-
-`--fisherman` (`OXIDE_RELAYER_FISHERMAN=1`) runs all checks and simulations, but does not send L1 transactions. The relayer treats each transaction as mined, so it records metrics as a real relayer does. We use it to observe prod. If you do not configure a signer key, the relayer uses a random key. This mode does not support `epoch-proofs` or `--disable-submission`.
+`--disable-submission` (`DISABLE_SUBMISSION=1`) runs all checks and simulations, but does not send L1 transactions. The relayer treats each transaction as mined, so it records metrics as a real relayer does. We use it to observe prod. If you do not configure a signer key, the relayer uses a random key. This setting does not support `epoch-proofs`. Restart the process to apply environment changes; this setting does not cancel transactions already submitted.
 
 ## Docker image
 
