@@ -33,6 +33,7 @@ library Errors {
   error OxidePortal__InvalidFrozenNotesRefundProof();
   error OxidePortal__InvalidFrozenDepositRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
+  error OxidePortal__UnknownDepositMessage(bytes32 messageHash);
   error OxidePortal__InvalidProver();
   error OxidePortal__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error OxidePortal__FirstProverNotPrepared(uint256 checkpointNumber, address prover);

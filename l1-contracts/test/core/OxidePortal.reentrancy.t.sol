@@ -88,12 +88,11 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("callback-unprocessed-deposit")
   {
-    bytes32[] memory path = new bytes32[](0);
     _withdrawWithCallback(
       _defaultWithdrawParams(),
       abi.encodeCall(
         portal.refundUnprocessedDeposit,
-        (IOxidePortal.RefundUnprocessedDepositArgs(address(0), "", "", 0, bytes32(0), bytes32(0), 0, path, "", ""))
+        (IOxidePortal.RefundUnprocessedDepositArgs(address(0), "", "", 0, bytes32(0), bytes32(0), 0, "", ""))
       ),
       false
     );
