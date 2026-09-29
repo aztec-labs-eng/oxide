@@ -1,3 +1,5 @@
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
@@ -5,8 +7,6 @@ import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/con
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
-import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 
 import {
   AccountMetadataRegistryAbi,

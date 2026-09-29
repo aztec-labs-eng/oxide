@@ -6,7 +6,10 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { type AccountManager, ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
 import { SPONSORED_FPC_SALT } from '@aztec-labs/constants';
 import { SponsoredFPCContract } from '@aztec-labs/noir-contracts.js/SponsoredFPC';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { claimFPCDeposits } from '../lib/fpc_claims.js';

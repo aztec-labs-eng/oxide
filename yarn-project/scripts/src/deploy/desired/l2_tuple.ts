@@ -3,7 +3,10 @@ import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 

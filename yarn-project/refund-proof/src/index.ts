@@ -10,8 +10,8 @@
 // `FrozenNotesRefundVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme
 // ultra_honk --disable_zk` was used to generate that contract from the circuit's vk).
 import { Barretenberg, UltraHonkBackend } from '@aztec-foundation/bb.js';
-import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type InputMap, Noir } from '@aztec-foundation/noir-noir_js';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
 import { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
 import { buildFrozenDepositRefundNoirInput } from './frozen_deposit_refund/noir_input.js';

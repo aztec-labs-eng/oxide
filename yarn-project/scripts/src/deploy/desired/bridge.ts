@@ -1,6 +1,6 @@
+import { FeeJuicePortalAbi } from '@aztec-foundation/l1-artifacts';
 import { generateClaimSecret } from '@aztec-labs/aztec.js/ethereum';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { FeeJuicePortalAbi } from '@aztec-foundation/l1-artifacts';
 import { computeSecretHash } from '@aztec-labs/stdlib/hash';
 
 import type { FeeJuicePendingClaim } from '@oxide/deploy-lib/fee_juice.js';

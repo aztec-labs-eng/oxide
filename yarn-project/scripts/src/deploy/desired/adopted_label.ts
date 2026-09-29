@@ -1,7 +1,7 @@
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { getPublicClient } from '@aztec-labs/ethereum/client';
-import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
