@@ -5,7 +5,7 @@
  * what is left is the same tree reads a node serves, bounded by the pinned block.
  */
 import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
-import { BlockNumber, type CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { MembershipWitness, type SiblingPath } from '@aztec-labs/foundation/trees';
 import {
@@ -16,7 +16,7 @@ import {
   inspectBlockParameter,
 } from '@aztec-labs/stdlib/block';
 import type { MerkleTreeReadOperations } from '@aztec-labs/stdlib/interfaces/server';
-import { InboxLeaf, type L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
+import type { L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
 import {
   MerkleTreeId,
   type NullifierLeafPreimage,
@@ -147,9 +147,8 @@ export class SnapshotWorldStateQueries {
     return witness && [witness.index, witness.path];
   }
 
-  public async getL1ToL2MessageCheckpoint(l1ToL2Message: Fr): Promise<CheckpointNumber | undefined> {
-    const messageIndex = await this.l1ToL2MessageSource.getL1ToL2MessageIndex(l1ToL2Message);
-    return messageIndex !== undefined ? InboxLeaf.checkpointNumberFromIndex(messageIndex) : undefined;
+  public getL1ToL2MessageIndex(l1ToL2Message: Fr): Promise<bigint | undefined> {
+    return this.l1ToL2MessageSource.getL1ToL2MessageIndex(l1ToL2Message);
   }
 
   public async getLowNullifierMembershipWitness(

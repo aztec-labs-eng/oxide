@@ -3,15 +3,16 @@ import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec-labs/fou
 import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
-import type {
-  BlockData,
+import {
+  type BlockData,
   BlockHash,
-  BlockParameter,
-  CheckpointsQuery,
-  DataInBlock,
-  L2Block,
-  L2BlockTag,
-  L2Tips,
+  type BlockParameter,
+  type CheckpointsQuery,
+  type DataInBlock,
+  type L2Block,
+  type L2BlockTag,
+  type L2Tips,
+  inspectBlockParameter,
 } from '@aztec-labs/stdlib/block';
 import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
 import type { NodeInfo } from '@aztec-labs/stdlib/contract';
@@ -218,8 +219,17 @@ export class SnapshotReader implements SnapshotService {
     ) as TxReceipt<Opts>;
   }
 
-  getPrivateLogsByTags(query: PrivateLogsQuery): Promise<LogResult[][]> {
-    return this.dataSource.getPrivateLogsByTags(query);
+  /** Reduces the query's anchor to the bare block hash the logs source checks against, as a node does. */
+  async getPrivateLogsByTags(query: PrivateLogsQuery): Promise<LogResult[][]> {
+    const { referenceBlock, ...rest } = query;
+    if (referenceBlock === undefined || BlockHash.isBlockHash(referenceBlock)) {
+      return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock });
+    }
+    const anchor = await this.dataSource.getBlockData({ hash: referenceBlock.hash });
+    if (anchor === undefined || anchor.header.getBlockNumber() !== referenceBlock.number) {
+      throw new Error(`Reference block ${inspectBlockParameter(referenceBlock)} is not in the snapshot`);
+    }
+    return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock: anchor.blockHash });
   }
 
   // ---------------------------------------------------------------- world state
@@ -256,8 +266,8 @@ export class SnapshotReader implements SnapshotService {
     return this.queries.getL1ToL2MessageMembershipWitness(referenceBlock, l1ToL2Message);
   }
 
-  getL1ToL2MessageCheckpoint(l1ToL2Message: Fr): Promise<CheckpointNumber | undefined> {
-    return this.queries.getL1ToL2MessageCheckpoint(l1ToL2Message);
+  getL1ToL2MessageIndex(l1ToL2Message: Fr): Promise<bigint | undefined> {
+    return this.queries.getL1ToL2MessageIndex(l1ToL2Message);
   }
 
   findLeavesIndexes(

@@ -1,3 +1,4 @@
+import { INITIAL_L2_BLOCK_NUM } from '@aztec-labs/constants';
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { L2Block } from '@aztec-labs/stdlib/block';
@@ -83,6 +84,7 @@ async function populateWorldState(
   }
 
   logger.info(`Building snapshot world state from block ${synced + 1} to ${pinnedBlockNumber}`);
+  let prevLeafCount = await l1ToL2LeafCountBefore(dataSource, BlockNumber(synced + 1));
   for (let from = Number(synced) + 1; from <= Number(pinnedBlockNumber); from += BLOCK_PAGE) {
     const limit = Math.min(BLOCK_PAGE, Number(pinnedBlockNumber) - from + 1);
     const blocks = await dataSource.getBlocks({ from: BlockNumber(from), limit });
@@ -90,15 +92,31 @@ async function populateWorldState(
       throw new Error(`Snapshot holds ${blocks.length} of the ${limit} blocks expected from block ${from}`);
     }
     for (const block of blocks) {
-      // Only the first block of a checkpoint inserts that checkpoint's L1-to-L2 messages; the native sync rejects
-      // messages passed with any other block.
+      // Each block inserts its own range of L1-to-L2 messages: the messages between its parent's message tree leaf
+      // count and its own. This mirrors the node's world-state synchronizer.
+      const blockLeafCount = BigInt(block.header.state.l1ToL2MessageTree.nextAvailableLeafIndex);
       const messages =
-        block.indexWithinCheckpoint === 0 ? await dataSource.getL1ToL2Messages(block.checkpointNumber) : [];
+        blockLeafCount > prevLeafCount
+          ? await dataSource.getL1ToL2MessagesBetweenLeafCounts(prevLeafCount, blockLeafCount)
+          : [];
+      prevLeafCount = blockLeafCount;
       await worldState.handleL2BlockAndMessages(block, messages);
       await assertBlockMatchesTrees(worldState, block);
     }
     logger.verbose(`Applied blocks ${from} to ${from + blocks.length - 1} to the snapshot world state`);
   }
+}
+
+/** The L1-to-L2 message tree leaf count as of the block before `blockNumber`, which is zero before the first block. */
+async function l1ToL2LeafCountBefore(dataSource: SnapshotDataSource, blockNumber: BlockNumber): Promise<bigint> {
+  if (blockNumber <= INITIAL_L2_BLOCK_NUM) {
+    return 0n;
+  }
+  const parent = await dataSource.getBlockData({ number: BlockNumber(blockNumber - 1) });
+  if (!parent) {
+    throw new Error(`Snapshot holds no block ${blockNumber - 1}, the parent of block ${blockNumber}`);
+  }
+  return BigInt(parent.header.state.l1ToL2MessageTree.nextAvailableLeafIndex);
 }
 
 /** Checks that trees which already stand at the pinned block are the trees of this capture. */
