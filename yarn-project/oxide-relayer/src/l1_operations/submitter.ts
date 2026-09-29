@@ -24,13 +24,14 @@ import type { L1OperationScreener } from './l1_operation_screener.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /**
- * The fee ceiling is 112.5% of the market fee.
+ * Default percentage by which the fee ceiling (maxFeePerGas) is above the market fee. The headroom keeps the tx valid
+ * if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%.
  *
- * Against this fee we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout is not
- * satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and realyers will retry
- * this.
+ * Against the fee ceiling we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout
+ * is not satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and relayers will
+ * retry this.
  */
-const FEE_CEILING_BUMP = 1_125n;
+export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -80,10 +81,13 @@ export class L1OperationSubmitter {
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
+  private readonly maxFeeHeadroomBps: bigint;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-submitter');
     this.dateProvider = deps.dateProvider ?? new DateProvider();
+    const headroomPercent = deps.config.maxFeeHeadroomPercent ?? DEFAULT_MAX_FEE_HEADROOM_PERCENT;
+    this.maxFeeHeadroomBps = BigInt(Math.round(headroomPercent * 100));
   }
 
   async runOnce(): Promise<L1OperationRunSummary> {
@@ -134,7 +138,7 @@ export class L1OperationSubmitter {
     try {
       const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
       gasPrice = {
-        maxFeePerGas: (price.maxFeePerGas * FEE_CEILING_BUMP) / 1_000n,
+        maxFeePerGas: (price.maxFeePerGas * (10_000n + this.maxFeeHeadroomBps)) / 10_000n,
         maxPriorityFeePerGas: price.maxPriorityFeePerGas,
       };
       simulation = await this.simulateExecution(operation, calldata, gasPrice);
