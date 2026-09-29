@@ -1,8 +1,7 @@
 import { ViemClient } from '@aztec/ethereum/types';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { createSafeJsonRpcClient } from '@aztec/foundation/json-rpc/client';
-import { ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
+import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
@@ -18,6 +17,8 @@ export interface ProfitablePartialEpochProofStarterConfig {
   nodeApiKey?: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
+  /** API key of the prover node's admin API, sent as `x-api-key`. */
+  proverNodeApiKey?: string;
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   /** Address credited the prover reward. */
@@ -43,12 +44,11 @@ export class ProfitablePartialEpochProofStarter {
     const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
-    const proverNode = createSafeJsonRpcClient(
+    const proverNode = createProverNodeAdminClient(
       config.proverNodeUrl ?? `${config.nodeUrl}/prover`,
-      ProverNodeApiSchema,
-      {
-        namespaceMethods: 'prover',
-      },
+      {},
+      undefined,
+      config.proverNodeApiKey,
     );
 
     const portals = [

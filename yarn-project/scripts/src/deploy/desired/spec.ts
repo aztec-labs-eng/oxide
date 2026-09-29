@@ -79,7 +79,8 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
     })
     .optional(),
   entryPoint: ExternalContractSchema,
-  resolverProofVerifier: ExternalContractSchema,
+  // The resolver proof verifier to bind. Without one, the generation deploys the pinned verifier.
+  resolverProofVerifier: ExternalContractSchema.optional(),
   registrationMin: Uint,
   registrationFee: Uint,
 });
@@ -133,7 +134,13 @@ export const ManagedLabelSchema = z.strictObject({
   fpcFundingCut: Uint,
   caps: z.strictObject({ rate: Uint, globalLimit: Uint }),
   deposits: z
-    .strictObject({ approximateMinProfit: Uint128, max: Uint128, minFee: Uint128 })
+    .strictObject({
+      approximateMinProfit: Uint128,
+      max: Uint128,
+      minFee: Uint128,
+      minCreditedAmount: Uint128,
+      overheadGas: Uint128.default('0'),
+    })
     .refine(
       value => BigInt(value.approximateMinProfit) <= BigInt(value.minFee),
       'The deposit profit must not exceed its fee floor.',
@@ -144,13 +151,20 @@ export const ManagedLabelSchema = z.strictObject({
   registrar: SignerSchema,
   fleet: FleetSchema,
   // A label without a relayer block runs no relayer host or service; its manifest entry carries no relayer address.
+  // With `disableSubmission`, the relayer runs every check but sends no L1 tx, and it is not published as a
+  // relayer. It needs no signer: without one, it uses a random key.
   relayer: z
     .strictObject({
-      signer: SignerSchema,
+      signer: SignerSchema.optional(),
       image: ImageSchema,
       modes: z.array(z.enum(['l1-operations', 'fpc-funding'])).min(1),
       allowUnprofitable: z.boolean(),
       proverNodeUrl: HttpUrl.optional(),
+      disableSubmission: z.boolean().optional(),
+    })
+    .refine(relayer => relayer.signer !== undefined || relayer.disableSubmission === true, {
+      path: ['signer'],
+      message: 'A relayer that submits L1 transactions needs a signer.',
     })
     .optional(),
   swapEscrowFactory: NonzeroAddress.optional(),
@@ -195,6 +209,7 @@ export const SharedServicesSchema = z.strictObject({
   gatewayMemoryMb: z.number().int().min(128).max(10240),
   gatewayTimeoutSeconds: z.number().int().min(1).max(30),
   gatewayConcurrency: z.number().int().min(1),
+  gatewayProvisionedConcurrency: z.number().int().min(0).optional(),
   gatewayProverThreads: z.number().int().min(1).max(6),
   accountImage: ImageSchema,
   resolverCircuitKey: SecretRefSchema,
@@ -256,6 +271,13 @@ export const DesiredEnvironmentSchema = z
     ),
   })
   .superRefine((spec, ctx) => {
+    if ((spec.services.gatewayProvisionedConcurrency ?? 0) > spec.services.gatewayConcurrency) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['services', 'gatewayProvisionedConcurrency'],
+        message: 'The provisioned concurrency of the gateway must fit in its reserved concurrency.',
+      });
+    }
     if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {
       ctx.addIssue({
         code: 'custom',
@@ -284,6 +306,13 @@ export const DesiredEnvironmentSchema = z
           code: 'custom',
           path: ['contracts', 'existing'],
           message: 'Only a mixed generation selects existing contracts, and it must select at least one.',
+        });
+      }
+      if (spec.contracts.existing?.sipaResolver && !spec.contracts.resolverProofVerifier) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'resolverProofVerifier'],
+          message: 'A reused resolver keeps its verifier, so the spec must name that verifier.',
         });
       }
     }

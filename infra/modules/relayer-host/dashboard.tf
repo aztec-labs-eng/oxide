@@ -25,6 +25,7 @@ locals {
     sdn_list_age                 = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
     l1_operation_blocked         = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
     l1_operation_screening_error = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'screening_error'"
+    l1_operation_unprofitable    = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'unprofitable'"
   }
 }
 
@@ -42,7 +43,11 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         properties = {
           markdown = join(" ", [
             "## Relayer (${var.deployment_env_name})",
-            "",
+            var.deployment_env_name == "prod" ? join(" ", [
+              "\n\nThe Labs relayer in prod runs with submission disabled: it runs every check but sends no L1 tx.",
+              "Submitted and confirmed mean that it would send and execute the operation. Gas spent is the fee ceiling of the tx that it did not send.",
+              "The signer has no ETH, so the balance panel has no data.",
+            ]) : "",
           ])
         }
       },

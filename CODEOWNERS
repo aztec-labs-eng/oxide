@@ -1,0 +1,162 @@
+# The first owner listed on each line is the primary owner, the second is the secondary.
+# Contribution rules for the whole repository live in /CONTRIBUTING.md.
+# When several patterns match a file, the last one wins.
+# Keep general patterns first and specific patterns after them.
+
+# Default owners for anything not matched below
+* @sirasistant @LeilaWang
+
+#####################################################
+# CI/CD
+#
+/.github/ @sirasistant @just-mitch
+/bootstrap.sh @sirasistant @just-mitch
+/aztec-toolchain.sh @sirasistant @just-mitch
+/aws/ @sirasistant @just-mitch
+/deploy/ @sirasistant @just-mitch
+/deployments/ @sirasistant @just-mitch
+/infra/ @sirasistant @just-mitch
+/yarn-project/deploy-lib/ @sirasistant @just-mitch
+# Hosting for the relayer, resolver, and account services
+/infra/modules/relayer-host/ @randyquaye @just-mitch
+/infra/modules/resolver-cache/ @randyquaye @just-mitch
+/infra/modules/resolver-db/ @randyquaye @just-mitch
+/infra/modules/resolver-gateway/ @randyquaye @just-mitch
+/infra/modules/oxide-account/ @randyquaye @just-mitch
+/deploy/services/systemd/ @randyquaye @just-mitch
+#####################################################
+
+#####################################################
+# Portal (L1)
+#
+/l1-contracts/ @sirasistant @LeilaWang
+/yarn-project/l1-contracts/ @sirasistant @LeilaWang
+#####################################################
+
+#####################################################
+# Token (L2)
+#
+/noir-projects/oxide_token_contract/ @sirasistant @nventuro
+/noir-projects/oxide_token_lib/ @sirasistant @nventuro
+#####################################################
+
+#####################################################
+# Refund circuits
+#
+/noir-projects/frozen_deposit_refund/ @sirasistant @LeilaWang
+/noir-projects/frozen_notes_refund/ @sirasistant @LeilaWang
+/noir-projects/unprocessed_deposit_refund/ @sirasistant @LeilaWang
+/noir-projects/refund_lib/ @sirasistant @LeilaWang
+/yarn-project/refund-proof/ @sirasistant @LeilaWang
+/l1-contracts/src/generated/ @sirasistant @LeilaWang
+#####################################################
+
+#####################################################
+# TEE
+#
+/enclave/ @sirasistant @LeilaWang
+/yarn-project/tee-enclave/ @sirasistant @LeilaWang
+/yarn-project/tee-proxy/ @sirasistant @LeilaWang
+/yarn-project/tee-registrar/ @sirasistant @LeilaWang
+/yarn-project/tee-router/ @sirasistant @LeilaWang
+/infra/modules/tee-fleet/ @sirasistant @LeilaWang
+/infra/modules/tee-host-role/ @sirasistant @LeilaWang
+/l1-contracts/lib/nitro-validator @sirasistant @LeilaWang
+#####################################################
+
+#####################################################
+# SDK
+#
+/yarn-project/oxide-client/ @LeilaWang @sirasistant
+/yarn-project/oxide-lib/ @LeilaWang @sirasistant
+/yarn-project/noir-contracts.js/ @LeilaWang @sirasistant
+/noir-projects/oxide_lib/ @LeilaWang @sirasistant
+#####################################################
+
+#####################################################
+# ENS and SIPA layer
+#
+# Owns every periphery L1 contract that a later section does not list.
+/l1-contracts/src/periphery/ @benesjan @nchamo
+/l1-contracts/test/periphery/ @benesjan @nchamo
+/l1-contracts/test/fork/ @benesjan @nchamo
+/noir-projects/broadcaster_contract/ @benesjan @nchamo
+/noir-projects/name_notification_test_contract/ @benesjan @nchamo
+#####################################################
+
+#####################################################
+# Subsidies
+#
+/l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
+/l1-contracts/src/periphery/interfaces/IWithdrawalSubsidy.sol @nchamo @benesjan
+/l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
+/l1-contracts/test/periphery/SweepGasFixture.sol @nchamo @benesjan
+#####################################################
+
+#####################################################
+# FPC funder
+#
+/l1-contracts/src/periphery/fpc_funder/ @sirasistant @nchamo
+/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @sirasistant @nchamo
+/l1-contracts/test/periphery/FPCFunder* @sirasistant @nchamo
+/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @sirasistant @nchamo
+#####################################################
+
+#####################################################
+# L1 account contracts
+#
+/l1-contracts/src/periphery/OxideAccount.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/OxideAccountFactory.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/OxidePaymaster.sol @sirasistant @benesjan
+/l1-contracts/src/periphery/interfaces/IOxideAccountFactory.sol @sirasistant @benesjan
+/l1-contracts/test/periphery/account/ @sirasistant @benesjan
+/l1-contracts/test/periphery/OxidePaymaster.t.sol @sirasistant @benesjan
+/yarn-project/account-service/ @sirasistant @benesjan
+#####################################################
+
+#####################################################
+# Resolver
+#
+/l1-contracts/src/periphery/Resolver.sol @benesjan @defkit
+/l1-contracts/src/pinned/ @benesjan @defkit
+/l1-contracts/test/periphery/resolver/ @benesjan @defkit
+/noir-projects/resolver_circuit/ @benesjan @defkit
+/yarn-project/resolver-lib/ @benesjan @defkit
+/yarn-project/resolver-proof/ @benesjan @defkit
+/yarn-project/resolver-service/ @benesjan @defkit
+#####################################################
+
+#####################################################
+# Relayer
+#
+/yarn-project/oxide-relayer/ @spypsy @benesjan
+/yarn-project/watcher-lib/ @spypsy @benesjan
+#####################################################
+
+#####################################################
+# Passkey
+#
+/noir-projects/passkey_test_account_contract/ @madztheo @porco-rosso-j
+#####################################################
+
+#####################################################
+# Docs
+#
+# Component owners own the scorecards for their components.
+/README.md @benesjan @LeilaWang
+/engineering-design-docs/ @benesjan @LeilaWang
+/scorecards/ @benesjan @LeilaWang
+/scorecards/oxide-core-scorecard.md @sirasistant @LeilaWang
+/scorecards/tee-scorecard.md @sirasistant @LeilaWang
+/scorecards/oxide-periphery-scorecard.md @benesjan @nchamo
+/scorecards/relayer-scorecard.md @spypsy @benesjan
+/scorecards/resolver-scorecard.md @benesjan @defkit
+#####################################################
+
+#####################################################
+# Security
+#
+/.gitleaks.toml @sirasistant @LeilaWang
+/.github/workflows/gitleaks.yml @sirasistant @LeilaWang
+/engineering-design-docs/trust_model.md @sirasistant @LeilaWang @defkit
+#####################################################

@@ -1,13 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 import type { Address, PublicClient } from 'viem';
 
-import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
+import type { DeploymentManifest } from './deployment_manifest.js';
 import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
+import { NAME_REGISTRY, PORTAL, ZERO_ADDRESS, entry, manifestOf } from './test_helpers.js';
 
-const ZERO = '0x0000000000000000000000000000000000000000' as Address;
-const NAME_REGISTRY_A = '0x0000000000000000000000000000000000000001' as Address;
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
-const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
@@ -16,7 +14,7 @@ describe('updateEventStats', () => {
   it('starts at the finalized block with the controller of every registry', async () => {
     const client = new FakeEventClient({
       finalizedBlock: 100n,
-      controllers: { [NAME_REGISTRY_A]: CONTROLLER_B, [NAME_REGISTRY_B]: CONTROLLER_A },
+      controllers: { [NAME_REGISTRY]: CONTROLLER_B, [NAME_REGISTRY_B]: CONTROLLER_A },
     });
     const store = new FakeEventStore(emptyState());
 
@@ -30,13 +28,13 @@ describe('updateEventStats', () => {
       lastFinalizedBlock: 100n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
     });
-    expect(client.controllerReads).toEqual([NAME_REGISTRY_A, NAME_REGISTRY_B]);
+    expect(client.controllerReads).toEqual([NAME_REGISTRY, NAME_REGISTRY_B]);
     expect(client.logRequests).toEqual([]);
     expect(store.saved).toHaveLength(1);
   });
 
   it('starts with no controller when the registry has none', async () => {
-    const client = new FakeEventClient({ finalizedBlock: 100n, controllers: { [NAME_REGISTRY_A]: ZERO } });
+    const client = new FakeEventClient({ finalizedBlock: 100n, controllers: { [NAME_REGISTRY]: ZERO_ADDRESS } });
     const store = new FakeEventStore(emptyState());
 
     const result = await updateEventStats({
@@ -87,14 +85,14 @@ describe('updateEventStats', () => {
     });
     expect(client.logRequests).toEqual([
       {
-        address: [NAME_REGISTRY_A, NAME_REGISTRY_B],
+        address: [NAME_REGISTRY, NAME_REGISTRY_B],
         eventName: 'RegistrationControllerUpdated',
         fromBlock: 101n,
         toBlock: 105n,
       },
-      { address: [PORTAL_A, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
-      { address: [PORTAL_A, PORTAL_B], eventName: 'WithdrawalOrRefund', fromBlock: 101n, toBlock: 105n },
-      { address: [PORTAL_A, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL, PORTAL_B], eventName: 'WithdrawalOrRefund', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
   });
@@ -102,7 +100,9 @@ describe('updateEventStats', () => {
   it('ignores the zero address in a controller update', async () => {
     const client = new FakeEventClient({
       finalizedBlock: 105n,
-      events: { RegistrationControllerUpdated: [{ args: { oldController: ZERO, newController: CONTROLLER_A } }] },
+      events: {
+        RegistrationControllerUpdated: [{ args: { oldController: ZERO_ADDRESS, newController: CONTROLLER_A } }],
+      },
     });
     const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
 
@@ -255,7 +255,7 @@ class FakeEventClient {
     errorEvent?: string;
     events?: Record<string, Array<{ args: Record<string, unknown> }>>;
   }) {
-    this.controllers = options.controllers ?? { [NAME_REGISTRY_A]: CONTROLLER_A };
+    this.controllers = options.controllers ?? { [NAME_REGISTRY]: CONTROLLER_A };
     this.errorEvent = options.errorEvent;
     this.events = options.events ?? {};
     this.finalizedBlock = options.finalizedBlock;
@@ -267,7 +267,7 @@ class FakeEventClient {
 
   readContract(args: { address: Address }): Promise<Address> {
     this.controllerReads.push(args.address);
-    return Promise.resolve(this.controllers[args.address] ?? ZERO);
+    return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
   }
 
   getLogs(args: {
@@ -302,30 +302,9 @@ function emptyState(): L1EventStats {
 }
 
 function singleEntryManifest(): DeploymentManifest {
-  return manifest4([entry()]);
+  return manifestOf([entry()]);
 }
 
 function twoEntryManifest(): DeploymentManifest {
-  return manifest4([entry(), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: NAME_REGISTRY_B })]);
-}
-
-function manifest4(deployments: Record<string, unknown>[]): DeploymentManifest {
-  return parseManifest('https://manifests.example/dev.v4.json', { schemaVersion: '4', deployments });
-}
-
-function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    portal: PORTAL_A,
-    label: 'v1',
-    chainId: '11155111',
-    token: '0x0000000000000000000000000000000000000005',
-    sipaFactory: '0x0000000000000000000000000000000000000006',
-    accountFactory: '0x0000000000000000000000000000000000000007',
-    nameRegistry: NAME_REGISTRY_A,
-    depositSubsidy: '0x0000000000000000000000000000000000000008',
-    withdrawalSubsidy: '0x0000000000000000000000000000000000000009',
-    proverSubsidy: '0x000000000000000000000000000000000000000c',
-    fpcFunder: '0x000000000000000000000000000000000000000a',
-    ...overrides,
-  };
+  return manifestOf([entry(), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: NAME_REGISTRY_B })]);
 }

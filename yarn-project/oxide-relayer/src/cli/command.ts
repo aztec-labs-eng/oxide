@@ -71,10 +71,13 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  // only the first prover can claim tips.
+  if (disableSubmission && modes.includes('epoch-proofs')) {
+    throw new Error('epoch-proofs mode cannot run with --disable-submission');
+  }
   const prover = toProverRunConfig(opts, modes);
 
-  const l1OperationsSubmission =
-    modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
+  const l1OperationsSubmission = modes.includes('l1-operations') ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
     deploymentEnvManifestUrl:
@@ -138,6 +141,7 @@ function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1Operations
   return {
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
     maxPendingAgeMs: opts.l1OperationsMaxPendingAgeMs!,
+    maxFeeHeadroomPercent: opts.l1OperationsMaxFeeHeadroomPercent!,
   };
 }
 

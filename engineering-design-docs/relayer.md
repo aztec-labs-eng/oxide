@@ -41,7 +41,7 @@ Given this competition, and given that relaying is permissionless, the relayer n
 This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
 - simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate
-- setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
+- setting `_minPayout` to the gas that the simulation uses after refunds, times the max gas price of the transaction, so that the transaction costs more than `_minPayout` only if it uses more gas at inclusion than in the simulation,
 - on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
 
 On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.

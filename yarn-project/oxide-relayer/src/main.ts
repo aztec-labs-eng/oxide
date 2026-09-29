@@ -24,10 +24,10 @@ import { getL1PublicClient } from './l1_utils.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
-import { type RelayerL1TxUtils, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
+import { createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
-import { type LoadedSigner, loadSigner } from './signers/index.js';
+import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
 import { statePathForPortal } from './state/path.js';
 import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
 import { relayerVersion } from './version.js';
@@ -77,28 +77,28 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     ...(config.modes.includes('l1-operations') ? { broadcaster: publicConfig.broadcaster.toString() } : {}),
   });
 
-  let signer: LoadedSigner | undefined;
-  let l1TxUtils: RelayerL1TxUtils | undefined;
-  let l1SubmissionBatcher: RelayerL1SubmissionBatcher | undefined;
-  // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
-  let submissionHost: string | undefined;
-  if (!config.disableSubmission) {
-    signer = await loadSigner(config.signer);
-    const submission = createRelayerSubmission({
-      chainId,
-      flashbotsBlockRange: config.flashbotsBlockRange,
-      l1MinPriorityFeeGwei: config.l1MinPriorityFeeGwei,
-      readL1RpcUrl: config.readL1RpcUrl,
-      account: signer.account,
-      chain: publicClient.chain,
-    });
-    submissionHost = submission.submissionHost;
-    l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig, submission.protectTxStatusUrl);
-    l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
-      l1TxUtils,
-      blockWindow: config.flashbotsBlockRange,
-    });
-  }
+  const signer =
+    config.disableSubmission && !hasSignerKey(config.signer)
+      ? createEphemeralSigner()
+      : await loadSigner(config.signer);
+  const submission = createRelayerSubmission({
+    chainId,
+    flashbotsBlockRange: config.flashbotsBlockRange,
+    l1MinPriorityFeeGwei: config.l1MinPriorityFeeGwei,
+    readL1RpcUrl: config.readL1RpcUrl,
+    account: signer.account,
+    chain: publicClient.chain,
+  });
+  const l1TxUtils = createRelayerL1TxUtils(
+    submission.client,
+    submission.txUtilsConfig,
+    submission.protectTxStatusUrl,
+    config.disableSubmission,
+  );
+  const l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
+    l1TxUtils,
+    blockWindow: config.flashbotsBlockRange,
+  });
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
   // and every instrument is a no-op. The pinned entry's label is service.version.
@@ -115,11 +115,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
-    if (config.modes.includes('l1-operations') && !config.disableSubmission) {
-      const list = await OfacSdnList.start(config.sdnUrl);
-      sdn = list;
-      telemetry.observeSdnListAge(() => list.lastRefreshedAt);
-    }
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
@@ -128,33 +123,38 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `modes=${config.modes.join(',')}`,
         // Hostnames only: the read RPC URL embeds a provider API key.
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
-        `l1SubmissionRpc=${submissionHost ?? '(none)'}`,
+        // Unset on a chain with no Protect endpoint, where submission shares the read RPC.
+        `l1SubmissionRpc=${submission.submissionHost ?? '(none)'}`,
         `portal=${currentPublicConfig.portal}`,
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
         `aztecNodeApiKey=${config.aztecNodeApiKey ? '(configured)' : '(none)'}`,
         `enclaveUrl=${currentPublicConfig.enclaveUrl || '(none)'}`,
         `state=${currentStatePath}`,
-        signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
+        `signer=${signer.backend}:${signer.address}`,
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
-        `sdn=${sdn ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
-        `l1OperationScreening=${
-          config.modes.includes('l1-operations') && !config.disableSubmission ? 'enabled' : 'disabled'
-        }`,
+        `sdn=${config.modes.includes('l1-operations') ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
+        `l1OperationScreening=${config.modes.includes('l1-operations') ? 'enabled' : 'disabled'}`,
       ].join(' '),
     );
 
     if (config.disableSubmission) {
-      console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
+      console.log('submission is disabled; relayer will skip L1 transaction sends and treat them as mined.');
     }
 
-    if (signer) {
-      // Capture the address in a const: `signer` is a `let` and would not narrow inside the observer closure.
-      const { address } = signer;
-      telemetry.observeSignerBalance(() => publicClient.getBalance({ address }));
+    // The ephemeral key holds no ETH, so its balance tells nothing.
+    if (signer.backend !== 'ephemeral') {
+      telemetry.observeSignerBalance(() => publicClient.getBalance({ address: signer.address }));
     }
     if (config.modes.includes('l1-operations')) {
+      const { l1OperationsSubmission } = config;
+      if (!l1OperationsSubmission) {
+        throw new Error('l1-operations mode requires the L1 operation submission policy');
+      }
+      const sanctionsList = await OfacSdnList.start(config.sdnUrl);
+      sdn = sanctionsList;
+      telemetry.observeSdnListAge(() => sanctionsList.lastRefreshedAt);
       const sum = async (counts: Iterable<Promise<number>>) => (await Promise.all(counts)).reduce((a, b) => a + b, 0);
       telemetry.observeL1OperationBacklog(() =>
         sum([...operationStores].map(async store => (await store.listPendingL1Operations()).length)),
@@ -170,9 +170,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           }),
         ),
       );
-      if (config.l1OperationsSubmission && !config.disableSubmission) {
-        await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
-      }
+      await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
@@ -188,12 +186,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           broadcaster: publicConfig.broadcaster,
           payoutToken: deploymentPayoutToken,
           supportedTokens: depositTokensFor(chainId, deploymentPayoutToken),
-          l1OperationsSubmission: config.disableSubmission ? undefined : config.l1OperationsSubmission,
+          l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
           l1TxUtils,
           l1SubmissionBatcher,
-          sanctionsList: sdn,
+          sanctionsList,
           withdrawalCompletion: new WithdrawalCompletion(
             node,
             portal,
@@ -258,7 +256,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       );
     }
 
-    if (config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher) {
+    if (config.modes.includes('fpc-funding')) {
       const fpcFunding = FpcFunderCaller.create({
         fpcFunder: currentPublicConfig.fpcFunder,
         executor: currentPublicConfig.operationExecutor,
@@ -271,9 +269,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       fpcFunding.start();
       currentServices.push(fpcFunding);
     }
-    if (config.modes.includes('fpc-funding') && config.disableSubmission) {
-      console.log('fpc-funding mode is enabled but submission is disabled; FPC funder caller will not start.');
-    }
 
     manifestRefresher?.start();
     await waitForShutdown(opts.shutdownSignal);
@@ -281,9 +276,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await manifestRefresher?.stop();
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
     await Promise.allSettled(currentServices.map(service => service.stop()));
-    if (l1SubmissionBatcher) {
-      await Promise.allSettled([l1SubmissionBatcher.stop()]);
-    }
+    await Promise.allSettled([l1SubmissionBatcher.stop()]);
     // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.allSettled([
       Promise.race([

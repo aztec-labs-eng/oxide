@@ -10,6 +10,9 @@
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
+# Debian snapshot for every apt install, so a rebuild resolves the same packages on any date.
+ARG DEBIAN_SNAPSHOT=20260928T000000Z
+
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
 # Rust base image pinned by tag here (digest can be added the same way as the node
 # pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
@@ -17,6 +20,7 @@
 # the tag is the floor and rustup may resolve to the toolchain file. Keep the two
 # in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
 FROM rust:1.83-slim-bookworm@sha256:0f0dc99eb74e410d9420149cbb2b9be84abe00e8dbed6a4201a591a2c81844df AS nsm-attest-builder
+ARG DEBIAN_SNAPSHOT
 WORKDIR /build
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
@@ -24,7 +28,10 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     CARGO_TERM_COLOR=never
 
 # musl-tools provides the musl-gcc linker the x86_64-unknown-linux-musl target uses.
-RUN apt-get update && apt-get install -y --no-install-recommends musl-tools \
+RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
+      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+      /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends musl-tools \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add x86_64-unknown-linux-musl
 
@@ -42,6 +49,7 @@ RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 # `Digest:` line, paste below, run enclave/test/reproduce.sh to confirm the EIF
 # sha256 (and PCR0, on a Nitro host) still match. Last rotated 2026-05-19.
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+ARG DEBIAN_SNAPSHOT
 WORKDIR /repo
 
 # Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
@@ -55,7 +63,10 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
+      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+      /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends \
       python3 make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -111,6 +122,7 @@ RUN cd yarn-project && \
 
 # ---------- Stage 3: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+ARG DEBIAN_SNAPSHOT
 WORKDIR /app
 
 ARG SOURCE_DATE_EPOCH=0
@@ -124,7 +136,10 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
     printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
+      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+      /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
     && rm -rf /var/lib/apt/lists/* && rm -f /var/cache/ldconfig/aux-cache

@@ -447,7 +447,7 @@ export function describeMetadataMigration(
         publicClient,
         resolver,
         response,
-        encodeAbiParameters(parseAbiParameters('bytes32'), [nameHash]),
+        encodeAbiParameters(parseAbiParameters('bytes32, bool'), [nameHash, false]),
       );
       expect(decodeAbiParameters(parseAbiParameters('address'), resolved)[0]).toBe(predicted);
     });

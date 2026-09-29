@@ -9,36 +9,43 @@ import {
   readManifest,
   singleAddress,
 } from './deployment_manifest.js';
+import {
+  ACCOUNT_FACTORY,
+  DEPOSIT_SUBSIDY,
+  L2_TOKEN,
+  MANIFEST_URL,
+  NAME_REGISTRY,
+  SIPA_FACTORY,
+  TOKEN,
+  WITHDRAWAL_SUBSIDY,
+  ZERO_ADDRESS,
+  entry,
+  manifestDocument,
+} from './test_helpers.js';
 
-const URL = 'https://manifests.example/dev.v4.json';
-const ZERO = '0x0000000000000000000000000000000000000000';
 const PORTAL_A = '0x00000000000000000000000000000000000000AA';
 const PORTAL_B = '0x00000000000000000000000000000000000000bb';
-const TOKEN = '0x0000000000000000000000000000000000000001' as Address;
-const REGISTRY_A = '0x0000000000000000000000000000000000000002' as Address;
 const REGISTRY_B = '0x0000000000000000000000000000000000000003' as Address;
-const SIPA_FACTORY_A = '0x0000000000000000000000000000000000000004' as Address;
 const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
-const ACCOUNT_FACTORY_A = '0x0000000000000000000000000000000000000005' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
 
 describe('readManifest', () => {
   it('parses a v4 document with a fetch it is given', async () => {
-    const fetchFn = fakeFetch({ ok: true, body: document([entry({ portal: PORTAL_A })]) });
+    const fetchFn = fakeFetch({ ok: true, body: manifestDocument([entry({ portal: PORTAL_A })]) });
 
-    const manifest = await readManifest(URL, fetchFn as unknown as typeof fetch);
+    const manifest = await readManifest(MANIFEST_URL, fetchFn as unknown as typeof fetch);
 
     expect(manifest.schemaVersion).toBe('4');
     expect(manifest.deployments).toHaveLength(1);
-    expect(fetchFn.urls).toEqual([URL]);
+    expect(fetchFn.urls).toEqual([MANIFEST_URL]);
   });
 
   it('rejects an HTTP error', async () => {
     const fetchFn = fakeFetch({ ok: false, status: 503, body: {} });
 
-    await expect(readManifest(URL, fetchFn as unknown as typeof fetch)).rejects.toThrow(
-      `deployment env manifest fetch ${URL} returned HTTP 503`,
+    await expect(readManifest(MANIFEST_URL, fetchFn as unknown as typeof fetch)).rejects.toThrow(
+      `deployment env manifest fetch ${MANIFEST_URL} returned HTTP 503`,
     );
   });
 });
@@ -46,8 +53,8 @@ describe('readManifest', () => {
 describe('parseManifest', () => {
   it('checksums addresses and keeps every entry', () => {
     const manifest = parseManifest(
-      URL,
-      document([entry({ portal: PORTAL_A.toLowerCase() }), entry({ portal: PORTAL_B, label: 'v2' })]),
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A.toLowerCase() }), entry({ portal: PORTAL_B, label: 'v2' })]),
     );
 
     expect(manifest.deployments.map(deployment => deployment.portal)).toEqual([PORTAL_A, PORTAL_B]);
@@ -55,47 +62,66 @@ describe('parseManifest', () => {
   });
 
   it.each([
-    ['a v3 document', { schemaVersion: '3', shared: {}, versions: {} }, `${URL} has unsupported schemaVersion "3"`],
-    ['a non-object document', 'text', `${URL} has unsupported schemaVersion undefined`],
-    ['a missing deployments array', { schemaVersion: '4', deployments: {} }, `${URL} has no deployments array`],
-    ['an empty deployments array', { schemaVersion: '4', deployments: [] }, `${URL} lists no deployments`],
-    ['a non-object entry', document(['entry']), `${URL} deployments[0].portal is missing: undefined`],
-    ['a missing field', document([entry({ label: undefined })]), `${URL} deployments[0].label is missing: undefined`],
-    ['an empty field', document([entry({ chainId: '' })]), `${URL} deployments[0].chainId is missing: ""`],
+    [
+      'a v3 document',
+      { schemaVersion: '3', shared: {}, versions: {} },
+      `${MANIFEST_URL} has unsupported schemaVersion "3"`,
+    ],
+    ['a non-object document', 'text', `${MANIFEST_URL} has unsupported schemaVersion undefined`],
+    [
+      'a missing deployments array',
+      { schemaVersion: '4', deployments: {} },
+      `${MANIFEST_URL} has no deployments array`,
+    ],
+    ['an empty deployments array', { schemaVersion: '4', deployments: [] }, `${MANIFEST_URL} lists no deployments`],
+    ['a non-object entry', manifestDocument(['entry']), `${MANIFEST_URL} deployments[0].portal is missing: undefined`],
+    [
+      'a missing field',
+      manifestDocument([entry({ label: undefined })]),
+      `${MANIFEST_URL} deployments[0].label is missing: undefined`,
+    ],
+    [
+      'an empty field',
+      manifestDocument([entry({ chainId: '' })]),
+      `${MANIFEST_URL} deployments[0].chainId is missing: ""`,
+    ],
     [
       'a malformed address',
-      document([entry({ token: '0x12' })]),
-      `${URL} deployments[0].token is not an address: "0x12"`,
+      manifestDocument([entry({ token: '0x12' })]),
+      `${MANIFEST_URL} deployments[0].token is not an address: "0x12"`,
     ],
     [
       'a zero contract address',
-      document([entry({ sipaFactory: ZERO })]),
-      `${URL} deployments[0].sipaFactory is the zero address`,
+      manifestDocument([entry({ sipaFactory: ZERO_ADDRESS })]),
+      `${MANIFEST_URL} deployments[0].sipaFactory is the zero address`,
     ],
     [
       'a non-numeric chain ID',
-      document([entry({ chainId: 'sepolia' })]),
+      manifestDocument([entry({ chainId: 'sepolia' })]),
       'invalid deployment env manifest chainId: sepolia',
     ],
   ])('rejects %s', (_name, value, message) => {
-    expect(() => parseManifest(URL, value)).toThrow(message);
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(message);
   });
 
   it.each([
     ['chainId', '11155111', '1'],
     ['token', TOKEN, OTHER],
   ])('rejects entries that disagree on %s', (field, first, second) => {
-    const value = document([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', [field]: second })]);
+    const value = manifestDocument([
+      entry({ portal: PORTAL_A }),
+      entry({ portal: PORTAL_B, label: 'v2', [field]: second }),
+    ]);
 
-    expect(() => parseManifest(URL, value)).toThrow(
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
       `deployment env manifest entries disagree on ${field}: ${PORTAL_A} has ${first}, ${PORTAL_B} has ${second}`,
     );
   });
 
   it('accepts entries from two registry generations', () => {
     const manifest = parseManifest(
-      URL,
-      document([
+      MANIFEST_URL,
+      manifestDocument([
         entry({ portal: PORTAL_A }),
         entry({
           portal: PORTAL_B,
@@ -107,35 +133,67 @@ describe('parseManifest', () => {
       ]),
     );
 
-    expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([REGISTRY_A, REGISTRY_B]);
-    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY_A, SIPA_FACTORY_B]);
-    expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY_A, ACCOUNT_FACTORY_B]);
+    expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY, REGISTRY_B]);
+    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY, SIPA_FACTORY_B]);
+    expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
   it('rejects two entries with the same portal in different case', () => {
-    const value = document([
+    const value = manifestDocument([
       entry({ portal: PORTAL_A }),
       entry({ portal: PORTAL_B, label: 'v2' }),
       entry({ portal: PORTAL_A.toLowerCase(), label: 'v3' }),
     ]);
 
-    expect(() => parseManifest(URL, value)).toThrow(
-      `deployment env manifest ${URL} lists portal ${PORTAL_A} twice: deployments[0] (v1) and deployments[2] (v3)`,
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0] (v1) and deployments[2] (v3)`,
     );
   });
 
   it('rejects two entries with the same label', () => {
-    const value = document([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B })]);
+    const value = manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B })]);
 
-    expect(() => parseManifest(URL, value)).toThrow(
-      `deployment env manifest ${URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
     );
+  });
+
+  it('reads an entry published before the subsidy and broadcaster renames', () => {
+    const legacy = entry({ l2SipaBroadcaster: L2_TOKEN });
+    legacy.depositSubsidyManager = legacy.depositSubsidy;
+    legacy.withdrawalSubsidyManager = legacy.withdrawalSubsidy;
+    delete legacy.depositSubsidy;
+    delete legacy.withdrawalSubsidy;
+    delete legacy.proverSubsidy;
+
+    const [deployment] = parseManifest(MANIFEST_URL, manifestDocument([legacy])).deployments;
+
+    expect(deployment).toMatchObject({
+      depositSubsidy: DEPOSIT_SUBSIDY,
+      withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+      proverSubsidy: ZERO_ADDRESS,
+      l2Broadcaster: L2_TOKEN,
+    });
+  });
+
+  it('rejects an entry with the new names and no prover subsidy', () => {
+    const current = entry({});
+    delete current.proverSubsidy;
+
+    expect(() => parseManifest(MANIFEST_URL, manifestDocument([current]))).toThrow('proverSubsidy');
   });
 
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
-      URL,
-      document([entry({ depositSubsidy: ZERO, withdrawalSubsidy: ZERO, proverSubsidy: ZERO, fpcFunder: ZERO })]),
+      MANIFEST_URL,
+      manifestDocument([
+        entry({
+          depositSubsidy: ZERO_ADDRESS,
+          withdrawalSubsidy: ZERO_ADDRESS,
+          proverSubsidy: ZERO_ADDRESS,
+          fpcFunder: ZERO_ADDRESS,
+        }),
+      ]),
     );
 
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([]);
@@ -147,11 +205,8 @@ describe('parseManifest', () => {
 
 describe('manifest handles', () => {
   const manifest = parseManifest(
-    URL,
-    document([
-      entry({ portal: PORTAL_A, nameRegistry: REGISTRY_A }),
-      entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B }),
-    ]),
+    MANIFEST_URL,
+    manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B })]),
   );
 
   it('lists the portal of every entry', () => {
@@ -159,7 +214,7 @@ describe('manifest handles', () => {
   });
 
   it('lists the distinct values of a handle', () => {
-    expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([REGISTRY_A, REGISTRY_B]);
+    expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY, REGISTRY_B]);
     expect(distinctAddresses(manifest, 'token')).toEqual([TOKEN]);
   });
 
@@ -170,7 +225,7 @@ describe('manifest handles', () => {
 
   it('rejects a handle the entries disagree on', () => {
     expect(() => singleAddress(manifest, 'nameRegistry')).toThrow(
-      `disagree on nameRegistry: ${PORTAL_A} has ${REGISTRY_A}, ${PORTAL_B} has ${REGISTRY_B}`,
+      `disagree on nameRegistry: ${PORTAL_A} has ${NAME_REGISTRY}, ${PORTAL_B} has ${REGISTRY_B}`,
     );
   });
 });
@@ -186,25 +241,4 @@ function fakeFetch(response: { ok: boolean; status?: number; body: unknown }) {
     });
   };
   return Object.assign(fetchFn, { urls });
-}
-
-function document(deployments: unknown[]): unknown {
-  return { schemaVersion: '4', deployments };
-}
-
-function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    portal: PORTAL_A,
-    label: 'v1',
-    chainId: '11155111',
-    token: TOKEN,
-    sipaFactory: SIPA_FACTORY_A,
-    accountFactory: ACCOUNT_FACTORY_A,
-    nameRegistry: REGISTRY_A,
-    depositSubsidy: '0x0000000000000000000000000000000000000006',
-    withdrawalSubsidy: '0x0000000000000000000000000000000000000007',
-    proverSubsidy: '0x000000000000000000000000000000000000000b',
-    fpcFunder: '0x0000000000000000000000000000000000000008',
-    ...overrides,
-  };
 }

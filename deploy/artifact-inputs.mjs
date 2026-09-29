@@ -21,6 +21,7 @@ const exclusions = [
   "**/node_modules",
   "yarn-project/*/dest",
   "yarn-project/*/.tsbuildinfo",
+  "**/.eslintcache",
   "enclave/nsm-attest/target",
 ];
 for (const pattern of exclusions) {
@@ -97,6 +98,7 @@ if (kind === "bundle") {
     collect("enclave/build.sh");
     collect("enclave/nitro-builder.Dockerfile");
     collect("aztec-toolchain.sh");
+    collect("deploy/build-enclave.sh");
   }
 }
 

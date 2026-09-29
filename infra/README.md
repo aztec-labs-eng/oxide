@@ -1,6 +1,6 @@
 # oxide-infra
 
-The shared-infra subsystem of the oxide monorepo: the version-independent AWS substrate every oxide version deploys onto. The protocol itself — the portal, TEE registration, the refund flows — lives at the repo root (see [../engineering-design-docs/oxide.md](../engineering-design-docs/oxide.md)); this subtree only provisions the account-level resources those protocol contracts run on, one AWS account per environment (`dev` exists; `staging` / `prod` are yet to be created).
+The shared-infra subsystem of the oxide monorepo: the version-independent AWS substrate every oxide version deploys onto. The protocol itself — the portal, TEE registration, the refund flows — lives at the repo root (see [../engineering-design-docs/oxide.md](../engineering-design-docs/oxide.md)); this subtree only provisions the account-level resources those protocol contracts run on, one AWS account per environment: `dev`, `staging` (in the obsidion wallet's account), and `prod`.
 
 This directory owns the **run-once-per-account** concerns so that the desired-state deploy (`deploy/` with the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only environment and version work and reads shared handles from SSM.
 

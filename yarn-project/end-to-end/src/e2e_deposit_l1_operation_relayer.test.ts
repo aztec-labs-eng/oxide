@@ -14,6 +14,7 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   SIPAAbi,
+  SipaIntent,
   buildSipaDeployAndSweepOperation,
   deployDepositSubsidy,
   deployNameRegistryStack,
@@ -333,6 +334,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       const operation = buildSipaDeployAndSweepOperation({
         sipa,
         sipaFactory: l1.sipaFactory,
+        intent: SipaIntent.Deposit,
         deployArgs: {
           implementation: implementation.toString() as Address,
           intentHash,
@@ -348,13 +350,13 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
       const discovered = await waitForDiscovery(computeL1OperationId(operation));
-      expect(discovered.target.toString().toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
+      expect(discovered.target.toString().toLowerCase()).toBe(l1.depositSubsidy.toLowerCase());
       expect(discovered.payoutToken.toString().toLowerCase()).toBe(l1.token.toLowerCase());
       await waitForStatus(discovered.operationId, 'executed');
 
       const [receipt] = await findSweepReceipt(sipa);
       expect(receipt).toBeDefined();
-      // The relayer sent the executor, and the executor ran the Multicall3 bundle.
+      // The relayer sent the executor, and the executor called the deposit subsidy.
       expect(receipt.to?.toLowerCase()).toBe(l1.operationExecutor.toLowerCase());
       expect(receipt.from.toLowerCase()).toBe(relayerAddress.toLowerCase());
       await expectContractCode(l1Client, sipa);
@@ -496,7 +498,7 @@ async function deployDepositL1(
       address: depositSubsidy,
       abi: DepositSubsidyAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT, 0n, 0n],
     }),
   );
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidy, SUBSIDY_BUDGET]));

@@ -246,6 +246,12 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
+  it('rejects disabled submission with epoch proofs', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
+    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
+  });
+
   it('rejects the removed deposits mode and its flags', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
       /invalid relayer mode 'deposits'/,
@@ -277,9 +283,9 @@ describe('createCliProgram', () => {
     expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
-  it('omits the L1 operation submission policy when submission is disabled', async () => {
+  it('keeps the L1 operation submission policy when submission is disabled', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'l1-operations', '--disable-submission'], {});
-    expect(config.l1OperationsSubmission).toBeUndefined();
+    expect(config.l1OperationsSubmission).toBeDefined();
   });
 
   it('parses the unprofitable opt-in', async () => {
@@ -375,6 +381,25 @@ describe('createCliProgram', () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.0000000001' }),
     ).rejects.toThrow(/at least one wei/);
+  });
+
+  it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(6.25);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', '12.5'], {});
+    expect(fromFlag.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(12.5);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT: '0',
+    });
+    expect(fromEnv.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(0);
+  });
+
+  it.each(['-1', 'fast', '6.255'])('rejects L1 operations max fee headroom %s', async value => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', value], {}),
+    ).rejects.toThrow(/non-negative percentage/);
   });
 
   it('defaults the L1 operations poll interval and accepts CLI/env overrides', async () => {

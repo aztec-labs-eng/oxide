@@ -4,6 +4,7 @@
 # Our @oxide/* dest dirs — rebuilt by the in-container `yarn ... build`.
 yarn-project/*/dest
 yarn-project/*/.tsbuildinfo
+**/.eslintcache
 
 # Rust build outputs for the nsm-attest helper — rebuilt by the Rust stage.
 enclave/nsm-attest/target

@@ -146,6 +146,8 @@ export async function addAccountService(
     OXIDE_ACCOUNT_CHAIN_ID: spec.l1.chainId,
     OXIDE_ACCOUNT_NAME_REGISTRY: context.contracts.nameRegistry.address,
     OXIDE_ACCOUNT_FACTORY: context.contracts.accountFactory.address,
+    OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/account-service`,
+    OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
   };
   const secrets: Record<string, SecretRef> = {
     OXIDE_ACCOUNT_L1_RPC_URL: spec.l1.rpc,
@@ -247,6 +249,8 @@ export async function addLabelServices(
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
+      OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/resolver-watcher`,
+      OXIDE_HOST_LOG_STREAM: label.version,
       ...(otelEndpoint
         ? {
             OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: otelEndpoint,
@@ -268,7 +272,9 @@ async function addRelayerService(
 ) {
   const { spec } = context;
   const artifact = options.artifacts.versions.get(label.version)!;
-  await context.signer(relayer.signer);
+  if (relayer.signer) {
+    await context.signer(relayer.signer);
+  }
   const relayerValues: Record<string, string> = {
     OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: spec.manifest.publicUrl,
     OXIDE_PORTAL: label.predicted.addresses.portal,
@@ -290,10 +296,13 @@ async function addRelayerService(
   if (spec.l1.priorityFeeGwei) {
     relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
   }
-  const relayerSecrets: Record<string, SecretRef> = {
-    READ_L1_RPC_URL: spec.l1.rpc,
-    L1_PRIVATE_KEY: relayer.signer.key,
-  };
+  if (relayer.disableSubmission) {
+    relayerValues.DISABLE_SUBMISSION = 'true';
+  }
+  const relayerSecrets: Record<string, SecretRef> = { READ_L1_RPC_URL: spec.l1.rpc };
+  if (relayer.signer) {
+    relayerSecrets.L1_PRIVATE_KEY = relayer.signer.key;
+  }
   if (label.config.aztecNodeApiKey) {
     relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }
