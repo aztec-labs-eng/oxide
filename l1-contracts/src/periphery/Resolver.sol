@@ -69,7 +69,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     (bytes32 nameHash, bool multichain, uint256 coinType) = _parseResolveData(data);
-    if (multichain && coinType != COIN_TYPE_ETH) return abi.encode(bytes(""));
+    if (coinType != COIN_TYPE_ETH) return abi.encode(bytes(""));
     (,, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
@@ -78,8 +78,9 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     bytes memory callData = abi.encodeWithSelector(
       Resolver.resolve.selector, name, abi.encodeWithSelector(IAddrResolver.addr.selector, nameHash)
     );
-    bytes4 callback = multichain ? this.resolveMultichainWithProof.selector : this.resolveWithProof.selector;
-    revert OffchainLookup(address(this), urls, callData, callback, abi.encode(nameHash));
+    revert OffchainLookup(
+      address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash, multichain)
+    );
   }
 
   function _parseResolveData(bytes calldata data)
@@ -101,19 +102,13 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   }
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
-    return abi.encode(_verifiedSIPA(response, extraData));
+    (bytes32 nameHash, bool multichain) = abi.decode(extraData, (bytes32, bool));
+    address sipa = _verifiedSIPA(response, nameHash);
+    if (multichain) return abi.encode(abi.encodePacked(sipa));
+    return abi.encode(sipa);
   }
 
-  function resolveMultichainWithProof(bytes calldata response, bytes calldata extraData)
-    external
-    view
-    returns (bytes memory)
-  {
-    return abi.encode(abi.encodePacked(_verifiedSIPA(response, extraData)));
-  }
-
-  function _verifiedSIPA(bytes calldata response, bytes calldata extraData) internal view returns (address) {
-    bytes32 nameHash = abi.decode(extraData, (bytes32));
+  function _verifiedSIPA(bytes calldata response, bytes32 nameHash) internal view returns (address) {
     (
       address userAddress,
       AccountMetadataRegistry.UserRecord memory user,
