@@ -1,7 +1,6 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import { InboxContract } from '@aztec-labs/ethereum/contracts';
 import { defaultL1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
@@ -36,7 +35,6 @@ import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { buildInboxSiblingPath } from './test_utils/rollup/inbox.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -92,7 +90,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
+    const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -116,13 +114,11 @@ describe.each([
     await rollupSetup.waitForReceiptProven(materializeReceipt);
     logger.info('Frozen-note and frozen-deposit state complete');
 
-    logger.info('Creating a deposit that is absorbed by the inbox after the last proven checkpoint');
+    logger.info('Creating a deposit that an L2 block inserts after the last proven checkpoint');
     const unprocessedDepositSecret = Fr.random();
     const unprocessedDeposit = await portal.deposit(dave, REFUND_AMOUNT, unprocessedDepositSecret);
-    const depositCheckpoint = unprocessedDeposit.event!.leafIndex / 1024n + 1n;
-    while ((await portal.getInboxInProgress()) <= depositCheckpoint) {
-      await rollupSetup.advanceL2Block();
-    }
+    await rollupSetup.makeInboxMessageConsumable(unprocessedDeposit.event!.messageKey);
+    expect(await rollupSetup.isL1ToL2MessageProven(unprocessedDeposit.event!.messageKey)).toBe(false);
     logger.info('Unprocessed-deposit state complete');
 
     await portal.freeze();
@@ -188,10 +184,6 @@ describe.each([
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
-          inboxSiblingPath: await buildInboxSiblingPath(
-            new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
-            unprocessedDeposit.event!.leafIndex,
-          ),
         }),
       },
     ];
