@@ -115,11 +115,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
-    if (config.modes.includes('l1-operations')) {
-      const list = await OfacSdnList.start(config.sdnUrl);
-      sdn = list;
-      telemetry.observeSdnListAge(() => list.lastRefreshedAt);
-    }
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
@@ -139,7 +134,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `signer=${signer.backend}:${signer.address}`,
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
-        `sdn=${sdn ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
+        `sdn=${config.modes.includes('l1-operations') ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
         `l1OperationScreening=${config.modes.includes('l1-operations') ? 'enabled' : 'disabled'}`,
       ].join(' '),
     );
@@ -153,6 +148,13 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       telemetry.observeSignerBalance(() => publicClient.getBalance({ address: signer.address }));
     }
     if (config.modes.includes('l1-operations')) {
+      const { l1OperationsSubmission } = config;
+      if (!l1OperationsSubmission) {
+        throw new Error('l1-operations mode requires the L1 operation submission policy');
+      }
+      const sanctionsList = await OfacSdnList.start(config.sdnUrl);
+      sdn = sanctionsList;
+      telemetry.observeSdnListAge(() => sanctionsList.lastRefreshedAt);
       const sum = async (counts: Iterable<Promise<number>>) => (await Promise.all(counts)).reduce((a, b) => a + b, 0);
       telemetry.observeL1OperationBacklog(() =>
         sum([...operationStores].map(async store => (await store.listPendingL1Operations()).length)),
@@ -184,12 +186,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           broadcaster: publicConfig.broadcaster,
           payoutToken: deploymentPayoutToken,
           supportedTokens: depositTokensFor(chainId, deploymentPayoutToken),
-          l1OperationsSubmission: config.l1OperationsSubmission,
+          l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
           l1TxUtils,
           l1SubmissionBatcher,
-          sanctionsList: sdn,
+          sanctionsList,
           withdrawalCompletion: new WithdrawalCompletion(
             node,
             portal,
