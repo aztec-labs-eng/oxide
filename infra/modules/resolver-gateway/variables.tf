@@ -125,6 +125,12 @@ variable "tags" {
   default     = {}
 }
 
+variable "watcher_log_group_name" {
+  description = "Log group that the resolver watcher writes to. The service host creates one per deployment env, so a runtime generation gateway passes its env's group. Defaults to the group of deployment_env_name."
+  type        = string
+  default     = null
+}
+
 variable "deployment_env_name" {
   description = "Deployment env this gateway serves. Names the resolver dashboard and scopes its queries."
   type        = string

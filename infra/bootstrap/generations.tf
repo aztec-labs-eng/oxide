@@ -41,6 +41,7 @@ module "generation_gateway" {
   watcher_telemetry_missing_minutes        = var.alert_thresholds.watcher_missing_minutes
   watcher_broadcast_failure_threshold      = var.alert_thresholds.watcher_broadcast_failure_count
   watcher_broadcast_failure_window_minutes = var.alert_thresholds.watcher_broadcast_failure_window_minutes
+  watcher_log_group_name                   = "/oxide/${var.deployment_env_name}/resolver-watcher"
   geo_blocked_countries                    = var.geo_blocked_countries
   tags                                     = { "oxide:generation" = each.key }
 }
