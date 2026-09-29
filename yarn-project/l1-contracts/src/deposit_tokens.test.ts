@@ -7,6 +7,7 @@ import {
   MAINNET_DAI,
   MAINNET_DEPOSIT_TOKENS,
   MAINNET_USDC,
+  MAINNET_USDS,
   MAINNET_USDT,
   depositPayoutTokenFor,
   depositTokensFor,
@@ -24,6 +25,7 @@ describe('deposit tokens', () => {
   test('a swept mainnet swap input pays out in DAI, everything else in the sent token', () => {
     expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDC).equals(MAINNET_DAI)).toBe(true);
     expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDT).equals(MAINNET_DAI)).toBe(true);
+    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDS).equals(MAINNET_DAI)).toBe(true);
     expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_DAI).equals(MAINNET_DAI)).toBe(true);
     expect(depositPayoutTokenFor(SEPOLIA, TEST_TOKEN).equals(TEST_TOKEN)).toBe(true);
   });

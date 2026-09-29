@@ -9,7 +9,7 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, USDS, THREE_POOL, DAI_USDS} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -17,6 +17,7 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MockDaiUsds} from "@test/mocks/MockDaiUsds.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -186,6 +187,24 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
 
   function test_usdtSweepUpdatesMetadataAndDepositsDai() public {
     _sweepStable(USDT, 2);
+  }
+
+  function test_usdsSweepUpdatesMetadataAndDepositsDaiOneToOne() public {
+    uint256 amount = 10e18;
+    MetadataUpdateIntent memory intent = _intent();
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, address(USDS), amount);
+    uint256 escrowBefore = DAI.balanceOf(address(daiPortal));
+
+    sipa.sweep(address(USDS), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
+    assertEq(MockDaiUsds(address(DAI_USDS)).callCount(), 1);
+    assertEq(threePool.callCount(), 0);
+    assertEq(DAI.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE);
+    assertEq(DAI.balanceOf(address(daiPortal)) - escrowBefore, amount - METADATA_UPDATE_SWEEP_FEE);
+    assertEq(USDS.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
   }
 
   function _sweepStable(IERC20 token, int128 coinIndex) internal {

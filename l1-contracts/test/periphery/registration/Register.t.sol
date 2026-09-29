@@ -10,8 +10,17 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {DAI, USDS, DAI_USDS} from "@periphery/ThreePoolLib.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MockDaiUsds} from "@test/mocks/MockDaiUsds.sol";
+import {MintableToken} from "@test/mocks/MintableToken.sol";
 
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -820,6 +829,84 @@ contract RegisterFpcCutTest is RegistrationTestBase {
       underlying.balanceOf(address(portal)) - portalBefore,
       REGISTRATION_MIN - CUT,
       "9.90 of the 15 deposited is what the registrant is credited"
+    );
+  }
+}
+
+contract RegisterUsdsSettleTest is RegistrationTestBase {
+  MockCurve3Pool internal threePool;
+  OxidePortal internal daiPortal;
+
+  function setUp() public override {
+    vm.chainId(1);
+    super.setUp();
+    threePool = StablecoinMocks.install();
+
+    daiPortal = _buildPortal(address(DAI));
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+    );
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(registrationSIPAImplementation));
+    daiPortal.initialize(L2_PORTAL);
+    vm.stopPrank();
+
+    registrationController = new RegistrationController(
+      INameRegistry(address(nameRegistry)),
+      sipaFactory,
+      accountFactory,
+      namePortal,
+      IERC20(address(DAI)),
+      REGISTRATION_MIN,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY
+    );
+    _setController(address(registrationController));
+  }
+
+  function test_usdsAtTheFloorConvertsIntoDaiOneToOneAndRegisters() external {
+    uint256 funded = REGISTRATION_MIN + REGISTRATION_FEE;
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _prepareUsdsRegistration(funded);
+
+    sipa.sweep(address(USDS), relayer, registrationData, proofs);
+
+    MockDaiUsds converter = MockDaiUsds(address(DAI_USDS));
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(DAI.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "the funder is paid in DAI");
+    assertEq(DAI.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "the relayer is paid in DAI");
+    assertEq(DAI.balanceOf(address(daiPortal)), REGISTRATION_MIN, "the conversion must not lose any value");
+    assertEq(converter.callCount(), 1);
+    assertEq(converter.lastUsr(), address(sipa));
+    assertEq(converter.lastWad(), funded);
+    assertEq(USDS.balanceOf(address(DAI_USDS)), funded);
+    assertEq(threePool.callCount(), 0, "USDS must not route through the 3pool");
+    assertEq(USDS.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+
+  function test_usdsUnderTheFloorReverts() external {
+    uint256 funded = REGISTRATION_MIN + REGISTRATION_FEE - 1;
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _prepareUsdsRegistration(funded);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.RegistrationController__BalanceBelowFloor.selector, funded, REGISTRATION_MIN + REGISTRATION_FEE
+      )
+    );
+    sipa.sweep(address(USDS), relayer, registrationData, proofs);
+  }
+
+  function _prepareUsdsRegistration(uint256 _amount)
+    internal
+    returns (SIPABase sipa, bytes memory registrationData, bytes memory proofs)
+  {
+    registrationData = _registrationData(NAME_HASH, defaultOwner);
+    sipa = _deployRegistrationSIPA(registrationData);
+    MintableToken(address(USDS)).mint(address(sipa), _amount);
+    proofs = _regProofs(
+      _consentSig(bootstrapKey, registrationData),
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days),
+      _noTerms()
     );
   }
 }

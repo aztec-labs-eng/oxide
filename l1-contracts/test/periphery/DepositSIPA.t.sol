@@ -15,9 +15,10 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, USDS, THREE_POOL, DAI_USDS} from "@periphery/ThreePoolLib.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MockDaiUsds} from "@test/mocks/MockDaiUsds.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 
 contract MockDepositPortal {
@@ -555,6 +556,43 @@ contract DepositSIPAStableSettleTest is Test {
     assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_FEE);
     assertEq(threePool.lastI(), 2);
     assertEq(USDT.balanceOf(address(sipa)), 0);
+  }
+
+  function test_usdsSweepConvertsIntoDaiOneToOneBeforeTheDeposit() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    uint256 amount = 1000e18;
+    MintableToken(address(USDS)).mint(address(sipa), amount);
+
+    vm.expectEmit(true, true, true, true, address(sipa));
+    emit SIPABase.Sweep(0, amount - DEPOSIT_FEE);
+    sipa.sweep(address(USDS), relayer, _intent(), "");
+
+    MockDaiUsds converter = MockDaiUsds(address(DAI_USDS));
+    assertEq(DAI.balanceOf(relayer), DEPOSIT_FEE, "the relayer must be paid in DAI");
+    assertEq(daiPortal.escrowed(), amount - DEPOSIT_FEE, "the conversion must not lose any value");
+    assertEq(converter.callCount(), 1);
+    assertEq(converter.lastUsr(), address(sipa));
+    assertEq(converter.lastWad(), amount);
+    assertEq(USDS.balanceOf(address(DAI_USDS)), amount);
+    assertEq(threePool.callCount(), 0, "USDS must not route through the 3pool");
+    assertEq(USDS.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+
+  function test_emptyUsdsBalanceReverts() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    sipa.sweep(address(USDS), relayer, _intent(), "");
+  }
+
+  function test_offMainnetUsdsIsPassedThroughUnchanged() public {
+    vm.chainId(31_337);
+    DepositSIPA sipa = _sipaOf(implementation);
+    MintableToken(address(USDS)).mint(address(sipa), 1000e18);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(USDS)));
+    sipa.sweep(address(USDS), relayer, _intent(), "");
+    assertEq(MockDaiUsds(address(DAI_USDS)).callCount(), 0);
   }
 
   function test_idleDaiIsSweptAlongWithTheSwapOutput() public {

@@ -270,6 +270,7 @@ export {
   MAINNET_CHAIN_ID,
   MAINNET_DEPOSIT_TOKENS,
   MAINNET_USDC,
+  MAINNET_USDS,
   MAINNET_USDT,
   depositPayoutTokenFor,
   depositTokensFor,
