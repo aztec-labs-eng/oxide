@@ -1,4 +1,4 @@
-import type { InputMap } from '@aztec-foundation/noir-noir_js';
+import type { InputMap } from '@aztec/noir-noir_js';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
