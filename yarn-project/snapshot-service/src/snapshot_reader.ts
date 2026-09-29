@@ -4,6 +4,7 @@ import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
 import {
+  type ArchiveBlockParameter,
   type BlockData,
   BlockHash,
   type BlockParameter,
@@ -38,7 +39,7 @@ import {
 } from '@aztec-labs/stdlib/tx';
 import { type NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
 
-import { normalizeBlockParameter } from './block_parameter.js';
+import { normalizeBlockParameter, readBlockAt } from './block_parameter.js';
 import { SnapshotDataSource } from './snapshot_data_source.js';
 import { type SnapshotDatabase, openSnapshotDatabase } from './snapshot_database.js';
 import type { SnapshotMeta } from './snapshot_meta.js';
@@ -155,10 +156,10 @@ export class SnapshotReader implements SnapshotService {
   ): Promise<BlockResponse<Opts> | undefined> {
     const query = normalizeBlockParameter(param);
     if (options?.includeTransactions) {
-      const block = await this.dataSource.getBlock(query);
+      const block = await readBlockAt(query, q => this.dataSource.getBlock(q));
       return block && ((await this.blockResponse(block, options)) as BlockResponse<Opts>);
     }
-    const data = await this.dataSource.getBlockData(query);
+    const data = await readBlockAt(query, q => this.dataSource.getBlockData(q));
     return data && ((await this.blockResponse(data, options)) as BlockResponse<Opts>);
   }
 
@@ -180,7 +181,7 @@ export class SnapshotReader implements SnapshotService {
   }
 
   getBlockData(param: BlockParameter): Promise<BlockData | undefined> {
-    return this.dataSource.getBlockData(normalizeBlockParameter(param));
+    return readBlockAt(normalizeBlockParameter(param), q => this.dataSource.getBlockData(q));
   }
 
   getCheckpointsData(query: CheckpointsQuery): Promise<CheckpointData[]> {
@@ -239,6 +240,13 @@ export class SnapshotReader implements SnapshotService {
     blockHash: BlockHash,
   ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
     return this.queries.getBlockHashMembershipWitness(referenceBlock, blockHash);
+  }
+
+  getBlockHashMembershipWitnessAtArchive(
+    reference: ArchiveBlockParameter,
+    blockHash: BlockHash,
+  ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
+    return this.queries.getBlockHashMembershipWitnessAtArchive(reference, blockHash);
   }
 
   getNoteHashMembershipWitness(

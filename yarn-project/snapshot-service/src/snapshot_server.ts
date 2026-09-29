@@ -22,6 +22,7 @@ export const SnapshotServiceApiSchema: ApiSchemaFor<SnapshotService> = {
   getTxReceipt: AztecNodeApiSchema.getTxReceipt,
   getPrivateLogsByTags: AztecNodeApiSchema.getPrivateLogsByTags,
   getBlockHashMembershipWitness: AztecNodeApiSchema.getBlockHashMembershipWitness,
+  getBlockHashMembershipWitnessAtArchive: AztecNodeApiSchema.getBlockHashMembershipWitnessAtArchive,
   getPublicDataWitness: AztecNodeApiSchema.getPublicDataWitness,
   getL2ToL1Messages: AztecNodeApiSchema.getL2ToL1Messages,
   getL2ToL1MembershipWitness: AztecNodeApiSchema.getL2ToL1MembershipWitness,
