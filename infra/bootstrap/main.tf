@@ -1438,6 +1438,10 @@ module "shared_config" {
       description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
     }
+    "shared/l1-observer/state-bucket" = {
+      description = "S3 bucket that holds the SIPA sweep rows of the L1 observer."
+      value       = module.l1_observer.state_bucket_name
+    }
     "shared/resolver-gateway/provisioned-concurrency" = {
       description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
       value       = tostring(var.resolver_gateway_provisioned_concurrency)

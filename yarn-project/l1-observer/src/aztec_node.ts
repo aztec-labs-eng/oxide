@@ -13,7 +13,13 @@ const NODE_API_KEY_SUFFIX = '/aztec-node-api-key';
 
 export type ObserverNode = Pick<
   AztecNode,
-  'getBlockData' | 'getNodeInfo' | 'getL1Constants' | 'getPrivateLogsByTags' | 'getCheckpoint'
+  | 'getBlockData'
+  | 'getNodeInfo'
+  | 'getL1Constants'
+  | 'getPrivateLogsByTags'
+  | 'getPublicLogsByTags'
+  | 'getTxByHash'
+  | 'getCheckpoint'
 >;
 
 export type NodesByLabel = Map<string, ObserverNode>;
