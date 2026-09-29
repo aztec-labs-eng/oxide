@@ -103,9 +103,7 @@ The floor raises `maxFeePerGas` by the same amount, and every mode prices its pa
 
 ### Max fee per gas
 
-Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to limit the gas price the relayer pays. When the `maxFeePerGas` of a quote is more than the cap, the relayer does not send the transaction. L1 operations, FPC funding, and prover claim batches stay pending and the relayer quotes them again on the next poll. For L1 operations, the cap applies to `maxFeePerGas` after the headroom. A deferred L1 operation is counted with the defer reason `gas_price_above_max`. The max pending age still applies, and a prover claim can expire while the fee stays above the cap.
-
-There is no default cap. Without the option, only the 2000 gwei `maxGwei` default of the Aztec L1 tx utils applies. That limit clamps the fee and sends the transaction. The relayer cap does not clamp, because a transaction with a fee ceiling below the base fee is not included and holds its nonce until it expires.
+Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to limit the gas price the relayer pays. When the `maxFeePerGas` of a quote is more than the cap, the relayer does not send the transaction. L1 operations, FPC funding, and prover claim batches stay pending and the relayer quotes them again on the next poll. The max pending age still applies, and a prover claim can expire while the fee stays above the cap.
 
 ## Economic model
 
