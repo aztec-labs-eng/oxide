@@ -1,0 +1,95 @@
+name: port-to-branch
+
+# Port a merged PR to each branch that its port-to-<branch> labels name.
+# Each target gets one standalone PR. There is no accumulation branch.
+# A clean cherry-pick opens a normal PR. A conflicted cherry-pick is
+# committed WITH its conflict markers and opened as a draft PR. A human
+# resolves the markers in a follow-up commit and marks the PR ready.
+#
+# The workflow runs on both `labeled` and `closed` because either event
+# can complete the "merged AND labeled" condition. A label applied before
+# merge ports on `closed`. A label added after merge ports on `labeled`.
+#
+# To add a new portable branch, create the port-to-<branch> label in the
+# repository. The primary use is a hotfix merged to `main` with the
+# `port-to-next` label, which forward-ports the fix to `next`.
+#
+# Token caveat: this workflow uses `secrets.GITHUB_TOKEN`. GitHub does not
+# start CI workflows for branches pushed or PRs opened with GITHUB_TOKEN,
+# so port PRs open without CI runs. Close and reopen a port PR (or push to
+# it) to start CI. A bot or GitHub App token (as aztec-node uses) removes
+# this limit; switch to one when the repository has one configured.
+
+on:
+  pull_request_target:
+    types: [labeled, closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  port:
+    name: Port PR
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve port targets from labels
+        id: targets
+        env:
+          LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          targets=$(echo "$LABELS_JSON" | jq -c '[.[] | select(startswith("port-to-")) | sub("^port-to-"; "")]')
+          echo "Port targets: $targets"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "any=$(echo "$targets" | jq 'length > 0')" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.targets.outputs.any == 'true'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Port to each target
+        if: steps.targets.outputs.any == 'true'
+        id: port
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGETS: ${{ steps.targets.outputs.targets }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RESULTS_FILE: ${{ runner.temp }}/port-results.jsonl
+        run: |
+          # The script switches branches while it runs and bash reads script
+          # files incrementally, so run it from a memory buffer.
+          buffer_script=$(cat ./scripts/port_to_branch.sh)
+          failed=0
+          for target in $(echo "$TARGETS" | jq -r '.[]'); do
+            echo "::group::Porting #$PR_NUMBER to $target"
+            if ! bash <(echo "$buffer_script") "$PR_NUMBER" "$target"; then
+              jq -cn --arg target "$target" \
+                '{target: $target, status: "failed", pr_url: "", branch: "", conflicts: []}' \
+                >> "$RESULTS_FILE"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          echo "Results:"
+          cat "$RESULTS_FILE"
+          exit $failed
+
+      - name: Comment results on the original PR
+        if: always() && steps.port.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULTS_FILE: ${{ runner.temp }}/port-results.jsonl
+        run: |
+          [ -s "$RESULTS_FILE" ] || { echo "No results to report"; exit 0; }
+          BODY=$(jq -r '
+            if .status == "ported" then "✅ Ported to `\(.target)`: \(.pr_url)"
+            elif .status == "conflicts" then "⚠️ Ported to `\(.target)` **with conflicts** (draft): \(.pr_url) — resolve the committed markers in a follow-up commit, then mark ready. Conflicted: \(.conflicts | map("`\(.)`") | join(", "))"
+            elif .status == "skipped" then "ℹ️ `\(.target)`: change already present; nothing to port."
+            elif .status == "exists" then "ℹ️ `\(.target)`: port PR already exists: \(.pr_url)"
+            else "❌ `\(.target)`: port failed — see the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+            end' "$RESULTS_FILE")
+          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY"
