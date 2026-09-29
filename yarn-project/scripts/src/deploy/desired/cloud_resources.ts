@@ -217,6 +217,29 @@ export async function addVersionCloud(
   return { id, stateKey, read: () => terraformState(oxideTerraformTarget(context), stateKey) };
 }
 
+/** The gateway settings that the Lambda and the gateway host share. Only the listen address and thread count differ. */
+export function gatewayValues(
+  context: DesiredContext,
+  options: { httpHost: string; proverThreads: number; otelEndpoint: string },
+): Record<string, string> {
+  const { spec } = context;
+  const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
+  return {
+    OXIDE_RESOLVER_MODE: 'gateway',
+    OXIDE_RESOLVER_HTTP_HOST: options.httpHost,
+    OXIDE_RESOLVER_HTTP_PORT: '8081',
+    OXIDE_RESOLVER_PROXY_KIND: 'cloudfront',
+    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
+    ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
+    OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
+    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
+    OXIDE_RESOLVER_PROVER_THREADS: String(options.proverThreads),
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: options.otelEndpoint,
+    OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${runtimeEnvironmentName(spec)}`,
+  };
+}
+
 export async function addEnvironmentCloud(
   resources: Resources,
   context: DesiredContext,
@@ -243,22 +266,16 @@ export async function addEnvironmentCloud(
   if (gatewayUrl !== spec.manifest.resolverGatewayUrl) {
     throw new Error('The desired resolver URL must match the bootstrap gateway for this generation.');
   }
+  const gatewayHostName = generation
+    ? `oxide-gw-${spec.environment}-${generation}-host`
+    : `oxide-gw-${spec.environment}-host`;
+  const gatewayHostInstanceType = spec.services.gatewayHost?.instanceType;
   const id = 'environment/infrastructure';
-  const schema = resolverDbSchema(spec, context.contracts.nameRegistry.address);
-  const environment: Record<string, string> = {
-    OXIDE_RESOLVER_MODE: 'gateway',
-    OXIDE_RESOLVER_HTTP_HOST: '127.0.0.1',
-    OXIDE_RESOLVER_HTTP_PORT: '8081',
-    OXIDE_RESOLVER_PROXY_KIND: 'cloudfront',
-    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
-    ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
-    OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
-    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
-    OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
-    OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${runtimeEnvironmentName(spec)}`,
-  };
+  const environment = gatewayValues(context, {
+    httpHost: '127.0.0.1',
+    proverThreads: spec.services.gatewayProverThreads,
+    otelEndpoint: bootstrap['otel/collector-endpoint'],
+  });
   for (const [key, ref] of Object.entries({
     OXIDE_RESOLVER_PRIVATE_KEY: spec.services.resolverCircuitKey,
     OXIDE_RESOLVER_DB_URL: spec.services.databaseUrl,
@@ -288,6 +305,7 @@ export async function addEnvironmentCloud(
         ['gateway_timeout_seconds']: spec.services.gatewayTimeoutSeconds,
         ['gateway_concurrency']: spec.services.gatewayConcurrency,
         ['gateway_provisioned_concurrency']: spec.services.gatewayProvisionedConcurrency ?? 0,
+        ['gateway_host_instance_type']: gatewayHostInstanceType ?? '',
       }
     : undefined;
   let planned: TerraformPlan | undefined;
@@ -299,6 +317,10 @@ export async function addEnvironmentCloud(
     const host = await findHost(context, hostName);
     if (host && host !== state.ids['aws_instance.services']) {
       foreign.push(host);
+    }
+    const gatewayHost = await findHost(context, gatewayHostName);
+    if (gatewayHost && gatewayHost !== state.ids['aws_instance.gateway_host[0]']) {
+      foreign.push(gatewayHost);
     }
     const lambda = new LambdaClient({ region: spec.aws.region, credentials: context.credentials });
     try {
@@ -358,6 +380,7 @@ export async function addEnvironmentCloud(
         timeout: spec.services.gatewayTimeoutSeconds,
         concurrency: spec.services.gatewayConcurrency,
         provisionedConcurrency: spec.services.gatewayProvisionedConcurrency ?? 0,
+        ...(gatewayHostInstanceType ? { gatewayHostInstanceType } : {}),
         kmsKeyArn: spec.manifest.kmsKeyArn,
         imageResource: options.artifacts.shared.resolver.id,
       },

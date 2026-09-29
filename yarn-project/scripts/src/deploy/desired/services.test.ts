@@ -1,11 +1,12 @@
 import { expect, test } from '@jest/globals';
 import * as fs from 'node:fs';
 
+import { gatewayValues } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { predictEnvironment } from './environment_contracts.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
-import { addAccountService, addLabelServices } from './services.js';
+import { addAccountService, addGatewayHostService, addLabelServices } from './services.js';
 import { type DesiredEnvironment, DesiredEnvironmentSchema, runtimeEnvironmentName } from './spec.js';
 
 const spec = DesiredEnvironmentSchema.parse(
@@ -139,4 +140,48 @@ test('a relayer with submission disabled and no signer gets no key', async () =>
   expect(relayer.DISABLE_SUBMISSION).toBe('true');
   expect(relayerSecrets).not.toHaveProperty('L1_PRIVATE_KEY');
   expect(relayerSecrets).toHaveProperty('READ_L1_RPC_URL');
+});
+
+const gatewayHost = async (environment: DesiredEnvironment) => {
+  const context = {
+    spec: environment,
+    contracts: predictEnvironment(spec).contracts,
+    secret: () => Promise.resolve({ identity: {}, value: () => 'secret' }),
+  } as unknown as DesiredContext;
+  const read = () => Promise.resolve(null);
+  const artifacts = {
+    bootstrap: { 'otel/collector-endpoint': OTEL_ENDPOINT },
+    shared: { resolver: { id: 'artifacts/resolver', read } },
+  } as unknown as Parameters<typeof addGatewayHostService>[2];
+  const cloud = { id: 'environment/infrastructure', read } as unknown as Parameters<typeof addGatewayHostService>[3];
+  const resources = new Resources();
+  const id = await addGatewayHostService(resources, context, artifacts, cloud);
+  return { context, inputs: id ? (resources.byId.get(id)!.declaration.inputs as Record<string, unknown>) : undefined };
+};
+
+test('an environment without a gateway host declares no gateway host service', async () => {
+  expect((await gatewayHost(spec)).inputs).toBeUndefined();
+});
+
+test('the gateway host runs the Lambda gateway settings on a public port with its own thread count', async () => {
+  const { context, inputs } = await gatewayHost({
+    ...spec,
+    services: { ...spec.services, gatewayHost: { instanceType: 'c7i.2xlarge', proverThreads: 6 } },
+  });
+  const values = inputs!.values as Record<string, string>;
+
+  expect(values).toEqual({
+    ...gatewayValues(context, { httpHost: '0.0.0.0', proverThreads: 6, otelEndpoint: OTEL_ENDPOINT }),
+    OXIDE_HOST_LOG_GROUP: '/oxide/staging/resolver-gateway-host',
+    OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
+  });
+  expect(values.OXIDE_RESOLVER_MODE).toBe('gateway');
+  expect(values.OXIDE_RESOLVER_PROXY_KIND).toBe('cloudfront');
+  expect(Object.keys(inputs!.secrets as object).sort()).toEqual([
+    'OXIDE_RESOLVER_DB_URL',
+    'OXIDE_RESOLVER_L1_RPC_URL',
+    'OXIDE_RESOLVER_PRIVATE_KEY',
+    'OXIDE_RESOLVER_REDIS_URL',
+  ]);
+  expect(inputs!.port).toBe(8081);
 });

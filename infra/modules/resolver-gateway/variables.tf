@@ -133,3 +133,15 @@ variable "deployment_env_name" {
     error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
+
+variable "host_origin_domain" {
+  description = "Public DNS name of an EC2 gateway host. When set, CloudFront sends each resolve to this host first and fails over to the Lambda API on a 5xx or connection failure. Empty = the Lambda API is the only origin."
+  type        = string
+  default     = ""
+}
+
+variable "host_origin_port" {
+  description = "HTTP port the gateway host listens on. CloudFront admits only its origin-facing ranges to this port."
+  type        = number
+  default     = 8081
+}

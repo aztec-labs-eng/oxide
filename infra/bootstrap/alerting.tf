@@ -90,6 +90,15 @@ locals {
         dashboard_label    = "resolver dashboard"
         first_step         = "Read the resolver Lambda log group at the alarm time."
       }
+      "gateway_host_failover_${generation}" = {
+        alarm_name_pattern = "oxide-resolver-gateway-host-failover-${resolver.name}"
+        title              = "Resolver gateway host failing over"
+        impact             = "Resolves still succeed, but through the slower Lambda gateway."
+        condition          = "CloudFront sent at least one resolve to the Lambda gateway because the gateway host failed it."
+        dashboard_url      = "${local.dashboard_console_url}oxide-resolver-${resolver.name}"
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the gateway host's /health and its resolver-gateway-host container logs."
+      }
       "rate_limiter_${generation}" = {
         alarm_name_pattern = "oxide-resolver-gateway-${resolver.name}-rate-limiter-unavailable"
         title              = "Resolver rate limiter unavailable"

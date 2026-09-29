@@ -94,13 +94,20 @@ resource "aws_cloudwatch_log_group" "account_service" {
   tags              = var.tags
 }
 
+# The gateway host launches from this template too, with a larger instance type.
+resource "aws_cloudwatch_log_group" "resolver_gateway_host" {
+  name              = "/oxide/${var.deployment_env_name}/resolver-gateway-host"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 data "aws_iam_policy_document" "logs" {
   statement {
     sid = "ShipContainerLogs"
     # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
     actions = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
     resources = flatten([
-      for group in [aws_cloudwatch_log_group.resolver_watcher, aws_cloudwatch_log_group.account_service] :
+      for group in [aws_cloudwatch_log_group.resolver_watcher, aws_cloudwatch_log_group.account_service, aws_cloudwatch_log_group.resolver_gateway_host] :
       [group.arn, "${group.arn}:*"]
     ])
   }

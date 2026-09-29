@@ -96,3 +96,38 @@ test('the environment root receives the provisioned concurrency of the gateway',
     await planVariables({ ...fixture, services: { ...fixture.services, gatewayProvisionedConcurrency: 3 } }),
   ).toMatchObject({ ['gateway_provisioned_concurrency']: 3 });
 });
+
+test('the environment root launches a gateway host only when the spec asks for one', async () => {
+  const fixture = DesiredEnvironmentSchema.parse(
+    JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
+  );
+  const plan = async (spec: typeof fixture) => {
+    const context = {
+      spec,
+      contracts: predictEnvironment(spec).contracts,
+      secret: (ref: { name: string }) => Promise.resolve({ identity: { name: ref.name, version: 'v1' } }),
+    } as unknown as DesiredContext;
+    const artifacts = {
+      bootstrap: {
+        'generation/resolver-gateway/function-name': 'gateway',
+        'generation/resolver-gateway/public-url': spec.manifest.resolverGatewayUrl,
+      },
+      shared: { resolver: { id: 'artifacts/resolver', read: () => Promise.resolve('resolver@sha256:image') } },
+    } as unknown as Parameters<typeof addEnvironmentCloud>[2]['artifacts'];
+    const resources = new Resources();
+    const { id } = await addEnvironmentCloud(resources, context, { artifacts, planDirectory: tmpdir() });
+    await resources.byId.get(id)!.observe();
+    return { variables, inputs: resources.byId.get(id)!.declaration.inputs as Record<string, unknown> };
+  };
+
+  const without = await plan(fixture);
+  expect(without.variables).toMatchObject({ ['gateway_host_instance_type']: '' });
+  expect(without.inputs).not.toHaveProperty('gatewayHostInstanceType');
+
+  const withHost = await plan({
+    ...fixture,
+    services: { ...fixture.services, gatewayHost: { instanceType: 'c7i.2xlarge', proverThreads: 6 } },
+  });
+  expect(withHost.variables).toMatchObject({ ['gateway_host_instance_type']: 'c7i.2xlarge' });
+  expect(withHost.inputs).toMatchObject({ gatewayHostInstanceType: 'c7i.2xlarge' });
+});

@@ -16,7 +16,7 @@ import {
 } from './manifest.js';
 import type { SavedPlan } from './plan.js';
 import { resolveChainResources } from './resolve.js';
-import { addAccountService, addLabelServices } from './services.js';
+import { addAccountService, addGatewayHostService, addLabelServices } from './services.js';
 
 export async function resolveGraph(
   context: DesiredContext,
@@ -46,10 +46,12 @@ export async function resolveGraph(
     // declared here rather than with the contracts because the gateway resource is what it must follow.
     addEnsBinding(resources, context, [environment.id, ...environmentBindings]);
     const accountService = await addAccountService(resources, context, artifacts, environment);
+    const gatewayHost = await addGatewayHostService(resources, context, artifacts, environment);
     const clouds = new Map<string, Awaited<ReturnType<typeof addVersionCloud>>>();
     const fleets = new Map<string, Awaited<ReturnType<typeof addFleetActions>>>();
     const publicationDependencies = [
       accountService,
+      ...(gatewayHost ? [gatewayHost] : []),
       ...environmentBindings,
       ...[...adopted.values()].flatMap(label => label.dependencies),
     ];

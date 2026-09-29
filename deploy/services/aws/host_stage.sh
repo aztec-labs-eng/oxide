@@ -10,7 +10,7 @@
 # against the host's older one, so the resolver watcher only works containerized.
 #
 # Inputs (env):
-#   SVC            oxide-account-service | oxide-resolver-watcher | oxide-relayer (required)
+#   SVC            oxide-account-service | oxide-resolver-watcher | oxide-relayer | oxide-resolver-gateway (required)
 #   IMAGE_URI      full ECR URI of the service image                            (required)
 #   UNIT_DIR       dir holding <SVC>.service                                    (required)
 #   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
@@ -35,7 +35,7 @@ HEALTH_RETRIES="${HEALTH_RETRIES:-60}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 
 case "$SVC" in
-  oxide-account-service | oxide-resolver-watcher | oxide-relayer) ;;
+  oxide-account-service | oxide-resolver-watcher | oxide-relayer | oxide-resolver-gateway) ;;
   *) echo "unknown SVC '${SVC}'" >&2; exit 1 ;;
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }

@@ -175,6 +175,30 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   tags = var.tags
 }
 
+# With a gateway host in front, CloudFront invokes the Lambda only when the host fails a request. Any invocation
+# therefore means the host is down or erroring, and users are getting the slower Lambda path.
+resource "aws_cloudwatch_metric_alarm" "gateway_host_failover" {
+  count             = var.host_origin_domain != "" ? 1 : 0
+  alarm_name        = "oxide-resolver-gateway-host-failover-${var.deployment_env_name}"
+  alarm_description = "CloudFront sent resolves to the Lambda gateway, so the gateway host failed them. Resolves still succeed, but slower. Check the host's /health and its resolver-gateway container logs."
+
+  namespace           = "AWS/Lambda"
+  metric_name         = "Invocations"
+  dimensions          = { FunctionName = local.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
 # Fires on one bad window and clears after six quiet windows, so an ongoing fault with light traffic stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_name        = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"

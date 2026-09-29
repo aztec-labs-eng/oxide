@@ -63,6 +63,9 @@ resource "aws_cloudfront_response_headers_policy" "cors" {
 locals {
   api_origin_host = replace(replace(aws_apigatewayv2_stage.default.invoke_url, "https://", ""), "/", "")
   api_origin_id   = "apigw-${var.name}"
+  host_origin_id  = "host-${var.name}"
+  group_origin_id = "host-then-apigw-${var.name}"
+  host_enabled    = var.host_origin_domain != ""
 }
 
 # Whitelist instead of a forward-everything managed policy: execute-api routes by Host, so a forwarded
@@ -114,12 +117,53 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  # The gateway host is a larger EC2 instance than the Lambda memory quota allows, so it proves faster. It sits
+  # outside the VPC-private tier, on a public EIP whose port admits only CloudFront's origin-facing ranges. It speaks
+  # plain HTTP to CloudFront, like the service host did before the Lambda gateway.
+  dynamic "origin" {
+    for_each = local.host_enabled ? [1] : []
+    content {
+      domain_name = var.host_origin_domain
+      origin_id   = local.host_origin_id
+      # A dead host costs one 2s connect attempt before the failover, not the 3 x 10s default.
+      connection_attempts = 1
+      connection_timeout  = 2
+
+      custom_origin_config {
+        http_port              = var.host_origin_port
+        https_port             = 443
+        origin_protocol_policy = "http-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+      }
+    }
+  }
+
+  # 429 and 4xx are answers, not faults, so they do not fail over. A 503 does: the host's limiter or store may be
+  # unreachable while the Lambda path still works.
+  dynamic "origin_group" {
+    for_each = local.host_enabled ? [1] : []
+    content {
+      origin_id = local.group_origin_id
+      failover_criteria {
+        status_codes = [500, 502, 503, 504]
+      }
+      member {
+        origin_id = local.host_origin_id
+      }
+      member {
+        origin_id = local.api_origin_id
+      }
+    }
+  }
+
   default_cache_behavior {
-    target_origin_id       = local.api_origin_id
+    target_origin_id       = local.host_enabled ? local.group_origin_id : local.api_origin_id
     viewer_protocol_policy = "https-only"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods         = ["GET", "HEAD"]
-    compress               = true
+    # CloudFront allows an origin group only on a GET/HEAD/OPTIONS behavior. EIP-3668 clients use GET whenever the URL
+    # template holds {data}, as the on-chain one does, so only a POST-mode client loses the gateway.
+    allowed_methods = local.host_enabled ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods  = ["GET", "HEAD"]
+    compress        = true
 
     # AWS-managed "CachingDisabled". Every resolve must reach the origin so the fleet-wide rate limiter
     # keyed on (client IP, name) sees it; SIPA answers can also update across resolves.
