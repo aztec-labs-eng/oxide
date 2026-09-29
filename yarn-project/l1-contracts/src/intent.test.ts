@@ -129,7 +129,7 @@ describe('intent codec', () => {
   // only then, and it is what pushes the bundle closest to the cap. The broadcaster's calldata tiers are fixed-size,
   // so a bundle that outgrows the 2k tier rides the 4k one and a bundle that outgrows that the 16 KiB one, which
   // multiplies the broadcaster's proving work. The registration bundle carries the r1 install next to the record and
-  // its signatures. Without a Multicall3 wrapper it still fits the 2k tier.
+  // its signatures, all in one deposit subsidy call, which fits the 2k tier.
   test('a registration bundle and a deposit bundle take the 2k tier', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),

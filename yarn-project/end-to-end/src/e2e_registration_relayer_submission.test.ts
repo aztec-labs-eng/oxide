@@ -429,9 +429,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle carries the record, its signatures and the r1 install next to the deploy; it
-      // outgrows the 2k tier and rides the 4k one.
-      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_4k');
+      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
+      // the 2k tier.
+      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
 
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
