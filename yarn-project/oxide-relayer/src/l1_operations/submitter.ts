@@ -192,10 +192,20 @@ export class L1OperationSubmitter {
       });
       // The submitted minimum can have more non-zero bytes than the quoted payout.
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-      // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
-      minPayout = this.deps.allowUnprofitable
-        ? 0n
-        : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+      if (this.deps.allowUnprofitable) {
+        minPayout = 0n;
+      } else {
+        // The floor is the gas used after refunds at the fee ceiling the tx carries (see DEFAULT_MAX_FEE_HEADROOM_PERCENT).
+        // The quoted payout is the minimum payout, so an inner failure cannot produce a cheaper run.
+        const gasSimulation = await this.simulateExecution(operation, calldata, gasPrice, payout);
+        if (gasSimulation.status === 'failure') {
+          throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
+        }
+        const gasUsed = gasSimulation.gasUsed;
+        minPayout = await this.deps.priceOracle.weiToUSD(
+          (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas,
+        );
+      }
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
@@ -403,12 +413,13 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * Simulates the payout and transfer logs with the submission fee settings and a zero minimum payout.
+   * Simulates the payout, transfer logs, and gas used with the submission fee settings.
    */
   private async simulateExecution(
     operation: PendingL1Operation,
     calldata: Hex,
     gasPrice: GasPrice,
+    minPayout = 0n,
   ): Promise<Simulation> {
     const sender = this.deps.l1TxUtils.getSenderAddress().toString();
     const latestBlock = await this.deps.l1TxUtils.client.getBlock({ blockTag: 'latest' });
@@ -424,7 +435,7 @@ export class L1OperationSubmitter {
               to: this.deps.executor.toString(),
               abi: OperationExecutorAbi,
               functionName: 'execute',
-              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), 0n],
+              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
               from: sender,
               ...gasPrice,
             },
@@ -437,7 +448,7 @@ export class L1OperationSubmitter {
     if (call.status === 'failure') {
       return { status: 'failure', error: call.error };
     }
-    return { status: 'success', payout: call.result, logs: call.logs ?? [] };
+    return { status: 'success', payout: call.result, logs: call.logs ?? [], gasUsed: call.gasUsed };
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
@@ -495,7 +506,9 @@ export class L1OperationSubmitter {
   }
 }
 
-type Simulation = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
+type Simulation =
+  | { status: 'success'; payout: bigint; logs: Log[]; gasUsed: bigint }
+  | { status: 'failure'; error: unknown };
 type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 function errMessage(err: unknown): string {
