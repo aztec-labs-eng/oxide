@@ -249,7 +249,7 @@ describe('createCliProgram', () => {
   it('rejects disabled submission with epoch proofs', async () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
-    ).rejects.toThrow(/--disable-submission does not support the epoch-proofs mode/);
+    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
   });
 
   it('rejects the removed deposits mode and its flags', async () => {
