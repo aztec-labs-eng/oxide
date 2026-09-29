@@ -20,7 +20,7 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 
 | Folder | Modules |
 |---|---|
-| `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts), `inbox.ts` (Inbox checkpoints and sibling paths) |
+| `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts) |
 | `portal/` | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts` |
 | `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `price_feed_stub.ts`, `entry_point.ts` |
 | `tee/` | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts` |

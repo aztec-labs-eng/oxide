@@ -8,6 +8,7 @@ import type { AztecNodeService } from '@aztec-labs/aztec-node';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { waitForProven } from '@aztec-labs/aztec.js/contracts';
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
 import {
   AUTOMINE_E2E_OPTS,
@@ -22,7 +23,7 @@ import {
   setup,
 } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
-import { InboxContract, RollupContract } from '@aztec-labs/ethereum/contracts';
+import { RollupContract } from '@aztec-labs/ethereum/contracts';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -53,7 +54,6 @@ import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem,
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { installPriceFeedStub } from '../l1/price_feed_stub.js';
-import { inboxCheckpointOf } from './inbox.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 
 /**
@@ -326,7 +326,7 @@ export class RollupSetup {
 
   /**
    * Send `numBlocks` no-op L2 txs and wait for the archiver to advance by that many blocks.
-   * Used to flush an in-progress block / inbox subtree out of the mempool so subsequent reads see it on the chain.
+   * Used to flush an in-progress block out of the mempool so subsequent reads see it on the chain.
    */
   async advanceL2Block(numBlocks = 1): Promise<void> {
     const { aztecNode, wallet } = this.context;
@@ -338,54 +338,38 @@ export class RollupSetup {
   }
 
   /**
-   * Wait for the archiver to index `messageKey`, then send two no-op L2 txs so the inbox subtree
-   * containing the message lands in a block and the tree advances once more. After this returns, the
-   * message can be consumed by an L2 contract call.Ø
+   * Wait for the archiver to index every `messageKey`, then send no-op L2 txs until a block at the latest tip has
+   * inserted each message into the L1-to-L2 message tree. After this returns, the messages can be consumed by an L2
+   * contract call.
    */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
+    const { aztecNode } = this.context;
     await retryUntil(
       async () =>
-        (await Promise.all(messageKeys.map(mk => this.context.aztecNode.getL1ToL2MessageCheckpoint(mk)))).every(
-          checkpoint => checkpoint !== undefined,
+        (await Promise.all(messageKeys.map(mk => aztecNode.getL1ToL2MessageIndex(mk)))).every(
+          index => index !== undefined,
         ),
       'inbox message sync',
       60,
       1,
     );
-    await this.advanceL2Block(2);
-  }
-
-  /** The L1 Inbox of this rollup. */
-  inbox(): InboxContract {
-    const { l1Client, l1ContractAddresses } = this.context.deployL1ContractsValues;
-    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
-  }
-
-  /** The number of the Inbox checkpoint that still takes new messages. */
-  async getInboxInProgress(): Promise<bigint> {
-    return (await this.inbox().getState()).treeInProgress;
-  }
-
-  /**
-   * Adds unproven L2 blocks until the Inbox closes the checkpoint that holds the message at `messageLeafIndex`, and
-   * returns that checkpoint. The message is then in the L1 Inbox tree but in no proven L2 block, which is the state
-   * that an unprocessed-deposit refund needs.
-   */
-  async closeInboxCheckpointFor(messageLeafIndex: bigint): Promise<bigint> {
-    const checkpoint = inboxCheckpointOf(messageLeafIndex);
     await retryUntil(
       async () => {
-        if ((await this.getInboxInProgress()) > checkpoint) {
+        if ((await Promise.all(messageKeys.map(mk => isL1ToL2MessageReady(aztecNode, mk)))).every(ready => ready)) {
           return true;
         }
         await this.advanceL2Block();
         return false;
       },
-      `inbox checkpoint ${checkpoint} to close`,
+      'inbox message in the L1-to-L2 message tree',
       120,
       1,
     );
-    return checkpoint;
+  }
+
+  /** Whether the proven tip's L1-to-L2 message tree holds `messageKey`. */
+  isL1ToL2MessageProven(messageKey: Fr): Promise<boolean> {
+    return isL1ToL2MessageReady(this.context.aztecNode, messageKey, 'proven');
   }
 
   /**

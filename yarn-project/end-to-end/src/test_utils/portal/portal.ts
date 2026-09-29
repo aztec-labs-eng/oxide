@@ -33,7 +33,6 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
-import { buildInboxSiblingPath } from '../rollup/inbox.js';
 import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
@@ -458,19 +457,11 @@ export class Portal {
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
-    const inboxSiblingPath = await buildInboxSiblingPath(this.rollupSetup.inbox(), args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args), inboxSiblingPath },
+      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
       { waitForReceipt: true },
     );
-  }
-
-  /**
-   * Read the L1 Inbox's `inProgress` checkpoint number.
-   */
-  async getInboxInProgress(): Promise<bigint> {
-    return await this.rollupSetup.getInboxInProgress();
   }
 
   /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */

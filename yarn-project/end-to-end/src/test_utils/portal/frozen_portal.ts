@@ -60,9 +60,10 @@ export class FrozenPortalFixture {
     expect(await portal.getPrivateBalance(noteOwner)).toBe(amounts.frozenNote);
     await rollupSetup.waitForReceiptProven(anchorReceipt);
 
-    logger.info('Depositing the unprocessed deposit and closing its Inbox checkpoint without proving');
+    logger.info('Depositing the unprocessed deposit and letting an L2 block insert it without proving');
     const unprocessedDeposit = await portal.depositFor(unprocessedDepositRecipient, amounts.unprocessedDeposit);
-    await rollupSetup.closeInboxCheckpointFor(unprocessedDeposit.messageLeafIndex);
+    await rollupSetup.makeInboxMessageConsumable(unprocessedDeposit.messageKey);
+    expect(await rollupSetup.isL1ToL2MessageProven(unprocessedDeposit.messageKey)).toBe(false);
     expect(await portal.getPortalBalance()).toBe(total);
 
     logger.info('Freezing the portal');
