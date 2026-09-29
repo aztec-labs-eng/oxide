@@ -347,6 +347,20 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
+  async dropWaitingL1Operations(kind: L1OperationConditionKind, createdBefore: Date): Promise<number> {
+    const result = await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET status = 'dropped', updated_at = ?
+        WHERE status = 'waiting' AND condition_kind = ? AND created_at < ?
+      `,
+      iso(new Date()),
+      kind,
+      iso(createdBefore),
+    );
+    return result.changes ?? 0;
+  }
+
   async markL1OperationPending(operationId: Hex): Promise<boolean> {
     const result = await this.db.run(
       `

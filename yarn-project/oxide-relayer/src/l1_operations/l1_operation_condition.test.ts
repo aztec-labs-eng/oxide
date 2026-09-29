@@ -117,6 +117,50 @@ describe('BalanceWatcher', () => {
     });
   });
 
+  describe('max age', () => {
+    const MAX_AGE_MS = 48 * 60 * 60_000;
+    const ageWatcher = (store: StateStore, client: PublicClient) =>
+      new BalanceWatcher({ publicClient: client, store, tokens: [TOKEN], logWindow: 1_000n, maxAgeMs: MAX_AGE_MS });
+
+    it('drops a waiting Balance operation older than the max age and then reads nothing from L1', async () => {
+      await withStore(async store => {
+        const expired = operation(BALANCE_CONDITION, { createdAt: new Date(Date.now() - MAX_AGE_MS - 1_000) });
+        await store.upsertPendingL1Operation(expired);
+        const client = fakePublicClient({ balance: 7n });
+
+        await expect(ageWatcher(store, client).runOnce()).resolves.toBe(0);
+
+        await expect(store.getPendingL1Operation(expired.operationId)).resolves.toMatchObject({ status: 'dropped' });
+        expect(calls(client, 'readContract')).toHaveLength(0);
+        expect(calls(client, 'getLogs')).toHaveLength(0);
+      });
+    });
+
+    it('keeps a waiting Balance operation below the max age', async () => {
+      await withStore(async store => {
+        const recent = operation(BALANCE_CONDITION, { createdAt: new Date(Date.now() - MAX_AGE_MS + 60_000) });
+        await store.upsertPendingL1Operation(recent);
+
+        await ageWatcher(store, fakePublicClient()).runOnce();
+
+        await expect(store.getPendingL1Operation(recent.operationId)).resolves.toMatchObject({ status: 'waiting' });
+      });
+    });
+
+    it('does not drop a waiting operation of another condition kind', async () => {
+      await withStore(async store => {
+        const withdrawal = operation(L1OperationCondition.messageInOutbox(), {
+          createdAt: new Date(Date.now() - MAX_AGE_MS - 1_000),
+        });
+        await store.upsertPendingL1Operation(withdrawal);
+
+        await ageWatcher(store, fakePublicClient()).runOnce();
+
+        await expect(store.getPendingL1Operation(withdrawal.operationId)).resolves.toMatchObject({ status: 'waiting' });
+      });
+    });
+  });
+
   it('marks a never-checked operation pending when its recipient was funded before its broadcast was seen', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
