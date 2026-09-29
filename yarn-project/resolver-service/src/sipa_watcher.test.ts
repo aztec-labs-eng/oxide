@@ -27,23 +27,19 @@ const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
 /**
  * A client that reports the chain tip and canonical per-height block hashes; the watcher's L1 log scanning lives in
- * the (usually mocked) transfer ingester. `logs` feeds `getLogs` for tests that wire a real ingester; a log without a
- * `token` is a `TOKEN` transfer. `timestamp` gives the timestamp of each height; without it every block is at the
- * start of `day`. `balances` answers the watcher's `balanceOf` reads; every SIPA holds `TOKEN` unless a test says
- * otherwise.
+ * the (usually mocked) transfer ingester. `logs` feeds `getLogs` for tests that wire a real ingester.
+ * `balances` answers the watcher's `balanceOf` reads; every SIPA holds `TOKEN` unless a test says otherwise.
  */
 function fakeClient(opts: {
   tip: () => bigint;
   day?: number;
-  timestamp?: (n: bigint) => bigint;
-  logs?: () => { to: string; blockNumber: bigint; token?: EthAddress }[];
+  logs?: () => { to: string; blockNumber: bigint }[];
   balances?: (token: string, sipa: string) => bigint;
 }): PublicClient {
   return {
     getBlock: (args?: { blockNumber?: bigint }) => {
       const n = args?.blockNumber ?? opts.tip();
-      const timestamp = opts.timestamp?.(n) ?? BigInt(opts.day ?? 0) * SECONDS_PER_DAY;
-      return Promise.resolve({ number: n, hash: defaultHash(n), timestamp });
+      return Promise.resolve({ number: n, hash: defaultHash(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
     },
     readContract: (args: { address: string; functionName: string; args: [string] }) => {
       if (args.functionName !== 'balanceOf') {
@@ -51,19 +47,16 @@ function fakeClient(opts: {
       }
       return Promise.resolve(opts.balances?.(args.address.toLowerCase(), args.args[0].toLowerCase()) ?? 1n);
     },
-    getLogs: ({ address, fromBlock, toBlock }: { address: string[]; fromBlock: bigint; toBlock: bigint }) =>
+    getLogs: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
       Promise.resolve(
         (opts.logs?.() ?? [])
-          // The position in the whole list is the log index, so a log keeps its identity in each scan that holds it.
-          .map((l, logIndex) => ({ ...l, token: l.token ?? TOKEN, logIndex }))
-          .filter(l => address.includes(l.token.toString()))
           .filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock)
-          .map(l => ({
-            address: l.token.toString(),
+          .map((l, i) => ({
+            address: TOKEN.toString(),
             args: { from: FUNDER.toString(), to: l.to, value: 1n },
             blockNumber: l.blockNumber,
             transactionHash: `0x${'ab'.repeat(32)}` as Hex,
-            logIndex: l.logIndex,
+            logIndex: i,
           })),
       ),
   } as unknown as PublicClient;
@@ -160,11 +153,7 @@ describe('SIPAWatcher', () => {
     });
 
   /** A real ingester wired like `ResolverService.create`: cursor in the resolver store, events in `transferStore`. */
-  const realIngester = (
-    publicClient: PublicClient,
-    transferStore: TransferEventStore,
-    tokens: EthAddress[] = config.depositTokens,
-  ) => {
+  const realIngester = (publicClient: PublicClient, transferStore: TransferEventStore) => {
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),
       set: ref => store.setLastScannedBlock(ref.block, ref.hash),
@@ -172,7 +161,7 @@ describe('SIPAWatcher', () => {
     return new TransferIngester({
       publicClient,
       cursorStore,
-      tokens,
+      tokens: config.depositTokens,
       window: config.logScanWindow,
       requireCursor: true,
       onEvents: events => transferStore.insert(events),
@@ -425,91 +414,6 @@ describe('SIPAWatcher', () => {
     } finally {
       await transferStore.close();
     }
-  });
-
-  describe('deposit tokens', () => {
-    const DAY = 20_000;
-    /** Block 900 is the first block of `DAY`, and the blocks come every 12 seconds. */
-    const timestamp = (n: bigint) => BigInt(DAY) * SECONDS_PER_DAY + (n - 900n) * 12n;
-
-    it('moves the cursor back to the last block before the day of the oldest unfunded resolution', async () => {
-      const client = fakeClient({ tip: () => 10_000n, timestamp });
-      const { store: transferStore } = fakeTransferStore();
-      const { ingester } = fakeTransferIngester();
-      const first = watcher({ publicClient: client, transferStore, transferIngester: ingester });
-      await first.pinDepositTokens();
-      await store.setLastScannedBlock(9000n, defaultHash(9000n));
-      await seed(store, record(SIPA_A, { day: DAY + 1 }));
-      await seed(store, record(SIPA_B, { day: DAY }));
-
-      await watcher({
-        publicClient: client,
-        tokens: [TOKEN, TOKEN_B],
-        transferStore,
-        transferIngester: ingester,
-      }).pinDepositTokens();
-
-      expect(await store.getLastScannedBlock()).toEqual({ block: 899n, hash: defaultHash(899n) });
-    });
-
-    it('rejects a removed deposit token', async () => {
-      const client = fakeClient({ tip: () => 1000n });
-      const { store: transferStore } = fakeTransferStore();
-      const { ingester } = fakeTransferIngester();
-      await watcher({
-        publicClient: client,
-        tokens: [TOKEN, TOKEN_B],
-        transferStore,
-        transferIngester: ingester,
-      }).pinDepositTokens();
-
-      await expect(
-        watcher({ publicClient: client, transferStore, transferIngester: ingester }).pinDepositTokens(),
-      ).rejects.toThrow(/deposit tokens changed/);
-    });
-
-    // The rescan reads again the blocks that the first watcher ingested. The index keeps one row for each log, and
-    // a SIPA that the first watcher broadcast does not get a second broadcast.
-    it('finds a deposit in an added token below the cursor with no duplicate row or broadcast', async () => {
-      let tip = 1000n;
-      const logs = [
-        { to: SIPA_B.toString(), blockNumber: 950n },
-        { to: SIPA_A.toString(), blockNumber: 960n, token: TOKEN_B },
-      ];
-      const client = fakeClient({ tip: () => tip, timestamp, logs: () => logs });
-      const transferStore = await SqliteTransferEventStore.open(':memory:');
-      try {
-        const first = watcher({
-          publicClient: client,
-          transferStore,
-          transferIngester: realIngester(client, transferStore),
-        });
-        await first.pinDepositTokens();
-        await first.initScanCursor();
-        await seed(store, record(SIPA_A, { day: DAY }));
-        await seed(store, record(SIPA_B, { day: DAY }));
-        await first.pollOnce();
-        expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
-        expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_B]);
-
-        tip = 1010n;
-        const second = watcher({
-          publicClient: client,
-          tokens: [TOKEN, TOKEN_B],
-          transferStore,
-          transferIngester: realIngester(client, transferStore, [TOKEN, TOKEN_B]),
-        });
-        await second.pinDepositTokens();
-        await second.pollOnce();
-
-        expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_B, SIPA_A]);
-        expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
-        // A prune with a cutoff in the future drops every row and returns the number of rows.
-        expect(await transferStore.pruneObservedBefore(new Date(Date.now() + 60_000))).toBe(logs.length);
-      } finally {
-        await transferStore.close();
-      }
-    });
   });
 
   it('still ingests but does not query for recipients when no records are unfunded', async () => {

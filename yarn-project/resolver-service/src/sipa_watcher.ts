@@ -3,7 +3,7 @@ import { createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import { type BlockRef, DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
+import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
@@ -11,7 +11,7 @@ import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/san
 import { type Address, type PublicClient, erc20Abi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
-import { SECONDS_PER_DAY, dayFromTimestamp } from './day.js';
+import { dayFromTimestamp } from './day.js';
 import type { ResolutionRecord, ResolverStore } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
@@ -45,40 +45,6 @@ export class SIPAWatcher {
   private pollCount = 0;
 
   constructor(private readonly deps: WatcherDeps) {}
-
-  /**
-   * Pins the configured deposit tokens in the store. For an added token, the rescan starts at the first block of the
-   * oldest unfunded resolution's day: the gateway gives a SIPA its day from an L1 block timestamp, so no deposit to
-   * that SIPA can be in an earlier block.
-   */
-  async pinDepositTokens(): Promise<void> {
-    const { store, config, log } = this.deps;
-    await store.pinDepositTokens(config.depositTokens, async day => {
-      const start = await this.#lastBlockBeforeDay(day);
-      log.info(`deposit tokens added: rescan unfunded resolutions of day ${day} from block ${start.block + 1n}`);
-      return start;
-    });
-  }
-
-  /** The last block before the first block of `day`, or the tip if no block of `day` exists yet. */
-  async #lastBlockBeforeDay(day: number): Promise<BlockRef> {
-    const { publicClient } = this.deps;
-    const dayStart = BigInt(day) * SECONDS_PER_DAY;
-    const tip = await publicClient.getBlock({ blockTag: 'latest' });
-    // Binary search for the first block at or after `dayStart`; block timestamps increase with the block number.
-    let low = 0n;
-    let high = tip.number + 1n;
-    while (low < high) {
-      const middle = (low + high) / 2n;
-      if ((await publicClient.getBlock({ blockNumber: middle })).timestamp >= dayStart) {
-        high = middle;
-      } else {
-        low = middle + 1n;
-      }
-    }
-    const block = low > 0n ? low - 1n : 0n;
-    return { block, hash: (await publicClient.getBlock({ blockNumber: block })).hash };
-  }
 
   /**
    * Initialize the scan cursor at the finalized L1 block below the current tip, so the first poll starts from a block

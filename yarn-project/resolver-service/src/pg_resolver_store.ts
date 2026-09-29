@@ -3,20 +3,12 @@ import { createLogger } from '@aztec/foundation/log';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { BlockRef } from '@oxide/watcher-lib/cursor';
 
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
-import {
-  EXPIRATION_TIME_DAYS,
-  type ResolutionRecord,
-  type ResolverStore,
-  SIPAState,
-  addsDepositTokens,
-  depositTokenKeys,
-} from './resolver_store.js';
+import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
@@ -342,57 +334,26 @@ export class PgResolverStore implements ResolverStore {
     return res.rows[0]?.last_successful_poll_at;
   }
 
-  async pinDepositTokens(
-    tokens: EthAddress[],
-    rescanFrom: (oldestUnfundedDay: number) => Promise<BlockRef>,
-  ): Promise<void> {
-    const configured = depositTokenKeys(tokens);
-    const connection = await this.pool.connect();
-    try {
-      await connection.query('BEGIN');
-      const inserted = await connection.query({
-        text: `INSERT INTO ${this.#table('deposit_tokens')} (id, tokens) VALUES (TRUE, $1) ON CONFLICT (id) DO NOTHING`,
-        values: [configured.join(',')],
-      });
-      if (inserted.rowCount === 0) {
-        // The row lock makes a concurrent pin wait until this transaction ends, and then read the new pin.
-        const pinned = await connection.query<{ tokens: string }>({
-          text: `SELECT tokens FROM ${this.#table('deposit_tokens')} FOR UPDATE`,
-        });
-        if (addsDepositTokens(pinned.rows[0].tokens.split(','), configured)) {
-          await this.#rescanForAddedTokens(connection, rescanFrom);
-          await connection.query({
-            text: `UPDATE ${this.#table('deposit_tokens')} SET tokens = $1`,
-            values: [configured.join(',')],
-          });
-        }
-      }
-      await connection.query('COMMIT');
-    } catch (err) {
-      await connection.query('ROLLBACK');
-      throw err;
-    } finally {
-      connection.release();
-    }
-  }
-
-  /** Moves the scan cursor back to the rescan start of the oldest unfunded resolution, if one exists. */
-  async #rescanForAddedTokens(
-    connection: pg.PoolClient,
-    rescanFrom: (oldestUnfundedDay: number) => Promise<BlockRef>,
-  ): Promise<void> {
-    const oldest = await connection.query<{ day: number | null }>({
-      text: `SELECT min(day) AS day FROM ${this.#table('resolutions')} WHERE sipa_state = 'unfunded'`,
+  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
+    const configured = tokens
+      .map(t => t.toString())
+      .sort()
+      .join(',');
+    // Insert-if-absent then read back: whichever concurrent caller wins the insert, both compare against the same
+    // pinned row.
+    await this.pool.query({
+      text: `INSERT INTO ${this.#table('deposit_tokens')} (id, tokens) VALUES (TRUE, $1) ON CONFLICT (id) DO NOTHING`,
+      values: [configured],
     });
-    const day = oldest.rows[0].day;
-    if (day === null) {
-      return;
-    }
-    const start = await rescanFrom(day);
-    await connection.query({
-      text: `UPDATE ${this.#table('last_scanned_block')} SET block = $1, hash = $2 WHERE block > $1`,
-      values: [start.block.toString(), start.hash],
+    const res = await this.pool.query<{ tokens: string }>({
+      text: `SELECT tokens FROM ${this.#table('deposit_tokens')}`,
     });
+    const pinned = res.rows[0].tokens;
+    if (pinned !== configured) {
+      throw new Error(
+        `deposit tokens changed from [${pinned.split(',').join(', ')}] to [${configured.split(',').join(', ')}]`,
+      );
+    }
   }
 
   async close(): Promise<void> {

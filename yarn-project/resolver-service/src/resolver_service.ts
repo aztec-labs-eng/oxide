@@ -100,7 +100,7 @@ export class ResolverService {
     telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
 
     try {
-      await watcher.pinDepositTokens();
+      await store.assertDepositTokensUnchanged(config.depositTokens);
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
       if (config.mode === 'watcher') {

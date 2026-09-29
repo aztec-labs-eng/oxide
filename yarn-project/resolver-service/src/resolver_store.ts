@@ -1,8 +1,6 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { BlockRef } from '@oxide/watcher-lib/cursor';
-
 import type { Hex } from 'viem';
 
 /** Lifecycle of a SIPA: created → deposit observed → broadcast on L2. */
@@ -37,24 +35,6 @@ export type ResolutionRecord = {
 export const EXPIRATION_TIME_DAYS = 1;
 
 const WATCHER_HEARTBEAT_MAX_AGE_POLLS = 10;
-
-/** The pin form of a deposit token set: lowercase addresses in sorted order. */
-export function depositTokenKeys(tokens: EthAddress[]): string[] {
-  return tokens.map(t => t.toString()).sort();
-}
-
-/**
- * True when `configured` adds tokens to `pinned`, false when the two sets are equal. Throws when `configured` removes
- * a pinned token.
- */
-export function addsDepositTokens(pinned: string[], configured: string[]): boolean {
-  if (!pinned.every(token => configured.includes(token))) {
-    throw new Error(
-      `deposit tokens changed from [${pinned.join(', ')}] to [${configured.join(', ')}]: a pinned token cannot be removed`,
-    );
-  }
-  return configured.length > pinned.length;
-}
 
 export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: number, now = new Date()): boolean {
   return (
@@ -106,12 +86,10 @@ export interface ResolverStore {
   getWatcherHeartbeat(): Promise<Date | undefined>;
 
   /**
-   * Pins the deposit token set on first use. An equal set changes nothing. A set that adds tokens replaces the pin
-   * and, if a resolution is unfunded, moves the scan cursor back to `rescanFrom(oldest unfunded day)` when that block
-   * is below the cursor: the blocks below the cursor were scanned only for the pinned tokens. The pin and the cursor
-   * change together or not at all. A set that removes a token is rejected.
+   * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only
+   * scanned for the initial tokens, and without a re-scan a newly added token's deposits would be missed.
    */
-  pinDepositTokens(tokens: EthAddress[], rescanFrom: (oldestUnfundedDay: number) => Promise<BlockRef>): Promise<void>;
+  assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void>;
 
   close(): Promise<void>;
 

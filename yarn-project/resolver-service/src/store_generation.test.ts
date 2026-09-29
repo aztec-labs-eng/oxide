@@ -15,7 +15,6 @@ const redisUrl = process.env.OXIDE_TEST_REDIS_URL;
 const user = `0x${'12'.repeat(32)}` as Hex;
 const token = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const otherToken = EthAddress.fromString('0x0000000000000000000000000000000000000002');
-const noRescan = () => Promise.reject(new Error('no rescan expected'));
 
 (baseUrl ? describe : describe.skip)('resolver generation store', () => {
   const database = `oxide_generation_${randomBytes(6).toString('hex')}`;
@@ -45,11 +44,11 @@ const noRescan = () => Promise.reject(new Error('no rescan expected'));
     try {
       expect(await legacy.nextNonce(user, day)).toBe(0);
       await legacy.setLastScannedBlock(10n, user);
-      await legacy.pinDepositTokens([token], noRescan);
+      await legacy.assertDepositTokensUnchanged([token]);
       for (const store of [first, second]) {
         expect(await store.nextNonce(user, day)).toBe(0);
         expect(await store.getLastScannedBlock()).toBeUndefined();
-        await store.pinDepositTokens([otherToken], noRescan);
+        await store.assertDepositTokensUnchanged([otherToken]);
       }
       await first.setLastScannedBlock(20n, user);
       const heartbeat = new Date('2026-09-16T10:00:00.000Z');
@@ -61,7 +60,7 @@ const noRescan = () => Promise.reject(new Error('no rescan expected'));
       expect(await legacy.getResolution(token)).toBeUndefined();
       expect(await second.getLastScannedBlock()).toBeUndefined();
       expect((await legacy.getLastScannedBlock())?.block).toBe(10n);
-      await expect(legacy.pinDepositTokens([otherToken], noRescan)).rejects.toThrow();
+      await expect(legacy.assertDepositTokensUnchanged([otherToken])).rejects.toThrow();
       await first.close();
       reopened = await PgResolverStore.open(databaseUrl!, { poolMax: 2, schema: schemas[0] });
       expect(await reopened.nextNonce(user, day)).toBe(1);
