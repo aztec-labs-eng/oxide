@@ -1,6 +1,6 @@
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
-import type { ApiSchemaFor } from '@aztec/foundation/schemas';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec-labs/foundation/json-rpc/server';
+import type { ApiSchemaFor } from '@aztec-labs/foundation/schemas';
+import { AztecNodeApiSchema } from '@aztec-labs/stdlib/interfaces/client';
 
 import type http from 'http';
 

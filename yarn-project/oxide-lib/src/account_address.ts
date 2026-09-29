@@ -5,13 +5,13 @@
  *
  * This module mirrors `noir-projects/oxide_lib/src/account_address.nr` and `webauthn.nr` exactly.
  */
-import { Fr } from '@aztec/aztec.js/fields';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { schemas, zodFor } from '@aztec/foundation/schemas';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computePartialAddress } from '@aztec/stdlib/contract';
-import { type PublicKeys, computeAddress } from '@aztec/stdlib/keys';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computePartialAddress } from '@aztec-labs/stdlib/contract';
+import { type PublicKeys, computeAddress } from '@aztec-labs/stdlib/keys';
 
 import { z } from 'zod';
 

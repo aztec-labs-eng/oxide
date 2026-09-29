@@ -1,10 +1,10 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { createLogger } from '@aztec/foundation/log';
-import { L2Block } from '@aztec/stdlib/block';
-import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, PartialStateReference, StateReference } from '@aztec/stdlib/tx';
-import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec/world-state';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
+import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
+import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec-labs/world-state';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { cp, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';

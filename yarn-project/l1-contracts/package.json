@@ -15,10 +15,10 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/ethereum": "5.2.0",
-    "@aztec/foundation": "5.2.0",
-    "@aztec/l1-artifacts": "5.2.0",
-    "@aztec/stdlib": "5.2.0",
+    "@aztec-foundation/l1-artifacts": "6.0.0-rc.1",
+    "@aztec-labs/ethereum": "6.0.0-nightly.20260929",
+    "@aztec-labs/foundation": "6.0.0-nightly.20260929",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20260929",
     "@oxide/oxide-lib": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.2",
     "zod": "^4.0.0"

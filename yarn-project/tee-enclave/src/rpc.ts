@@ -1,4 +1,4 @@
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import {
   type RpcMethod,

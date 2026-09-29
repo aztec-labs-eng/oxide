@@ -100,7 +100,7 @@ See [Relayer](../../engineering-design-docs/relayer.md).
 
 ### Priority fee
 
-The relayer sets the L1 priority fee with the fee strategy of `L1TxUtils` from `@aztec/ethereum`. The strategy uses the highest of these values:
+The relayer sets the L1 priority fee with the fee strategy of `L1TxUtils` from `@aztec-labs/ethereum`. The strategy uses the highest of these values:
 
 - the `eth_maxPriorityFeePerGas` estimate of the read RPC,
 - the 75th percentile of the priority fees in the pending block,

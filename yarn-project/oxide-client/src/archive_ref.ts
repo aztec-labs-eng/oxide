@@ -1,8 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import { L2Block } from '@aztec/stdlib/block';
-import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
-import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { BlockNumber, type CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import type { BlockResponse } from '@aztec-labs/stdlib/interfaces/client';
+import type { BlockHeader, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { ChainDataSource } from './chain_data_source.js';
 

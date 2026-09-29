@@ -1,8 +1,8 @@
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { deployMulticall3 } from '@aztec/ethereum/contracts';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { deployMulticall3 } from '@aztec-labs/ethereum/contracts';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import {
   MULTICALL3_ADDRESS,

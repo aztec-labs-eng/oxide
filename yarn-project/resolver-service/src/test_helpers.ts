@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 

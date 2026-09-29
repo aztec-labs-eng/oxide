@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';

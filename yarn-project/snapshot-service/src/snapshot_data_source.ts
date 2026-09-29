@@ -1,11 +1,11 @@
-import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec/archiver';
-import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { L2Tips } from '@aztec/stdlib/block';
-import { type L1RollupConstants, getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
-import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec-labs/archiver';
+import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { L2Tips } from '@aztec-labs/stdlib/block';
+import { type L1RollupConstants, getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
+import type { BlockHeader, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { SnapshotMeta, SnapshotMetaStore } from './snapshot_meta.js';
 

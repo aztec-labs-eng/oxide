@@ -1,6 +1,6 @@
-import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
-import { startAnvil } from '@aztec/ethereum/test';
-import { sleep } from '@aztec/foundation/sleep';
+import type { GasPrice } from '@aztec-labs/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec-labs/ethereum/test';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';

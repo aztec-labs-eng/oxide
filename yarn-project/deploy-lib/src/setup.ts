@@ -1,11 +1,11 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
-import { waitForNode } from '@aztec/aztec.js/node';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode, NodeInfo } from '@aztec-labs/aztec.js/node';
+import { waitForNode } from '@aztec-labs/aztec.js/node';
+import type { AccountManager } from '@aztec-labs/aztec.js/wallet';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';

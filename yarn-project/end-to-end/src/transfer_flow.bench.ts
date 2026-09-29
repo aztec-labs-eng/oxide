@@ -17,11 +17,11 @@
 // Not part of CI (`.bench.ts`, not `.test.ts`). Run: yarn workspace @oxide/end-to-end run test:bench
 // Knobs (env): BENCH_FRAGMENTATION_LEVELS, BENCH_HISTORY_LEVELS, BENCH_COMBINED_CELLS ("k:h" pairs),
 // BENCH_LATENCIES_MS, BENCH_BATCH_WINDOW_MS, BENCH_OUTPUT. Plot/compare reports with bench_viewer.html.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { retryUntil } from '@aztec/foundation/retry';
-import { type SimulationStats, TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { type SimulationStats, TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   type PasskeyTestAccountData,

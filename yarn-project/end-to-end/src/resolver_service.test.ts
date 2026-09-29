@@ -1,11 +1,11 @@
-import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
-import { NO_FROM } from '@aztec/aztec.js/account';
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { getPublicEvents } from '@aztec/aztec.js/events';
-import { Fr } from '@aztec/aztec.js/fields';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { retryUntil } from '@aztec/foundation/retry';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { getSchnorrAccountContractAddress } from '@aztec-labs/accounts/schnorr';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getPublicEvents } from '@aztec-labs/aztec.js/events';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   MULTICALL3_ADDRESS,

@@ -1,12 +1,12 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Contract } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
-import type { BlockHash } from '@aztec/stdlib/block';
-import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Contract } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';

@@ -1,5 +1,5 @@
 // Cloud Map-backed view of the TEE fleet. Presence + HEALTHY here means "safe to hand out to users".
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import {
   DiscoverInstancesCommand,

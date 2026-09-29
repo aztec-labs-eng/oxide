@@ -1,11 +1,11 @@
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { memoize } from '@aztec/foundation/decorators';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { memoize } from '@aztec-labs/foundation/decorators';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 

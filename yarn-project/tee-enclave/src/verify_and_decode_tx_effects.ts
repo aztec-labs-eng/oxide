@@ -1,8 +1,8 @@
-import { SpongeBlob } from '@aztec/blob-lib';
-import { type BlockBlobData, decodeBlockBlobData } from '@aztec/blob-lib/encoding';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { FieldReader } from '@aztec/foundation/serialize';
-import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
+import { type BlockBlobData, decodeBlockBlobData } from '@aztec-labs/blob-lib/encoding';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { FieldReader } from '@aztec-labs/foundation/serialize';
+import { type BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/constrained.js';
 import { verifyBlockHeaderInArchive } from '@oxide/oxide-lib/membership.js';

@@ -1,4 +1,4 @@
-// Brand key is a unique symbol: a structural `_branding` property (as in `@aztec/foundation` `Branded`) collides with
+// Brand key is a unique symbol: a structural `_branding` property (as in `@aztec-labs/foundation` `Branded`) collides with
 // the private `_branding` discriminants on aztec classes like `Fr`, reducing the intersection to `never`.
 declare const constrainedBrand: unique symbol;
 

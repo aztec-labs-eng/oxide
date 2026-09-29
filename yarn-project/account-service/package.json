@@ -16,7 +16,7 @@
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests"
   },
   "dependencies": {
-    "@aztec/foundation": "5.2.0",
+    "@aztec-labs/foundation": "6.0.0-nightly.20260929",
     "@oxide/l1-contracts": "workspace:^",
     "express": "^4.21.2",
     "viem": "npm:@aztec/viem@2.38.2",

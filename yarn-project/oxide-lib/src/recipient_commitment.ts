@@ -1,8 +1,8 @@
 // TS mirror of `oxide_lib/src/recipient_commitment.nr`.
-import { DomainSeparator } from '@aztec/constants';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { DomainSeparator } from '@aztec-labs/constants';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 /** The deposit message's secretHash slot: blinds the recipient behind `sharedSecretSalt`, a high-entropy salt known
  *  to the depositing application and the recipient. */

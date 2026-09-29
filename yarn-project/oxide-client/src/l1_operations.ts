@@ -1,6 +1,6 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type {
   ContractWriteResult,

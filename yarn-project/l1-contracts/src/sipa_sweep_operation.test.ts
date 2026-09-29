@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 

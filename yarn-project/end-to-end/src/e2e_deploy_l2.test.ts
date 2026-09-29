@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { deployOxidePortal } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';

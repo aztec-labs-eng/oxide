@@ -1,4 +1,4 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { type FindFunders, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';

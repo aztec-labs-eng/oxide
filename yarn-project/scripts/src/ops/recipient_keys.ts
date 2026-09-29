@@ -1,5 +1,5 @@
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { deriveKeys } from '@aztec/aztec.js/keys';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { deriveKeys } from '@aztec-labs/aztec.js/keys';
 
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';

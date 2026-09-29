@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';

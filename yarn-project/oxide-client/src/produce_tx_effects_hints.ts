@@ -1,10 +1,10 @@
-import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import { BlockHash, L2Block } from '@aztec/stdlib/block';
-import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
+import { encodeBlockBlobData } from '@aztec-labs/blob-lib/encoding';
+import { ARCHIVE_HEIGHT } from '@aztec-labs/constants';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { BlockHash, L2Block } from '@aztec-labs/stdlib/block';
+import type { BlockHeader, TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { ArchivedTxEffectsHints, TxBlockAnchorRelation, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 

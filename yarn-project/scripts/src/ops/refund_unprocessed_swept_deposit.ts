@@ -1,9 +1,9 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { InboxContract } from '@aztec/ethereum/contracts';
-import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec-labs/constants';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { InboxContract } from '@aztec-labs/ethereum/contracts';
+import { MerkleTreeCalculator, shaMerkleHash } from '@aztec-labs/foundation/trees';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';

@@ -5,7 +5,7 @@
 #      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
 #   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
 #      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
-#      pulled in transitively via @aztec/stdlib → @aztec/blob-lib and only ships
+#      pulled in transitively via @aztec-labs/stdlib → @aztec-labs/blob-lib and only ships
 #      glibc binaries).
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
@@ -73,7 +73,7 @@ RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.or
 # Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
+# Copy yarn workspace skeleton. @aztec-labs/* deps come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/

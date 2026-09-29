@@ -1,8 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec/constants';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, GlobalVariables, type StateReference } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec-labs/constants';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
+import { BlockHeader, GlobalVariables, type StateReference } from '@aztec-labs/stdlib/tx';
 
 import type { PortalDomain } from '../types.js';
 import { SparseTree } from './sparse_tree.js';

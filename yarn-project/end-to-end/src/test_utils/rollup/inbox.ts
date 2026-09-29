@@ -1,7 +1,7 @@
-import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
-import { InboxContract } from '@aztec/ethereum/contracts';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
+import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec-labs/constants';
+import { InboxContract } from '@aztec-labs/ethereum/contracts';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { MerkleTreeCalculator, shaMerkleHash } from '@aztec-labs/foundation/trees';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
 

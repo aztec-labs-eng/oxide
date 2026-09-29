@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 /** The read surface of a Chainlink AggregatorV3Interface feed. */
 export const AGGREGATOR_V3_READ_ABI = [

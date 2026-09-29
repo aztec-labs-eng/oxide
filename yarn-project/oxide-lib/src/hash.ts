@@ -1,15 +1,15 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { DomainSeparator } from '@aztec/constants';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { DomainSeparator } from '@aztec-labs/constants';
+import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
 import {
   computeL2ToL1MessageHash,
   computePublicDataTreeLeafSlot,
   deriveStorageSlotInMap,
   siloNoteHash,
   siloNullifier,
-} from '@aztec/stdlib/hash';
-import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
+} from '@aztec-labs/stdlib/hash';
+import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
 
 import { getWithdrawContentHash } from './content_hash.js';
 import { APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT } from './oxide_constants.gen.js';

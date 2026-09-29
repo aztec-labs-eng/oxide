@@ -10,9 +10,9 @@ import {
   type SigningCallback,
   TxUtilsState,
   resolveSignerSource,
-} from '@aztec/ethereum/l1-tx-utils';
-import type { ViemClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+} from '@aztec-labs/ethereum/l1-tx-utils';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { randomBytes } from 'node:crypto';
 import { type Hex, type TransactionReceipt, toHex, zeroHash } from 'viem';

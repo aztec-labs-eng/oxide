@@ -2,10 +2,10 @@
 // json-rpc client batches calls made in the same event-loop tick into one HTTP request, counting at
 // this layer distinguishes logical RPC calls from actual network round trips — the numbers PXE-level
 // stats can't see. It can also inject artificial latency per round trip to model a distant node.
-import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
-import { defaultFetch } from '@aztec/foundation/json-rpc/client';
-import { sleep } from '@aztec/foundation/sleep';
-import { Timer } from '@aztec/foundation/timer';
+import { type AztecNode, createAztecNodeClient } from '@aztec-labs/aztec.js/node';
+import { defaultFetch } from '@aztec-labs/foundation/json-rpc/client';
+import { sleep } from '@aztec-labs/foundation/sleep';
+import { Timer } from '@aztec-labs/foundation/timer';
 
 /** One HTTP request to the node: a batch of one or more JSON-RPC calls. */
 export interface RpcRoundTrip {

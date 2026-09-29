@@ -1,15 +1,15 @@
 // TS mirror of the deposit message derivation in `oxide_token_lib/src/deposit_message_hashing.nr`, shared by the
 // enclave signer and the oxide-client deposit/refund flows. Drift from the Noir side is a signature-verification or
 // nullifier-replay bug, so there is exactly one source of truth per language.
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { siloNullifier } from '@aztec/stdlib/hash';
-import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
-import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { siloNullifier } from '@aztec-labs/stdlib/hash';
+import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
+import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
 
 import { DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER } from './oxide_constants.gen.js';
 import { computeRecipientCommitment } from './recipient_commitment.js';

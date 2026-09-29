@@ -1,8 +1,8 @@
-import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { SiloedTag } from '@aztec/stdlib/logs';
-import { MerkleTreeId } from '@aztec/stdlib/trees';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { SiloedTag } from '@aztec-labs/stdlib/logs';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 

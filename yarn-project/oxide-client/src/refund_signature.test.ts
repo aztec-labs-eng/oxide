@@ -3,7 +3,7 @@
  * P-256 signature becomes canonical. These tests pin that: what the signer emits is normalised, and bytes that are not
  * a signature stop the flow.
  */
-import { Fr } from '@aztec/foundation/curves/bn254';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
 import type { PasskeyPublicKey, PasskeySigner, WebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
 

@@ -1,12 +1,12 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { FieldReader } from '@aztec/foundation/serialize';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
-import { SiloedTag, Tag } from '@aztec/stdlib/logs';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { FieldReader } from '@aztec-labs/foundation/serialize';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
+import { SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getWithdrawContentHash } from './content_hash.js';
 import { WITHDRAWAL_PUBLISHING_TAG } from './oxide_constants.gen.js';

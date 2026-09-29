@@ -1,6 +1,6 @@
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxReceipt } from '@aztec/stdlib/tx';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';

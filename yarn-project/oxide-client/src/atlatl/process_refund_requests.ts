@@ -1,4 +1,4 @@
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 
 import { type ExecutorCall, encodeExecutorCall } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';

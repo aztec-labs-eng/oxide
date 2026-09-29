@@ -1,4 +1,4 @@
-import { RegistryAbi, RollupAbi } from '@aztec/l1-artifacts';
+import { RegistryAbi, RollupAbi } from '@aztec-foundation/l1-artifacts';
 
 import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';

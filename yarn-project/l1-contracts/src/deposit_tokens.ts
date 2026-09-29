@@ -1,5 +1,5 @@
 // Mirror of `ThreePoolLib.sol`'s mainnet token constants. Keep in lockstep.
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 export const MAINNET_CHAIN_ID = 1n;
 

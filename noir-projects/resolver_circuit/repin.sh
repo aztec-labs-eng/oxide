@@ -13,7 +13,7 @@
 #
 # Usage:
 #   ./repin.sh          # replace the pin with the artifacts the current tree last built
-#   ./repin.sh --check  # verify the pin reproduces with @oxide/resolver-proof's @aztec/bb.js (CI); writes nothing
+#   ./repin.sh --check  # verify the pin reproduces with @oxide/resolver-proof's @aztec-foundation/bb.js (CI); writes nothing
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,21 +23,21 @@ PINNED="$PWD/pinned"
 BUILT_VERIFIER="$ROOT/l1-contracts/src/generated/ResolverVerifier.sol"
 PINNED_VERIFIER="$ROOT/l1-contracts/src/pinned/PinnedResolverVerifier.sol"
 
-# bb comes from @oxide/resolver-proof's @aztec/bb.js dependency — the version that proves at runtime — so a pin
+# bb comes from @oxide/resolver-proof's @aztec-foundation/bb.js dependency — the version that proves at runtime — so a pin
 # that passes `--check` is guaranteed to match the prover. bb.js's exports map hides package.json, so resolve the
 # main entry and walk up to the package dir.
 BB_DIR="$(node -e "
   const path = require('node:path');
-  let dir = path.dirname(require.resolve('@aztec/bb.js', { paths: ['$ROOT/yarn-project/resolver-proof'] }));
-  while (path.basename(path.dirname(dir)) + '/' + path.basename(dir) !== '@aztec/bb.js') {
+  let dir = path.dirname(require.resolve('@aztec-foundation/bb.js', { paths: ['$ROOT/yarn-project/resolver-proof'] }));
+  while (path.basename(path.dirname(dir)) + '/' + path.basename(dir) !== '@aztec-foundation/bb.js') {
     const up = path.dirname(dir);
-    if (up === dir) throw new Error('no @aztec/bb.js package dir above resolved entry');
+    if (up === dir) throw new Error('no @aztec-foundation/bb.js package dir above resolved entry');
     dir = up;
   }
   console.log(dir);
 " 2>/dev/null || true)"
 [ -n "$BB_DIR" ] || {
-  echo "cannot resolve @aztec/bb.js from yarn-project/resolver-proof; run 'yarn install' in yarn-project/ first" >&2
+  echo "cannot resolve @aztec-foundation/bb.js from yarn-project/resolver-proof; run 'yarn install' in yarn-project/ first" >&2
   exit 1
 }
 BB_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('$BB_DIR/package.json', 'utf8')).version")"
@@ -101,20 +101,20 @@ check() {
 
   write_vk "$PINNED/$PKG.json" "$tmp"
   cmp -s "$PINNED/vk" "$tmp/vk" || {
-    echo "FAIL: pinned vk does not reproduce from the pinned bytecode with @aztec/bb.js $BB_VERSION" >&2
+    echo "FAIL: pinned vk does not reproduce from the pinned bytecode with @aztec-foundation/bb.js $BB_VERSION" >&2
     echo "      (resolver-proof's dependency). The pin and the prover must move together: repin with a matching" >&2
-    echo "      toolchain or fix resolver-proof's @aztec/bb.js version. Repinning implies a new Resolver module deployment." >&2
+    echo "      toolchain or fix resolver-proof's @aztec-foundation/bb.js version. Repinning implies a new Resolver module deployment." >&2
     fail=1
   }
   write_verifier "$PINNED/vk" "$tmp/PinnedResolverVerifier.sol"
   cmp -s "$PINNED_VERIFIER" "$tmp/PinnedResolverVerifier.sol" || {
-    echo "FAIL: PinnedResolverVerifier.sol does not reproduce from the pinned vk with @aztec/bb.js $BB_VERSION." >&2
+    echo "FAIL: PinnedResolverVerifier.sol does not reproduce from the pinned vk with @aztec-foundation/bb.js $BB_VERSION." >&2
     echo "      Repin (implies a new Resolver module deployment) or revert the verifier/bb.js change." >&2
     fail=1
   }
 
   [ "$fail" -eq 0 ] || exit 1
-  echo "Resolver pin OK (@aztec/bb.js $BB_VERSION)."
+  echo "Resolver pin OK (@aztec-foundation/bb.js $BB_VERSION)."
 }
 
 case "${1:-}" in
