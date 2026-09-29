@@ -13,7 +13,7 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 
 /**
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
- * enabled and submission is not disabled.
+ * enabled.
  *
  * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
  * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
@@ -51,19 +51,24 @@ export interface RunConfig extends ProverRunConfig {
   sdnUrl?: string;
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
+  /**
+   * Run every check up to the L1 send, then skip the send: nothing is signed or broadcast. The flows continue as if
+   * the tx was mined, so metrics show what a real relayer would do. With no signer key configured, the signer is an
+   * ephemeral key.
+   */
   disableSubmission: boolean;
   /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
-  /** Present only when the l1-operations mode is enabled and submission is not disabled. */
+  /** Present only when the l1-operations mode is enabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
   predicate?: PredicateScreenerConfig;
 }
 
-/** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
+/** Local L1 signing configuration. Optional when `disableSubmission` is true: a random key is then used. */
 export interface SignerConfig {
   backend: SignerBackend;
   privateKeyEnvVar: string;

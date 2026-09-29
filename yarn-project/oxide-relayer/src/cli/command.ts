@@ -71,10 +71,13 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  // The early proof starter starts real proving jobs, and only the first prover can claim tips.
+  if (disableSubmission && modes.includes('epoch-proofs')) {
+    throw new Error('--disable-submission does not support the epoch-proofs mode.');
+  }
   const prover = toProverRunConfig(opts, modes);
 
-  const l1OperationsSubmission =
-    modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
+  const l1OperationsSubmission = modes.includes('l1-operations') ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
     deploymentEnvManifestUrl:
