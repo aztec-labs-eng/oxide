@@ -1,23 +1,11 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import type { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { MULTICALL3_ADDRESS, OperationExecutorAbi } from '@oxide/l1-contracts';
-import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  type Hex,
-  type Log,
-  type TransactionReceipt,
-  decodeFunctionData,
-  encodeErrorResult,
-  encodeFunctionData,
-  maxUint256,
-  multicall3Abi,
-} from 'viem';
+import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -44,8 +32,8 @@ import type { WithdrawalCompletion } from './withdrawal_completion.js';
  */
 const FEE_CEILING_BUMP = 1_125n;
 
-/** The global-limit backoff doubles from `retryBackoffMs` on each hit in a row, up to this value. */
-const GLOBAL_LIMIT_MAX_BACKOFF_MS = 10 * 60_000;
+/** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
+const MAX_REVERT_BACKOFF_MS = 60 * 60_000;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -94,8 +82,6 @@ export class L1OperationSubmitter {
   };
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
-  /** Global-limit hits in a row for each operation. A restart resets the count, and with it the backoff. */
-  private readonly globalLimitHits = new Map<string, number>();
   private retryNextBatch = false;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
@@ -166,11 +152,6 @@ export class L1OperationSubmitter {
       await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
       return;
     }
-    if (simulation.status === 'global_limit') {
-      await this.deferOnGlobalLimit(operation, summary);
-      return;
-    }
-    this.globalLimitHits.delete(operation.operationId);
     if (simulation.status === 'failure') {
       await this.handleSimulationFailure(operation, simulation.error, summary);
       return;
@@ -385,8 +366,9 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A reverting simulation usually means the operation was executed by someone else or was never valid; either way it
-   * burns one attempt and the operation is dropped once the retry budget is spent.
+   * A reverting simulation can succeed later, for example once the portal refills its global deposit limit. It can
+   * also mean that someone else executed the operation, or that it was never valid. The backoff doubles on each revert
+   * up to `MAX_REVERT_BACKOFF_MS`, and the max pending age drops the operation.
    */
   private async handleSimulationFailure(
     operation: PendingL1Operation,
@@ -394,53 +376,19 @@ export class L1OperationSubmitter {
     summary: L1OperationRunSummary,
   ): Promise<void> {
     const attempts = operation.attempts + 1;
-    if (attempts >= this.deps.config.maxRetries) {
-      await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
-      this.deferrals.forget(operation.operationId);
-      summary.dropped++;
-      this.deps.telemetry?.l1OperationOutcome('dropped');
-      this.log.warn('L1 operation dropped after exhausting simulation retries', {
-        event: 'l1_operation_dropped',
-        attempts,
-        error: errMessage(err),
-        ...operationLogFields(operation),
-      });
-      return;
-    }
+    const backoffMs = Math.min(this.deps.config.retryBackoffMs * 2 ** (attempts - 1), MAX_REVERT_BACKOFF_MS);
     this.log.info('L1 operation simulation reverted; deferring', {
       event: 'l1_operation_deferred',
       cause: 'simulation_reverted',
       attempts,
+      backoffMs,
       error: errMessage(err),
       ...operationLogFields(operation),
     });
     await this.defer(operation, 'simulation_reverted', summary, {
       cause: 'simulation_reverted',
       incrementAttempts: true,
-    });
-  }
-
-  /**
-   * The portal refills its global deposit limit over time, so a deposit that hits the limit becomes valid later.
-   * This doesn't contribute to regular retry count. The backoff grows on each hit in a row, because
-   * the refill is slow and a large backlog of these deposits would otherwise simulate each one on every poll.
-   */
-  private async deferOnGlobalLimit(operation: PendingL1Operation, summary: L1OperationRunSummary): Promise<void> {
-    const hits = (this.globalLimitHits.get(operation.operationId) ?? 0) + 1;
-    this.globalLimitHits.set(operation.operationId, hits);
-    const backoffMs = Math.min(this.deps.config.retryBackoffMs * 2 ** (hits - 1), GLOBAL_LIMIT_MAX_BACKOFF_MS);
-    const changed = await this.defer(operation, 'simulation_reverted', summary, {
-      cause: 'global_limit',
-      deferReason: 'global_limit',
       backoffMs,
-    });
-    const write = changed ? this.log.info : this.log.debug;
-    write.call(this.log, 'L1 operation deferred by the portal global deposit limit', {
-      event: 'l1_operation_deferred',
-      cause: 'global_limit',
-      hits,
-      backoffMs,
-      ...operationLogFields(operation),
     });
   }
 
@@ -477,58 +425,9 @@ export class L1OperationSubmitter {
     });
     const [call] = block.calls;
     if (call.status === 'failure') {
-      if (
-        isGlobalLimitRevert(call.error) ||
-        (await this.aggregate3RevertsOnGlobalLimit(operation, calldata, gasPrice, latestBlock))
-      ) {
-        return { status: 'global_limit' };
-      }
       return { status: 'failure', error: call.error };
     }
     return { status: 'success', payout: call.result, logs: call.logs ?? [] };
-  }
-
-  /**
-   * Multicall3 replaces the revert of a sub-call with its own reason. This simulates the sub-calls as separate calls
-   * in one block, from the Multicall3 address, to read the revert of each sub-call. Multicall3 stops at the first
-   * required sub-call that fails, so only that sub-call decides the result. Multicall3 holds no ETH, so the gas-priced
-   * calls need a balance override. The executor call already reverted, so a split that fails is a regular revert.
-   */
-  private async aggregate3RevertsOnGlobalLimit(
-    operation: PendingL1Operation,
-    calldata: Hex,
-    gasPrice: GasPrice,
-    latestBlock: { number: bigint; baseFeePerGas: bigint | null },
-  ): Promise<boolean> {
-    if (!operation.target.equals(EthAddress.fromString(MULTICALL3_ADDRESS))) {
-      return false;
-    }
-    const calls = decodeAggregate3(calldata);
-    if (calls === undefined) {
-      return false;
-    }
-    const multicall3 = operation.target.toString();
-    try {
-      const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
-        blockNumber: latestBlock.number,
-        blocks: [
-          {
-            blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
-            stateOverrides: [{ address: multicall3, balance: maxUint256 }],
-            calls: calls.map(call => ({ to: call.target, data: call.callData, from: multicall3, ...gasPrice })),
-          },
-        ],
-      });
-      const firstFailure = block.calls.find((call, i) => call.status === 'failure' && !calls[i].allowFailure);
-      return firstFailure?.status === 'failure' && isGlobalLimitRevert(firstFailure.error);
-    } catch (err) {
-      this.log.warn('Multicall3 split simulation failed; treating the operation as a regular revert', {
-        event: 'l1_operation_split_simulation_failed',
-        error: errMessage(err),
-        ...operationLogFields(operation),
-      });
-      return false;
-    }
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
@@ -577,7 +476,6 @@ export class L1OperationSubmitter {
     // The operation reached a terminal status while this one ran. Nothing was deferred, so nothing is counted.
     if (!updated) {
       this.deferrals.forget(operation.operationId);
-      this.globalLimitHits.delete(operation.operationId);
       return false;
     }
     summary.deferred++;
@@ -606,12 +504,12 @@ export class L1OperationSubmitter {
   private async dropStale(operation: PendingL1Operation, cause: string, summary: L1OperationRunSummary): Promise<void> {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
     this.deferrals.forget(operation.operationId);
-    this.globalLimitHits.delete(operation.operationId);
     summary.dropped++;
     this.deps.telemetry?.l1OperationOutcome('dropped');
     this.log.warn('L1 operation dropped after exceeding the max pending age', {
       event: 'l1_operation_dropped',
       cause,
+      attempts: operation.attempts,
       createdAt: operation.createdAt?.toISOString(),
       ...operationLogFields(operation),
     });
@@ -622,30 +520,8 @@ export class L1OperationSubmitter {
   }
 }
 
-type Simulation =
-  | { status: 'success'; payout: bigint; logs: Log[] }
-  | { status: 'failure'; error: unknown }
-  | { status: 'global_limit' };
+type Simulation = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
 type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
-
-const GLOBAL_LIMIT_SURPASSED = encodeErrorResult({ abi: OxidePortalAbi, errorName: 'Caps__GlobalLimitSurpassed' });
-
-function isGlobalLimitRevert(err: unknown): boolean {
-  if (!(err instanceof BaseError)) {
-    return false;
-  }
-  const reverted = err.walk(cause => cause instanceof ContractFunctionRevertedError);
-  return reverted instanceof ContractFunctionRevertedError && reverted.raw === GLOBAL_LIMIT_SURPASSED;
-}
-
-function decodeAggregate3(calldata: Hex): readonly { target: Hex; allowFailure: boolean; callData: Hex }[] | undefined {
-  try {
-    const { functionName, args } = decodeFunctionData({ abi: multicall3Abi, data: calldata });
-    return functionName === 'aggregate3' ? args[0] : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

@@ -3,8 +3,7 @@ import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/
 import { TimeoutError } from '@aztec/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
-import { MULTICALL3_ADDRESS, OperationExecutorAbi } from '@oxide/l1-contracts';
-import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -14,14 +13,9 @@ import path from 'node:path';
 import {
   type Hex,
   type Log,
-  RawContractError,
   type TransactionReceipt,
   decodeFunctionData,
-  encodeErrorResult,
-  encodeFunctionData,
-  getContractError,
   maxUint256,
-  multicall3Abi,
   pad,
   toEventSelector,
 } from 'viem';
@@ -51,6 +45,7 @@ const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
 const RECIPIENT = EthAddress.random();
 const MAX_PENDING_AGE_MS = 48 * 60 * 60_000;
+const REVERT = () => Promise.resolve({ status: 'failure' as const, error: new Error('execution reverted') });
 const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 
 /** The log the payout token emits when the target pays `RECIPIENT`. */
@@ -60,60 +55,9 @@ const RECIPIENT_TRANSFER_LOG = {
   data: '0x',
 } as unknown as Log;
 
-const GLOBAL_LIMIT_SURPASSED = encodeErrorResult({ abi: OxidePortalAbi, errorName: 'Caps__GlobalLimitSurpassed' });
-const SOLIDITY_ERROR_ABI = [{ type: 'error', name: 'Error', inputs: [{ name: 'message', type: 'string' }] }] as const;
-
-/** The error `simulateBlocks` returns for an `execute` call that reverts with `data`. */
-function executorRevert(data: Hex): Error {
-  return getContractError(new RawContractError({ data }), {
-    abi: OperationExecutorAbi,
-    address: EXECUTOR.toString() as Hex,
-    args: [],
-    functionName: 'execute',
-  });
-}
-
 type SimulatedCall =
   | { status: 'success'; result: bigint; logs?: Log[] }
   | { status: 'failure'; error: Error; logs?: Log[] };
-
-interface Aggregate3SubCall {
-  target: `0x${string}`;
-  allowFailure: boolean;
-  callData: Hex;
-}
-
-function subCall(allowFailure: boolean, callData: Hex): Aggregate3SubCall {
-  return { target: EthAddress.random().toChecksumString(), allowFailure, callData };
-}
-
-function aggregate3Operation(
-  calls: Aggregate3SubCall[],
-  target = EthAddress.fromString(MULTICALL3_ADDRESS),
-): PendingL1Operation {
-  const calldata = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] });
-  return { ...OPERATION, target, calldata: Buffer.from(calldata.slice(2), 'hex') };
-}
-
-const MULTICALL3_REVERT = encodeErrorResult({
-  abi: SOLIDITY_ERROR_ABI,
-  errorName: 'Error',
-  args: ['Multicall3: call failed'],
-});
-
-/** The executor call reverts with the Multicall3 reason; the split simulation of the sub-calls returns `split`. */
-function splitQuote(split: SimulatedCall[]) {
-  return jest.fn((request: unknown) => {
-    const { blocks } = request as { blocks: [{ calls: { functionName?: string }[] }] };
-    if (blocks[0].calls[0].functionName === 'execute') {
-      return Promise.resolve<SimulatedCall | SimulatedCall[]>({
-        status: 'failure',
-        error: executorRevert(MULTICALL3_REVERT),
-      });
-    }
-    return Promise.resolve<SimulatedCall | SimulatedCall[]>(split);
-  });
-}
 
 const OPERATION: PendingL1Operation = {
   operationId: OPERATION_ID,
@@ -188,8 +132,8 @@ const identityOracle = {
 function buildSubmitter(
   store: StateStore,
   overrides: {
-    /** The simulated call, or calls, each quote resolves with; a successful `PAYOUT` quote when omitted. */
-    quote?: (request: unknown) => Promise<SimulatedCall | SimulatedCall[]>;
+    /** The simulated call each quote resolves with; a successful `PAYOUT` quote when omitted. */
+    quote?: (request: unknown) => Promise<SimulatedCall>;
     /** Addresses the fake SDN list holds. */
     listed?: EthAddress[];
     predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
@@ -202,7 +146,7 @@ function buildSubmitter(
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
-  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)].flat() }]);
+  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
@@ -222,7 +166,6 @@ function buildSubmitter(
     screener,
     config: {
       retryBackoffMs: 0,
-      maxRetries: 2,
       maxPendingAgeMs: MAX_PENDING_AGE_MS,
       ...overrides.config,
     },
@@ -369,184 +312,45 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('defers on a reverting quote and drops once the retry budget is spent', async () => {
-    await withStore(async store => {
-      const { submitter, sendTransaction } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ status: 'failure', error: new Error('execution reverted') }),
-      });
-
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-        status: 'pending',
-        attempts: 1,
-        lastReason: 'simulation_reverted',
-      });
-
-      await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1 });
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
-      expect(sendTransaction).not.toHaveBeenCalled();
-    });
-  });
-
-  it('keeps retrying a direct sweep that reverts on the portal global limit', async () => {
-    await withStore(async store => {
-      const { submitter, sendTransaction } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }),
-      });
-
-      // `maxRetries` is 2, so a revert that burns attempts drops the operation on the second poll.
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-        status: 'pending',
-        attempts: 0,
-      });
-      expect(sendTransaction).not.toHaveBeenCalled();
-    });
-  });
-
-  it('doubles the global-limit backoff on each hit in a row, up to a maximum, and resets it on another cause', async () => {
+  it('doubles the backoff on each reverting quote, up to 1 h, and keeps the operation pending', async () => {
     await withStore(async store => {
       const dateProvider = new TestDateProvider();
-      let error = executorRevert(GLOBAL_LIMIT_SURPASSED);
-      const { submitter } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ status: 'failure', error }),
-        config: { retryBackoffMs: 30_000, maxRetries: 10, maxPendingAgeMs: MAX_PENDING_AGE_MS },
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        quote: REVERT,
+        config: { retryBackoffMs: 30_000 },
         dateProvider,
       });
-      const pollAndReadBackoffMs = async () => {
-        await submitter.runOnce();
+
+      const gaps: number[] = [];
+      for (let poll = 0; poll < 9; poll++) {
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
         const row = await store.getPendingL1Operation(OPERATION_ID);
-        const backoffMs = row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime();
-        dateProvider.advanceTime(backoffMs / 1000);
-        return backoffMs;
-      };
-
-      const backoffs: number[] = [];
-      for (let i = 0; i < 7; i++) {
-        backoffs.push(await pollAndReadBackoffMs());
+        const gap = row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime();
+        gaps.push(gap);
+        dateProvider.advanceTime(gap / 1000);
       }
-      expect(backoffs).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000]);
 
-      error = executorRevert('0x');
-      await expect(pollAndReadBackoffMs()).resolves.toBe(30_000);
-      error = executorRevert(GLOBAL_LIMIT_SURPASSED);
-      await expect(pollAndReadBackoffMs()).resolves.toBe(30_000);
-    });
-  });
-
-  it('keeps retrying a Multicall3 deploy+sweep whose sweep reverts on the portal global limit', async () => {
-    const deploy = subCall(true, '0x01');
-    const sweep = subCall(false, '0x02');
-
-    await withStore(
-      async store => {
-        const quote = splitQuote([
-          { status: 'success', result: 0n },
-          { status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
-        ]);
-        const { submitter, sendTransaction } = buildSubmitter(store, { quote });
-
-        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-          status: 'pending',
-          attempts: 0,
-        });
-        const split = quote.mock.calls[1][0] as {
-          blocks: [{ stateOverrides: unknown[]; calls: { to: Hex; data: Hex; from: string }[] }];
-        };
-        // Multicall3 holds no ETH; without the override the gas-priced calls fail the balance check.
-        expect(split.blocks[0].stateOverrides).toEqual([
-          { address: EthAddress.fromString(MULTICALL3_ADDRESS).toString(), balance: maxUint256 },
-        ]);
-        expect(split.blocks[0].calls).toMatchObject([
-          { to: deploy.target, data: deploy.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
-          { to: sweep.target, data: sweep.callData, from: EthAddress.fromString(MULTICALL3_ADDRESS).toString() },
-        ]);
-        expect(sendTransaction).not.toHaveBeenCalled();
-      },
-      aggregate3Operation([deploy, sweep]),
-    );
-  });
-
-  it('burns an attempt when an earlier required Multicall3 sub-call fails before the global limit', async () => {
-    await withStore(
-      async store => {
-        const { submitter } = buildSubmitter(store, {
-          quote: splitQuote([
-            { status: 'failure', error: executorRevert('0x') },
-            { status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) },
-          ]),
-        });
-
-        await submitter.runOnce();
-
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ attempts: 1 });
-      },
-      aggregate3Operation([subCall(false, '0x01'), subCall(false, '0x02')]),
-    );
-  });
-
-  it('burns an attempt when the Multicall3 split simulation fails', async () => {
-    await withStore(
-      async store => {
-        const quote = jest.fn((request: unknown) => {
-          const { blocks } = request as { blocks: [{ calls: { functionName?: string }[] }] };
-          if (blocks[0].calls[0].functionName === 'execute') {
-            return Promise.resolve<SimulatedCall>({ status: 'failure', error: executorRevert(MULTICALL3_REVERT) });
-          }
-          return Promise.reject(new Error('L1 RPC request failed'));
-        });
-        const { submitter } = buildSubmitter(store, { quote });
-
-        await submitter.runOnce();
-
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-          attempts: 1,
-          lastReason: 'simulation_reverted',
-        });
-      },
-      aggregate3Operation([subCall(false, '0x01')]),
-    );
-  });
-
-  it('does not split aggregate3 calldata sent to a target that is not Multicall3', async () => {
-    await withStore(
-      async store => {
-        const quote = splitQuote([{ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }]);
-        const { submitter } = buildSubmitter(store, { quote });
-
-        await submitter.runOnce();
-
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ attempts: 1 });
-        expect(quote).toHaveBeenCalledTimes(1);
-      },
-      aggregate3Operation([subCall(false, '0x01')], TARGET),
-    );
-  });
-
-  it('burns an attempt on a Multicall3 revert that is not the portal global limit', async () => {
-    const operation = aggregate3Operation([subCall(false, '0x02')]);
-
-    await withStore(async store => {
-      const { submitter } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ status: 'failure', error: executorRevert('0x') }),
-      });
-
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1 });
+      expect(gaps.map(gap => gap / 1000)).toEqual([30, 60, 120, 240, 480, 960, 1920, 3600, 3600]);
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
         status: 'pending',
-        attempts: 1,
+        attempts: 9,
         lastReason: 'simulation_reverted',
       });
-    }, operation);
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('max pending age', () => {
     const STALE = { ...OPERATION, createdAt: new Date(Date.now() - MAX_PENDING_AGE_MS) };
+
+    it('drops a reverting operation instead of deferring it', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, { quote: REVERT });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+      }, STALE);
+    });
 
     it('drops an unprofitable operation instead of deferring it', async () => {
       await withStore(async store => {
@@ -558,17 +362,6 @@ describe('L1OperationSubmitter', () => {
         await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
         await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
         expect(sendTransaction).not.toHaveBeenCalled();
-      }, STALE);
-    });
-
-    it('drops an operation that hits the portal global limit instead of deferring it', async () => {
-      await withStore(async store => {
-        const { submitter } = buildSubmitter(store, {
-          quote: () => Promise.resolve({ status: 'failure', error: executorRevert(GLOBAL_LIMIT_SURPASSED) }),
-        });
-
-        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
       }, STALE);
     });
 
@@ -584,9 +377,7 @@ describe('L1OperationSubmitter', () => {
     it('keeps deferring an operation below the max age', async () => {
       await withStore(
         async store => {
-          const { submitter } = buildSubmitter(store, {
-            gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
-          });
+          const { submitter } = buildSubmitter(store, { quote: REVERT });
 
           await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
           await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });

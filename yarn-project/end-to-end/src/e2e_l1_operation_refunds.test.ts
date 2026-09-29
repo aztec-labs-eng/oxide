@@ -212,7 +212,7 @@ describe.each([
         disableSubmission: false,
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-        l1OperationsSubmission: { retryBackoffMs: 1, maxRetries: 10, maxPendingAgeMs: 48 * 60 * 60_000 },
+        l1OperationsSubmission: { retryBackoffMs: 1, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
     logger.info('Relayer started');

@@ -245,7 +245,7 @@ describe('e2e_registration_relayer_submission', () => {
         disableSubmission: false,
         allowUnprofitable: true,
         l1OperationsPollIntervalMs: 2_000,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10, maxPendingAgeMs: 48 * 60 * 60_000 },
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
   }, TIMEOUT);

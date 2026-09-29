@@ -2,6 +2,7 @@ import { BatchCall } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { retryUntil } from '@aztec/foundation/retry';
 
 import {
   METADATA_UPDATE_SWEEP_FEE,
@@ -176,8 +177,17 @@ export function describeMetadataMigration(
           try {
             logger.info('Broadcasting the underfunded migration');
             const { receipt } = await new BatchCall(wallet, harness.migrationCalls(fixture)).send({ from: recipient });
-            const dropped = await waitForOperationStatus(relayer, metadataOperationId, 'Metadata operation', 'dropped');
-            expect(dropped.lastReason).toBe('simulation_reverted');
+            // The relayer keeps a reverting operation pending with a growing backoff, until its max pending age.
+            await retryUntil(
+              async () => {
+                relayer.assertHealthy();
+                const row = await relayer.store.getPendingL1Operation(metadataOperationId);
+                return row?.status === 'pending' && row.lastReason === 'simulation_reverted' ? true : undefined;
+              },
+              'Metadata operation simulation reverted',
+              180,
+              1,
+            );
             // Each relayer reads broadcasts from the proven tip, so this keeps the broadcast from the next case's relayer.
             await setup.waitForReceiptProven(receipt);
           } finally {

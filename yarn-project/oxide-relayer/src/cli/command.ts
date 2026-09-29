@@ -137,7 +137,6 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
-    maxRetries: opts.l1OperationsMaxRetries!,
     maxPendingAgeMs: opts.l1OperationsMaxPendingAgeMs!,
   };
 }
