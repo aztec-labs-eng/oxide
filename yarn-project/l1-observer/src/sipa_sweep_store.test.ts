@@ -22,11 +22,11 @@ describe('S3SipaSweepStore', () => {
       rows: [
         {
           label: 'v1',
-          sipa: '0x1' as Address,
+          holder: '0x1' as Address,
           token: '0x2' as Address,
           firstSeen: 5,
           l2TxHash: '0x01',
-          depositFee: '3',
+          floor: '3',
         },
       ],
     };

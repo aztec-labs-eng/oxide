@@ -185,6 +185,15 @@ locals {
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Check the relayers that serve the label and their L1 operation outcomes, then the deposit subsidy balance."
       }
+      swaps_unexecuted = {
+        alarm_name_pattern = "oxide-l1-observer-swaps-unexecuted-${var.deployment_env_name}"
+        title              = "Swaps unexecuted"
+        impact             = "A user's withdrawn DAI sits in a swap escrow and is not swapped or delivered."
+        condition          = "A deployment has a swap escrow that still holds DAI after the observer's stuck threshold from the run that first saw its balance (1 hour by default), for 15 minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Check the relayers that serve the label and their L1 operation outcomes, then the pool the route uses."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"

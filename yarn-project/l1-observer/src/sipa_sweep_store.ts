@@ -5,12 +5,13 @@ const STATE_SCHEMA_VERSION = 1;
 
 export interface SipaSweepRow {
   label: string;
-  sipa: Address;
+  holder: Address;
   token: Address;
   firstSeen: number;
   l2TxHash: string;
-  depositFee?: string;
+  floor?: string;
   unfunded?: boolean;
+  kind?: 'swap';
 }
 
 export interface SipaSweepState {

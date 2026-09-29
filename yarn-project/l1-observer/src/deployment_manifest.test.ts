@@ -155,6 +155,16 @@ describe('parseManifest', () => {
     );
   });
 
+  it('keeps the optional swap escrow factory and rejects the zero address for it', () => {
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ swapEscrowFactory: OTHER.toLowerCase() })]));
+
+    expect(manifest.deployments[0].swapEscrowFactory).toBe(OTHER);
+    expect(parseManifest(MANIFEST_URL, manifestDocument([entry()])).deployments[0].swapEscrowFactory).toBeUndefined();
+    expect(() => parseManifest(MANIFEST_URL, manifestDocument([entry({ swapEscrowFactory: ZERO_ADDRESS })]))).toThrow(
+      `${MANIFEST_URL} deployments[0].swapEscrowFactory is the zero address`,
+    );
+  });
+
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       MANIFEST_URL,

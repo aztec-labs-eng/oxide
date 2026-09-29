@@ -12,7 +12,12 @@ import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_ev
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
-import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
+import {
+  type BroadcastStats,
+  type SipaSweepCheckConfig,
+  type SipaSweepStatsByLabel,
+  updateSipaSweeps,
+} from './sipa_sweeps.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -58,7 +63,7 @@ export interface L2Checks {
   nodes: CheckOutcome<NodesByLabel>;
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
-  sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
+  sipaSweeps: CheckOutcome<BroadcastStats>;
 }
 
 async function runL2Checks(args: {
@@ -233,7 +238,18 @@ function recordL2Metrics(meter: Meter, l2: L2Checks, token: { decimals: number; 
 }
 
 function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
-  for (const [label, sweeps] of l2.sipaSweeps.value ?? []) {
+  recordSweepStats(meter, l2.sipaSweeps.value?.sweeps ?? new Map());
+  recordSwapStats(meter, l2.sipaSweeps.value?.swaps ?? new Map());
+  const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps]) {
+    if (outcome.failed) {
+      failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
+    }
+  }
+}
+
+function recordSweepStats(meter: Meter, stats: SipaSweepStatsByLabel): void {
+  for (const [label, sweeps] of stats) {
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_OPEN).record(sweeps.open, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT).record(sweeps.unswept, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_DUST).record(sweeps.dust, labelAttributes(label));
@@ -241,11 +257,16 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
-  const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps]) {
-    if (outcome.failed) {
-      failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
-    }
+}
+
+function recordSwapStats(meter: Meter, stats: SipaSweepStatsByLabel): void {
+  for (const [label, swaps] of stats) {
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_OPEN).record(swaps.open, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_UNEXECUTED).record(swaps.unswept, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_DUST).record(swaps.dust, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_SWAP_UNEXECUTED_OLDEST_AGE)
+      .record(swaps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
 }
 

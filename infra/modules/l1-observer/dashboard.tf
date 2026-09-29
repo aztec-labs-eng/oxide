@@ -38,6 +38,10 @@ locals {
     sweeps_unswept     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    swaps_open         = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.swap.open\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    swaps_unexecuted   = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.swap.unexecuted\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    swaps_dust         = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.swap.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    swaps_oldest       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.swap.unexecuted_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
 
@@ -61,7 +65,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
             "**L2 tips** show, per manifest label, the age of the proven and finalized L2 tips of its rollup, from their block timestamps. **Overdue** is the part of the proven tip age beyond the proof submission window of the rollup, and it is zero while the rollup proves on time. A user can claim a withdrawal on L1 only after the rollup proves its burn block.",
             "**Unclaimed withdrawals** are proven L2 burns of a label whose withdrawal id is not spent on its portal after the observer's stuck threshold (2 hours by default). The observer scans the last 20,000 L2 blocks below the proven tip. On a frozen portal it scans only up to the freeze checkpoint.",
-            "**Unswept SIPAs** are SIPAs of a label with a sweep broadcast on L2 that still hold a balance. **Open** counts every such SIPA; **unswept** counts those older than the observer's stuck threshold (1 hour by default) from the broadcast. **Dust** counts SIPAs whose balance is at or below their deposit fee; no sweep can execute for them, so they never count as unswept. A sweep broadcast before funding counts only once the SIPA holds a balance. The observer learns a sweep only while the node still holds the broadcast tx, so a broadcast that finalizes during an observer outage is not counted.",
+            "**Unswept SIPAs** are SIPAs of a label with a sweep broadcast on L2 that still hold a balance. **Open** counts every such SIPA; **unswept** counts those older than the observer's stuck threshold (1 hour by default) from the broadcast. **Dust** counts SIPAs whose balance is at or below their deposit fee; no sweep can execute for them, so they never count as unswept. A sweep broadcast before funding counts only once the SIPA holds a balance. **Unexecuted swaps** are swap escrows of a label whose `deployAndExecute` broadcast the observer saw and that still hold DAI after the stuck threshold from their funding; **dust** escrows hold no more than their relayer tip. The observer learns a sweep only while the node still holds the broadcast tx, so a broadcast that finalizes during an observer outage is not counted.",
           ])
         }
       },
@@ -295,6 +299,27 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.sweeps_unswept, id = "sweeps_unswept", label = "Unswept ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_dust, id = "sweeps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 37
+        width  = 12
+        height = 6
+        properties = {
+          title     = "Unexecuted swaps"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.swaps_open, id = "swaps_open", label = "Open ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.swaps_unexecuted, id = "swaps_unexecuted", label = "Unexecuted ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.swaps_dust, id = "swaps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.swaps_oldest, id = "swaps_oldest", label = "Oldest unexecuted, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }

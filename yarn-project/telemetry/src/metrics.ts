@@ -613,6 +613,48 @@ export const L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_SWAP_OPEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap.open',
+  description: 'Number of swap escrows of a manifest entry with a broadcast swap that hold a balance.',
+  unit: '{escrow}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_SWAP_UNEXECUTED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap.unexecuted',
+  description:
+    'Number of swap escrows of a manifest entry that still hold a balance above the relayer tip after the stuck threshold from their funding.',
+  unit: '{escrow}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_SWAP_DUST = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap.dust',
+  description:
+    'Number of swap escrows of a manifest entry whose balance is at or below the relayer tip, so no swap can execute.',
+  unit: '{escrow}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_SWAP_UNEXECUTED_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap.unexecuted_oldest_age',
+  description: 'Age of the oldest unexecuted swap escrow of a manifest entry, from the run that first saw its balance.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
@@ -691,6 +733,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT,
   L1_OBSERVER_SIPA_SWEEP_DUST,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
+  L1_OBSERVER_SWAP_OPEN,
+  L1_OBSERVER_SWAP_UNEXECUTED,
+  L1_OBSERVER_SWAP_DUST,
+  L1_OBSERVER_SWAP_UNEXECUTED_OLDEST_AGE,
   L1_OBSERVER_CHECK_FAILED,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;

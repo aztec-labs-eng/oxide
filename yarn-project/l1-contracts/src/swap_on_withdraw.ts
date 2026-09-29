@@ -6,8 +6,10 @@ import {
   type PublicClient,
   type WalletClient,
   concatHex,
+  decodeFunctionData,
   encodeAbiParameters,
   encodeFunctionData,
+  getAddress,
   getContractAddress,
   getCreate2Address,
   keccak256,
@@ -93,6 +95,26 @@ export function predictSwapEscrowAddressLocally(factory: Address, args: SwapEscr
 export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
   assertSwapEscrowArgs(args);
   return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
+}
+
+/** The escrow arguments of a `deployAndExecute` call, or undefined for any other calldata. */
+export function decodeSwapEscrowDeploy(data: Hex): SwapEscrowArgs | undefined {
+  try {
+    const decoded = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data });
+    if (decoded.functionName !== 'deployAndExecute') {
+      return undefined;
+    }
+    const [args] = decoded.args;
+    return {
+      route: args.route as SwapRoute,
+      recipient: getAddress(args.recipient),
+      recoveryCommitment: args.recoveryCommitment,
+      relayerTip: args.relayerTip,
+      nonce: args.nonce,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export interface SwapEscrowRecoveryArgs {

@@ -25,6 +25,7 @@ export interface Deployment {
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
+  swapEscrowFactory?: Address;
 }
 
 type DeploymentAddressField = {
@@ -131,6 +132,8 @@ function parseDeployment(value: unknown, where: string): Deployment {
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
+    swapEscrowFactory:
+      entry.swapEscrowFactory === undefined ? undefined : contractField(entry, 'swapEscrowFactory', where),
   };
 }
 

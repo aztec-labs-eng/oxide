@@ -11,6 +11,7 @@ import {
   type SipaSweepTarget,
   decodeSipaSweepOperation,
 } from '@oxide/l1-contracts/sipa_sweep_operation.js';
+import { decodeSwapEscrowDeploy, predictSwapEscrowAddressLocally } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import {
   type BroadcastL1Operation,
   L1OperationConditionKind,
@@ -19,7 +20,7 @@ import {
   l1OperationLogTag,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type PublicClient, erc20Abi } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
@@ -42,11 +43,21 @@ export interface SipaSweepStats {
 
 export type SipaSweepStatsByLabel = Map<string, SipaSweepStats>;
 
+export interface BroadcastStats {
+  sweeps: SipaSweepStatsByLabel;
+  swaps: SipaSweepStatsByLabel;
+}
+
 export type OperationExtractor = (tx: Tx, broadcaster: AztecAddress) => Promise<BroadcastL1Operation[]>;
+
+type RowKind = 'sipa' | 'swap';
+
+type Candidate = Omit<SipaSweepRow, 'firstSeen' | 'l2TxHash'>;
 
 interface EntryRef {
   label: string;
   sipaFactory: Address;
+  swapEscrowFactory?: Address;
 }
 
 interface BroadcastTarget {
@@ -89,7 +100,7 @@ export async function updateSipaSweeps(args: {
   config: SipaSweepCheckConfig;
   nowSeconds: number;
   extractOperations?: OperationExtractor;
-}): Promise<CheckResult<SipaSweepStatsByLabel>> {
+}): Promise<CheckResult<BroadcastStats>> {
   const state = await args.store.load();
   const tag = await l1OperationLogTag();
   const extract = args.extractOperations ?? extractBroadcastOperations;
@@ -106,11 +117,9 @@ export async function updateSipaSweeps(args: {
   const settlement = await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds });
   failures.push(...settlement.failures);
   await args.store.save(state);
-  const labels = targets
-    .flatMap(target => target.entries.map(entry => entry.label))
-    .filter(label => !settlement.unknown.has(label));
+  const labels = targets.flatMap(target => target.entries.map(entry => entry.label));
   return {
-    value: summarize(state, labels, { config: args.config, nowSeconds: args.nowSeconds, dust: settlement.dust }),
+    value: summarize(state, labels, { config: args.config, nowSeconds: args.nowSeconds, settlement }),
     failures,
   };
 }
@@ -131,7 +140,11 @@ function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): Br
       continue;
     }
     const broadcaster = AztecAddress.fromStringUnsafe(deployment.l2Broadcaster);
-    const entry = { label: deployment.label, sipaFactory: deployment.sipaFactory };
+    const entry = {
+      label: deployment.label,
+      sipaFactory: deployment.sipaFactory,
+      swapEscrowFactory: deployment.swapEscrowFactory,
+    };
     const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
     if (target === undefined) {
       targets.push({ broadcaster, node, entries: [entry] });
@@ -200,38 +213,11 @@ async function recordOperation(
     return;
   }
   const sweep = decodeSipaSweepOperation(operation);
-  if (sweep === undefined) {
-    return;
+  const candidate =
+    sweep !== undefined ? await sipaCandidate(broadcast, sweep, unfunded) : await swapCandidate(broadcast, operation);
+  if (candidate !== undefined) {
+    addRow(state, { ...candidate, firstSeen: broadcast.firstSeen, l2TxHash: broadcast.l2TxHash });
   }
-  const { client } = broadcast.scan;
-  const entry = await sweepEntry(broadcast.scan, sweep);
-  if (entry === undefined) {
-    ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_foreign', why: 'is not for a SIPA of a manifest entry' });
-    return;
-  }
-  if (!(await hasCode(client, sweep.token))) {
-    ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_token_without_code', why: 'names a token without code' });
-    return;
-  }
-  const depositFee = await readDepositFee(client, sweep);
-  addRow(state, {
-    label: entry.label,
-    sipa: sweep.sipa,
-    token: sweep.token,
-    firstSeen: broadcast.firstSeen,
-    l2TxHash: broadcast.l2TxHash,
-    depositFee: depositFee.toString(),
-    ...(unfunded ? { unfunded } : {}),
-  });
-}
-
-function ignoreSweep(broadcast: Broadcast, sweep: SipaSweepTarget, reason: { event: string; why: string }): void {
-  log.warn(`sweep of ${sweep.sipa} ${reason.why}; the SIPA sweep check ignores it`, {
-    event: reason.event,
-    sipa: sweep.sipa,
-    token: sweep.token,
-    l2TxHash: broadcast.l2TxHash,
-  });
 }
 
 function awaitsFunding(operation: BroadcastL1Operation): boolean | undefined {
@@ -243,6 +229,70 @@ function awaitsFunding(operation: BroadcastL1Operation): boolean | undefined {
     default:
       return undefined;
   }
+}
+
+async function sipaCandidate(
+  broadcast: Broadcast,
+  sweep: SipaSweepTarget,
+  unfunded: boolean,
+): Promise<Candidate | undefined> {
+  const { client } = broadcast.scan;
+  const entry = await sweepEntry(broadcast.scan, sweep);
+  if (entry === undefined) {
+    ignoreOperation(broadcast, sweep.sipa, {
+      event: 'sipa_sweep_foreign',
+      why: 'is not for a SIPA of a manifest entry',
+    });
+    return undefined;
+  }
+  if (!(await hasCode(client, sweep.token))) {
+    ignoreOperation(broadcast, sweep.sipa, {
+      event: 'sipa_sweep_token_without_code',
+      why: 'names a token without code',
+    });
+    return undefined;
+  }
+  const floor = await readDepositFee(client, sweep);
+  return {
+    label: entry.label,
+    holder: sweep.sipa,
+    token: sweep.token,
+    floor: floor.toString(),
+    ...(unfunded ? { unfunded } : {}),
+  };
+}
+
+async function swapCandidate(broadcast: Broadcast, operation: BroadcastL1Operation): Promise<Candidate | undefined> {
+  const factory = operation.target.toString();
+  const entry = broadcast.scan.target.entries.find(
+    candidate => candidate.swapEscrowFactory !== undefined && sameAddress(candidate.swapEscrowFactory, factory),
+  );
+  if (entry?.swapEscrowFactory === undefined || operation.condition.kind !== L1OperationConditionKind.Balance) {
+    return undefined;
+  }
+  const escrow = getAddress(operation.condition.recipient.toString());
+  const token = getAddress(operation.condition.token.toString());
+  const args = decodeSwapEscrowDeploy(`0x${operation.calldata.toString('hex')}`);
+  if (args === undefined || !sameAddress(predictSwapEscrowAddressLocally(entry.swapEscrowFactory, args), escrow)) {
+    ignoreOperation(broadcast, escrow, {
+      event: 'swap_foreign',
+      why: 'does not deploy the escrow its condition names',
+    });
+    return undefined;
+  }
+  if (!(await hasCode(broadcast.scan.client, token))) {
+    ignoreOperation(broadcast, escrow, { event: 'swap_token_without_code', why: 'names a token without code' });
+    return undefined;
+  }
+  return { kind: 'swap', label: entry.label, holder: escrow, token, floor: args.relayerTip.toString(), unfunded: true };
+}
+
+function ignoreOperation(broadcast: Broadcast, holder: Address, reason: { event: string; why: string }): void {
+  log.warn(`operation for ${holder} ${reason.why}; the check ignores it`, {
+    event: reason.event,
+    holder,
+    l2TxHash: broadcast.l2TxHash,
+  });
 }
 
 async function sweepEntry(scan: Scan, sweep: SipaSweepTarget): Promise<EntryRef | undefined> {
@@ -295,7 +345,11 @@ function addRow(state: SipaSweepState, row: SipaSweepRow): void {
 }
 
 function rowKey(row: SipaSweepRow): string {
-  return `${row.sipa}:${row.token}`.toLowerCase();
+  return `${row.holder}:${row.token}`.toLowerCase();
+}
+
+function rowKind(row: SipaSweepRow): RowKind {
+  return row.kind ?? 'sipa';
 }
 
 function pruneProcessedTxs(state: SipaSweepState): void {
@@ -320,7 +374,7 @@ async function settleRows(args: {
   const { state } = args;
   const balances = await Promise.allSettled(
     state.rows.map(row =>
-      args.client.readContract({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] }),
+      args.client.readContract({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.holder] }),
     ),
   );
   const settlement: Settlement = { failures: [], dust: new Set(), unknown: new Set() };
@@ -332,7 +386,7 @@ async function settleRows(args: {
 function keepRow(row: SipaSweepRow, balance: PromiseSettledResult<bigint>, context: SettleContext): boolean {
   if (balance.status === 'rejected') {
     context.settlement.failures.push(labelFailure(row.label, balance.reason));
-    context.settlement.unknown.add(row.label);
+    context.settlement.unknown.add(`${row.label}:${rowKind(row)}`);
     return true;
   }
   if (balance.value === 0n) {
@@ -342,7 +396,7 @@ function keepRow(row: SipaSweepRow, balance: PromiseSettledResult<bigint>, conte
     delete row.unfunded;
     row.firstSeen = context.nowSeconds;
   }
-  if (balance.value <= BigInt(row.depositFee ?? 0)) {
+  if (balance.value <= BigInt(row.floor ?? 0)) {
     context.settlement.dust.add(rowKey(row));
     return !expired(row, context);
   }
@@ -353,26 +407,32 @@ function expired(row: SipaSweepRow, context: SettleContext): boolean {
   if (context.nowSeconds - row.firstSeen <= context.config.rowTtlSeconds) {
     return false;
   }
-  log.warn(`sipa ${row.sipa} of ${row.label} has no sweepable balance of ${row.token} after the row TTL; dropping it`, {
+  log.warn(`${rowKind(row)} ${row.holder} of ${row.label} has no sweepable balance of ${row.token} after the row TTL`, {
     event: 'sipa_sweep_row_expired',
-    sipa: row.sipa,
+    holder: row.holder,
     token: row.token,
     l2TxHash: row.l2TxHash,
   });
   return true;
 }
 
-function summarize(
-  state: SipaSweepState,
-  labels: string[],
-  args: { config: SipaSweepCheckConfig; nowSeconds: number; dust: Set<string> },
-): SipaSweepStatsByLabel {
+function summarize(state: SipaSweepState, labels: string[], context: SettleContext): BroadcastStats {
+  const byKind = (kind: RowKind) =>
+    summarizeRows(
+      state.rows.filter(row => rowKind(row) === kind),
+      labels.filter(label => !context.settlement.unknown.has(`${label}:${kind}`)),
+      context,
+    );
+  return { sweeps: byKind('sipa'), swaps: byKind('swap') };
+}
+
+function summarizeRows(rows: SipaSweepRow[], labels: string[], context: SettleContext): SipaSweepStatsByLabel {
   const stats: SipaSweepStatsByLabel = new Map();
   for (const label of labels) {
-    const funded = state.rows.filter(row => row.label === label && row.unfunded !== true);
-    const sweepable = funded.filter(row => !args.dust.has(rowKey(row)));
-    const ages = sweepable.map(row => Math.max(args.nowSeconds - row.firstSeen, 0));
-    const unswept = ages.filter(age => age > args.config.stuckAfterSeconds);
+    const funded = rows.filter(row => row.label === label && row.unfunded !== true);
+    const sweepable = funded.filter(row => !context.settlement.dust.has(rowKey(row)));
+    const ages = sweepable.map(row => Math.max(context.nowSeconds - row.firstSeen, 0));
+    const unswept = ages.filter(age => age > context.config.stuckAfterSeconds);
     stats.set(label, {
       open: funded.length,
       dust: funded.length - sweepable.length,
