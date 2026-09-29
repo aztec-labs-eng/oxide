@@ -195,7 +195,6 @@ export async function refundUnprocessedDeposit(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    inboxSiblingPath: Fr[];
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -218,7 +217,6 @@ export async function refundUnprocessedDeposit(
     finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,
-    args.inboxSiblingPath,
     proof,
     finalization.signature,
     options,

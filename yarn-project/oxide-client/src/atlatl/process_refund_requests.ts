@@ -94,7 +94,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    inboxSiblingPath: Fr[];
   },
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
@@ -118,7 +117,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     siloedNullifier: finalization.siloedNullifier.toString() as Hex,
     messageHash: finalization.messageHash.toString() as Hex,
     messageLeafIndex: args.messageLeafIndex,
-    inboxSiblingPath: args.inboxSiblingPath.map(s => s.toString() as Hex),
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
