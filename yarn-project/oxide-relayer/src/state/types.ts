@@ -53,7 +53,7 @@ export interface PendingL1Operation {
   /** The broadcaster-chosen condition that must fire before the operation leaves `waiting`. */
   condition: L1OperationCondition;
   status: L1OperationStatus;
-  /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
+  /** Consecutive failed executor simulations; the submitter doubles the revert backoff on each one. */
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;

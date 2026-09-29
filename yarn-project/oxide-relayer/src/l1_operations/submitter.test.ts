@@ -144,6 +144,8 @@ function buildSubmitter(
     outcome?: FakeL1TxUtilsOpts['outcome'];
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
+    /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
+    balance?: () => Promise<bigint>;
   } = {},
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
@@ -152,9 +154,11 @@ function buildSubmitter(
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
   ]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
+  const readContract = jest.fn((_request: unknown) => (overrides.balance ?? (() => Promise.resolve(1n)))());
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
     estimateGas,
+    readContract,
     getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
   };
   const listed = overrides.listed ?? [];
@@ -177,7 +181,7 @@ function buildSubmitter(
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
   });
-  return { submitter, ...l1, simulateBlocks, estimateGas };
+  return { submitter, ...l1, simulateBlocks, estimateGas, readContract };
 }
 
 describe('L1OperationSubmitter', () => {
@@ -394,6 +398,68 @@ describe('L1OperationSubmitter', () => {
         lastReason: 'simulation_reverted',
       });
       expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not read a balance for a reverting operation without a Balance condition', async () => {
+    await withStore(async store => {
+      const { submitter, readContract } = buildSubmitter(store, { quote: REVERT });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+      expect(readContract).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reverting Balance operation', () => {
+    const BALANCE_TOKEN = EthAddress.random();
+    const SIPA = EthAddress.random();
+    const BALANCE_OPERATION: PendingL1Operation = {
+      ...OPERATION,
+      condition: L1OperationCondition.balance(BALANCE_TOKEN, SIPA),
+    };
+
+    it('drops the operation when the recipient no longer holds the token', async () => {
+      await withStore(async store => {
+        const { submitter, readContract } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.resolve(0n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+        expect(readContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            address: BALANCE_TOKEN.toString(),
+            functionName: 'balanceOf',
+            args: [SIPA.toString()],
+          }),
+        );
+      }, BALANCE_OPERATION);
+    });
+
+    it('keeps the revert backoff when the recipient still holds the token', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, { quote: REVERT, balance: () => Promise.resolve(1n) });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          lastReason: 'simulation_reverted',
+        });
+      }, BALANCE_OPERATION);
+    });
+
+    it('keeps the revert backoff when the balance read fails', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.reject(new Error('rpc down')),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+      }, BALANCE_OPERATION);
     });
   });
 

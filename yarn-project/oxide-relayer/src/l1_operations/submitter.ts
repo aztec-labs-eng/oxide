@@ -5,7 +5,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
+import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, erc20Abi, maxUint256 } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -326,7 +326,7 @@ export class L1OperationSubmitter {
       receipt = await settled;
     } catch (err) {
       // A dropped tx (private mempools drop reverting txs silently) or a monitor error: defer without charging
-      // an attempt. If someone else executed the operation, the next simulation reverts and the retry budget drops it.
+      // an attempt. If someone else executed the operation, the next simulation reverts
       this.log.warn('L1 operation tx finished without success; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
@@ -381,14 +381,24 @@ export class L1OperationSubmitter {
 
   /**
    * A reverting simulation can succeed later, for example once the portal refills its global deposit limit. It can
-   * also mean that someone else executed the operation, or that it was never valid. The backoff doubles on each revert
-   * up to `MAX_REVERT_BACKOFF_MS`, and the max pending age drops the operation.
+   * also mean that someone else executed the operation, or that it was never valid. A `Balance` operation whose
+   * recipient no longer holds the token is dropped, because the funds it waited for are gone. Otherwise the backoff
+   * doubles on each revert up to `MAX_REVERT_BACKOFF_MS`, and the max pending age drops the operation.
    */
   private async handleSimulationFailure(
     operation: PendingL1Operation,
     err: unknown,
     summary: L1OperationRunSummary,
   ): Promise<void> {
+    if (await this.isBalanceConditionCleared(operation)) {
+      await this.drop(operation, summary, 'L1 operation dropped because its balance condition no longer holds', {
+        cause: 'condition_cleared',
+        token: operation.condition.token.toString().toLowerCase(),
+        recipient: operation.condition.recipient.toString().toLowerCase(),
+        error: errMessage(err),
+      });
+      return;
+    }
     const attempts = operation.attempts + 1;
     const backoffMs = Math.min(this.deps.config.retryBackoffMs * 2 ** (attempts - 1), MAX_REVERT_BACKOFF_MS);
     this.log.info('L1 operation simulation reverted; deferring', {
@@ -404,6 +414,29 @@ export class L1OperationSubmitter {
       incrementAttempts: true,
       backoffMs,
     });
+  }
+
+  /** A failed read returns false, so the operation keeps its revert backoff. */
+  private async isBalanceConditionCleared(operation: PendingL1Operation): Promise<boolean> {
+    if (operation.condition.kind !== L1OperationConditionKind.Balance) {
+      return false;
+    }
+    try {
+      const balance = await this.deps.l1TxUtils.client.readContract({
+        address: operation.condition.token.toString(),
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [operation.condition.recipient.toString()],
+      });
+      return balance === 0n;
+    } catch (err) {
+      this.log.warn('L1 operation balance condition read failed', {
+        event: 'l1_operation_condition_read_failed',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      return false;
+    }
   }
 
   /**
@@ -479,7 +512,11 @@ export class L1OperationSubmitter {
   ): Promise<boolean> {
     const now = this.now();
     if (this.isStale(operation, now)) {
-      await this.dropStale(operation, opts.cause, summary);
+      await this.drop(operation, summary, 'L1 operation dropped after exceeding the max pending age', {
+        cause: opts.cause,
+        attempts: operation.attempts,
+        createdAt: operation.createdAt?.toISOString(),
+      });
       return false;
     }
     const updated = await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
@@ -516,18 +553,17 @@ export class L1OperationSubmitter {
     );
   }
 
-  private async dropStale(operation: PendingL1Operation, cause: string, summary: L1OperationRunSummary): Promise<void> {
+  private async drop(
+    operation: PendingL1Operation,
+    summary: L1OperationRunSummary,
+    message: string,
+    fields: Record<string, unknown>,
+  ): Promise<void> {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
     this.deferrals.forget(operation.operationId);
     summary.dropped++;
     this.deps.telemetry?.l1OperationOutcome('dropped');
-    this.log.warn('L1 operation dropped after exceeding the max pending age', {
-      event: 'l1_operation_dropped',
-      cause,
-      attempts: operation.attempts,
-      createdAt: operation.createdAt?.toISOString(),
-      ...operationLogFields(operation),
-    });
+    this.log.warn(message, { event: 'l1_operation_dropped', ...fields, ...operationLogFields(operation) });
   }
 
   private now(): Date {

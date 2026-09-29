@@ -178,9 +178,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   /**
-   * A rebroadcast from a later L2 block reopens a settled row (`executed` or `dropped`) with a fresh retry budget, a
-   * fresh `created_at` for the submitter's max age, and the rebroadcast condition; the same or an older broadcast
-   * changes nothing, and `pending`, `waiting` and `blocked` rows are left alone.
+   * A rebroadcast from a later L2 block reopens a settled row (`executed` or `dropped`) with zero `attempts` for the
+   * submitter's revert backoff, a fresh `created_at` for its max age, and the rebroadcast condition; the same or an
+   * older broadcast changes nothing, and `pending`, `waiting` and `blocked` rows are left alone.
    */
   async upsertPendingL1Operation(...operations: PendingL1Operation[]): Promise<void> {
     if (!operations.length) {
