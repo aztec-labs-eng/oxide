@@ -22,6 +22,8 @@ export interface ProfitableClaimBatchSubmitterOptions {
   priceOracle: ChainlinkPriceOracle;
   /** The per-gas price the batch tx is expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
+  /** The `maxFeePerGas` the batch tx would carry when it is above the operator cap, else undefined. */
+  maxFeePerGasAboveCap?: () => Promise<bigint | undefined>;
   publisher: BatchPublisher;
   /**
    * Account the gas simulation runs as, and the account that must sign the batch. It must be the prover:
@@ -47,6 +49,8 @@ export class ProfitableClaimBatchSubmitter {
   private readonly loops: RunningPromise[] = [];
   private readonly portals = new Map<string, ProverClaimPortalConfig>();
   private readonly log: Logger;
+  /** Set while the fee is above the cap, so the deferral logs at info once for each spike. */
+  #aboveMaxFeePerGas = false;
 
   constructor(private readonly options: ProfitableClaimBatchSubmitterOptions) {
     this.log = options.log ?? createLogger('atlatl:prover-claim-batch-submitter');
@@ -146,6 +150,19 @@ export class ProfitableClaimBatchSubmitter {
   }
 
   async #evaluatePortal(portal: ProverClaimPortalConfig, claims: PendingProverClaim[]): Promise<void> {
+    const maxFeePerGas = await this.options.maxFeePerGasAboveCap?.();
+    if (maxFeePerGas !== undefined) {
+      // The claims stay backlogged for the next poll, or expire while the fee stays above the cap.
+      const write = this.#aboveMaxFeePerGas ? this.log.debug : this.log.info;
+      write.call(
+        this.log,
+        `Deferring ${claims.length} prover claim(s): max fee per gas ${maxFeePerGas} is above the cap`,
+      );
+      this.#aboveMaxFeePerGas = true;
+      return;
+    }
+    this.#aboveMaxFeePerGas = false;
+
     // Only the highest-tipped claims can make a batch, and assembly signs with the TEE, so bound the work to
     // what a single batch could carry.
     const shortlist = sortByTipDescending(claims, claim => claim.claim.rewardContext.tip).slice(0, MAX_ITEMS_PER_BATCH);

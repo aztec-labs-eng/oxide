@@ -36,6 +36,7 @@ function buildCaller(
     quote?: () => Promise<{ result: bigint }>;
     allowUnprofitable?: boolean;
     gasLimit?: bigint;
+    maxFeePerGasCap?: bigint;
     logger?: Logger;
   } = {},
 ) {
@@ -60,6 +61,7 @@ function buildCaller(
     bumpGasLimit: (gasLimit: bigint) => gasLimit,
     getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
+    maxFeePerGasCap: overrides.maxFeePerGasCap,
     client: { readContract, simulateContract, estimateGas },
   } as unknown as RelayerL1TxUtils;
 
@@ -143,6 +145,22 @@ describe('FpcFunderCaller', () => {
     await caller.runOnce();
 
     expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+  });
+
+  it('defers when the max fee per gas is above the cap, even with allowUnprofitable', async () => {
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 0n, allowUnprofitable: true });
+
+    await caller.runOnce();
+
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+  });
+
+  it('submits when the max fee per gas equals the cap', async () => {
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 1n });
+
+    await caller.runOnce();
+
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
   });
 
   it('logs the balance and the minimum once, then at debug while both hold', async () => {

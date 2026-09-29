@@ -142,6 +142,21 @@ describe('ProfitableClaimBatchSubmitter', () => {
     expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(0);
   });
 
+  it('keeps the claims backlogged while the max fee per gas is above the cap, and publishes once it falls', async () => {
+    seed([discovered(0, 10_000n)]);
+    let aboveCap: bigint | undefined = 100n;
+    const submitter = build({ maxFeePerGasAboveCap: () => Promise.resolve(aboveCap) });
+
+    await submitter.pollPortal(PORTAL_ID);
+    expect(buildProverClaimData).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(1);
+
+    aboveCap = undefined;
+    await submitter.pollPortal(PORTAL_ID);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves out a claim whose own tip does not cover its own marginal gas', async () => {
     // Both together: gas 250, tips 510, profit 260. The fat claim alone: gas 150, tip 500, profit 350.
     // The dust claim is carried by its neighbour under a plain floor check, but it destroys 90 of profit.

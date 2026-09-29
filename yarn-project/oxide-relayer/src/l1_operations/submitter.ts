@@ -17,7 +17,7 @@ import {
 } from '../l1_submission_batcher.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils, SentL1Tx } from '../relayer_l1_tx_utils.js';
+import { type RelayerL1TxUtils, type SentL1Tx, isAboveMaxFeePerGas } from '../relayer_l1_tx_utils.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
@@ -133,7 +133,7 @@ export class L1OperationSubmitter {
       return;
     }
 
-    let simulation: Simulation;
+    let simulation: Simulation | undefined;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
       const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
@@ -141,7 +141,9 @@ export class L1OperationSubmitter {
         maxFeePerGas: (price.maxFeePerGas * (10_000n + this.maxFeeHeadroomBps)) / 10_000n,
         maxPriorityFeePerGas: price.maxPriorityFeePerGas,
       };
-      simulation = await this.simulateExecution(operation, calldata, gasPrice);
+      if (!isAboveMaxFeePerGas(this.deps.l1TxUtils, gasPrice.maxFeePerGas)) {
+        simulation = await this.simulateExecution(operation, calldata, gasPrice);
+      }
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -151,6 +153,21 @@ export class L1OperationSubmitter {
         ...operationLogFields(operation),
       });
       await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
+      return;
+    }
+    if (simulation === undefined) {
+      const changed = await this.defer(operation, undefined, summary, {
+        cause: 'gas_price_above_max',
+        deferReason: 'gas_price_above_max',
+      });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'L1 operation deferred by the max fee per gas', {
+        event: 'l1_operation_deferred',
+        cause: 'gas_price_above_max',
+        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
+        maxFeePerGasCap: this.deps.l1TxUtils.maxFeePerGasCap?.toString(),
+        ...operationLogFields(operation),
+      });
       return;
     }
     if (simulation.status === 'failure') {

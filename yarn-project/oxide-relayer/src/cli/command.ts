@@ -86,6 +86,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
+    l1MaxFeePerGasGwei: opts.l1MaxFeePerGasGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
     ...prover,

@@ -23,6 +23,7 @@ import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
@@ -78,6 +79,7 @@ interface GasPrice {
 
 interface FakeL1TxUtilsOpts {
   gasPrice?: GasPrice;
+  maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
 }
@@ -119,6 +121,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
     sendTransactionWithGasPrice,
     getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
+    maxFeePerGasCap: opts.maxFeePerGasCap,
   } as unknown as RelayerL1TxUtils;
 
   return { l1TxUtils, sendTransaction: sendTransactionWithGasPrice };
@@ -138,11 +141,17 @@ function buildSubmitter(
     predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
+    maxFeePerGasCap?: bigint;
     outcome?: FakeL1TxUtilsOpts['outcome'];
     allowUnprofitable?: boolean;
+    telemetry?: RelayerTelemetry;
   } = {},
 ) {
-  const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
+  const l1 = fakeL1TxUtils({
+    gasPrice: overrides.gasPrice,
+    maxFeePerGasCap: overrides.maxFeePerGasCap,
+    outcome: overrides.outcome,
+  });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
@@ -171,6 +180,7 @@ function buildSubmitter(
     },
     withdrawalCompletion: NO_WITHDRAWALS,
     allowUnprofitable: overrides.allowUnprofitable,
+    telemetry: overrides.telemetry,
   });
   return { submitter, ...l1, simulateBlocks, estimateGas };
 }
@@ -491,6 +501,43 @@ describe('L1OperationSubmitter', () => {
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
       expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('defers without simulating when the fee ceiling after headroom is above the max fee per gas', async () => {
+    await withStore(async store => {
+      const l1OperationOutcome = jest.fn();
+      // A 50% headroom puts the ceiling at 12 on a market fee of 8; a cap of 11 is below the ceiling.
+      const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store, {
+        config: { maxFeeHeadroomPercent: 50 },
+        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+        maxFeePerGasCap: 11n,
+        telemetry: { l1OperationOutcome } as unknown as RelayerTelemetry,
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+      expect(simulateBlocks).not.toHaveBeenCalled();
+      expect(sendTransaction).not.toHaveBeenCalled();
+      expect(l1OperationOutcome).toHaveBeenCalledWith('deferred', 'gas_price_above_max');
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+      });
+    });
+  });
+
+  it('submits when the fee ceiling equals the max fee per gas', async () => {
+    await withStore(async store => {
+      const gasLimit = 100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        config: { maxFeeHeadroomPercent: 50 },
+        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+        maxFeePerGasCap: 12n,
+        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 12n }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
     });
   });
 
