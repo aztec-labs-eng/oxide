@@ -70,3 +70,27 @@ resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_screening_error" {
 
   tags = var.tags
 }
+
+# Needs 3 of 4 bad windows, so a brief gas spike clears and a sustained stretch stays one Slack thread.
+resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_unprofitable" {
+  alarm_name        = "oxide-relayer-l1-operation-unprofitable-${var.deployment_env_name}"
+  alarm_description = "The relayer keeps deferring L1 operations as unprofitable: the payout of each one is below its gas cost at the fee ceiling. The relayer retries each one after the L1 operations retry backoff, 30 seconds by default. A deferred operation (a deposit sweep, usually) may not execute, so the user's deposit is not credited on L2. In prod the fisherman relayer reports this metric. It never sends, and it judges profit by its own settings. First, check the L1 gas price and the deposit subsidy balance. Then read the relayer host logs for the operation and inspect its row in pending_l1_operations in the relayer store."
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  evaluation_periods  = 4
+  datapoints_to_alarm = 3
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "unprofitable"
+    expression  = local.relayer_alarm_mi.l1_operation_unprofitable
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
