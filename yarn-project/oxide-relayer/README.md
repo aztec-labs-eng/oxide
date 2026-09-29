@@ -37,6 +37,8 @@ Mainnet submissions use Flashbots Protect. Sepolia submissions use the public me
 
 `--disable-submission` (`DISABLE_SUBMISSION=1`) disables signing and submission. L1 operations still discover and store broadcasts, but skip screening and simulation. FPC funding and epoch-proof services do not start. Restart the process to apply environment changes; this setting does not cancel transactions already submitted.
 
+`--fisherman` (`OXIDE_RELAYER_FISHERMAN=1`) runs all checks and simulations, but does not send L1 transactions. The relayer treats each transaction as mined, so it records metrics as a real relayer does. We use it to observe prod. If you do not configure a signer key, the relayer uses a random key. This mode does not support `epoch-proofs` or `--disable-submission`.
+
 ## Docker image
 
 The public image is [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). Mount `/data` to keep the SQLite state and the keystore:
