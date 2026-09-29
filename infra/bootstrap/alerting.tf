@@ -293,6 +293,15 @@ locals {
       dashboard_label    = "relayer dashboard"
       first_step         = "Check the relayer logs for the Predicate policy call."
     }
+    relayer_unprofitable = {
+      alarm_name_pattern = "oxide-relayer-l1-operation-unprofitable-${var.deployment_env_name}"
+      title              = "Relayer deferring L1 operations as unprofitable"
+      impact             = "Relayers with the default settings do not execute these operations, so deposits can stay unswept."
+      condition          = "The relayer deferred L1 operations as unprofitable for about 15 minutes."
+      dashboard_url      = local.relayer_dashboard_url
+      dashboard_label    = "relayer dashboard"
+      first_step         = "Compare the payout and the minimum payout in the relayer logs, then check the L1 gas price and the deposit subsidy balance."
+    }
   })
 
   slack_alerts = merge(

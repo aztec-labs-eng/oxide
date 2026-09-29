@@ -24,7 +24,7 @@ const spec = DesiredEnvironmentSchema.parse(
   JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
 );
 
-const publish = async (relayer: { signer: { address: string } } | undefined) => {
+const publish = async (relayer: { signer?: { address: string }; disableSubmission?: boolean } | undefined) => {
   const context = {
     spec,
     contracts: predictEnvironment(spec).contracts,
@@ -86,4 +86,11 @@ test('a label without a relayer publishes no relayer address', async () => {
   expect(withoutRelayer).not.toHaveProperty('relayerAddress');
   const { relayerAddress: _relayerAddress, ...rest } = withRelayer;
   expect(withoutRelayer).toEqual(rest);
+});
+
+test('a relayer with submission disabled publishes no relayer address', async () => {
+  const withSigner = await publish({ signer: { address: historic.relayerAddress! }, disableSubmission: true });
+  const withoutSigner = await publish({ disableSubmission: true });
+  expect(withSigner).not.toHaveProperty('relayerAddress');
+  expect(withoutSigner).not.toHaveProperty('relayerAddress');
 });
