@@ -7,8 +7,9 @@ import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import type { L1SubmissionBatchSender } from '../../l1_submission_batcher.js';
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
-import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
+import { type BatchPublishResult, BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 
 const POLL_MS = 5;
 
@@ -34,9 +35,17 @@ type MinedReceipt = { blockNumber: bigint; transactionHash: `0x${string}`; statu
 
 describe('BatchPublisher', () => {
   let head: bigint;
+  let maxFeePerGasCap: bigint | undefined;
+  let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+  let getGasPrice: jest.Mock<() => Promise<typeof gasPrice>>;
   let getBlockNumber: jest.Mock<() => Promise<bigint>>;
   let getTransactionReceipt: jest.Mock<(arg: { hash: `0x${string}` }) => Promise<MinedReceipt>>;
-  let sendTransaction: jest.Mock<() => Promise<{ txHash: `0x${string}`; settled: Promise<MinedReceipt> }>>;
+  let sendTransactionWithGasPrice: jest.Mock<
+    (...args: Parameters<L1SubmissionBatchSender['sendTransactionWithGasPrice']>) => Promise<{
+      txHash: `0x${string}`;
+      settled: Promise<MinedReceipt>;
+    }>
+  >;
 
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
@@ -47,8 +56,10 @@ describe('BatchPublisher', () => {
     } as any;
     const l1TxUtils = {
       getSenderAddress: () => EthAddress.random(),
+      maxFeePerGasCap,
+      getGasPrice: () => getGasPrice(),
       // The queued utils monitor their own sends, so `settled` is the mined receipt.
-      sendTransaction: (...a: any[]) => (sendTransaction as any)(...a),
+      sendTransactionWithGasPrice: (...a: any[]) => (sendTransactionWithGasPrice as any)(...a),
       client: {
         getBlockNumber: () => getBlockNumber(),
         getTransactionReceipt: (arg: any) => getTransactionReceipt(arg),
@@ -78,16 +89,76 @@ describe('BatchPublisher', () => {
 
   beforeEach(() => {
     head = 100n;
+    maxFeePerGasCap = undefined;
+    gasPrice = { maxFeePerGas: 70_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n };
+    getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
     getBlockNumber = jest.fn(() => Promise.resolve(head));
     getTransactionReceipt = jest.fn(() => Promise.resolve(minedReceipt));
-    sendTransaction = jest.fn(() =>
+    sendTransactionWithGasPrice = jest.fn(() =>
       Promise.resolve({ txHash: '0xabc' as const, settled: Promise.resolve(minedReceipt) }),
     );
   });
 
+  const published = (result: BatchPublishResult) => {
+    expect(result.status).toBe('published');
+    if (result.status !== 'published') {
+      throw new Error('Expected a published batch');
+    }
+    return result;
+  };
+
+  it('checks a fresh fee after the queue opens and defers if it rose above the cap', async () => {
+    maxFeePerGasCap = 80_000_000_000n;
+    let openQueue!: () => void;
+    const gate = new Promise<void>(resolve => (openQueue = resolve));
+    let markQueued!: () => void;
+    const queued = new Promise<void>(resolve => (markQueued = resolve));
+    const publisher = build({
+      confirmations: 0n,
+      l1SubmissionBatcher: {
+        enqueue: async submission => {
+          markQueued();
+          await gate;
+          return submission.submit({
+            sendTransaction: jest.fn(() => {
+              throw new Error('Unexpected unpriced send');
+            }),
+            sendTransactionWithGasPrice: sendTransactionWithGasPrice as any,
+          });
+        },
+      },
+    });
+
+    const result = publisher.publish(portal, [claim]);
+    await queued;
+    expect(getGasPrice).not.toHaveBeenCalled();
+    gasPrice = { ...gasPrice, maxFeePerGas: 90_000_000_000n };
+    openQueue();
+
+    await expect(result).resolves.toEqual({ status: 'deferred' });
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+    expect(getTransactionReceipt).not.toHaveBeenCalled();
+    await publisher.stop();
+  });
+
+  it('sends the exact checked fee when it equals the cap', async () => {
+    maxFeePerGasCap = gasPrice.maxFeePerGas;
+    const publisher = build({ confirmations: 0n });
+
+    published(await publisher.publish(portal, [claim]));
+
+    expect(getGasPrice).toHaveBeenCalledTimes(1);
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledWith(
+      expect.objectContaining({ to: expect.any(String), data: expect.any(String) }),
+      undefined,
+      gasPrice,
+    );
+    await publisher.stop();
+  });
+
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {
     const publisher = build();
-    const { confirmed } = await publisher.publish(portal, [claim]); // resolves at mined
+    const { confirmed } = published(await publisher.publish(portal, [claim])); // resolves at mined
 
     expect(await settle(confirmed)).toBe('pending'); // head 100, mined at 100 => 1 block deep < 3
 
@@ -101,7 +172,7 @@ describe('BatchPublisher', () => {
     const publisher = build();
     head = 102n;
 
-    const { confirmed } = await publisher.publish(portal, [claim]);
+    const { confirmed } = published(await publisher.publish(portal, [claim]));
     await expect(confirmed).rejects.toThrow(/reorged out or reverted/);
   });
 
@@ -110,7 +181,7 @@ describe('BatchPublisher', () => {
     const publisher = build();
     head = 102n;
 
-    const { confirmed } = await publisher.publish(portal, [claim]);
+    const { confirmed } = published(await publisher.publish(portal, [claim]));
     await expect(confirmed).rejects.toThrow(/reorged out or reverted/);
   });
 
@@ -118,7 +189,7 @@ describe('BatchPublisher', () => {
     getTransactionReceipt.mockResolvedValue({ ...minedReceipt, blockNumber: 105n });
     const publisher = build();
     head = 102n; // first depth check passes (100..102) but fresh receipt is at 105
-    const { confirmed } = await publisher.publish(portal, [claim]);
+    const { confirmed } = published(await publisher.publish(portal, [claim]));
 
     expect(await settle(confirmed)).toBe('pending'); // now measuring from 105; head 102 < 105
 
@@ -129,7 +200,7 @@ describe('BatchPublisher', () => {
   it('confirmed resolves immediately at the mined receipt when confirmations is 0n', async () => {
     const publisher = build({ confirmations: 0n });
 
-    const { confirmed } = await publisher.publish(portal, [claim]);
+    const { confirmed } = published(await publisher.publish(portal, [claim]));
     await expect(confirmed).resolves.toBeUndefined();
     expect(getBlockNumber).not.toHaveBeenCalled();
     expect(getTransactionReceipt).not.toHaveBeenCalled();
@@ -141,10 +212,10 @@ describe('BatchPublisher', () => {
 
     // The first tx is reorged out; the second confirms normally.
     getTransactionReceipt.mockRejectedValueOnce(new Error('not found'));
-    const first = await publisher.publish(portal, [claim]);
+    const first = published(await publisher.publish(portal, [claim]));
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
 
-    const second = await publisher.publish(portal, [claim]);
+    const second = published(await publisher.publish(portal, [claim]));
     // Confirmations are not chained: the collector retries the first batch, so a later batch must still settle.
     await expect(second.confirmed).resolves.toBeUndefined();
   });

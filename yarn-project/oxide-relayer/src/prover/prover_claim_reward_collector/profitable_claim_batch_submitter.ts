@@ -285,11 +285,15 @@ export class ProfitableClaimBatchSubmitter {
     const claims = rebuilt as PendingProverClaim[];
     const ids = claims.map(claim => claim.id);
     try {
-      const { confirmed } = await this.options.publisher.publish(
+      const result = await this.options.publisher.publish(
         portal,
         claims.map(claim => claim.assembled as ProverClaim),
       );
-      await confirmed;
+      if (result.status === 'deferred') {
+        this.options.backlog.update(claims.map(claim => ({ ...claim, status: 'pending' as const })));
+        return;
+      }
+      await result.confirmed;
       this.options.backlog.resolve(ids);
     } catch (error) {
       // Return them to the backlog. A reverted or reorged batch must not cost the tips: the next poll re-prices
