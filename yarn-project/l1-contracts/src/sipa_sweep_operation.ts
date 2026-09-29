@@ -3,8 +3,17 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  decodeFunctionData,
+  encodeFunctionData,
+  getAddress,
+  multicall3Abi,
+} from 'viem';
 
+import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from './artifacts.js';
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaDeployArgs, encodeDeploySIPA } from './sipa_factory.js';
@@ -94,4 +103,89 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
     calldata: Buffer.from(encodeAggregate3([deploy, sweepCall(params)]).slice(2), 'hex'),
     condition: params.condition,
   };
+}
+
+/** The `deploySIPA` call of a deploy-and-sweep batch: the factory it targets and the args that fix the SIPA address. */
+export interface SipaDeployCall {
+  factory: Address;
+  args: SipaDeployArgs;
+}
+
+/** The SIPA and the token a broadcast sweep operation drains, for any of the three sweep shapes. */
+export interface SipaSweepTarget {
+  sipa: Address;
+  token: Address;
+  /** Present for a deploy-and-sweep batch, so a reader can predict the SIPA before it has code. */
+  deploy?: SipaDeployCall;
+}
+
+/**
+ * Decode the SIPA and the token of a sweep operation: `sweep(...)` on the SIPA, `sweepForSubsidy(sipa, ...)` on the
+ * deposit subsidy, or a Multicall3 `aggregate3` batch that holds one of the two. Undefined for any other operation.
+ */
+export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaSweepTarget | undefined {
+  const target = getAddress(operation.target.toString());
+  const data: Hex = `0x${operation.calldata.toString('hex')}`;
+  const batch = decodeAggregate3(data);
+  if (batch === undefined) {
+    return decodeSweepCall(target, data);
+  }
+  const sweep = batch
+    .map(call => decodeSweepCall(getAddress(call.target), call.callData))
+    .find(call => call !== undefined);
+  const deploy = batch
+    .map(call => decodeDeployCall(getAddress(call.target), call.callData))
+    .find(call => call !== undefined);
+  return sweep === undefined || deploy === undefined ? sweep : { ...sweep, deploy };
+}
+
+function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefined {
+  try {
+    const decoded = decodeFunctionData({ abi: SIPAFactoryAbi, data });
+    if (decoded.functionName === 'deploySIPA') {
+      const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = decoded.args;
+      return {
+        factory,
+        args: {
+          implementation: getAddress(implementation),
+          intentHash,
+          recoveryCommitment,
+          rollupVersion,
+          resweepable,
+        },
+      };
+    }
+  } catch {
+    /* not a deploy call */
+  }
+  return undefined;
+}
+
+function decodeAggregate3(data: Hex): Aggregate3Call[] | undefined {
+  try {
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data });
+    return decoded.functionName === 'aggregate3' ? [...decoded.args[0]] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeSweepCall(target: Address, data: Hex): SipaSweepTarget | undefined {
+  try {
+    const subsidy = decodeFunctionData({ abi: DepositSubsidyAbi, data });
+    if (subsidy.functionName === 'sweepForSubsidy') {
+      return { sipa: getAddress(subsidy.args[0]), token: getAddress(subsidy.args[1]) };
+    }
+  } catch {
+    /* not a subsidy call */
+  }
+  try {
+    const sweep = decodeFunctionData({ abi: SIPAAbi, data });
+    if (sweep.functionName === 'sweep') {
+      return { sipa: target, token: getAddress(sweep.args[0]) };
+    }
+  } catch {
+    /* not a sweep call */
+  }
+  return undefined;
 }

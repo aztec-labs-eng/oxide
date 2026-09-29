@@ -1,8 +1,11 @@
 import type { Fr } from '@aztec/aztec.js/fields';
+import { DomainSeparator } from '@aztec/constants';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { FunctionSelector } from '@aztec/stdlib/abi';
+import { EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeLogTag } from '@aztec/stdlib/hash';
+import { Tag } from '@aztec/stdlib/logs';
 import type { Tx, TxHash } from '@aztec/stdlib/tx';
 
 import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
@@ -122,6 +125,12 @@ export interface BroadcastL1Operation {
 
 export function l1OperationEventSelector(): Promise<FunctionSelector> {
   return FunctionSelector.fromSignature('l1_operation_event()');
+}
+
+/** The public log tag of the `L1Operation` event, the same value `BroadcasterContract.events.L1Operation` derives. */
+export async function l1OperationLogTag(): Promise<Tag> {
+  const selector = await EventSelector.fromSignature('L1Operation()');
+  return new Tag(await computeLogTag(selector.toField(), DomainSeparator.EVENT_LOG_TAG));
 }
 
 /**

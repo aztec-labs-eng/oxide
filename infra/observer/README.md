@@ -27,16 +27,19 @@ Run it in these cases:
 - `account_id` and `deployment_env`.
 - `image`: the observer image as a digest reference. The Lambda reports the first 12 hex characters of the digest as its `service.version`.
 - `withdrawal_lookback_blocks` (default 20000) and `withdrawal_stuck_after_seconds` (default 7200): the bounds of the unclaimed withdrawal check, passed to the Lambda as environment variables.
+- `sipa_stuck_after_seconds` (default 3600) and `sipa_row_ttl_seconds` (default 1209600): the bounds of the unswept SIPA check, passed to the Lambda as environment variables.
 - `adopt_existing`: true when the Lambda function `oxide-l1-observer-<env>` is in the account. `deploy/observer` sets it from `aws lambda get-function`. The function is in the account in two cases:
   - A deploy outside this root created it, so this state does not have it. The import blocks put the function, its schedule, the schedule target and the invoke permission into this state. The plan shows the 4 imports and no create.
   - An earlier `deploy/observer` created it. Terraform skips an import whose target is already in state, so the flag has no effect.
 
   In a deployment env that has no function, the flag is false and the plan creates the 4 resources.
 
-The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`. It passes the Lambda the prefix of the per-label runtime documents, `/oxide/<env>/versions`, which name the Aztec node and API key of each label. The bootstrap module grants the execution role the reads of both.
+The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`. It passes the Lambda the prefix of the per-label runtime documents, `/oxide/<env>/versions`, which name the Aztec node and API key of each label. The bootstrap module grants the execution role the reads of both. The `l1-observer/state-bucket` handle names the S3 bucket the bootstrap module creates for the SIPA sweep rows, so apply the bootstrap before this root.
 
 The Lambda runs with 1024 MB and a 120-second timeout.
 
 ## State
 
 `s3://oxide-infra-tfstate-<account-id>/oxide-infra/<env>/observer/terraform.tfstate`, with the S3 lockfile beside it.
+
+The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `/oxide/<env>/runtime/l1-observer/state`, and the SIPA sweep rows at `l1-observer/sipa-sweeps.json` in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete the object to reset the sweep check; the next run starts at the proven L2 tip.
