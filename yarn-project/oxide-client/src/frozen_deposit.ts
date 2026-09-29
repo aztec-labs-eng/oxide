@@ -102,9 +102,10 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  // 3. Frozen tip must be in the freeze archive.
-  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  // 3. Frozen tip must be in the freeze archive. The freeze archive is the archive after the frozen tip, so the
+  //    witness exists although the chain stopped at that tip.
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     frozenTipHash,
   );
   if (!frozenTipMembershipWitness) {

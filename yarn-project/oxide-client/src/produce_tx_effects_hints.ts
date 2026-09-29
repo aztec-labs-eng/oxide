@@ -56,7 +56,7 @@ export async function produceTxEffectsAtAnchorHints(
 
   // 4. Collect preceding blob fields and the predecessor header with its archive proof.
   const { previousBlocksBlobFields, previousBlockHeader, previousBlockArchiveMembershipWitness } =
-    await computePreviousBlockHints(chain, txBlock, anchorBlockHash);
+    await computePreviousBlockHints(chain, txBlock, { anchorBlockHash });
 
   return {
     effects: indexedTxEffect.data,
@@ -96,10 +96,11 @@ export async function produceArchivedTxEffectsHints(
   }
   const txBlock = blockResponseToL2Block(txBlockResp);
 
-  // 3. Get archive membership witness proving txBlock is in the archive.
+  // 3. Get archive membership witness proving txBlock is in the archive. The witness is against the exact root, so
+  //    it exists also when the chain stops at the checkpoint's last block.
   const txBlockHash = await txBlock.hash();
-  const archiveMembershipWitness = await chain.getBlockHashMembershipWitness(
-    archive.witnessReferenceBlockNumber,
+  const archiveMembershipWitness = await chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: archive.root },
     txBlockHash,
   );
   if (!archiveMembershipWitness) {
@@ -108,7 +109,7 @@ export async function produceArchivedTxEffectsHints(
 
   // 4. Collect preceding blob fields and the predecessor header with its archive proof.
   const { previousBlocksBlobFields, previousBlockHeader, previousBlockArchiveMembershipWitness } =
-    await computePreviousBlockHints(chain, txBlock, archive.witnessReferenceBlockNumber);
+    await computePreviousBlockHints(chain, txBlock, { archive: archive.root });
 
   return {
     archiveMembershipWitness,
@@ -124,13 +125,29 @@ export async function produceArchivedTxEffectsHints(
 }
 
 /**
+ * The archive that an archive membership witness is against: the `lastArchive` of an anchor block header, or an exact
+ * archive root.
+ */
+type ArchiveWitnessReference = { anchorBlockHash: BlockHash } | { archive: Fr };
+
+function getArchiveMembershipWitness(
+  chain: AnchoredNodeReads,
+  reference: ArchiveWitnessReference,
+  blockHash: BlockHash,
+): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
+  return 'archive' in reference
+    ? chain.getBlockHashMembershipWitnessAtArchive({ archive: reference.archive }, blockHash)
+    : chain.getBlockHashMembershipWitness(reference.anchorBlockHash, blockHash);
+}
+
+/**
  * Collects blob fields from checkpoint start up to the target block, plus the predecessor header and archive proof.
  * The enclave uses these fields to reconstruct the sponge and uses the predecessor proof to check the boundary.
  */
 async function computePreviousBlockHints(
   chain: AnchoredNodeReads,
   txBlock: L2Block,
-  archiveReferenceBlock: BlockNumber | BlockHash,
+  archiveReference: ArchiveWitnessReference,
 ): Promise<{
   previousBlocksBlobFields: Fr[];
   previousBlockHeader: BlockHeader;
@@ -167,12 +184,13 @@ async function computePreviousBlockHints(
   }
   const previousBlockHeader = previousBlockData.header;
   const previousBlockHash = previousBlockData.blockHash;
-  const previousBlockArchiveMembershipWitness = await chain.getBlockHashMembershipWitness(
-    archiveReferenceBlock,
+  const previousBlockArchiveMembershipWitness = await getArchiveMembershipWitness(
+    chain,
+    archiveReference,
     previousBlockHash,
   );
   if (!previousBlockArchiveMembershipWitness) {
-    throw new Error(`Previous block ${prevBlockNumber} not found in anchor's archive.`);
+    throw new Error(`Previous block ${prevBlockNumber} not found in the reference archive.`);
   }
 
   return {
