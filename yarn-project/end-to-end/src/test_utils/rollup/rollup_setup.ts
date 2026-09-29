@@ -71,7 +71,7 @@ export type SequencerMode =
    */
   | 'automine'
   /**
-   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 12s aztec / 4s
+   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 16s aztec / 4s
    * L1 slots so suites using this setting fit CI timeouts.
    */
   | 'pipelined'
@@ -152,10 +152,13 @@ export class RollupSetup {
       throw new Error("Do not set startProverNode; use `mode: 'prover'` to run with a prover node");
     }
     // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
-    // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
-    // preset.
+    // many minutes of wasm proving) from expiring its window and pruning the chain. The 16s slot and 2.5s block
+    // duration give 4 blocks per checkpoint, the minimum the sequencer accepts because a checkpoint must be able to
+    // clear a full Inbox backlog. Caller options override either preset.
     const setupOptions: SetupOptions = {
-      ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
+      ...(pipelined
+        ? { ...PIPELINING_SETUP_OPTS, aztecSlotDuration: 16, blockDurationMs: 2500, aztecProofSubmissionEpochs: 16 }
+        : AUTOMINE_E2E_OPTS),
       // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
       anvilPort: 0,
       ...opts.setupOptions,
