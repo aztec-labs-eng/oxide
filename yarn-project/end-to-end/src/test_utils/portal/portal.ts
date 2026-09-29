@@ -347,6 +347,13 @@ export class Portal {
    */
   async freeze(): Promise<Fr> {
     await this.portal.freeze({ waitForReceipt: true });
+    // The refund flows read the archive witness at the block after the frozen tip. A v6 node refuses a reference
+    // block that it does not hold, so land that block if the chain stopped at the frozen tip. A-2208 removes the
+    // need for this by reading the witness at the frozen archive itself.
+    const { witnessReferenceBlockNumber } = await this.getFrozenArchive();
+    if ((await this.rollupSetup.context.aztecNode.getBlockData(witnessReferenceBlockNumber)) === undefined) {
+      await this.rollupSetup.advanceL2Block();
+    }
     return await this.getFrozenArchiveRoot();
   }
 
