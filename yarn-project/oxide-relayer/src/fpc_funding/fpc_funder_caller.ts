@@ -4,7 +4,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type Hex, encodeFunctionData } from 'viem';
+import { type Hex, encodeFunctionData, maxUint256 } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import {
@@ -123,10 +123,16 @@ export class FpcFunderCaller {
 
     // Estimate against a zero floor: the execution path is identical, and estimation cannot be raced into
     // a revert by a bounty change between the quote and here.
-    const estimatedGas = await l1TxUtils.estimateGas(l1TxUtils.getSenderAddress().toString(), {
-      to,
-      data: this.executeCalldata(inputToken, 0n),
-    });
+    const account = l1TxUtils.getSenderAddress().toString();
+    const estimatedGas = l1TxUtils.bumpGasLimit(
+      await l1TxUtils.client.estimateGas({
+        account,
+        to,
+        data: this.executeCalldata(inputToken, 0n),
+        // A fisherman's random key holds no ETH.
+        stateOverride: [{ address: account, balance: maxUint256 }],
+      }),
+    );
     // Non-zero `minPayout` costs extra calldata gas, so add it here.
     const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
     const price = await l1TxUtils.getGasPrice();
@@ -187,6 +193,7 @@ export class FpcFunderCaller {
   }
 
   private async quotePayout(inputToken: EthAddress): Promise<bigint> {
+    const sender = this.config.l1TxUtils.getSenderAddress().toString();
     const { result } = await this.config.l1TxUtils.client.simulateContract({
       abi: [...OperationExecutorAbi, ...ErrorsAbi],
       address: this.config.executor.toString(),
@@ -197,7 +204,9 @@ export class FpcFunderCaller {
         inputToken.toString(),
         0n,
       ],
-      account: this.config.l1TxUtils.getSenderAddress().toString(),
+      account: sender,
+      // A fisherman's random key holds no ETH.
+      stateOverride: [{ address: sender, balance: maxUint256 }],
     });
     return result;
   }
