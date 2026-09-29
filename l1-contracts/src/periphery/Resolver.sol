@@ -102,12 +102,6 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     (bytes32 nameHash, bool multichain) = abi.decode(extraData, (bytes32, bool));
-    address sipa = _verifiedSIPA(response, nameHash);
-    if (multichain) return abi.encode(abi.encodePacked(sipa));
-    return abi.encode(sipa);
-  }
-
-  function _verifiedSIPA(bytes calldata response, bytes32 nameHash) internal view returns (address) {
     (
       address userAddress,
       AccountMetadataRegistry.UserRecord memory user,
@@ -138,7 +132,8 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
-    return sipa;
+    if (multichain) return abi.encode(abi.encodePacked(sipa));
+    return abi.encode(sipa);
   }
 
   function _predictSIPA(
