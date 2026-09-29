@@ -269,6 +269,7 @@ export class Portal {
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdraw');
+    await this.landWitnessReferenceBlock(await this.rollupSetup.getArchiveRootForReceipt(initiation.receipt));
     const payloads = this.getWithdrawalPayloads(initiation.receipt.txHash);
     await l1Ops.withdraw(
       this.l1Context(),
@@ -300,6 +301,7 @@ export class Portal {
       (await this.rollupSetup.getArchiveRootForReceipt(
         await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash),
       ));
+    await this.landWitnessReferenceBlock(archiveRoot);
     const payloads = this.getWithdrawalPayloads(burnTxHash);
     await l1Ops.withdrawPublished(
       this.l1Context(signer),
@@ -350,14 +352,20 @@ export class Portal {
    */
   async freeze(): Promise<Fr> {
     await this.portal.freeze({ waitForReceipt: true });
-    // The refund flows read the archive witness at the block after the frozen tip. A v6 node refuses a reference
-    // block that it does not hold, so land that block if the chain stopped at the frozen tip. A-2208 removes the
-    // need for this by reading the witness at the frozen archive itself.
-    const { witnessReferenceBlockNumber } = await this.getFrozenArchive();
+    await this.landWitnessReferenceBlock(await this.getFrozenArchiveRoot());
+    return await this.getFrozenArchiveRoot();
+  }
+
+  /**
+   * The L1 finalizations and refunds read the archive witness at the block after the archive's checkpoint end. A v6
+   * node refuses a reference block that it does not hold, so land that block if the chain stopped at the checkpoint
+   * end. A-2208 removes the need for this by reading the witness at the archive itself.
+   */
+  private async landWitnessReferenceBlock(archiveRoot: Fr): Promise<void> {
+    const { witnessReferenceBlockNumber } = await resolveArchive(this.rollupSetup.context.aztecNode, archiveRoot);
     if ((await this.rollupSetup.context.aztecNode.getBlockData(witnessReferenceBlockNumber)) === undefined) {
       await this.rollupSetup.advanceL2Block();
     }
-    return await this.getFrozenArchiveRoot();
   }
 
   /** Read the frozen archive root from the portal. */
