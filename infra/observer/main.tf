@@ -46,13 +46,13 @@ locals {
 
 resource "aws_lambda_function" "observer" {
   function_name                  = local.name
-  description                    = "Publishes Oxide L1 portal escrow metrics."
+  description                    = "Publishes Oxide L1 protocol metrics and L2 chain checks."
   package_type                   = "Image"
   image_uri                      = var.image
   role                           = local.observer["execution-role-arn"]
   kms_key_arn                    = data.aws_ssm_parameter.kms_key_arn.insecure_value
-  memory_size                    = 256
-  timeout                        = 30
+  memory_size                    = 1024
+  timeout                        = 120
   reserved_concurrent_executions = 1
 
   vpc_config {
@@ -62,11 +62,12 @@ resource "aws_lambda_function" "observer" {
 
   environment {
     variables = {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL   = data.aws_ssm_parameter.manifest_url.insecure_value
-      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID  = "oxide/${var.deployment_env}/l1-rpc-url"
-      OXIDE_L1_OBSERVER_STATE_PARAMETER   = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
-      OXIDE_L1_OBSERVER_VERSION           = substr(split("@sha256:", var.image)[1], 0, 12)
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = data.aws_ssm_parameter.otel_endpoint.insecure_value
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL           = data.aws_ssm_parameter.manifest_url.insecure_value
+      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID          = "oxide/${var.deployment_env}/l1-rpc-url"
+      OXIDE_L1_OBSERVER_STATE_PARAMETER           = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
+      OXIDE_L1_OBSERVER_VERSION                   = substr(split("@sha256:", var.image)[1], 0, 12)
+      OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX = "/oxide/${var.deployment_env}/versions"
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT         = data.aws_ssm_parameter.otel_endpoint.insecure_value
     }
   }
 }

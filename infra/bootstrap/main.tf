@@ -555,10 +555,10 @@ module "domain_owner_key" {
 module "aztec_node_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/aztec-node-api-key"
-  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher, the L1 observer and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
-  allowed_reader_arns = [local.deploy_role_arn]
+  allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
 }
 
 module "pimlico_api_key" {
@@ -1076,6 +1076,9 @@ module "l1_observer" {
   escrow_drop_alarm_tokens      = var.alert_thresholds.l1_observer_escrow_drop_tokens
   missing_alarm_minutes         = var.alert_thresholds.l1_observer_missing_minutes
   lambda_error_alarm_count      = var.alert_thresholds.l1_observer_error_count
+  aztec_node_api_key_secret_arn = module.aztec_node_api_key.arn
+  check_failure_minutes         = var.alert_thresholds.l1_observer_check_failure_minutes
+  check_failure_count           = var.alert_thresholds.l1_observer_check_failure_count
 }
 
 module "otel_collector" {

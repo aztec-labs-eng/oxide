@@ -2,6 +2,8 @@ import { type Address, getAddress, isAddress } from 'viem';
 
 const MANIFEST_SCHEMA_VERSION = '4';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const AZTEC_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{64}$/;
+const ROLLUP_VERSION_PATTERN = /^[0-9]+$/;
 
 export interface DeploymentManifest {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
@@ -20,10 +22,13 @@ export interface Deployment {
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
   fpcFunder: Address;
+  l2Token: string;
+  rollupVersion: string;
+  l2Broadcaster?: string;
 }
 
 type DeploymentAddressField = {
-  [K in keyof Deployment]: Deployment[K] extends Address ? K : never;
+  [K in keyof Deployment]-?: Deployment[K] extends Address ? K : never;
 }[keyof Deployment];
 
 export async function readManifest(url: string, fetchFn: typeof fetch = fetch): Promise<DeploymentManifest> {
@@ -123,7 +128,26 @@ function parseDeployment(value: unknown, where: string): Deployment {
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy: addressField(entry, 'proverSubsidy', where),
     fpcFunder: addressField(entry, 'fpcFunder', where),
+    l2Token: aztecAddressField(entry, 'l2Token', where),
+    rollupVersion: rollupVersionField(entry, where),
+    l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
   };
+}
+
+function aztecAddressField(entry: Record<string, unknown>, name: string, where: string): string {
+  const value = stringField(entry, name, where);
+  if (!AZTEC_ADDRESS_PATTERN.test(value)) {
+    throw new Error(`${where}.${name} is not an Aztec address: ${JSON.stringify(value)}`);
+  }
+  return value.toLowerCase();
+}
+
+function rollupVersionField(entry: Record<string, unknown>, where: string): string {
+  const value = stringField(entry, 'rollupVersion', where);
+  if (!ROLLUP_VERSION_PATTERN.test(value)) {
+    throw new Error(`${where}.rollupVersion is not a rollup version: ${JSON.stringify(value)}`);
+  }
+  return value;
 }
 
 function contractField(entry: Record<string, unknown>, name: string, where: string): Address {
