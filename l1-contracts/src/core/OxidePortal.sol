@@ -4,9 +4,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox, MAX_CHECKPOINTS_PER_EPOCH} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
-import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
@@ -65,6 +63,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
+
+  mapping(bytes32 messageHash => uint256 indexPlusOne) public $depositMessageIndex;
 
   bool public override $frozen;
   uint256 public $freezeCheckpointNumber;
@@ -225,6 +225,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
+    $depositMessageIndex[key] = index + 1;
 
     emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
@@ -435,7 +436,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
     _enforceTxCap(_args.amount);
 
-    _verifyInboxMembership(_args.messageHash, _args.messageLeafIndex, _args.inboxSiblingPath);
+    require(
+      $depositMessageIndex[_args.messageHash] == _args.messageLeafIndex + 1,
+      Errors.OxidePortal__UnknownDepositMessage(_args.messageHash)
+    );
 
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
@@ -467,18 +471,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     emit WithdrawalOrRefund(
       IExecutor.Flow.UnprocessedDepositRefund, _args.siloedNullifier, _args.executor, _args.amount
-    );
-  }
-
-  function _verifyInboxMembership(
-    bytes32 _messageHash,
-    uint256 _messageLeafIndex,
-    bytes32[] calldata _inboxSiblingPath
-  ) internal view {
-    uint256 subtreeSize = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
-    uint256 checkpointNumber = (_messageLeafIndex / subtreeSize) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    MerkleLib.verifyMembership(
-      _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
     );
   }
 

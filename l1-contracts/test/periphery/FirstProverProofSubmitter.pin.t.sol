@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
-import {SubmitEpochRootProofArgs, PublicInputArgs} from "@aztec/core/interfaces/IRollup.sol";
+import {SubmitEpochRootProofArgs, PublicInputArgs, ProvenCheckpointFees} from "@aztec/core/interfaces/IRollup.sol";
 import {ProposedHeader} from "@aztec/core/libraries/rollup/ProposedHeaderLib.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
 import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
@@ -104,8 +104,14 @@ contract FirstProverProofSubmitterPinTest is OxidePortalBase {
       start: 9,
       end: 11,
       args: PublicInputArgs({
-        previousArchive: bytes32(0), endArchive: bytes32(0), outHash: bytes32(0), proverId: PROVER
+        previousArchive: bytes32(0),
+        endArchive: bytes32(0),
+        outHash: bytes32(0),
+        previousInboxRollingHash: bytes32(0),
+        endInboxRollingHash: bytes32(0),
+        proverId: PROVER
       }),
+      provenCheckpointFees: new ProvenCheckpointFees[](0),
       headers: new ProposedHeader[](0),
       attestations: CommitteeAttestations({signatureIndices: new bytes(0), signaturesOrAddresses: new bytes(0)}),
       blobInputs: new bytes(0),
