@@ -17,14 +17,14 @@ brew install parallel jq
 Install the Aztec toolchain at the release pinned in `aztec-toolchain.sh`:
 
 ```bash
-VERSION=5.3.0-nightly.20260923 bash -i <(curl -sL https://install.aztec.network)
+VERSION=5.3.0-nightly.20260926 bash -i <(curl -sL https://install.aztec.network)
 ```
 
 If `aztec-up` is already installed, run this instead:
 
 ```bash
-aztec-up install 5.3.0-nightly.20260923
-aztec-up use 5.3.0-nightly.20260923
+aztec-up install 5.3.0-nightly.20260926
+aztec-up use 5.3.0-nightly.20260926
 ```
 
 The toolchain bundles Noir, Barretenberg, and Foundry at the versions it needs and exposes them as `aztec-nargo`, `aztec-bb`, and `aztec-forge` / `aztec-cast` / `aztec-anvil`. The build, test, and deploy scripts call only these prefixed commands, so you do not need a separate `nargo`, `bb`, or `forge` install. See the [toolchain install docs](https://docs.aztec.network/developers/getting_started_on_local_network#install-the-aztec-toolchain).
