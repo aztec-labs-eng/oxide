@@ -5,7 +5,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { L1SyncPoint, L2Frontier, L2Tips } from '@aztec-labs/stdlib/block';
 import { type L1RollupConstants, getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
 import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
-import type { BlockHeader, TxHash } from '@aztec-labs/stdlib/tx';
+import type { BlockHeader, TxEffectMembershipWitness, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { SnapshotMeta, SnapshotMetaStore } from './snapshot_meta.js';
 
@@ -45,7 +45,12 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
 
   /** Read from the stores, so no tip can point above the pinned block. */
   async getL2Tips(): Promise<L2Tips> {
-    return (await this.stores.blocks.getL2Frontier(this.meta.genesisBlockHash)).tips;
+    return (await this.getL2Frontier()).tips;
+  }
+
+  /** Read from the stores. A snapshot does not sync from L1, so the frontier has no L1 sync point. */
+  async getL2Frontier(): Promise<L2Frontier> {
+    return { ...(await this.stores.blocks.getL2Frontier(this.meta.genesisBlockHash)), l1SyncPoint: undefined };
   }
 
   /**
@@ -110,8 +115,8 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
     return messages;
   }
 
-  getL2Frontier(): Promise<L2Frontier> {
-    return Promise.reject(notUsedBySnapshot('getL2Frontier'));
+  getTxEffectMembershipWitness(): Promise<TxEffectMembershipWitness | undefined> {
+    return Promise.reject(notUsedBySnapshot('getTxEffectMembershipWitness'));
   }
 
   getL1SyncPoint(): Promise<L1SyncPoint | undefined> {

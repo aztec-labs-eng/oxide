@@ -65,7 +65,7 @@ describe('startSnapshotServer', () => {
     expect(await client.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
     const [found] = await client.findLeavesIndexes(block.number, MerkleTreeId.NOTE_HASH_TREE, [noteHash]);
     expect(found!.l2BlockNumber).toEqual(block.number);
-    expect(await client.getL1ToL2MessageCheckpoint(fixture.messages.get(2)![0])).toBe(2);
+    expect(await client.getL1ToL2MessageIndex(fixture.messages.get(2)![0])).toBe(2n);
     expect(await client.getL2ToL1Messages(EpochNumber(0))).toHaveLength(2);
   });
 
@@ -205,7 +205,7 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
       name: 'L1 to L2 message membership witness',
       args: [block.number, message],
     },
-    { method: 'getL1ToL2MessageCheckpoint', name: 'L1 to L2 message checkpoint', args: [message] },
+    { method: 'getL1ToL2MessageIndex', name: 'L1 to L2 message index', args: [message] },
     { method: 'getL2ToL1Messages', name: 'L2 to L1 messages of an epoch', args: [EpochNumber(0)] },
     {
       method: 'getL2ToL1MembershipWitness',

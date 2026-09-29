@@ -1,4 +1,4 @@
-import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { BlockNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { L2Block } from '@aztec-labs/stdlib/block';
@@ -23,7 +23,10 @@ function withBrokenHeader(block: L2Block, change: 'noteHashRoot' | 'noteHashSize
   const noteHashTree =
     change === 'noteHashRoot'
       ? new AppendOnlyTreeSnapshot(Fr.random(), partial.noteHashTree.nextAvailableLeafIndex)
-      : new AppendOnlyTreeSnapshot(partial.noteHashTree.root, partial.noteHashTree.nextAvailableLeafIndex + 1);
+      : new AppendOnlyTreeSnapshot(
+          partial.noteHashTree.root,
+          TreeLeafIndex(partial.noteHashTree.nextAvailableLeafIndex + 1),
+        );
   const state = new StateReference(
     l1ToL2MessageTree,
     new PartialStateReference(noteHashTree, partial.nullifierTree, partial.publicDataTree),
@@ -269,7 +272,7 @@ describe('snapshot world state', () => {
         );
 
         const wrongArchiveSize = new L2Block(
-          new AppendOnlyTreeSnapshot(block.archive.root, block.archive.nextAvailableLeafIndex + 1),
+          new AppendOnlyTreeSnapshot(block.archive.root, TreeLeafIndex(block.archive.nextAvailableLeafIndex + 1)),
           block.header,
           block.body,
           block.checkpointNumber,

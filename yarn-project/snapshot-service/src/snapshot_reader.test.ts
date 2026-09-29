@@ -325,7 +325,7 @@ describe('SnapshotReader', () => {
       );
     });
 
-    it('proves an L1 to L2 message and reports its checkpoint', async () => {
+    it('proves an L1 to L2 message and reports its index', async () => {
       const block = fixture.blocks[1];
       const message = fixture.messages.get(2)![0];
       const [index, path] = (await snapshot.getL1ToL2MessageMembershipWitness(block.number, message))!;
@@ -334,8 +334,8 @@ describe('SnapshotReader', () => {
         { leafIndex: index, siblingPath: path.toFields() } as never,
         markConstrained(block.header.state.l1ToL2MessageTree.root, 'test'),
       );
-      expect(await snapshot.getL1ToL2MessageCheckpoint(message)).toBe(CheckpointNumber(2));
-      expect(await snapshot.getL1ToL2MessageCheckpoint(Fr.random())).toBeUndefined();
+      expect(await snapshot.getL1ToL2MessageIndex(message)).toBe(index);
+      expect(await snapshot.getL1ToL2MessageIndex(Fr.random())).toBeUndefined();
     });
 
     it('locates leaves and the block that inserted them', async () => {

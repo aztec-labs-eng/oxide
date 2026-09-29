@@ -19,7 +19,7 @@ import type { GenesisData } from '@aztec-labs/stdlib/world-state';
 import { z } from 'zod';
 
 /** Bumped when a capture written by an older release can no longer be served by this one. */
-export const SNAPSHOT_FORMAT_VERSION = 1;
+export const SNAPSHOT_FORMAT_VERSION = 2;
 
 /**
  * The aztec release the stores are written and read by. The two LMDB directories hold aztec's own on-disk formats,
