@@ -12,6 +12,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import {
   DepositSubsidyAbi,
   OxidePortalAbi,
+  SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   depositPayoutTokenFor,
@@ -125,6 +126,7 @@ export class SipaBroadcaster {
         : buildSipaDeployAndSweepOperation({
             ...sweep,
             sipaFactory: this.deps.sipaFactory.toString() as Address,
+            intent: SipaIntent.Deposit,
             deployArgs: {
               implementation: implementation.toString() as Address,
               intentHash,

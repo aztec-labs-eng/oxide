@@ -36,6 +36,27 @@ test('invalid deposit bounds are rejected in desired state before planning trans
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('fee floor');
 });
 
+test('the minimum credited deposit is required, the overhead gas defaults to zero, and both must fit in uint128', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  const deposits = () => {
+    const label = DesiredEnvironmentSchema.parse(input).labels.v10;
+    return label.mode === 'managed' ? label.deposits : undefined;
+  };
+  expect(deposits()?.minCreditedAmount).toBe('1000000000000000000');
+  expect(deposits()?.overheadGas).toBe('0');
+  delete input.labels.v10.deposits.minCreditedAmount;
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow();
+  input.labels.v10.deposits.minCreditedAmount = '5000000000000000000';
+  expect(deposits()?.minCreditedAmount).toBe('5000000000000000000');
+  input.labels.v10.deposits.minCreditedAmount = String(2n ** 128n);
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
+  input.labels.v10.deposits.minCreditedAmount = '0';
+  input.labels.v10.deposits.overheadGas = '30000';
+  expect(deposits()?.overheadGas).toBe('30000');
+  input.labels.v10.deposits.overheadGas = String(2n ** 128n);
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
+});
+
 test('adoption-only plans cannot create a managed environment', () => {
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
   input.labels.v10 = { mode: 'external', snapshot: 'old.json', snapshotSha256: 'a'.repeat(64) };

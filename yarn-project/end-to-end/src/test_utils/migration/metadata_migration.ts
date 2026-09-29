@@ -13,6 +13,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { RegistryAbi } from '@aztec/l1-artifacts/RegistryAbi';
 
 import {
+  DepositSubsidyAbi,
   ErrorsAbi,
   NamePortalAbi,
   OxidePortalAbi,
@@ -21,6 +22,7 @@ import {
   SIPAAbi,
   type SIPAImplementations,
   type SipaDeployArgs,
+  SipaIntent,
   type SweepArgs,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
@@ -48,6 +50,7 @@ import {
   predictSIPA,
   readMetadataStateHash,
   readResolverOperator,
+  readSIPAImplementation,
   readUserAddress,
   setResolverOperator,
   setUserRecord,
@@ -888,6 +891,28 @@ export class MetadataMigrationHarness {
       this.setup.priceFeed,
       this.sourceSetup.sipaFactory,
     );
+    // The deposit subsidy derives the SIPA itself, so it must match the funded one.
+    const readSubsidy = (functionName: 'SIPA_FACTORY' | 'PORTAL' | 'ROLLUP_VERSION') =>
+      this.publicClient.readContract({
+        address: depositSubsidy.toString() as Address,
+        abi: DepositSubsidyAbi,
+        functionName,
+      });
+    const [subsidyFactory, subsidyPortal, subsidyRollupVersion] = await Promise.all([
+      readSubsidy('SIPA_FACTORY') as Promise<Address>,
+      readSubsidy('PORTAL') as Promise<Address>,
+      readSubsidy('ROLLUP_VERSION') as Promise<bigint>,
+    ]);
+    const derivedSipa = await predictSIPA(
+      this.publicClient,
+      subsidyFactory,
+      await readSIPAImplementation(this.publicClient, subsidyFactory, subsidyPortal, SipaIntent.UpdateMetadata),
+      deployArgs.intentHash,
+      deployArgs.recoveryCommitment,
+      subsidyRollupVersion,
+      deployArgs.resweepable,
+    );
+    expect(derivedSipa.toLowerCase()).toBe(sipa.toLowerCase());
     const executor = await deployOperationExecutor(l1Client);
     const sweepArgs: SweepArgs = {
       token: source.token.address,
@@ -898,6 +923,7 @@ export class MetadataMigrationHarness {
     const metadataOperation = buildSipaDeployAndSweepOperation({
       sipa,
       sipaFactory: this.sipaFactory,
+      intent: SipaIntent.UpdateMetadata,
       deployArgs,
       sweepArgs,
       depositSubsidy: depositSubsidy.toString() as Address,

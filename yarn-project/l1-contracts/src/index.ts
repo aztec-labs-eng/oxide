@@ -229,8 +229,14 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
-export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  encodeDeployAndSweepForSubsidy,
+  encodeSweep,
+  encodeSweepForSubsidy,
+  getSipaSweeps,
+  readSipaPlumbing,
+} from './sipa.js';
+export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,

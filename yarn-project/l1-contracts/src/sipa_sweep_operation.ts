@@ -6,8 +6,8 @@ import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-li
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
-import { type SweepArgs, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
-import { type SipaDeployArgs, encodeDeploySIPA } from './sipa_factory.js';
+import { type SweepArgs, encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
+import { type SipaDeployArgs, type SipaIntent, encodeDeploySIPA } from './sipa_factory.js';
 
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 call. */
 export const MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS as Address;
@@ -48,6 +48,8 @@ export interface BuildSipaSweepOperationParams {
 export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
   /** SIPAFactory the SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: Address;
+  /** The SIPA's intent. The deposit subsidy uses it to find the implementation. */
+  intent: SipaIntent;
   deployArgs: SipaDeployArgs | LegacySipaDeployArgs;
   multicall3?: Address;
 }
@@ -75,10 +77,26 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
 }
 
 /**
- * Deploys a SIPA and sweeps it in one atomic Multicall3 batch. A SIPA that already has code must be swept with
- * `buildSipaSweepOperation` instead, because a second `deploySIPA` reverts on the create2 collision.
+ * Deploys a SIPA and sweeps it in one L1 call: `deployAndSweepForSubsidy` with a deposit subsidy and non-legacy
+ * `deployArgs`, otherwise a Multicall3 batch. Use `buildSipaSweepOperation` for a SIPA that already has code.
  */
 export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweepOperationParams): BroadcastL1Operation {
+  if (params.depositSubsidy && !('recoveryAddress' in params.deployArgs)) {
+    const callData = encodeDeployAndSweepForSubsidy(
+      {
+        intent: params.intent,
+        recoveryCommitment: params.deployArgs.recoveryCommitment,
+        resweepable: params.deployArgs.resweepable,
+      },
+      params.sweepArgs,
+    );
+    return {
+      target: EthAddress.fromString(params.depositSubsidy),
+      payoutToken: EthAddress.fromString(params.payoutToken),
+      calldata: Buffer.from(callData.slice(2), 'hex'),
+      condition: params.condition,
+    };
+  }
   const deploy: Aggregate3Call = {
     target: params.sipaFactory,
     // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
