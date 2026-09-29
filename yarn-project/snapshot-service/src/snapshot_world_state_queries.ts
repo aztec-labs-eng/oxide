@@ -1,18 +1,24 @@
 /**
- * Vendored from `@aztec-labs/aztec-node@5.2.0` (`src/modules/node_world_state_queries.ts`), which is not in that package's
- * exports map — and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover into a package that only
- * reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop around every query is gone;
- * what is left is the same tree reads a node serves, bounded by the pinned block.
+ * Vendored from `@aztec-labs/aztec-node@6.0.0-nightly.20260929` (`src/modules/node_world_state_queries.ts`), which is
+ * not in that package's exports map — and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover
+ * into a package that only reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop and
+ * the unseen-block hold-off around every query are gone; what is left is the same tree reads a node serves, bounded
+ * by the pinned block. The node reads that no recovery flow uses are left out, and the L2-to-L1 reads come from the
+ * snapshot data source.
  */
 import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
-import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { MembershipWitness, type SiblingPath } from '@aztec-labs/foundation/trees';
 import {
+  type AnchoredBlockParameter,
+  type ArchiveBlockParameter,
+  type BlockData,
   type BlockHash,
   type BlockParameter,
   type DataInBlock,
   type L2BlockSource,
+  type NormalizedBlockParameter,
   inspectBlockParameter,
 } from '@aztec-labs/stdlib/block';
 import type { MerkleTreeReadOperations } from '@aztec-labs/stdlib/interfaces/server';
@@ -26,7 +32,7 @@ import {
 } from '@aztec-labs/stdlib/trees';
 import type { NativeWorldStateService } from '@aztec-labs/world-state';
 
-import { normalizeBlockParameter } from './block_parameter.js';
+import { normalizeBlockParameter, readBlockAt } from './block_parameter.js';
 
 export interface SnapshotWorldStateQueriesDeps {
   worldState: NativeWorldStateService;
@@ -104,21 +110,59 @@ export class SnapshotWorldStateQueries {
     });
   }
 
+  /**
+   * Returns a witness for `blockHash` against the reference block header's `lastArchive.root`, the archive before the
+   * reference block was appended. That is the root a circuit anchored on the header checks archive membership against,
+   * and world state holds it as the snapshot at the block before the reference.
+   *
+   * The reference block must be in the snapshot, as it must be on a node. To prove membership in the archive of the
+   * pinned tip, use {@link getBlockHashMembershipWitnessAtArchive} with that archive root.
+   */
   public async getBlockHashMembershipWitness(
     referenceBlock: BlockParameter,
     blockHash: BlockHash,
   ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
-    // The circuit checks the proof against `anchor_block_header.last_archive.root`, which is the archive tree as of
-    // the block before the anchor. So the witness has to come from the world state at that earlier block.
-    const referenceBlockNumber = await this.#resolveArchiveReference(referenceBlock);
+    const { header } = await this.#resolveBlockData(normalizeBlockParameter(referenceBlock));
+    const referenceBlockNumber = header.getBlockNumber();
     if (referenceBlockNumber === BlockNumber.ZERO) {
-      // Block 0 has an empty archive, so no membership witness can exist.
+      // The initial header commits to an empty archive, so no block hash can be a member of it.
+      if (header.lastArchive.nextAvailableLeafIndex !== 0) {
+        throw new Error(`Initial block header commits to a non-empty archive ${header.lastArchive.root.toString()}`);
+      }
       return undefined;
     }
-    const archiveBlock = BlockNumber(referenceBlockNumber - 1);
-    this.#assertWithinPin(archiveBlock);
-    const committedDb = await this.getWorldState(archiveBlock);
-    const [pathAndIndex] = await committedDb.findSiblingPaths<MerkleTreeId.ARCHIVE>(MerkleTreeId.ARCHIVE, [blockHash]);
+    const committedDb = await this.getWorldState(BlockNumber(referenceBlockNumber - 1));
+    return await this.#getArchiveMembershipWitness(committedDb, header.lastArchive.root, blockHash);
+  }
+
+  /** Returns a witness for `blockHash` against exactly the archive root `reference.archive`. */
+  public async getBlockHashMembershipWitnessAtArchive(
+    reference: ArchiveBlockParameter,
+    blockHash: BlockHash,
+  ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
+    // Rebuilt rather than forwarded: an in-process caller could hand over an object carrying another selector as well,
+    // which would take precedence over the archive when the block is resolved.
+    const committedDb = await this.getWorldState({ archive: reference.archive });
+    return await this.#getArchiveMembershipWitness(committedDb, reference.archive, blockHash);
+  }
+
+  /**
+   * Looks `blockHash` up in the archive tree of `db`, once the tree is established to have exactly `expectedRoot`. A
+   * witness is only useful against the root it will be verified with, so a snapshot holding any other archive is an
+   * error rather than a reason to report the block hash as absent.
+   */
+  async #getArchiveMembershipWitness(
+    db: MerkleTreeReadOperations,
+    expectedRoot: Fr,
+    blockHash: BlockHash,
+  ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
+    const actualRoot = Fr.fromBuffer((await db.getTreeInfo(MerkleTreeId.ARCHIVE)).root);
+    if (!actualRoot.equals(expectedRoot)) {
+      throw new Error(
+        `Archive ${expectedRoot.toString()} is not available: the snapshot holds archive ${actualRoot.toString()} at the block that should have it.`,
+      );
+    }
+    const [pathAndIndex] = await db.findSiblingPaths<MerkleTreeId.ARCHIVE>(MerkleTreeId.ARCHIVE, [blockHash]);
     return pathAndIndex === undefined
       ? undefined
       : MembershipWitness.fromSiblingPath(pathAndIndex.index, pathAndIndex.path);
@@ -191,37 +235,26 @@ export class SnapshotWorldStateQueries {
   /**
    * Returns a read handle on the world state as it stood at `block`. Every variant is resolved to a concrete
    * (block number, block hash) pair, which the snapshot's synchronizer checks against the archive tree before it
-   * hands back the view.
+   * hands back the view. An archive root resolves through the block store's index of post-block archive roots.
    */
   public async getWorldState(block: BlockParameter): Promise<MerkleTreeReadOperations> {
-    const query = normalizeBlockParameter(block);
-    if ('number' in query) {
-      this.#assertWithinPin(query.number);
-    }
-    const blockData = await this.blockSource.getBlockData(query);
-    if (blockData === undefined) {
-      throw new Error(`Block ${inspectBlockParameter(query)} is not in the snapshot`);
-    }
+    const blockData = await this.#resolveBlockData(normalizeBlockParameter(block));
     // The view is not checked against the block hash here, as it is on a live node where a reorg would invalidate it.
-    // A snapshot does't reorg. And opening the snapshot already checked every block as the trees are built.
+    // A snapshot doesn't reorg. And opening the snapshot already checked every block as the trees are built.
     return this.worldState.getSnapshot(blockData.header.getBlockNumber());
   }
 
-  /**
-   * Resolves the anchor of an archive witness to a block number. A numeric anchor is taken as given rather than
-   * looked up: the refund flows anchor on the block after a checkpoint's last one, which is one past the frozen tip
-   * and has no block of its own. Only the archive tree it points at has to be within the snapshot.
-   */
-  async #resolveArchiveReference(block: BlockParameter): Promise<BlockNumber> {
-    const query = normalizeBlockParameter(block);
+  /** Resolves any {@link BlockParameter} variant to the metadata of a block in the snapshot, or throws. */
+  async #resolveBlockData(query: NormalizedBlockParameter | AnchoredBlockParameter): Promise<BlockData> {
     if ('number' in query) {
-      return query.number;
+      this.#assertWithinPin(query.number);
     }
-    const blockNumber = await this.blockSource.getBlockNumber(query);
-    if (blockNumber === undefined) {
+    const blockData = await readBlockAt(query, q => this.blockSource.getBlockData(q));
+    if (blockData === undefined) {
       throw new Error(`Block ${inspectBlockParameter(query)} is not in the snapshot`);
     }
-    return blockNumber;
+    this.#assertWithinPin(blockData.header.getBlockNumber());
+    return blockData;
   }
 
   #assertWithinPin(blockNumber: BlockNumber): void {
