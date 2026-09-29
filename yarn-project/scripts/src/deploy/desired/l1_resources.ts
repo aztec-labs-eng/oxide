@@ -253,7 +253,7 @@ export function addL1Resources(
                 recoveryAfter: call.dependencies.map(dep => contracts[dep]),
                 recoveryStates: [
                   call.functionName === 'setDepositConfig'
-                    ? ['0', '0', '0']
+                    ? ['0', '0', '0', '0', '0']
                     : call.functionName === 'setFlowPricing'
                       ? ['startPriceWei=0', 'maxSubsidy=0']
                       : call.functionName === 'setSubsidy'

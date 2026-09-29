@@ -18,6 +18,7 @@ import {
   RegistrationControllerAbi,
   SIPAAbi,
   SIPAFactoryAbi,
+  SipaIntent,
   type UserRecordArg,
   accountPersonalSignHash,
   buildR1InstallUserOp,
@@ -349,6 +350,7 @@ describe('e2e_registration_relayer_submission', () => {
     const sweep = buildSipaDeployAndSweepOperation({
       sipa,
       sipaFactory,
+      intent: SipaIntent.Registration,
       deployArgs: {
         implementation: registrationImplementation.toString() as Address,
         intentHash,
@@ -396,7 +398,7 @@ describe('e2e_registration_relayer_submission', () => {
       120,
       1,
     );
-    expect(discovered.target.toString().toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
+    expect(discovered.target.toString().toLowerCase()).toBe(depositSubsidy.toString().toLowerCase());
     return discovered;
   };
 
@@ -427,9 +429,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle carries the record, its signatures and the r1 install next to the deploy; it
-      // outgrows the 2k tier and rides the 4k one.
-      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_4k');
+      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
+      // the 2k tier.
+      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
 
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
@@ -561,9 +563,8 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the deploy leg
-      // the payer's first bundle carried would collide on the CREATE2 address; the settling operation is a bare
-      // sweep of the deployed SIPA. Its rebroadcast lets the relayer settle at the committed fee, and the funder
+      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the settling
+      // operation is a bare sweep. Its rebroadcast lets the relayer settle at the committed fee, and the funder
       // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({

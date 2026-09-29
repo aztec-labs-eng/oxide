@@ -2,11 +2,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { buildSipaDeployAndSweepOperation, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import type { Address, Hex, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, keccak256 } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import {
@@ -16,7 +17,7 @@ import {
   emptySipaSweepState,
 } from './sipa_sweep_store.js';
 import { updateSipaSweeps } from './sipa_sweeps.js';
-import { SIPA_FACTORY, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
+import { DEPOSIT_SUBSIDY, SIPA_FACTORY, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
 
 const NOW = 1_700_000_000;
 const HEAD = 110;
@@ -170,6 +171,25 @@ describe('updateSipaSweeps', () => {
     expect(client.feeReads).toEqual([SIPA_B, IMPLEMENTATION]);
   });
 
+  it('opens a row for a subsidized deploy-and-sweep of an entry, with the SIPA the deposit subsidy derives', async () => {
+    const tx = broadcast(105, NOW - 60, [
+      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.Deposit),
+      subsidizedDeployAndSweepOf(EXECUTOR, SipaIntent.Deposit),
+      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.Registration),
+    ]);
+    const store = memoryStore();
+
+    const { client } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_E]: 1n },
+      predicted: { [keccak256('0x')]: SIPA_E },
+    });
+
+    expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_E, TOKEN]]);
+    expect(client.feeReads).toEqual([IMPLEMENTATION]);
+  });
+
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
     const conditional = buildSipaSweepOperation({
       ...sweepParams(SIPA_A),
@@ -285,9 +305,26 @@ function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): Bro
   return buildSipaDeployAndSweepOperation({
     ...sweepParams(sipa),
     sipaFactory: factory,
+    intent: SipaIntent.Deposit,
     deployArgs: {
       implementation: IMPLEMENTATION,
       intentHash,
+      recoveryCommitment: RECOVERY,
+      rollupVersion: 3n,
+      resweepable: true,
+    },
+  });
+}
+
+function subsidizedDeployAndSweepOf(depositSubsidy: Address, intent: SipaIntent): BroadcastL1Operation {
+  return buildSipaDeployAndSweepOperation({
+    ...sweepParams(SIPA_E),
+    depositSubsidy,
+    sipaFactory: SIPA_FACTORY,
+    intent,
+    deployArgs: {
+      implementation: IMPLEMENTATION,
+      intentHash: keccak256('0x'),
       recoveryCommitment: RECOVERY,
       rollupVersion: 3n,
       resweepable: true,
@@ -349,6 +386,8 @@ function fakeClient(args: {
           return Promise.resolve(2n);
         case 'isBlessed':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
+        case 'implementationFor':
+          return Promise.resolve(call.args![1] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
         default:
           expect(call.functionName).toBe('predictSIPA');
           return Promise.resolve(args.predicted?.[call.args![1] as Hex] ?? ZERO_ADDRESS);

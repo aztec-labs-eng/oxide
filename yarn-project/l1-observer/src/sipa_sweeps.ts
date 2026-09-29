@@ -6,10 +6,12 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
+import { predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
+  decodeSubsidizedDeployAndSweep,
 } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import {
   type BroadcastL1Operation,
@@ -19,7 +21,7 @@ import {
   l1OperationLogTag,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type PublicClient, erc20Abi } from 'viem';
+import { type Address, type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
@@ -47,6 +49,9 @@ export type OperationExtractor = (tx: Tx, broadcaster: AztecAddress) => Promise<
 interface EntryRef {
   label: string;
   sipaFactory: Address;
+  portal: Address;
+  depositSubsidy: Address;
+  rollupVersion: bigint;
 }
 
 interface BroadcastTarget {
@@ -131,7 +136,13 @@ function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): Br
       continue;
     }
     const broadcaster = AztecAddress.fromStringUnsafe(deployment.l2Broadcaster);
-    const entry = { label: deployment.label, sipaFactory: deployment.sipaFactory };
+    const entry = {
+      label: deployment.label,
+      sipaFactory: deployment.sipaFactory,
+      portal: deployment.portal,
+      depositSubsidy: deployment.depositSubsidy,
+      rollupVersion: BigInt(deployment.rollupVersion),
+    };
     const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
     if (target === undefined) {
       targets.push({ broadcaster, node, entries: [entry] });
@@ -199,7 +210,7 @@ async function recordOperation(
   if (unfunded === undefined) {
     return;
   }
-  const sweep = decodeSipaSweepOperation(operation);
+  const sweep = decodeSipaSweepOperation(operation) ?? (await subsidizedSweep(broadcast.scan, operation));
   if (sweep === undefined) {
     return;
   }
@@ -223,6 +234,36 @@ async function recordOperation(
     depositFee: depositFee.toString(),
     ...(unfunded ? { unfunded } : {}),
   });
+}
+
+async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Promise<SipaSweepTarget | undefined> {
+  const call = decodeSubsidizedDeployAndSweep(operation);
+  const entry =
+    call && scan.target.entries.find(candidate => sameAddress(candidate.depositSubsidy, call.depositSubsidy));
+  if (call === undefined || entry === undefined) {
+    return undefined;
+  }
+  const implementation = await readSIPAImplementation(scan.client, entry.sipaFactory, entry.portal, call.intent);
+  if (sameAddress(implementation, zeroAddress)) {
+    return undefined;
+  }
+  const args = {
+    implementation,
+    intentHash: call.intentHash,
+    recoveryCommitment: call.recoveryCommitment,
+    rollupVersion: entry.rollupVersion,
+    resweepable: call.resweepable,
+  };
+  const sipa = await predictSIPA(
+    scan.client,
+    entry.sipaFactory,
+    implementation,
+    args.intentHash,
+    args.recoveryCommitment,
+    args.rollupVersion,
+    args.resweepable,
+  );
+  return { sipa, token: call.token, deploy: { factory: entry.sipaFactory, args } };
 }
 
 function ignoreSweep(broadcast: Broadcast, sweep: SipaSweepTarget, reason: { event: string; why: string }): void {
