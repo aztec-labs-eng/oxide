@@ -2,7 +2,7 @@ import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { createPublicClient, formatUnits, http } from 'viem';
+import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
@@ -10,6 +10,11 @@ import { type DeploymentManifest, readManifest } from './deployment_manifest.js'
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import {
+  type UnclaimedWithdrawalsByLabel,
+  type WithdrawalCheckConfig,
+  readUnclaimedWithdrawals,
+} from './withdrawals.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
 const NODES_TIMEOUT_MS = 30_000;
@@ -24,7 +29,7 @@ export async function handler(): Promise<void> {
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),
     updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
-    runL2Checks(manifest, process.env),
+    runL2Checks({ client, manifest, env: process.env }),
   ]);
   await publishMetrics({ stats, events, l2, serviceVersion: config.serviceVersion });
 }
@@ -48,9 +53,15 @@ function readConfig(env: NodeJS.ProcessEnv): Config {
 export interface L2Checks {
   nodes: CheckOutcome<NodesByLabel>;
   tips: CheckOutcome<L2TipAgesByLabel>;
+  withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
 }
 
-async function runL2Checks(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Promise<L2Checks> {
+async function runL2Checks(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  env: NodeJS.ProcessEnv;
+}): Promise<L2Checks> {
+  const { client, manifest, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runCheck(
     'nodes',
@@ -63,8 +74,22 @@ async function runL2Checks(manifest: DeploymentManifest, env: NodeJS.ProcessEnv)
     NODES_TIMEOUT_MS,
   );
   const connected = nodes.value ?? new Map();
-  const tips = await runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS);
-  return { nodes, tips };
+  const [tips, withdrawals] = await Promise.all([
+    runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
+    runCheck(
+      'withdrawals',
+      () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
+      CHECK_TIMEOUT_MS,
+    ),
+  ]);
+  return { nodes, tips, withdrawals };
+}
+
+function withdrawalConfig(env: NodeJS.ProcessEnv): WithdrawalCheckConfig {
+  return {
+    lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS', 20_000),
+    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS', 7_200),
+  };
 }
 
 export async function publishMetrics(args: {
@@ -78,7 +103,7 @@ export async function publishMetrics(args: {
   const tokenAttributes = { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: args.stats.tokenSymbol };
   recordSnapshotMetrics(meter, args.stats, tokenAttributes);
   recordEventMetrics(meter, { events: args.events, decimals: args.stats.decimals, tokenAttributes });
-  recordL2Metrics(meter, args.l2);
+  recordL2Metrics(meter, args.l2, { decimals: args.stats.decimals, symbol: args.stats.tokenSymbol });
   await telemetry.flush();
 }
 
@@ -141,7 +166,7 @@ function recordEventMetrics(
     .record(formatTokenAmount(args.events.registrationFees, args.decimals), args.tokenAttributes);
 }
 
-function recordL2Metrics(meter: Meter, l2: L2Checks): void {
+function recordL2Metrics(meter: Meter, l2: L2Checks, token: { decimals: number; symbol: string }): void {
   for (const [label, tips] of l2.tips.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_AGE).record(tips.provenAgeSeconds, labelAttributes(label));
     meter
@@ -152,8 +177,20 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
       .record(tips.finalizedAgeSeconds, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_BLOCK).record(tips.provenBlock, labelAttributes(label));
   }
+  for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
+    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED).record(withdrawals.count, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME)
+      .record(formatTokenAmount(withdrawals.volume, token.decimals), {
+        ...labelAttributes(label),
+        [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: token.symbol,
+      });
+    meter
+      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
+      .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
+  }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips]) {
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK.name]: outcome.name });
     }
@@ -162,6 +199,18 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
 
 function labelAttributes(label: string): { 'oxide.l1_observer.deployment_label': string } {
   return { [Attributes.L1_OBSERVER_DEPLOYMENT_LABEL.name]: label };
+}
+
+function integerEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${name} is not a non-negative integer: ${raw}`);
+  }
+  return value;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {

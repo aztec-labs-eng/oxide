@@ -15,6 +15,7 @@
     "@aws-sdk/client-ssm": "^3.1124.0",
     "@aztec/aztec.js": "5.2.0",
     "@aztec/foundation": "5.2.0",
+    "@aztec/stdlib": "5.2.0",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/telemetry": "workspace:^",

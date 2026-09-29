@@ -15,6 +15,16 @@ variable "image" {
     error_message = "image must be a digest reference: <repository uri>@sha256:<64 hex>."
   }
 }
+variable "withdrawal_lookback_blocks" {
+  description = "L2 blocks below the proven tip the observer scans for burns."
+  type        = number
+  default     = 20000
+}
+variable "withdrawal_stuck_after_seconds" {
+  description = "Age of a proven, unclaimed burn, in seconds, from which the observer counts it as unclaimed."
+  type        = number
+  default     = 7200
+}
 variable "adopt_existing" {
   description = "True when the function oxide-l1-observer-<env> is in the account. The import blocks then import the function, its schedule, the schedule target and the invoke permission. Terraform skips an import whose target is already in state."
   type        = bool
@@ -62,12 +72,14 @@ resource "aws_lambda_function" "observer" {
 
   environment {
     variables = {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL           = data.aws_ssm_parameter.manifest_url.insecure_value
-      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID          = "oxide/${var.deployment_env}/l1-rpc-url"
-      OXIDE_L1_OBSERVER_STATE_PARAMETER           = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
-      OXIDE_L1_OBSERVER_VERSION                   = substr(split("@sha256:", var.image)[1], 0, 12)
-      OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX = "/oxide/${var.deployment_env}/versions"
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT         = data.aws_ssm_parameter.otel_endpoint.insecure_value
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL                = data.aws_ssm_parameter.manifest_url.insecure_value
+      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-rpc-url"
+      OXIDE_L1_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
+      OXIDE_L1_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
+      OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
+      OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
+      OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
     }
   }
 }

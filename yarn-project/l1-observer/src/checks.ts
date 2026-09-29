@@ -2,7 +2,7 @@ import { createLogger } from '@aztec/foundation/log';
 
 const log = createLogger('oxide:l1-observer:checks');
 
-export type CheckName = 'nodes' | 'l2_tips';
+export type CheckName = 'nodes' | 'l2_tips' | 'withdrawals';
 
 export interface LabelFailure {
   label: string;

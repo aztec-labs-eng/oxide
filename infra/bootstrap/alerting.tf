@@ -167,6 +167,15 @@ locals {
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Check the observer dashboard, then the Aztec node of the label and the rollup's proving status."
       }
+      withdrawals_unclaimed = {
+        alarm_name_pattern = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
+        title              = "Withdrawals unclaimed"
+        impact             = "A user's funds are burned on L2 and not paid on L1."
+        condition          = "A deployment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (2 hours by default), for 15 minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Check the relayers that serve the label, then the withdrawal subsidy balance and the L1 gas price."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"

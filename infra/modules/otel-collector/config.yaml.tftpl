@@ -103,7 +103,10 @@ exporters:
       # the labels, so the set has no service.version.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block)$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block)|withdrawal\\.(unclaimed|unclaimed_oldest_age))$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.withdrawal\\.unclaimed_volume$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.check]
         metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]

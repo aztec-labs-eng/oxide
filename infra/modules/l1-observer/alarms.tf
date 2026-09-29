@@ -22,6 +22,7 @@ locals {
     fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
+    unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 }
 
@@ -238,6 +239,28 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
     id          = "failed"
     expression  = local.observer_alarm_mi.check_failed
     period      = var.check_failure_minutes * 60
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
+  alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
+  alarm_description = "A deployment in this environment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS, 2 hours by default), for 15 minutes. A user's funds are burned on L2 and not paid on L1. Frozen portals are excluded. First check the relayers that serve the label: the observer dashboard shows the count, the volume and the oldest age per label. Then check the withdrawal subsidy balance and the L1 gas price, and finalize the withdrawal by hand with the ops script if no relayer picks it up."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "unclaimed"
+    expression  = local.observer_alarm_mi.unclaimed
+    period      = 300
     return_data = true
   }
 
