@@ -1,11 +1,20 @@
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { TestERC20Abi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { type Address, getContract, parseEventLogs, parseGwei } from 'viem';
 
-import { setNextL1BaseFee } from './test_utils/l1/gas.js';
+import {
+  GAS_LADDER,
+  type GasRung,
+  closeGate,
+  decideAtRung,
+  expectProfitableSettlement,
+} from './test_utils/gas_ladder.js';
+import { setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
 import { expectSettlementPaysItsGas, findSettlementHashes, readSettlement } from './test_utils/l1/settlement.js';
 import type { Portal } from './test_utils/portal/portal.js';
@@ -28,6 +37,19 @@ const PROVER_TIP = 70n * TOKEN;
 /** The processor tip. The subsidy comes on top of it. */
 const PROCESSOR_TIP = 100n * TOKEN;
 
+/** The wallet's withdrawal tip. It covers the gas below the subsidy's start price: about 250k gas x 0.13 gwei. */
+const WALLET_TIP = TOKEN / 10n;
+/** Below the relayer's floor at 5 gwei, and above it with the subsidy on top. */
+const SUBSIDY_DECIDES_TIP = (36n * TOKEN) / 10n;
+/** The withdrawal subsidy's start price in production. */
+const LADDER_START_PRICE_WEI = parseGwei('0.13');
+/** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
+const LADDER_POT = 10_000n * TOKEN;
+/** More than any one rung's subsidy. Each rung checks the pot still holds it. */
+const RUNG_SUBSIDY_BOUND = 100n * TOKEN;
+/** `IExecutor.Flow.Withdrawal`. */
+const WITHDRAWAL_FLOW = 0;
+
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 /**
@@ -36,86 +58,193 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
  */
 describe('e2e_withdrawal_relayer_economics', () => {
   let rollupSetup: RollupSetup;
-  let portal: Portal;
-  let broadcaster: BroadcasterContract;
-  let relayer: WithdrawalRelayer;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
-    const { accounts, wallet } = rollupSetup.context;
-    // The subsidy prices gas from a zero start price, and its 100-token cap never binds, so the relayer earns a
-    // subsidy on top of its tip.
-    portal = await new PortalFactory(rollupSetup).deployPortal({
-      subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
-      subsidyBudget: 1_000n * TOKEN,
-      mintAmount: DEPOSIT_AMOUNT,
-    });
-    ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
-    relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
   }, TIMEOUT);
 
-  afterAll(async () => {
-    await relayer?.stop();
-    await rollupSetup?.teardown();
+  afterAll(() => rollupSetup?.teardown());
+
+  describe('with a withdrawal subsidy', () => {
+    let portal: Portal;
+    let broadcaster: BroadcasterContract;
+    let relayer: WithdrawalRelayer;
+
+    beforeAll(async () => {
+      const { accounts, wallet } = rollupSetup.context;
+      // The subsidy prices gas from a zero start price, and its 100-token cap never binds, so the relayer earns a
+      // subsidy on top of its tip.
+      portal = await new PortalFactory(rollupSetup).deployPortal({
+        subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
+        subsidyBudget: 1_000n * TOKEN,
+        mintAmount: DEPOSIT_AMOUNT,
+      });
+      ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
+      relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+    }, TIMEOUT);
+
+    // Stop the relayer before the ladder starts one on the same key.
+    afterAll(() => relayer?.stop());
+
+    it(
+      'pays the relayer its processor tip and a subsidy for no more gas than it used',
+      async () => {
+        const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+        const balances = async () => ({
+          recipient: await portal.getPublicTokenBalance(BOB_L1_RECIPIENT),
+          portal: await portal.getPortalBalance(),
+        });
+
+        await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+        const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+          l1Recipient: BOB_L1_RECIPIENT,
+          amount: DEPOSIT_AMOUNT,
+          processorTip: PROCESSOR_TIP,
+          proverTip: PROVER_TIP,
+        });
+        // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the burn.
+        await relayer.waitForOperation(operationId, row => row.status === 'waiting');
+        const before = await balances();
+        const startBlock = await l1Client.getBlockNumber();
+
+        await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
+        await rollupSetup.waitForReceiptProven(receipt);
+        await relayer.waitForOperation(operationId, row => row.status === 'executed');
+
+        const hashes = await findSettlementHashes(l1Client, {
+          token: portal.token.address,
+          executor: relayer.executor,
+          relayer: relayer.relayer,
+          fromBlock: startBlock + 1n,
+        });
+        expect(hashes).toHaveLength(1);
+        const settlement = await readSettlement(l1Client, hashes[0], {
+          token: portal.token.address,
+          executor: relayer.executor,
+          relayer: relayer.relayer,
+          subsidy: portal.withdrawalSubsidyAddress,
+        });
+        logger.info(
+          `Settled at base fee ${settlement.baseFeePerGas} wei, gas used ${settlement.receipt.gasUsed}; payout ` +
+            `${settlement.payout}, of which the subsidy paid ${settlement.subsidyPaid}`,
+        );
+
+        expectSettlementPaysItsGas(settlement, relayer.relayer, FEED_ANSWER);
+        // The executor forwards the processor tip and the subsidy to the relayer.
+        expect(settlement.subsidyPaid).toBeGreaterThan(0n);
+        expect(settlement.payout).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
+        await expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, FEED_ANSWER);
+
+        const after = await balances();
+        expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
+        // The prover tip stays in the portal for the prover claim.
+        expect(before.portal - after.portal).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
+      },
+      TIMEOUT,
+    );
   });
 
-  it(
-    'pays the relayer its processor tip and a subsidy for no more gas than it used',
-    async () => {
-      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      const balances = async () => ({
-        recipient: await portal.getPublicTokenBalance(BOB_L1_RECIPIENT),
-        portal: await portal.getPortalBalance(),
+  /**
+   * With a sufficient withdrawal subsidy, a profitable relayer settles a user's withdrawal at every rung of the gas
+   * ladder. The pot is funded and the cap never binds, so the rungs check how the subsidy prices gas, not how much it
+   * may pay. The tip is the wallet's: it covers the gas below the subsidy's start price.
+   */
+  describe('with a sufficient withdrawal subsidy, as L1 gas changes', () => {
+    let portal: Portal;
+    let broadcaster: BroadcasterContract;
+    let relayer: WithdrawalRelayer;
+
+    beforeAll(async () => {
+      const { accounts, wallet, deployL1ContractsValues } = rollupSetup.context;
+      portal = await new PortalFactory(rollupSetup).deployPortal({
+        subsidyPricing: { withdrawalSubsidyStartPriceWei: LADDER_START_PRICE_WEI, maxSubsidyPerWithdrawal: LADDER_POT },
+        subsidyBudget: LADDER_POT,
+        mintAmount: BigInt(GAS_LADDER.length + 1) * DEPOSIT_AMOUNT,
       });
+      ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
+      await closeGate(rollupSetup);
+      relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+
+      const subsidy = getContract({
+        address: portal.withdrawalSubsidyAddress.toString() as Address,
+        abi: WithdrawalSubsidyAbi,
+        client: deployL1ContractsValues.l1Client,
+      });
+      expect(await subsidy.read.$flowPricing([WITHDRAWAL_FLOW])).toEqual([LADDER_START_PRICE_WEI, LADDER_POT]);
+      expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBe(LADDER_POT);
+    }, TIMEOUT);
+
+    afterAll(async () => {
+      await relayer?.harness.stop();
+      await setEthUsdPrice(rollupSetup, FEED_ANSWER);
+    });
+
+    // A rung that fails must not let the relayer settle its operation at the next rung's condition.
+    afterEach(() => closeGate(rollupSetup));
+
+    /** Withdraws with a tip of `tip`, runs `rung` for it, and expects a profitable settlement. */
+    const settleAtRung = async (rung: GasRung, tip: bigint) => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      const { harness, store, executor } = relayer;
+      const recipient = EthAddress.random();
 
       await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
       const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
-        l1Recipient: BOB_L1_RECIPIENT,
+        l1Recipient: recipient,
         amount: DEPOSIT_AMOUNT,
-        processorTip: PROCESSOR_TIP,
+        processorTip: tip,
         proverTip: PROVER_TIP,
       });
-      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the burn.
-      await relayer.waitForOperation(operationId, row => row.status === 'waiting');
-      const before = await balances();
-      const startBlock = await l1Client.getBlockNumber();
-
-      await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
+      await harness.waitForOperation(operationId, row => row.status === 'waiting', store);
+      // The gate holds the withdrawal once it is proven.
       await rollupSetup.waitForReceiptProven(receipt);
-      await relayer.waitForOperation(operationId, row => row.status === 'executed');
+      expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
 
-      const hashes = await findSettlementHashes(l1Client, {
-        token: portal.token.address,
-        executor: relayer.executor,
-        relayer: relayer.relayer,
-        fromBlock: startBlock + 1n,
+      const { decision, baseFeeWei } = await decideAtRung(rollupSetup, harness, operationId, rung, store);
+      logger.info(`${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
+      expect(decision).toBe('executed');
+
+      // The settlement is the tx that paid this rung's recipient.
+      const [paid] = await l1Client.getContractEvents({
+        address: portal.token.address,
+        abi: TestERC20Abi,
+        eventName: 'Transfer',
+        args: { to: recipient.toString() as Address },
+        fromBlock: 0n,
       });
-      expect(hashes).toHaveLength(1);
-      const settlement = await readSettlement(l1Client, hashes[0], {
-        token: portal.token.address,
-        executor: relayer.executor,
+      expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
+      const settlement = await l1Client.getTransactionReceipt({ hash: paid.transactionHash });
+      // The executor forwards the tip and the subsidy to the relayer in the settlement tx.
+      const payout = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: settlement.logs })
+        .filter(
+          ({ args }) =>
+            args.from.toLowerCase() === executor.toString().toLowerCase() &&
+            args.to.toLowerCase() === relayer.relayer.toString().toLowerCase(),
+        )
+        .reduce((sum, { args }) => sum + args.value, 0n);
+      await expectProfitableSettlement(l1Client, {
+        hash: paid.transactionHash,
         relayer: relayer.relayer,
-        subsidy: portal.withdrawalSubsidyAddress,
+        payout,
+        rung,
       });
-      logger.info(
-        `Settled at base fee ${settlement.baseFeePerGas} wei, gas used ${settlement.receipt.gasUsed}; payout ` +
-          `${settlement.payout}, of which the subsidy paid ${settlement.subsidyPaid}`,
-      );
+    };
 
-      expectSettlementPaysItsGas(settlement, relayer.relayer, FEED_ANSWER);
-      // The executor forwards the processor tip and the subsidy to the relayer.
-      expect(settlement.subsidyPaid).toBeGreaterThan(0n);
-      expect(settlement.payout).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
-      await expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, FEED_ANSWER);
+    // A tip below the floor that the subsidy lifts over it: at 5 gwei the floor is about 4.3 to 4.8 tokens and the
+    // subsidy about 1.7. It settles only if the relayer counts the subsidy in the payout it quotes.
+    it(
+      '5 gwei: the relayer counts the subsidy toward its floor',
+      () => settleAtRung(GAS_LADDER.find(({ name }) => name === '5 gwei')!, SUBSIDY_DECIDES_TIP),
+      TIMEOUT,
+    );
 
-      const after = await balances();
-      expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
-      // The prover tip stays in the portal for the prover claim.
-      expect(before.portal - after.portal).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
-    },
-    TIMEOUT,
-  );
+    it.each(GAS_LADDER)(
+      '$name: a profitable relayer settles the withdrawal',
+      rung => settleAtRung(rung, WALLET_TIP),
+      TIMEOUT,
+    );
+  });
 });
