@@ -356,6 +356,8 @@ After the transaction is included, the user collects data from an L2 node to con
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
 - A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`
 
+`archiveRoot` is the archive after the last block of the chosen checkpoint, so that block is a member of it. The user gets each archive proof against exactly `archiveRoot` (`getBlockHashMembershipWitnessAtArchive`). No block after the checkpoint is necessary. A proof against the `lastArchive` of a later block header is not used, because that block can be absent.
+
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `withdrawalMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
 The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per withdrawal being finalized:
@@ -712,5 +714,7 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 ### Reading the frozen chain
 
 Every recovery flow above reads the L2 chain, and a live node answers those reads. After the freeze the rollup stops, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover. The snapshot service takes that role: a user captures the chain into a directory on their own machine, from an archival node and an L1 RPC, while an archival node still exists. The user can then serve that directory for all recovery routes.
+
+Each refund flow proves that the frozen tip is a member of `frozenArchiveRoot`, and a withdrawal proves that its blocks are members of the archive of its checkpoint. These roots are archives after a block, and the rollup can stop at that block. Thus the client gets each archive proof against the exact root (`getBlockHashMembershipWitnessAtArchive`), and not against the `lastArchive` of the next block header. A node or a snapshot finds the block whose archive is the root, reads the world state at that block, and makes sure that its archive tree has that root before it looks for the block hash. An unknown root or a different archive tree root is an error. Only a block hash that is not in the archive gives no proof. A proof does not make a root canonical: the portal accepts only the roots that it pinned or proved.
 
 The capture keeps the whole Inbox message log up to the L1 head that it reads. A message does not record the block that consumes it, so the capture keeps all messages. When the snapshot service builds its world state, each block inserts its own range of messages: the messages between the `nextAvailableLeafIndex` of the parent block and the `nextAvailableLeafIndex` of the block. A capture from an Aztec release before v6 cannot be served, and a new capture is necessary.
