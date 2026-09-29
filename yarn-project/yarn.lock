@@ -3188,6 +3188,57 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aztec/bb.js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/bb.js@npm:5.0.0"
+  dependencies:
+    comlink: "npm:^4.4.1"
+    commander: "npm:^12.1.0"
+    idb-keyval: "npm:^6.2.1"
+    msgpackr: "npm:^1.11.2"
+    pako: "npm:^2.1.0"
+    tslib: "npm:^2.4.0"
+  bin:
+    bb: dest/node/bin/index.js
+  checksum: 10c0/faeea7f5b41a54ffeb74155d48fe5235061224af6b6968f668877ea2f8e9176aa0c76056384fc043a524675084a346d3b500d287552d69a703a3172f010a57ea
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-acvm_js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-acvm_js@npm:5.0.0"
+  checksum: 10c0/c39d67bbf6c1b3e65d59b048d80bfe2aaa0160d78fc5002f5c458fc0b8ad0bfaf1070ec73ef4f67be972efa65b4287fdf0ef517edbfb96c6ef40ce0e1db5d9e2
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-noir_js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-noir_js@npm:5.0.0"
+  dependencies:
+    "@aztec/noir-acvm_js": "npm:5.0.0"
+    "@aztec/noir-noirc_abi": "npm:5.0.0"
+    "@aztec/noir-types": "npm:5.0.0"
+    pako: "npm:^2.1.0"
+  checksum: 10c0/4b34963a439e68ad6d45508ba05e61be2cd7cb63f3cd2cd876882716dca4980032778d849a1dfac29f9e15dfcd5994a3c86c1e2bfba0cb77a31e4581006ff98b
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-noirc_abi@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-noirc_abi@npm:5.0.0"
+  dependencies:
+    "@aztec/noir-types": "npm:5.0.0"
+  checksum: 10c0/16124c454d43178778ab553a25350a2e26fa9cc3c031c0e18887472b6ff000a0607069ec40c2791a94e5362b9a7efd847ab0d7f4c9d2ce00af62a7a264616c64
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-types@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-types@npm:5.0.0"
+  checksum: 10c0/fb2b1ef89905f9a86a1584b6dba29285b2cc34cb53bb7b2fb014771569f32619771a50df62e376ef7ee07e3e77ee72aff91bc3d9d0f3a539f750bfdf1c7c7000
+  languageName: node
+  linkType: hard
+
 "@babel/code-frame@npm:^7.0.0, @babel/code-frame@npm:^7.27.1, @babel/code-frame@npm:^7.28.6, @babel/code-frame@npm:^7.29.0":
   version: 7.29.0
   resolution: "@babel/code-frame@npm:7.29.0"
@@ -6211,10 +6262,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/resolver-proof@workspace:resolver-proof"
   dependencies:
-    "@aztec-foundation/bb.js": "npm:6.0.0-rc.1"
-    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.1"
     "@aztec-labs/foundation": "npm:6.0.0-nightly.20260929"
     "@aztec-labs/stdlib": "npm:6.0.0-nightly.20260929"
+    "@aztec/bb.js": "npm:5.0.0"
+    "@aztec/noir-noir_js": "npm:5.0.0"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/resolver-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
