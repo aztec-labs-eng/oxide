@@ -2,12 +2,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
 import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { buildSipaDeployAndSweepOperation, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, keccak256 } from 'viem';
+import { type Address, type Hex, type PublicClient, getAddress, keccak256 } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import {
@@ -223,6 +224,41 @@ describe('updateSipaSweeps', () => {
     expect(stuck.value.get('v1')).toEqual({ open: 1, dust: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 });
   });
 
+  it('watches every mainnet deposit token of a SIPA whose broadcast names only DAI', async () => {
+    const [dai, usdc, usdt] = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(token => getAddress(token.toString()));
+    const conditional = buildSipaSweepOperation({
+      ...sweepParams(SIPA_A, dai),
+      condition: L1OperationCondition.balance(EthAddress.fromString(dai), EthAddress.fromString(SIPA_A)),
+    });
+    const tx = broadcast(105, NOW - 60, [conditional]);
+    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
+    const store = memoryStore();
+    const mainnet = {
+      entryOverrides: { chainId: '1', token: dai },
+      code: [dai],
+      depositFee: 2n * 10n ** 18n,
+    };
+
+    await run({ ...mainnet, node, store, balances: {} });
+    expect(store.state.rows.map(row => [row.token, row.depositFee, row.unfunded])).toEqual([
+      [dai, '2000000000000000000', true],
+      [usdc, '2000000000000000000', true],
+      [usdt, '2000000000000000000', true],
+    ]);
+
+    const funded = await run({ ...mainnet, node, store, balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n } });
+    expect(funded.value.get('v1')).toEqual({ open: 1, dust: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+
+    const stuck = await run({
+      ...mainnet,
+      node,
+      store,
+      balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n },
+      nowSeconds: NOW + 4_000,
+    });
+    expect(stuck.value.get('v1')).toEqual({ open: 1, dust: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 });
+  });
+
   it('attributes a sweep on a shared broadcaster to the entry whose factory recognises the SIPA', async () => {
     const manifest = manifestOf([
       entry({ l2Broadcaster: broadcasterA.toString() }),
@@ -266,15 +302,20 @@ async function run(args: {
   blessed?: Record<string, Address[]>;
   predicted?: Record<Hex, Address>;
   nowSeconds?: number;
+  entryOverrides?: Record<string, unknown>;
+  code?: Address[];
+  depositFee?: bigint;
 }) {
   const client = fakeClient({
     balances: args.balances,
     blessed: args.blessed ?? { [SIPA_FACTORY]: [SIPA_A, SIPA_B] },
     predicted: args.predicted,
+    code: args.code,
+    depositFee: args.depositFee,
   });
   const result = await updateSipaSweeps({
     client: client as unknown as PublicClient,
-    manifest: manifestOf([entry({ l2Broadcaster: broadcasterA.toString() })]),
+    manifest: manifestOf([entry({ l2Broadcaster: broadcasterA.toString(), ...args.entryOverrides })]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
     config: CONFIG,
@@ -370,20 +411,24 @@ function fakeClient(args: {
   balances?: Record<string, bigint | Error>;
   blessed?: Record<string, Address[]>;
   predicted?: Record<Hex, Address>;
+  code?: Address[];
+  depositFee?: bigint;
 }) {
   const feeReads: Address[] = [];
+  const withCode = args.code ?? [TOKEN];
   return {
     feeReads,
-    getCode: (call: { address: Address }) => Promise.resolve(call.address === TOKEN ? '0x6001' : '0x'),
+    getCode: (call: { address: Address }) => Promise.resolve(withCode.includes(call.address) ? '0x6001' : '0x'),
     readContract: (call: { address: Address; functionName: string; args?: unknown[] }) => {
       switch (call.functionName) {
         case 'balanceOf': {
-          const balance = args.balances?.[call.args![0] as Address] ?? 0n;
+          const sipa = call.args![0] as Address;
+          const balance = args.balances?.[`${sipa}:${call.address}`] ?? args.balances?.[sipa] ?? 0n;
           return balance instanceof Error ? Promise.reject(balance) : Promise.resolve(balance);
         }
         case 'depositFee':
           feeReads.push(call.address);
-          return Promise.resolve(2n);
+          return Promise.resolve(args.depositFee ?? 2n);
         case 'isBlessed':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':
