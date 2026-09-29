@@ -1,13 +1,12 @@
-import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
-import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
-import { retryUntil } from '@aztec-labs/foundation/retry';
 import { FeeAssetHandlerAbi } from '@aztec-foundation/l1-artifacts/FeeAssetHandlerAbi';
 import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
-import { FeeJuiceContract } from '@aztec-labs/noir-contracts.js/FeeJuice';
-import { ProtocolContractAddress } from '@aztec-labs/protocol-contracts';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { FeeJuiceContract } from '@aztec-labs/aztec.js/protocol';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   FPCFunderTestnetAbi,
@@ -252,7 +251,7 @@ describe('e2e_fpc_funding', () => {
 
   async function claimDeposit(deposit: FundingDeposit): Promise<void> {
     const { wallet, accounts } = rollupSetup.context;
-    const feeJuice = FeeJuiceContract.at(ProtocolContractAddress.FeeJuice, wallet);
+    const feeJuice = FeeJuiceContract.withWallet(wallet);
     await feeJuice.methods
       .claim(beneficiary, deposit.feeAssetAmount, new Fr(PORTAL_CONSTANT_SECRET), new Fr(deposit.index))
       .send({ from: accounts[0] });

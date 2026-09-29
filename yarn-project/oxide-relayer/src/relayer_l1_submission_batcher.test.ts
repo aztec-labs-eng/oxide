@@ -33,7 +33,7 @@ function fakeL1TxUtils(hasProtectEndpoint = true, disableSubmission = false) {
       txHashes: [txHash],
       cancelTxHashes: [],
       gasLimit: 100_000n,
-      gasPrice: GAS_PRICE,
+      feesPerGas: GAS_PRICE,
       txConfigOverrides: {},
       request: REQUEST,
       status: TxUtilsState.SENT,

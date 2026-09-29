@@ -106,7 +106,7 @@ export class ProverClaimRewardCollector {
         if (options.l1TxUtils.maxFeePerGasCap === undefined) {
           return undefined;
         }
-        const { maxFeePerGas } = await options.l1TxUtils.getGasPrice();
+        const { maxFeePerGas } = await options.l1TxUtils.getFeesPerGas();
         return isAboveMaxFeePerGas(options.l1TxUtils, maxFeePerGas) ? maxFeePerGas : undefined;
       },
       publisher: this.publisher,

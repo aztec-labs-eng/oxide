@@ -2,7 +2,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { SpongeBlob } from '@aztec-labs/blob-lib';
 import {
   type BlockBlobData,
-  NUM_FIRST_BLOCK_END_BLOB_FIELDS,
+  NUM_BLOCK_END_BLOB_FIELDS,
   encodeBlockBlobData,
   encodeTxBlobData,
 } from '@aztec-labs/blob-lib/encoding';
@@ -13,7 +13,7 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec-labs/constants';
-import { BlockNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { BlockNumber, SlotNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import type { MembershipWitness } from '@aztec-labs/foundation/trees';
 import { EthAddress } from '@aztec-labs/stdlib/block';
@@ -236,7 +236,7 @@ export async function buildSpendHistory(args: {
 
   const cap = Math.min(args.targetBlobFields, SpongeBlob.MAX_FIELDS);
   let numFields =
-    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_FIRST_BLOCK_END_BLOB_FIELDS;
+    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_BLOCK_END_BLOB_FIELDS;
   if (numFields > cap) {
     throw new Error(`creation txs alone need ${numFields} blob fields, over the target/cap ${cap}`);
   }
@@ -277,10 +277,10 @@ export async function buildSpendHistory(args: {
     txs: txs.map(tx => tx.toTxBlobData()),
     blockEndMarker: { timestamp: 0n, blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER), numTxs: txs.length },
     blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: 0,
-      noteHashNextAvailableLeafIndex: 0,
-      nullifierNextAvailableLeafIndex: 0,
-      publicDataNextAvailableLeafIndex: 0,
+      l1ToL2MessageNextAvailableLeafIndex: TreeLeafIndex(0),
+      noteHashNextAvailableLeafIndex: TreeLeafIndex(0),
+      nullifierNextAvailableLeafIndex: TreeLeafIndex(0),
+      publicDataNextAvailableLeafIndex: TreeLeafIndex(0),
       totalManaUsed: 0n,
     },
     lastArchiveRoot: archive.root,
@@ -297,13 +297,13 @@ export async function buildSpendHistory(args: {
 
   const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, 2),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(2)),
     state: new StateReference(
       emptyState.l1ToL2MessageTree,
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
-        new AppendOnlyTreeSnapshot(publicDataTree.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
+        new AppendOnlyTreeSnapshot(publicDataTree.root, TreeLeafIndex(1)),
       ),
     ),
     spongeBlobHash,
@@ -377,12 +377,12 @@ export async function buildDepositHistory(args: {
 
   const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, ANCHOR_BLOCK_NUMBER),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(ANCHOR_BLOCK_NUMBER)),
     state: new StateReference(
-      new AppendOnlyTreeSnapshot(tree.root, args.numDeposits),
+      new AppendOnlyTreeSnapshot(tree.root, TreeLeafIndex(args.numDeposits)),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
         emptyState.partial.publicDataTree,
       ),
     ),

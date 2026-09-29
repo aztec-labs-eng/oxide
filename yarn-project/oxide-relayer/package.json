@@ -31,7 +31,7 @@
     "ethers": "^6.13.5",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",
-    "viem": "npm:@aztec/viem@2.38.2",
+    "viem": "npm:@aztec/viem@2.38.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {

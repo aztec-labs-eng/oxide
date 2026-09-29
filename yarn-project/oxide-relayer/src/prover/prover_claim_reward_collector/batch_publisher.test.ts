@@ -37,7 +37,7 @@ describe('BatchPublisher', () => {
   let head: bigint;
   let maxFeePerGasCap: bigint | undefined;
   let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
-  let getGasPrice: jest.Mock<() => Promise<typeof gasPrice>>;
+  let getFeesPerGas: jest.Mock<() => Promise<typeof gasPrice>>;
   let getBlockNumber: jest.Mock<() => Promise<bigint>>;
   let getTransactionReceipt: jest.Mock<(arg: { hash: `0x${string}` }) => Promise<MinedReceipt>>;
   let sendTransactionWithGasPrice: jest.Mock<
@@ -57,7 +57,7 @@ describe('BatchPublisher', () => {
     const l1TxUtils = {
       getSenderAddress: () => EthAddress.random(),
       maxFeePerGasCap,
-      getGasPrice: () => getGasPrice(),
+      getFeesPerGas: () => getFeesPerGas(),
       // The queued utils monitor their own sends, so `settled` is the mined receipt.
       sendTransactionWithGasPrice: (...a: any[]) => (sendTransactionWithGasPrice as any)(...a),
       client: {
@@ -91,7 +91,7 @@ describe('BatchPublisher', () => {
     head = 100n;
     maxFeePerGasCap = undefined;
     gasPrice = { maxFeePerGas: 70_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n };
-    getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
+    getFeesPerGas = jest.fn(() => Promise.resolve(gasPrice));
     getBlockNumber = jest.fn(() => Promise.resolve(head));
     getTransactionReceipt = jest.fn(() => Promise.resolve(minedReceipt));
     sendTransactionWithGasPrice = jest.fn(() =>
@@ -131,7 +131,7 @@ describe('BatchPublisher', () => {
 
     const result = publisher.publish(portal, [claim]);
     await queued;
-    expect(getGasPrice).not.toHaveBeenCalled();
+    expect(getFeesPerGas).not.toHaveBeenCalled();
     gasPrice = { ...gasPrice, maxFeePerGas: 90_000_000_000n };
     openQueue();
 
@@ -147,7 +147,7 @@ describe('BatchPublisher', () => {
 
     published(await publisher.publish(portal, [claim]));
 
-    expect(getGasPrice).toHaveBeenCalledTimes(1);
+    expect(getFeesPerGas).toHaveBeenCalledTimes(1);
     expect(sendTransactionWithGasPrice).toHaveBeenCalledWith(
       expect.objectContaining({ to: expect.any(String), data: expect.any(String) }),
       undefined,

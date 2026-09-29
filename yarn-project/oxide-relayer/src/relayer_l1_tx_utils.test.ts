@@ -1,4 +1,10 @@
-import { type GasPrice, type L1TxRequest, type L1TxState, L1TxUtils, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import {
+  type FeesPerGas,
+  type L1TxRequest,
+  type L1TxState,
+  L1TxUtils,
+  TxUtilsState,
+} from '@aztec-labs/ethereum/l1-tx-utils';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { sleep } from '@aztec-labs/foundation/sleep';
@@ -56,7 +62,7 @@ describe('RelayerL1TxUtils sendInOrder', () => {
   }
 
   const request: L1TxRequest = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x' as Hex };
-  const gasPrice: GasPrice = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
+  const gasPrice: FeesPerGas = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
   it('serializes concurrent sendTransaction calls so nonces do not collide', async () => {
     const stub = stubBaseSendTransaction();
@@ -195,20 +201,20 @@ describe('RelayerL1TxUtils sendInOrder', () => {
   });
 
   it('scopes the gas-price override to a single sendTransactionWithGasPrice call', async () => {
-    const basePrice: GasPrice = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
-    const observed: GasPrice[] = [];
+    const basePrice: FeesPerGas = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
+    const observed: FeesPerGas[] = [];
 
     jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
-      observed.push(await this.getGasPrice());
+      observed.push(await this.getFeesPerGas());
       return { txHash: '0x1' as Hex, state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState };
     });
     stubBaseMonitorTransaction();
-    // The wrapper falls through to super.getGasPrice() (ReadOnlyL1TxUtils) once the override is
+    // The wrapper falls through to super.getFeesPerGas() (ReadOnlyL1TxUtils) once the override is
     // cleared; stub it here so it does not hit a real client.
-    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(basePrice as never);
+    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getFeesPerGas').mockResolvedValue(basePrice as never);
 
     const wrapper = makeWrapper();
-    const otherPrice: GasPrice = { maxFeePerGas: 20n, maxPriorityFeePerGas: 2n };
+    const otherPrice: FeesPerGas = { maxFeePerGas: 20n, maxPriorityFeePerGas: 2n };
 
     await Promise.all([
       wrapper.sendTransactionWithGasPrice(request, undefined, gasPrice),
@@ -217,29 +223,29 @@ describe('RelayerL1TxUtils sendInOrder', () => {
     ]);
 
     expect(observed).toEqual([gasPrice, basePrice, otherPrice]);
-    expect(await wrapper.getGasPrice()).toBe(basePrice);
+    expect(await wrapper.getFeesPerGas()).toBe(basePrice);
   });
 
   it('does not leak an in-flight pinned price to concurrent repricing calls', async () => {
-    const basePrice: GasPrice = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
+    const basePrice: FeesPerGas = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
     let releaseSend: () => void;
     const sendGate = new Promise<void>(resolve => (releaseSend = resolve));
-    const observedInSend: GasPrice[] = [];
+    const observedInSend: FeesPerGas[] = [];
 
     jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
-      observedInSend.push(await this.getGasPrice());
+      observedInSend.push(await this.getFeesPerGas());
       await sendGate;
       return { txHash: '0x1' as Hex, state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState };
     });
     stubBaseMonitorTransaction();
-    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(basePrice as never);
+    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getFeesPerGas').mockResolvedValue(basePrice as never);
 
     const wrapper = makeWrapper();
     const sendPromise = wrapper.sendTransactionWithGasPrice(request, undefined, gasPrice);
     await sleep(0); // let the queued send start and read its pinned price
 
     // A speed-up repricing call (attempt > 0) must see the market price, not this send's pin.
-    await expect(wrapper.getGasPrice(undefined, false, 1, basePrice)).resolves.toBe(basePrice);
+    await expect(wrapper.getFeesPerGas(undefined, false, 1, basePrice)).resolves.toBe(basePrice);
 
     releaseSend!();
     await sendPromise;
@@ -248,10 +254,10 @@ describe('RelayerL1TxUtils sendInOrder', () => {
 
   it('pins the price for the send and resolves the receipt through settled', async () => {
     const monitorSpy = stubBaseMonitorTransaction();
-    const observed: GasPrice[] = [];
+    const observed: FeesPerGas[] = [];
     const state = { nonce: 0, status: TxUtilsState.SENT } as L1TxState;
     jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
-      observed.push(await this.getGasPrice());
+      observed.push(await this.getFeesPerGas());
       return { txHash: '0xabc' as Hex, state };
     });
     const wrapper = makeWrapper();
@@ -288,7 +294,7 @@ describe('RelayerL1TxUtils with submission disabled', () => {
   });
 
   const request: L1TxRequest = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x1234' as Hex };
-  const gasPrice: GasPrice = { maxFeePerGas: 100n, maxPriorityFeePerGas: 2n };
+  const gasPrice: FeesPerGas = { maxFeePerGas: 100n, maxPriorityFeePerGas: 2n };
 
   function makeWrapperWithSubmissionDisabled() {
     const signer = jest.fn();
@@ -322,7 +328,7 @@ describe('RelayerL1TxUtils with submission disabled', () => {
   });
 
   it('prices a plain sendTransaction at the market gas price', async () => {
-    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(gasPrice as never);
+    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getFeesPerGas').mockResolvedValue(gasPrice as never);
     const { wrapper } = makeWrapperWithSubmissionDisabled();
 
     const sent = await wrapper.sendTransaction(request);

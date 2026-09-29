@@ -59,7 +59,7 @@ function buildCaller(
   const l1TxUtils = {
     sendTransactionWithGasPrice,
     bumpGasLimit: (gasLimit: bigint) => gasLimit,
-    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
+    getFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     client: { readContract, simulateContract, estimateGas },

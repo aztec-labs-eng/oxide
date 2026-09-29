@@ -104,7 +104,7 @@ export class BatchPublisher {
     await contract.simulate.claimProverTips(args, { account });
     const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'claimProverTips', args });
 
-    const price = await this.options.l1TxUtils.getGasPrice();
+    const price = await this.options.l1TxUtils.getFeesPerGas();
     if (isAboveMaxFeePerGas(this.options.l1TxUtils, price.maxFeePerGas)) {
       this.log.info('Prover claim batch deferred by the max fee per gas', {
         maxFeePerGas: price.maxFeePerGas.toString(),

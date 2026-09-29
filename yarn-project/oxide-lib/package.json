@@ -19,7 +19,7 @@
     "@aztec-labs/foundation": "6.0.0-nightly.20260929",
     "@aztec-labs/stdlib": "6.0.0-nightly.20260929",
     "@hpke/core": "^1.9.0",
-    "viem": "npm:@aztec/viem@2.38.2",
+    "viem": "npm:@aztec/viem@2.38.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {
