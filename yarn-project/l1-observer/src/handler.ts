@@ -4,23 +4,29 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { createPublicClient, formatUnits, http } from 'viem';
 
-import { readManifest } from './deployment_manifest.js';
+import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
+import { type CheckOutcome, runCheck } from './checks.js';
+import { type DeploymentManifest, readManifest } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
+import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
+const NODES_TIMEOUT_MS = 30_000;
+const CHECK_TIMEOUT_MS = 60_000;
 const secretsManager = new SecretsManagerClient({});
 const ssm = new SSMClient({});
 
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
-  const [rpcUrl, manifest] = await Promise.all([readSecret(config.secretId), readManifest(config.manifestUrl)]);
+  const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
-  const [stats, events] = await Promise.all([
+  const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),
     updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    runL2Checks(manifest, process.env),
   ]);
-  await publishL1Stats({ stats, events, serviceVersion: config.serviceVersion });
+  await publishMetrics({ stats, events, l2, serviceVersion: config.serviceVersion });
 }
 
 interface Config {
@@ -39,9 +45,32 @@ function readConfig(env: NodeJS.ProcessEnv): Config {
   };
 }
 
-export async function publishL1Stats(args: {
+export interface L2Checks {
+  nodes: CheckOutcome<NodesByLabel>;
+  tips: CheckOutcome<L2TipAgesByLabel>;
+}
+
+async function runL2Checks(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Promise<L2Checks> {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const nodes = await runCheck(
+    'nodes',
+    () =>
+      connectManifestNodes(manifest, {
+        ssm,
+        secrets: secretsManager,
+        versionsParameterPrefix: requiredEnv(env, 'OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX'),
+      }),
+    NODES_TIMEOUT_MS,
+  );
+  const connected = nodes.value ?? new Map();
+  const tips = await runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS);
+  return { nodes, tips };
+}
+
+export async function publishMetrics(args: {
   stats: L1Stats;
   events: L1EventStats;
+  l2: L2Checks;
   serviceVersion: string;
 }): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
@@ -49,6 +78,7 @@ export async function publishL1Stats(args: {
   const tokenAttributes = { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: args.stats.tokenSymbol };
   recordSnapshotMetrics(meter, args.stats, tokenAttributes);
   recordEventMetrics(meter, { events: args.events, decimals: args.stats.decimals, tokenAttributes });
+  recordL2Metrics(meter, args.l2);
   await telemetry.flush();
 }
 
@@ -111,6 +141,29 @@ function recordEventMetrics(
     .record(formatTokenAmount(args.events.registrationFees, args.decimals), args.tokenAttributes);
 }
 
+function recordL2Metrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, tips] of l2.tips.value ?? []) {
+    meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_AGE).record(tips.provenAgeSeconds, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_OVERDUE)
+      .record(tips.provenOverdueSeconds, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_L2_FINALIZED_TIP_AGE)
+      .record(tips.finalizedAgeSeconds, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_BLOCK).record(tips.provenBlock, labelAttributes(label));
+  }
+  const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
+  for (const outcome of [l2.nodes, l2.tips]) {
+    if (outcome.failed) {
+      failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
+    }
+  }
+}
+
+function labelAttributes(label: string): { 'oxide.l1_observer.deployment_label': string } {
+  return { [Attributes.L1_OBSERVER_DEPLOYMENT_LABEL.name]: label };
+}
+
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name]?.trim();
   if (!value) {
@@ -119,7 +172,7 @@ function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-async function readSecret(secretId: string): Promise<string> {
+async function readL1RpcUrl(secretId: string): Promise<string> {
   const result = await secretsManager.send(new GetSecretValueCommand({ SecretId: secretId }));
   const value = result.SecretString?.trim();
   if (!value || !/^https?:\/\//.test(value)) {

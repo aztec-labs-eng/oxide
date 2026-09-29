@@ -99,6 +99,14 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
+      # The observer publishes the L2 values per manifest label. The env-level alarms take the MAX or SUM over
+      # the labels, so the set has no service.version.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]

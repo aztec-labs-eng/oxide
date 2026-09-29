@@ -22,4 +22,18 @@ The observer also publishes current protocol funding and status:
 
 The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. It reads portal events from every portal in the manifest. It reads registration-controller updates from every distinct name registry in the manifest, and registration events from every known controller. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, and known registration controllers. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.
 
-The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_STATE_PARAMETER` identifies its runtime SSM state. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry.
+## L2 checks
+
+The observer also reads the L2 chain of each manifest entry. It reads the Aztec node URL of each entry, and the node API key when the label uses one, from the desired runtime document of its label at `<OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX>/<label>/desired-runtime`. It fails a label without that document, and it rejects a node that serves a rollup other than the entry's `rollupVersion`.
+
+Each L2 check has a time limit, so a node that does not answer cannot stop the L1 metrics. A failed check keeps the labels that worked and counts once in `oxide.l1_observer.check.failed`, so one run counts once per check that fails. The `oxide.l1_observer.check_name` attribute names the check: `nodes` or `l2_tips`.
+
+Each L2 metric carries the `oxide.l1_observer.deployment_label` attribute with the manifest label.
+
+- `oxide.l1_observer.l2.proven_tip_age` and `oxide.l1_observer.l2.finalized_tip_age` are the ages, in seconds, of the proven and finalized L2 tips of the entry's rollup, from their block timestamps.
+- `oxide.l1_observer.l2.proven_tip_overdue` is the part of the proven tip age, in seconds, beyond the proof submission window of the rollup: the epoch duration times one plus the proof submission epochs. It is zero while the rollup proves on time. A user can claim a withdrawal on L1 only after the rollup proves its burn block.
+- `oxide.l1_observer.l2.proven_tip_block` is the block number of the proven tip.
+
+## Configuration
+
+The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_STATE_PARAMETER` identifies its runtime SSM state. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry. `OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX` is the SSM prefix of the per-label runtime documents, for example `/oxide/dev/versions`.

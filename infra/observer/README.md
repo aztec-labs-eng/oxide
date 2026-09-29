@@ -32,7 +32,9 @@ Run it in these cases:
 
   In a deployment env that has no function, the flag is false and the plan creates the 4 resources.
 
-The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`.
+The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`. It passes the Lambda the prefix of the per-label runtime documents, `/oxide/<env>/versions`, which name the Aztec node and API key of each label. The bootstrap module grants the execution role the reads of both.
+
+The Lambda runs with 1024 MB and a 120-second timeout.
 
 ## State
 
