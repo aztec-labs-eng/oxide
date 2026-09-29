@@ -15,6 +15,8 @@ import {Errors} from "@periphery/Errors.sol";
 contract Resolver is IExtendedResolver, SupportsInterface {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
+  // solhint-disable-next-line oxide/no-comments
+  // ENS resolver selectors: ENSIP-1 addr(node) = 0x3b3b57de, ENSIP-9 addr(node, coinType) = 0xf1cb7e06.
   bytes4 private constant ADDR_SELECTOR = bytes4(keccak256("addr(bytes32)"));
   bytes4 private constant MULTICHAIN_ADDR_SELECTOR = bytes4(keccak256("addr(bytes32,uint256)"));
   uint256 private constant COIN_TYPE_ETH = 60;
