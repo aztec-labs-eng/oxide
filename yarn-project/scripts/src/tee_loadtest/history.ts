@@ -1,22 +1,22 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
 import {
   type BlockBlobData,
   NUM_FIRST_BLOCK_END_BLOB_FIELDS,
   encodeBlockBlobData,
   encodeTxBlobData,
-} from '@aztec/blob-lib/encoding';
+} from '@aztec-labs/blob-lib/encoding';
 import {
   ARCHIVE_HEIGHT,
   DomainSeparator,
   L1_TO_L2_MSG_TREE_HEIGHT,
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
-} from '@aztec/constants';
-import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import { EthAddress } from '@aztec/stdlib/block';
+} from '@aztec-labs/constants';
+import { BlockNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import type { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 import {
   AppendOnlyTreeSnapshot,
   NullifierLeaf,
@@ -25,8 +25,8 @@ import {
   PublicDataTreeLeaf,
   PublicDataTreeLeafPreimage,
   PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
+} from '@aztec-labs/stdlib/trees';
+import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';

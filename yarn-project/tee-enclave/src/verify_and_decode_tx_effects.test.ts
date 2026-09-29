@@ -1,14 +1,14 @@
-import { SpongeBlob } from '@aztec/blob-lib';
-import { encodeBlockBlobData, makeBlockBlobData } from '@aztec/blob-lib/encoding';
-import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec/constants';
-import { makeTuple } from '@aztec/foundation/array';
-import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { jsonStringify } from '@aztec/foundation/json-rpc';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, GlobalVariables, TxEffect } from '@aztec/stdlib/tx';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
+import { encodeBlockBlobData, makeBlockBlobData } from '@aztec-labs/blob-lib/encoding';
+import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec-labs/constants';
+import { makeTuple } from '@aztec-labs/foundation/array';
+import { BlockNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
+import { BlockHeader, GlobalVariables, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { type Constrained, testConstrained } from '@oxide/oxide-lib/constrained.js';
 import { type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib/types.js';

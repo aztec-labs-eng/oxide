@@ -1,5 +1,5 @@
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { type TeeRegistryContract, deployNitroValidator, deployTeeRegistry } from '@oxide/l1-contracts';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';

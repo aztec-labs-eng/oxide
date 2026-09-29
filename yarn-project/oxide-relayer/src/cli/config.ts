@@ -1,4 +1,4 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
 import type { ProverCommanderOptions, ProverRunConfig } from '../prover/cli.js';

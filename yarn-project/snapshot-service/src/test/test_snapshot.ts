@@ -1,20 +1,20 @@
-import { ARCHIVER_DB_VERSION } from '@aztec/archiver';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { MAX_CHECKPOINTS_PER_EPOCH, NUMBER_OF_L1_L2_MESSAGES_PER_ROLLUP } from '@aztec/constants';
-import { L1ContractsNames } from '@aztec/ethereum/l1-contract-addresses';
-import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { Buffer16, Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { L2Block } from '@aztec/stdlib/block';
-import { L1PublishedData, PublishedCheckpoint } from '@aztec/stdlib/checkpoint';
-import type { NodeInfo } from '@aztec/stdlib/contract';
-import type { L1RollupConstants } from '@aztec/stdlib/epoch-helpers';
-import { InboxLeaf, computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
-import { MerkleTreeId } from '@aztec/stdlib/trees';
-import { NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec/world-state';
-import { mockCheckpoint } from '@aztec/world-state/test';
+import { ARCHIVER_DB_VERSION } from '@aztec-labs/archiver';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { MAX_CHECKPOINTS_PER_EPOCH, NUMBER_OF_L1_L2_MESSAGES_PER_ROLLUP } from '@aztec-labs/constants';
+import { L1ContractsNames } from '@aztec-labs/ethereum/l1-contract-addresses';
+import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer16, Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { L2Block } from '@aztec-labs/stdlib/block';
+import { L1PublishedData, PublishedCheckpoint } from '@aztec-labs/stdlib/checkpoint';
+import type { NodeInfo } from '@aztec-labs/stdlib/contract';
+import type { L1RollupConstants } from '@aztec-labs/stdlib/epoch-helpers';
+import { InboxLeaf, computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/stdlib/messaging';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
+import { mockCheckpoint } from '@aztec-labs/world-state/test';
 
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -210,7 +210,7 @@ export const INBOX_MESSAGE_L1_BLOCK_OFFSET = 100;
 
 /**
  * Turns the per-checkpoint messages into the L1 Inbox's own record of them: an index the Inbox assigns, and a hash
- * that chains every message to its predecessor. Mirrors `updateRollingHash` in `@aztec/archiver`, which the package
+ * that chains every message to its predecessor. Mirrors `updateRollingHash` in `@aztec-labs/archiver`, which the package
  * does not export — an independent mirror, so the message store's own chain check stands between the fixture and
  * the code under test.
  */

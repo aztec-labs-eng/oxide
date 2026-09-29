@@ -1,5 +1,5 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { expect } from '@jest/globals';
 

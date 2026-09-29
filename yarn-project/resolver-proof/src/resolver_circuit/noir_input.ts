@@ -1,4 +1,4 @@
-import { toBigIntBE } from '@aztec/foundation/bigint-buffer';
+import { toBigIntBE } from '@aztec-labs/foundation/bigint-buffer';
 
 import type { ResolutionProofInput } from './types.js';
 

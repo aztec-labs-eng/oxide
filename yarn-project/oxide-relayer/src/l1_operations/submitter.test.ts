@@ -1,7 +1,7 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import { TimeoutError } from '@aztec/foundation/error';
-import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';

@@ -11,9 +11,9 @@
 // The TypeScript mirror carries every constant. The Solidity mirror carries only the constants the
 // Solidity sources reference as `OxideConstants.NAME`, so the L1 library does not grow with every
 // Noir-only or TS-only value.
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { computeSecretHash } from '@aztec/stdlib/hash';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { computeSecretHash } from '@aztec-labs/stdlib/hash';
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

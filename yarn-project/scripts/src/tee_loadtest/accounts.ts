@@ -1,7 +1,7 @@
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeAddress, deriveKeys } from '@aztec/stdlib/keys';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { computeAddress, deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type AccountInstancePreimage, computePasskeyPartialAddress } from '@oxide/oxide-lib/account_address.js';

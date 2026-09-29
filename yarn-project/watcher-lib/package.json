@@ -19,7 +19,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/foundation": "5.3.0-nightly.20260926",
+    "@aztec-labs/foundation": "6.0.0-nightly.20260929",
     "fast-xml-parser": "^5.3.4",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",

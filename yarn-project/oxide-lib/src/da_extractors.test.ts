@@ -1,8 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NULLIFIERS_PER_TX, PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
-import { TxEffect } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NULLIFIERS_PER_TX, PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec-labs/constants';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { PrivateLog, SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
+import { TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 

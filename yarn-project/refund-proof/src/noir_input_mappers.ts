@@ -1,12 +1,12 @@
-// Translates the TS vocabulary of `@oxide/oxide-lib` and `@aztec/stdlib` into the structured `InputMap` shape that
-// `@aztec/noir-noir_js`'s `Noir.execute` expects. Field names (snake_case) and nesting must match the Noir structs in
+// Translates the TS vocabulary of `@oxide/oxide-lib` and `@aztec-labs/stdlib` into the structured `InputMap` shape that
+// `@aztec-foundation/noir-noir_js`'s `Noir.execute` expects. Field names (snake_case) and nesting must match the Noir structs in
 // `noir-projects`. Bytes are decimal strings, like every other `u8`. The three refund circuits share these mappers;
 // each circuit keeps its own top-level builder in `<circuit>/noir_input.ts`.
-import { Fr } from '@aztec/aztec.js/fields';
-import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import type { PublicKeys } from '@aztec/stdlib/keys';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
+import type { MembershipWitness } from '@aztec-labs/foundation/trees';
+import type { PublicKeys } from '@aztec-labs/stdlib/keys';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import {
   type AccountInstancePreimage,

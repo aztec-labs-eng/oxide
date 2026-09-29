@@ -1,8 +1,8 @@
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { LogCursor, SiloedTag } from '@aztec/stdlib/logs';
-import { MerkleTreeId } from '@aztec/stdlib/trees';
-import { type MinedTxReceipt, TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { LogCursor, SiloedTag } from '@aztec-labs/stdlib/logs';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { type MinedTxReceipt, TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import { markConstrained } from '@oxide/oxide-lib/constrained.js';
 import {
@@ -224,7 +224,7 @@ describe('SnapshotReader', () => {
     it('rejects a reference block the snapshot does not hold', async () => {
       const referenceBlock = await fixture.blocks[1].hash();
       await expect(snapshot.getPrivateLogsByTags({ tags: [tagOf(0)], referenceBlock })).resolves.toHaveLength(1);
-      const { BlockHash } = await import('@aztec/stdlib/block');
+      const { BlockHash } = await import('@aztec-labs/stdlib/block');
       await expect(
         snapshot.getPrivateLogsByTags({ tags: [tagOf(0)], referenceBlock: BlockHash.random() }),
       ).rejects.toThrow();
@@ -406,13 +406,13 @@ describe('SnapshotReader', () => {
   });
 
   describe('the aztec release stamp', () => {
-    it('names the @aztec/stdlib version the package depends on', async () => {
+    it('names the @aztec-labs/stdlib version the package depends on', async () => {
       // The stores hold aztec's own on-disk formats, so the stamp is what tells a reader it may open them at all.
       const { readFile } = await import('fs/promises');
       const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf-8')) as {
         dependencies: Record<string, string>;
       };
-      expect(AZTEC_VERSION).toEqual(manifest.dependencies['@aztec/stdlib']);
+      expect(AZTEC_VERSION).toEqual(manifest.dependencies['@aztec-labs/stdlib']);
     });
   });
 });
@@ -423,8 +423,8 @@ async function expectMerkleMembership(
   witness: { leafIndex: bigint; siblingPath: readonly Fr[] },
   expectedRoot: Fr,
 ) {
-  const { DomainSeparator } = await import('@aztec/constants');
-  const { poseidon2HashWithSeparator } = await import('@aztec/foundation/crypto/poseidon');
+  const { DomainSeparator } = await import('@aztec-labs/constants');
+  const { poseidon2HashWithSeparator } = await import('@aztec-labs/foundation/crypto/poseidon');
   let node = leaf;
   let index = witness.leafIndex;
   for (const sibling of witness.siblingPath) {

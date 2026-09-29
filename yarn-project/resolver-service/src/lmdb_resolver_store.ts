@@ -1,7 +1,7 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { AztecAsyncMap, AztecAsyncSingleton } from '@aztec/kv-store';
-import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec/kv-store/lmdb-v2';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { AztecAsyncMap, AztecAsyncSingleton } from '@aztec-labs/kv-store';
+import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec-labs/kv-store/lmdb-v2';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 

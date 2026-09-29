@@ -1,4 +1,4 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import type { R1PublicKeyArg } from '@oxide/l1-contracts';
 

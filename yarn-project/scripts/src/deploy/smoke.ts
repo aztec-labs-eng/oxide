@@ -1,7 +1,7 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { TxHash } from '@aztec/stdlib/tx';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   type DeploymentEnv,

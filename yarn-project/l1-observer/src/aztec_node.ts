@@ -1,5 +1,5 @@
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { createLogger } from '@aztec/foundation/log';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { type AztecNodeEndpoint, createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 

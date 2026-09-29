@@ -1,5 +1,5 @@
-import { type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { type L1TxState, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Hex, TransactionReceipt } from 'viem';

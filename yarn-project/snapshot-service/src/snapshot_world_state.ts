@@ -1,8 +1,8 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { L2Block } from '@aztec/stdlib/block';
-import { MerkleTreeId } from '@aztec/stdlib/trees';
-import { NativeWorldStateService, WORLD_STATE_DIR, type WorldStateTreeMapSizes } from '@aztec/world-state';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { L2Block } from '@aztec-labs/stdlib/block';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { NativeWorldStateService, WORLD_STATE_DIR, type WorldStateTreeMapSizes } from '@aztec-labs/world-state';
 
 import { rm } from 'fs/promises';
 import { join } from 'path';

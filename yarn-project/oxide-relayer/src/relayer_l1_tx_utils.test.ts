@@ -1,7 +1,7 @@
-import { type GasPrice, type L1TxRequest, type L1TxState, L1TxUtils, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import { TimeoutError } from '@aztec/foundation/error';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
+import { type GasPrice, type L1TxRequest, type L1TxState, L1TxUtils, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex, TransactionReceipt } from 'viem';

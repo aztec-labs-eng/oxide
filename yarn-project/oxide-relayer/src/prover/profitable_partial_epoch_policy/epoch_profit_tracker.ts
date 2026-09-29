@@ -1,6 +1,6 @@
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Logger, createLogger } from '@aztec/foundation/log';
-import { Checkpoint } from '@aztec/stdlib/checkpoint';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Logger, createLogger } from '@aztec-labs/foundation/log';
+import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { computePartialEpochProofProfit } from '@oxide/oxide-client/partial_epoch_proof_profit.js';

@@ -9,9 +9,9 @@
  * clock, so a test that only sleeps never expires anything and a node with mining off never expires anything
  * either.
  */
-import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
-import { startAnvil } from '@aztec/ethereum/test';
-import { TimeoutError } from '@aztec/foundation/error';
+import type { GasPrice } from '@aztec-labs/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec-labs/ethereum/test';
+import { TimeoutError } from '@aztec-labs/foundation/error';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import {

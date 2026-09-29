@@ -1,4 +1,4 @@
-import { type InputMap, Noir } from '@aztec/noir-noir_js';
+import { type InputMap, Noir } from '@aztec-foundation/noir-noir_js';
 
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

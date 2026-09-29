@@ -2,34 +2,34 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
-import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
-import type { AztecNodeService } from '@aztec/aztec-node';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { waitForProven } from '@aztec/aztec.js/contracts';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
+import { SchnorrAccountContract } from '@aztec-labs/accounts/schnorr';
+import { type InitialAccountData, generateSchnorrAccounts } from '@aztec-labs/accounts/testing';
+import type { AztecNodeService } from '@aztec-labs/aztec-node';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { waitForProven } from '@aztec-labs/aztec.js/contracts';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
 import {
   AUTOMINE_E2E_OPTS,
   L1_DIRECT_WRITE_ACCOUNT_INDEX,
   PIPELINING_SETUP_OPTS,
-} from '@aztec/end-to-end/fixtures/fixtures.js';
+} from '@aztec-labs/end-to-end/fixtures/fixtures.js';
 import {
   type EndToEndContext,
   type SetupOptions,
   createAndSyncProverNode,
   getPrivateKeyFromIndex,
   setup,
-} from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { InboxContract, RollupContract } from '@aztec/ethereum/contracts';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import { deriveKeys } from '@aztec/stdlib/keys';
-import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
+} from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { InboxContract, RollupContract } from '@aztec-labs/ethereum/contracts';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
+import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import {
   type PasskeyTestAccountData,

@@ -1,6 +1,6 @@
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Checkpoint } from '@aztec/stdlib/checkpoint';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 

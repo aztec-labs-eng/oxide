@@ -1,6 +1,6 @@
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Logger } from '@aztec/foundation/log';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Logger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';

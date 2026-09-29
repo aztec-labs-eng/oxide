@@ -1,30 +1,30 @@
 /**
- * Vendored from `@aztec/aztec-node@5.2.0` (`src/modules/node_world_state_queries.ts`), which is not in that package's
- * exports map — and depending on `@aztec/aztec-node` would pull a p2p stack and a prover into a package that only
+ * Vendored from `@aztec-labs/aztec-node@5.2.0` (`src/modules/node_world_state_queries.ts`), which is not in that package's
+ * exports map — and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover into a package that only
  * reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop around every query is gone;
  * what is left is the same tree reads a node serves, bounded by the pinned block.
  */
-import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
-import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { MembershipWitness, type SiblingPath } from '@aztec/foundation/trees';
+import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
+import { BlockNumber, type CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { MembershipWitness, type SiblingPath } from '@aztec-labs/foundation/trees';
 import {
   type BlockHash,
   type BlockParameter,
   type DataInBlock,
   type L2BlockSource,
   inspectBlockParameter,
-} from '@aztec/stdlib/block';
-import type { MerkleTreeReadOperations } from '@aztec/stdlib/interfaces/server';
-import { InboxLeaf, type L1ToL2MessageSource } from '@aztec/stdlib/messaging';
+} from '@aztec-labs/stdlib/block';
+import type { MerkleTreeReadOperations } from '@aztec-labs/stdlib/interfaces/server';
+import { InboxLeaf, type L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
 import {
   MerkleTreeId,
   type NullifierLeafPreimage,
   NullifierMembershipWitness,
   type PublicDataTreeLeafPreimage,
   PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import type { NativeWorldStateService } from '@aztec/world-state';
+} from '@aztec-labs/stdlib/trees';
+import type { NativeWorldStateService } from '@aztec-labs/world-state';
 
 import { normalizeBlockParameter } from './block_parameter.js';
 

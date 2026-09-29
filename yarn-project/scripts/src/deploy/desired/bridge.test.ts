@@ -1,6 +1,6 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { FeeJuicePortalAbi } from '@aztec/l1-artifacts';
-import { computeSecretHash } from '@aztec/stdlib/hash';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { FeeJuicePortalAbi } from '@aztec-foundation/l1-artifacts';
+import { computeSecretHash } from '@aztec-labs/stdlib/hash';
 
 import { expect, jest, test } from '@jest/globals';
 import { type Hex, encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256 } from 'viem';

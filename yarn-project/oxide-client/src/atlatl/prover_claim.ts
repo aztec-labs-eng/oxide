@@ -1,5 +1,5 @@
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';

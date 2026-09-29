@@ -1,10 +1,10 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { ContractInstanceWithAddress } from '@aztec/stdlib/contract';
-import { type ExecutionPayload, TxHash } from '@aztec/stdlib/tx';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
+import { type ExecutionPayload, TxHash } from '@aztec-labs/stdlib/tx';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { DepositSubsidyAbi, SipaIntent } from '@oxide/l1-contracts';
 import {

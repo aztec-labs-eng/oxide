@@ -1,6 +1,6 @@
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { BlockHash } from '@aztec/stdlib/block';
-import type { PublicDataWitness } from '@aztec/stdlib/trees';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import type { PublicDataWitness } from '@aztec-labs/stdlib/trees';
 
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';

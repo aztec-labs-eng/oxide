@@ -1,9 +1,9 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { InboxContract } from '@aztec/ethereum/contracts';
-import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
-import { retryUntil } from '@aztec/foundation/retry';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { InboxContract } from '@aztec-labs/ethereum/contracts';
+import { defaultL1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   OperationExecutorAbi,

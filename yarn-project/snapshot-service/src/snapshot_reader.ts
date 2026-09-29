@@ -1,8 +1,8 @@
-import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
-import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
+import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
+import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
 import type {
   BlockData,
   BlockHash,
@@ -12,19 +12,19 @@ import type {
   L2Block,
   L2BlockTag,
   L2Tips,
-} from '@aztec/stdlib/block';
-import type { CheckpointData } from '@aztec/stdlib/checkpoint';
-import type { NodeInfo } from '@aztec/stdlib/contract';
-import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
+} from '@aztec-labs/stdlib/block';
+import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
+import type { NodeInfo } from '@aztec-labs/stdlib/contract';
+import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
 import {
   type BlockIncludeOptions,
   type BlockResponse,
   type BlocksIncludeOptions,
   l1PublishInfoFromL1PublishedData,
-} from '@aztec/stdlib/interfaces/client';
-import type { LogResult, PrivateLogsQuery } from '@aztec/stdlib/logs';
-import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+} from '@aztec-labs/stdlib/interfaces/client';
+import type { LogResult, PrivateLogsQuery } from '@aztec-labs/stdlib/logs';
+import type { L2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
+import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
 import {
   DroppedTxReceipt,
   type GetTxReceiptOptions,
@@ -34,8 +34,8 @@ import {
   type TxHash,
   type TxReceipt,
   TxStatus,
-} from '@aztec/stdlib/tx';
-import { type NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec/world-state';
+} from '@aztec-labs/stdlib/tx';
+import { type NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
 
 import { normalizeBlockParameter } from './block_parameter.js';
 import { SnapshotDataSource } from './snapshot_data_source.js';

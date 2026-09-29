@@ -1,14 +1,14 @@
-import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec/archiver';
-import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { L2Block } from '@aztec/stdlib/block';
-import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec/stdlib/checkpoint';
-import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import type { OutboxRootsReader } from '@aztec/stdlib/messaging';
-import { INITIAL_NULLIFIER_TREE_SIZE, INITIAL_PUBLIC_DATA_TREE_SIZE, WORLD_STATE_DB_VERSION } from '@aztec/world-state';
+import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec-labs/archiver';
+import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec-labs/stdlib/checkpoint';
+import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
+import type { OutboxRootsReader } from '@aztec-labs/stdlib/messaging';
+import { INITIAL_NULLIFIER_TREE_SIZE, INITIAL_PUBLIC_DATA_TREE_SIZE, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
 
 import { type SnapshotDatabase, openSnapshotDatabase } from './snapshot_database.js';
 import {

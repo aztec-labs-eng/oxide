@@ -1,4 +1,4 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import express, { type Express, json } from 'express';
 import type { Server } from 'node:http';

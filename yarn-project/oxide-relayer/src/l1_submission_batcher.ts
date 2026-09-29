@@ -1,4 +1,4 @@
-import type { GasPrice, L1BlobInputs, L1TxConfig, L1TxRequest, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import type { GasPrice, L1BlobInputs, L1TxConfig, L1TxRequest, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
 
 import type { SentL1Tx } from './relayer_l1_tx_utils.js';
 

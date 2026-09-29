@@ -15,7 +15,7 @@ use aztec::{
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         msg_type::custom_msg_type_id,
         processing::{
-            NoteValidationRequest, offchain::OffchainInboxSync, ResolvedTx,
+            offchain::OffchainInboxSync, ResolvedTx,
             validate_and_store_enqueued_notes_and_events,
         },
     },
@@ -27,8 +27,9 @@ use aztec::{
 
 global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
 
-/// Serialization mirror of aztec-nr's private `NoteValidationRequest` fields used by note discovery.
-#[derive(Deserialize)]
+/// Serialization mirror of aztec-nr's crate-private `NoteValidationRequest`, which note discovery pushes and the
+/// `validateAndStoreEnqueuedNotesAndEvents` oracle reads. The fields and their order must match.
+#[derive(Deserialize, Serialize)]
 struct DiscoveredNote {
     contract_address: AztecAddress,
     owner: AztecAddress,
@@ -114,7 +115,7 @@ global PENDING_NOTE_VALIDATIONS_SLOT: Field = sha256_to_field("OXIDE_TOKEN::PEND
 /// all candidates in one batched oracle call.
 #[derive(Deserialize, Serialize)]
 struct ValidatedNote {
-    request: NoteValidationRequest,
+    request: DiscoveredNote,
     anchor_block_hash: Field,
 }
 
@@ -128,7 +129,7 @@ pub unconstrained fn note_handler(
 ) {
     // Ignore unknown custom message kinds: a forged log must be skipped, not abort recipient sync.
     if msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID {
-        let discovered_notes: EphemeralArray<NoteValidationRequest> =
+        let discovered_notes: EphemeralArray<DiscoveredNote> =
             EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
         let len_before = discovered_notes.len();
 
@@ -156,7 +157,7 @@ pub unconstrained fn note_handler(
         } else if notes_discovered == 1 {
             // Park the request; `sync_state_batched` validates all parked candidates at once.
             let note_validation_request = discovered_notes.pop();
-            let pending: EphemeralArray<NoteValidationRequest> = EphemeralArray::at(PENDING_NOTE_VALIDATIONS_SLOT);
+            let pending: EphemeralArray<DiscoveredNote> = EphemeralArray::at(PENDING_NOTE_VALIDATIONS_SLOT);
             pending.push(note_validation_request);
         }
     } else {
@@ -177,7 +178,7 @@ pub unconstrained fn sync_state_batched(
     offchain_inbox_sync: Option<OffchainInboxSync>,
     scope: AztecAddress,
 ) {
-    let pending: EphemeralArray<NoteValidationRequest> = EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
+    let pending: EphemeralArray<DiscoveredNote> = EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
 
     // We must make sure that all `AssertedNote`s we find have been validated by `note_handler`, which is the only route
     // that runs `validate_note`. Any note of this type found in any other message type (e.g. a regular
@@ -198,22 +199,21 @@ pub unconstrained fn sync_state_batched(
     let pending_count = pending.len();
     if pending_count != 0 {
         // Batched so the node round-trips stay constant per sync instead of per note.
-        let effects = get_tx_effects(pending.map(|request: NoteValidationRequest| {
-            DiscoveredNote::deserialize(request.serialize()).tx_hash
+        let effects = get_tx_effects(pending.map(|request: DiscoveredNote| {
+            request.tx_hash
         }));
         let l1_portal = get_immutables(contract_address).portal;
 
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
         for i in 0..pending_count {
             let request = pending.get(i);
-            let discovered = DiscoveredNote::deserialize(request.serialize());
-            let note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
+            let note = AssertedNote::unpack(subarray(request.packed_note.storage(), 0));
             let maybe_anchor_block_hash = validate_note(
                 note,
                 contract_address,
                 l1_portal,
-                discovered.storage_slot,
-                discovered.owner,
+                request.storage_slot,
+                request.owner,
                 effects.get(i),
             );
             if maybe_anchor_block_hash.is_some() {
@@ -229,7 +229,7 @@ pub unconstrained fn sync_state_batched(
                 head_header,
                 passers.map(|passer: ValidatedNote| passer.anchor_block_hash),
             );
-            let queue: EphemeralArray<NoteValidationRequest> =
+            let queue: EphemeralArray<DiscoveredNote> =
                 EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
             for i in 0..passer_count {
                 let passer = passers.get(i);

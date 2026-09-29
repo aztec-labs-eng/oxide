@@ -1,4 +1,4 @@
-import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
+import type { L1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
 
 /**
  * On mainnet submission is through a revert-protecting private relay, so a tx that stops being profitable is not

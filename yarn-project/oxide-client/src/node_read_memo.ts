@@ -1,11 +1,11 @@
-import type { BlockNumber } from '@aztec/foundation/branded-types';
-import { type BlockParameter, inspectBlockParameter } from '@aztec/stdlib/block';
+import type { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { type BlockParameter, inspectBlockParameter } from '@aztec-labs/stdlib/block';
 import type {
   AztecNode,
   BlockIncludeOptions,
   BlockResponse,
   BlocksIncludeOptions,
-} from '@aztec/stdlib/interfaces/client';
+} from '@aztec-labs/stdlib/interfaces/client';
 
 /**
  * The node reads the spent-note fan-out performs. All are anchored reads of immutable history, so within one

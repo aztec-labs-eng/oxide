@@ -6,22 +6,22 @@
  * address preimage with the recipe the refund circuits open, so notes and deposits of this account can be refunded
  * with a passkey authorization.
  */
-import { DefaultAccountContract } from '@aztec/accounts/defaults';
-import type { AuthWitnessProvider } from '@aztec/aztec.js/account';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { deriveKeys } from '@aztec/aztec.js/keys';
-import { AccountManager, type Wallet } from '@aztec/aztec.js/wallet';
-import { Ecdsa } from '@aztec/foundation/crypto/ecdsa';
-import { AuthWitness } from '@aztec/stdlib/auth-witness';
+import { DefaultAccountContract } from '@aztec-labs/accounts/defaults';
+import type { AuthWitnessProvider } from '@aztec-labs/aztec.js/account';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { deriveKeys } from '@aztec-labs/aztec.js/keys';
+import { AccountManager, type Wallet } from '@aztec-labs/aztec.js/wallet';
+import { Ecdsa } from '@aztec-labs/foundation/crypto/ecdsa';
+import { AuthWitness } from '@aztec-labs/stdlib/auth-witness';
 import {
   CompleteAddress,
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
-} from '@aztec/stdlib/contract';
-import type { TxHash } from '@aztec/stdlib/tx';
-import { type AccountType, EmbeddedWallet } from '@aztec/wallets/embedded';
+} from '@aztec-labs/stdlib/contract';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
+import { type AccountType, EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';

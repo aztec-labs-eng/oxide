@@ -14,14 +14,14 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/archiver": "5.3.0-nightly.20260926",
-    "@aztec/aztec.js": "5.3.0-nightly.20260926",
-    "@aztec/constants": "5.3.0-nightly.20260926",
-    "@aztec/ethereum": "5.3.0-nightly.20260926",
-    "@aztec/foundation": "5.3.0-nightly.20260926",
-    "@aztec/kv-store": "5.3.0-nightly.20260926",
-    "@aztec/stdlib": "5.3.0-nightly.20260926",
-    "@aztec/world-state": "5.3.0-nightly.20260926",
+    "@aztec-labs/archiver": "6.0.0-nightly.20260929",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20260929",
+    "@aztec-labs/constants": "6.0.0-nightly.20260929",
+    "@aztec-labs/ethereum": "6.0.0-nightly.20260929",
+    "@aztec-labs/foundation": "6.0.0-nightly.20260929",
+    "@aztec-labs/kv-store": "6.0.0-nightly.20260929",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20260929",
+    "@aztec-labs/world-state": "6.0.0-nightly.20260929",
     "commander": "^15.0.0",
     "viem": "npm:@aztec/viem@2.38.2",
     "zod": "^4.0.0"

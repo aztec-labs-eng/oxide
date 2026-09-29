@@ -52,11 +52,11 @@ jobs:
       - name: yarn install (yarn-project, for repin.sh --check)
         if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: yarn-project
-        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec/bb.js through
+        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec-foundation/bb.js through
         # yarn-project/resolver-proof, the runtime prover's pinned version.
         run: yarn install --immutable
 
-      - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
+      - name: yarn install (l1-contracts, for @aztec-foundation/l1-artifacts)
         if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: l1-contracts
         run: yarn install
@@ -96,7 +96,7 @@ jobs:
 
       - name: Check resolver pin
         # Assert the pin is internally consistent: vk and verifier must
-        # reproduce from the pinned bytecode with resolver-proof's @aztec/bb.js.
+        # reproduce from the pinned bytecode with resolver-proof's @aztec-labs/bb.js.
         run: ./noir-projects/resolver_circuit/repin.sh --check
 
       - name: forge test

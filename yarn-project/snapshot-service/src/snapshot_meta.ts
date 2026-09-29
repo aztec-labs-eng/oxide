@@ -1,20 +1,20 @@
-import { ARCHIVER_DB_VERSION } from '@aztec/archiver';
+import { ARCHIVER_DB_VERSION } from '@aztec-labs/archiver';
 import {
   type BlockNumber,
   BlockNumberSchema,
   CheckpointNumber,
   CheckpointNumberSchema,
   EpochNumber,
-} from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { jsonParseWithSchema, jsonStringify } from '@aztec/foundation/json-rpc';
-import { type ZodFor, schemas } from '@aztec/foundation/schemas';
-import type { AztecAsyncKVStore, AztecAsyncMap, AztecAsyncSingleton } from '@aztec/kv-store';
-import { BlockHash } from '@aztec/stdlib/block';
-import { type NodeInfo, NodeInfoSchema } from '@aztec/stdlib/contract';
-import { type L1RollupConstants, L1RollupConstantsSchema } from '@aztec/stdlib/epoch-helpers';
-import { PublicDataTreeLeaf } from '@aztec/stdlib/trees';
-import type { GenesisData } from '@aztec/stdlib/world-state';
+} from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { jsonParseWithSchema, jsonStringify } from '@aztec-labs/foundation/json-rpc';
+import { type ZodFor, schemas } from '@aztec-labs/foundation/schemas';
+import type { AztecAsyncKVStore, AztecAsyncMap, AztecAsyncSingleton } from '@aztec-labs/kv-store';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import { type NodeInfo, NodeInfoSchema } from '@aztec-labs/stdlib/contract';
+import { type L1RollupConstants, L1RollupConstantsSchema } from '@aztec-labs/stdlib/epoch-helpers';
+import { PublicDataTreeLeaf } from '@aztec-labs/stdlib/trees';
+import type { GenesisData } from '@aztec-labs/stdlib/world-state';
 
 import { z } from 'zod';
 
@@ -23,10 +23,10 @@ export const SNAPSHOT_FORMAT_VERSION = 1;
 
 /**
  * The aztec release the stores are written and read by. The two LMDB directories hold aztec's own on-disk formats,
- * so a snapshot is only readable by the release that captured it. Keep in step with the `@aztec/*` versions in
+ * so a snapshot is only readable by the release that captured it. Keep in step with the `@aztec-labs/*` versions in
  * package.json.
  */
-export const AZTEC_VERSION = '5.3.0-nightly.20260926';
+export const AZTEC_VERSION = '6.0.0-nightly.20260929';
 
 /** The starting point of the world state: what the two indexed trees held before block 1. */
 export interface SnapshotGenesis {

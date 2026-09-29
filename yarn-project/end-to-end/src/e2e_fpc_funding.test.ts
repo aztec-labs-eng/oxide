@@ -1,13 +1,13 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { retryUntil } from '@aztec/foundation/retry';
-import { FeeAssetHandlerAbi } from '@aztec/l1-artifacts/FeeAssetHandlerAbi';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
-import { FeeJuiceContract } from '@aztec/noir-contracts.js/FeeJuice';
-import { ProtocolContractAddress } from '@aztec/protocol-contracts';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { FeeAssetHandlerAbi } from '@aztec-foundation/l1-artifacts/FeeAssetHandlerAbi';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { FeeJuiceContract } from '@aztec-labs/noir-contracts.js/FeeJuice';
+import { ProtocolContractAddress } from '@aztec-labs/protocol-contracts';
 
 import {
   FPCFunderTestnetAbi,

@@ -1,4 +1,4 @@
-import type { CompiledCircuit } from '@aztec/noir-noir_js';
+import type { CompiledCircuit } from '@aztec-foundation/noir-noir_js';
 
 import { fileURLToPath } from 'node:url';
 

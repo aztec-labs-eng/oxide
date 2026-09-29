@@ -1,5 +1,5 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { Hex } from 'viem';
 

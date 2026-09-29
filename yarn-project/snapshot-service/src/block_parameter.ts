@@ -1,11 +1,11 @@
 /**
- * Vendored from `@aztec/aztec-node@5.2.0` (`src/modules/block_parameter.ts`). The node keeps this helper outside its
- * exports map, and depending on `@aztec/aztec-node` would pull a p2p stack and a prover into a package that only
+ * Vendored from `@aztec-labs/aztec-node@5.2.0` (`src/modules/block_parameter.ts`). The node keeps this helper outside its
+ * exports map, and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover into a package that only
  * reads a database. Only the block variant is kept; checkpoint parameters are resolved by the archiver stores.
  */
-import type { BlockNumber } from '@aztec/foundation/branded-types';
-import { BadRequestError } from '@aztec/foundation/json-rpc';
-import { BlockHash, type BlockParameter, BlockTag, type NormalizedBlockParameter } from '@aztec/stdlib/block';
+import type { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { BadRequestError } from '@aztec-labs/foundation/json-rpc';
+import { BlockHash, type BlockParameter, BlockTag, type NormalizedBlockParameter } from '@aztec-labs/stdlib/block';
 
 /** True when `value` is a {@link BlockTag}. */
 export function isBlockTag(value: string): value is BlockTag {

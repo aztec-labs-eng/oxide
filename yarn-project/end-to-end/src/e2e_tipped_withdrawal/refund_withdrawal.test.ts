@@ -1,7 +1,7 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import type { TxReceipt } from '@aztec/stdlib/tx';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { jest } from '@jest/globals';
 

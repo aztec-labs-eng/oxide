@@ -1,14 +1,14 @@
-import { BlockNumber, type CheckpointNumber, IndexWithinCheckpoint } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { type BlockData, type BlockParameter, L2Block } from '@aztec/stdlib/block';
-import type { CheckpointData } from '@aztec/stdlib/checkpoint';
+import { BlockNumber, type CheckpointNumber, IndexWithinCheckpoint } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type BlockData, type BlockParameter, L2Block } from '@aztec-labs/stdlib/block';
+import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
 import {
   AppendOnlyTreeSnapshot,
   MerkleTreeId,
   type NullifierMembershipWitness,
   type PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import { NativeWorldStateService } from '@aztec/world-state';
+} from '@aztec-labs/stdlib/trees';
+import { NativeWorldStateService } from '@aztec-labs/world-state';
 
 import type { CaptureSources, SnapshotSourceNode } from '../capture.js';
 import { toGenesisData } from '../snapshot_meta.js';

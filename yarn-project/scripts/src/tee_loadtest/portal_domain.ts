@@ -1,5 +1,5 @@
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { EthAddress } from '@aztec/stdlib/block';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import type { DeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
