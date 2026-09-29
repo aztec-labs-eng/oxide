@@ -83,3 +83,20 @@ variable "lambda_error_alarm_count" {
   description = "Observer Lambda errors within 15 minutes that make the error alarm active."
   type        = number
 }
+
+variable "aztec_node_api_key_secret_arn" {
+  description = "Secrets Manager ARN of the optional Aztec node API key the observer sends as x-api-key."
+  type        = string
+}
+
+variable "check_failure_count" {
+  description = "Observer runs with a failed L2 check, within the failure window, that make the check alarm active."
+  type        = number
+  default     = 2
+}
+
+variable "check_failure_minutes" {
+  description = "Window, in minutes, in which the failed observer runs are counted for the check alarm."
+  type        = number
+  default     = 30
+}

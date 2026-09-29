@@ -158,6 +158,15 @@ locals {
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Read the observer Lambda log group, then check the L1 RPC."
       }
+      l2_proven_tip_stale = {
+        alarm_name_pattern = "oxide-l1-observer-l2-proven-tip-stale-${var.deployment_env_name}"
+        title              = "L2 proven tip stale"
+        impact             = "Users cannot claim withdrawals on L1 until the rollup proves new epochs."
+        condition          = "The rollup of a deployment has not proven an epoch within its proof submission window, about 77 minutes on testnet, for 15 minutes."
+        dashboard_url      = local.observer_dashboard_url
+        dashboard_label    = "L1 observer dashboard"
+        first_step         = "Check the observer dashboard, then the Aztec node of the label and the rollup's proving status."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"
@@ -220,6 +229,15 @@ locals {
       dashboard_url      = local.observer_dashboard_url
       dashboard_label    = "L1 observer dashboard"
       first_step         = "Read the errors in the observer Lambda log group."
+    }
+    observer_check_failed = {
+      alarm_name_pattern = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
+      title              = "L1 observer check failed"
+      impact             = "An L2 check of the observer failed for a label or did not finish, so the alarms on its metrics are blind for that label."
+      condition          = "At least ${var.alert_thresholds.l1_observer_check_failure_count} observer runs within ${var.alert_thresholds.l1_observer_check_failure_minutes} minutes had a failed L2 check."
+      dashboard_url      = local.observer_dashboard_url
+      dashboard_label    = "L1 observer dashboard"
+      first_step         = "Read the observer log for the failed check, then check the Aztec node URL in the label's runtime state."
     }
     registrar_eth = {
       alarm_name_pattern = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"

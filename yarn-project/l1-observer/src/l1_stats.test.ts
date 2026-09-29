@@ -5,6 +5,7 @@ import { type DeploymentManifest, parseManifest } from './deployment_manifest.js
 import { readL1Stats } from './l1_stats.js';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
+const L2_TOKEN = '0x1111111111111111111111111111111111111111111111111111111111111111';
 const TOKEN = '0x0000000000000000000000000000000000000001' as Address;
 const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000003' as Address;
@@ -333,6 +334,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     withdrawalSubsidy: WITHDRAWAL_SUBSIDY_A,
     proverSubsidy: PROVER_SUBSIDY_A,
     fpcFunder: FPC_FUNDER_A,
+    l2Token: L2_TOKEN,
+    rollupVersion: '3',
     ...overrides,
   };
 }

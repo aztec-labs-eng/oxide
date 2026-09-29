@@ -65,6 +65,18 @@ data "aws_iam_policy_document" "execution" {
   }
 
   statement {
+    sid       = "ReadVersionRuntime"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.deployment_env_name}/versions/*/desired-runtime"]
+  }
+
+  statement {
+    sid       = "ReadAztecNodeApiKey"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.aztec_node_api_key_secret_arn]
+  }
+
+  statement {
     sid       = "DecryptL1Rpc"
     actions   = ["kms:Decrypt"]
     resources = [var.kms_key_arn]

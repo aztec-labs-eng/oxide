@@ -10,6 +10,8 @@ locals {
   observer_where         = "WHERE \"service.name\" = 'oxide-l1-observer' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
   observer_dims_base     = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
+  observer_dims_check    = "\"deployment.environment.name\", \"oxide.l1_observer.check\", \"service.name\""
   observer_alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
 
   observer_alarm_mi = {
@@ -18,6 +20,8 @@ locals {
     withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
+    proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
   }
 }
 
@@ -189,6 +193,53 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.lambda_error_alarm_count
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+# The L2 checks publish per manifest label, and each query takes the MAX or SUM over the labels, so one alarm covers
+# every deployment of the env. A label that stays stale keeps an alarm active, so a retired label must leave the
+# manifest. Missing data is ignored: the stopped alarm reports a dead observer, and the check alarm reports a check
+# that ran and failed.
+resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
+  alarm_name        = "oxide-l1-observer-l2-proven-tip-stale-${var.deployment_env_name}"
+  alarm_description = "The rollup of a deployment in this environment has not proven an epoch within its proof submission window, about 77 minutes on testnet, for 15 minutes. Users cannot claim withdrawals on L1 until the rollup proves new epochs. The alarm takes the MAX over the labels, so remove a retired label from the manifest when its rollup stops. First check the observer dashboard, then the Aztec node of the label and the rollup's proving status."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "overdue"
+    expression  = local.observer_alarm_mi.proven_tip_overdue
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "check_failed" {
+  alarm_name        = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
+  alarm_description = "At least ${var.check_failure_count} observer runs within ${var.check_failure_minutes} minutes had an L2 check that failed for a label or did not finish. The labels that worked still published. The observer log names the check, the label, and the error. First read the observer log, then check the Aztec node of the label."
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = var.check_failure_count
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "failed"
+    expression  = local.observer_alarm_mi.check_failed
+    period      = var.check_failure_minutes * 60
+    return_data = true
+  }
 
   alarm_actions = local.observer_alarm_actions
   ok_actions    = local.observer_alarm_actions

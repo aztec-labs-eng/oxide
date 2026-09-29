@@ -201,6 +201,8 @@ variable "alert_thresholds" {
     l1_observer_escrow_drop_tokens            = optional(number, 5000)
     l1_observer_missing_minutes               = optional(number, 20)
     l1_observer_error_count                   = optional(number, 2)
+    l1_observer_check_failure_minutes         = optional(number, 30)
+    l1_observer_check_failure_count           = optional(number, 2)
   })
   default = {}
 
