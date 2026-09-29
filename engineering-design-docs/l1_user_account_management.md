@@ -57,6 +57,8 @@ Write methods for resolver operators:
 
 The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at.
 
+The resolver answers only the Ethereum address record. `addr(node)` and `addr(node, 60)` resolve to the same SIPA, as ENSIP-9 requires. `addr(node, coinType)` returns empty bytes for every other coin type, because a SIPA exists only on L1. The resolver reverts for every other record.
+
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
 ## RegistrationController

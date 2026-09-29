@@ -107,7 +107,7 @@ describe('name resolution', () => {
     expect(offchainLookup.urls).toEqual([RESOLVER_URL]);
     expect(offchainLookup.callData).toBe(encodeResolve(NAME, resolveData));
     expect(offchainLookup.callbackFunction).toBe(toFunctionSelector('resolveWithProof(bytes,bytes)'));
-    expect(offchainLookup.extraData).toBe(encodeAbiParameters(parseAbiParameters('bytes32'), [NAME_HASH]));
+    expect(offchainLookup.extraData).toBe(encodeAbiParameters(parseAbiParameters('bytes32, bool'), [NAME_HASH, false]));
 
     const block = await publicClient.getBlock();
     const day = Number(block.timestamp / SECONDS_PER_DAY);
