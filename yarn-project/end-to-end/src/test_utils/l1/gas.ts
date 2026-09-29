@@ -1,4 +1,5 @@
 import { HISTORICAL_BLOCK_COUNT } from '@aztec/ethereum/l1-tx-utils';
+import { sleep } from '@aztec/foundation/sleep';
 
 import { MockV3AggregatorAbi } from '@oxide/l1-contracts';
 
@@ -33,6 +34,77 @@ export async function setNextL1BaseFee(
   }
 }
 
+/** How often `holdL1BaseFee` looks for a new L1 block. */
+const HOLD_POLL_MS = 100;
+/** How far `rise` and `fall` move the base fee from where they start, at most. */
+const MAX_STEP_FACTOR = 16n;
+
+/** How `holdL1BaseFee` sets each new block's base fee: at the held fee, or one EIP-1559 step from the block before. */
+export type L1BaseFeeStep = 'hold' | 'rise' | 'fall';
+
+/**
+ * Pins the base fee of each new L1 block while the sequencer, the prover and the relayer keep sending, until the
+ * returned function is called. `hold` keeps each block at `wei`. `rise` and `fall` start at `wei` and put each block one
+ * EIP-1559 step (12.5%) above or below the block before it, so a tx quoted on the latest block lands one step away.
+ * They stop moving at `MAX_STEP_FACTOR` times or one `MAX_STEP_FACTOR`-th of `wei`.
+ *
+ * Each block is pinned once the block before it is mined. A block mined within one poll of the block before it gets
+ * the base fee that EIP-1559 derives instead.
+ */
+export async function holdL1BaseFee(
+  rollupSetup: RollupSetup,
+  wei: bigint,
+  { step = 'hold' }: { step?: L1BaseFeeStep } = {},
+): Promise<() => Promise<void>> {
+  const { eth } = rollupSetup.context.cheatCodes;
+  const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+  const nextOf = (latest: bigint): bigint => {
+    switch (step) {
+      case 'hold':
+        return wei;
+      case 'rise': {
+        const next = (latest * 9n) / 8n;
+        return next > wei * MAX_STEP_FACTOR ? latest : next;
+      }
+      case 'fall': {
+        const next = (latest * 7n) / 8n;
+        return next < wei / MAX_STEP_FACTOR ? latest : next;
+      }
+    }
+  };
+  // `rpcCall` pins the fee without the cheat codes' log line for each block.
+  const pin = (fee: bigint) => eth.rpcCall('anvil_setNextBlockBaseFeePerGas', [fee.toString()]);
+
+  await pin(wei);
+  let lastBlock = await l1Client.getBlockNumber({ cacheTime: 0 });
+  let stopped = false;
+  const holding = (async () => {
+    while (!stopped) {
+      const latest = await l1Client.getBlock({ blockTag: 'latest' });
+      if (latest.number !== lastBlock) {
+        lastBlock = latest.number;
+        await pin(nextOf(latest.baseFeePerGas!));
+      }
+      await sleep(HOLD_POLL_MS);
+    }
+  })();
+  // A failed poll surfaces when the caller stops the hold.
+  holding.catch(() => {});
+  return async () => {
+    stopped = true;
+    await holding;
+    // The next block continues from the latest one, so a sender that quoted the latest block is not priced out.
+    const latest = await l1Client.getBlock({ blockTag: 'latest' });
+    await pin(latest.baseFeePerGas!);
+  };
+}
+
+/**
+ * A fee cap above any base fee a test pins. The feed update pays no tip, so it adds nothing to the tip history the
+ * relayer's priority fee reads, and it lands even when the next block's base fee is pinned above the latest one.
+ */
+const FEED_UPDATE_MAX_FEE_PER_GAS = 1_000n * 10n ** 9n;
+
 /**
  * Sets the answer of the ETH/USD feed stub at `rollupSetup.priceFeed`, scaled by `10**FEED_DECIMALS`. The relayer reads
  * the feed on every quote, so the next quote uses `answer`.
@@ -44,6 +116,8 @@ export async function setEthUsdPrice(rollupSetup: RollupSetup, answer: bigint): 
     abi: MockV3AggregatorAbi,
     functionName: 'setAnswer',
     args: [answer],
+    maxFeePerGas: FEED_UPDATE_MAX_FEE_PER_GAS,
+    maxPriorityFeePerGas: 0n,
   });
   await waitForL1(l1Client, hash);
 }
