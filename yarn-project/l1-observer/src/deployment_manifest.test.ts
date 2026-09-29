@@ -11,10 +11,13 @@ import {
 } from './deployment_manifest.js';
 import {
   ACCOUNT_FACTORY,
+  DEPOSIT_SUBSIDY,
+  L2_TOKEN,
   MANIFEST_URL,
   NAME_REGISTRY,
   SIPA_FACTORY,
   TOKEN,
+  WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
   entry,
   manifestDocument,
@@ -153,6 +156,24 @@ describe('parseManifest', () => {
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
       `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
     );
+  });
+
+  it('reads an entry published before the subsidy and broadcaster renames', () => {
+    const legacy = entry({ l2SipaBroadcaster: L2_TOKEN });
+    legacy.depositSubsidyManager = legacy.depositSubsidy;
+    legacy.withdrawalSubsidyManager = legacy.withdrawalSubsidy;
+    delete legacy.depositSubsidy;
+    delete legacy.withdrawalSubsidy;
+    delete legacy.proverSubsidy;
+
+    const [deployment] = parseManifest(MANIFEST_URL, manifestDocument([legacy])).deployments;
+
+    expect(deployment).toMatchObject({
+      depositSubsidy: DEPOSIT_SUBSIDY,
+      withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+      proverSubsidy: ZERO_ADDRESS,
+      l2Broadcaster: L2_TOKEN,
+    });
   });
 
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
