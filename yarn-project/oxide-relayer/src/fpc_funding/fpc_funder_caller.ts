@@ -15,7 +15,7 @@ import {
 } from '../l1_submission_batcher.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils, SentL1Tx } from '../relayer_l1_tx_utils.js';
+import { type RelayerL1TxUtils, type SentL1Tx, isAboveMaxFeePerGas } from '../relayer_l1_tx_utils.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 
@@ -136,6 +136,17 @@ export class FpcFunderCaller {
     // Non-zero `minPayout` costs extra calldata gas, so add it here.
     const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
     const price = await l1TxUtils.getGasPrice();
+    if (isAboveMaxFeePerGas(l1TxUtils, price.maxFeePerGas)) {
+      const changed = this.deferrals.changed(this.deferralKey(), 'gas_price_above_max');
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'FPC funding deferred by the max fee per gas', {
+        event: 'fpc_funding_deferred',
+        cause: 'gas_price_above_max',
+        maxFeePerGas: price.maxFeePerGas.toString(),
+        maxFeePerGasCap: l1TxUtils.maxFeePerGasCap?.toString(),
+      });
+      return;
+    }
 
     let floor = 0n;
     if (!this.config.allowUnprofitable) {

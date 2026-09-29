@@ -91,6 +91,7 @@ export const RELAYER_DEFER_REASON = defineAttribute({
     'simulation_reverted',
     'completion_error',
     'broadcast_failed',
+    'gas_price_above_max',
     'other',
   ] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',

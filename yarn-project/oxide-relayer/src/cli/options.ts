@@ -28,6 +28,7 @@ export const RELAYER_ENV_VARS = [
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
   'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
+  'OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'AZTEC_NODE_API_KEY',
@@ -99,6 +100,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
     defaultValue: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
     parseVal: value => parsePositiveGwei(value, 'L1 priority fee'),
+  },
+  {
+    flags: '--l1-max-fee-per-gas-gwei <gwei>',
+    description: 'cap on the L1 max fee per gas; a tx whose fee ceiling is above it is deferred, not sent',
+    env: 'OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI',
+    parseVal: value => parsePositiveGwei(value, 'L1 max fee per gas'),
   },
   {
     flags: '--aztec-node <url>',

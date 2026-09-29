@@ -383,6 +383,21 @@ describe('createCliProgram', () => {
     ).rejects.toThrow(/at least one wei/);
   });
 
+  it('leaves the L1 max fee per gas unset by default and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1MaxFeePerGasGwei).toBeUndefined();
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-max-fee-per-gas-gwei', '80'], {});
+    expect(fromFlag.l1MaxFeePerGasGwei).toBe(80);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI: '12.5' });
+    expect(fromEnv.l1MaxFeePerGasGwei).toBe(12.5);
+
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-max-fee-per-gas-gwei', '0'], {})).rejects.toThrow(
+      /positive decimal gwei/,
+    );
+  });
+
   it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(6.25);

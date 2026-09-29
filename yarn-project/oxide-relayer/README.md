@@ -101,6 +101,10 @@ The default floor is 0.1 gwei, which suits mainnet: mainnet blocks include a sma
 
 The floor raises `maxFeePerGas` by the same amount, and every mode prices its payout floor against `maxFeePerGas`, so a larger floor also raises the payout each action must return before the relayer submits it.
 
+### Max fee per gas
+
+Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to limit the gas price the relayer pays. When the `maxFeePerGas` of a quote is more than the cap, the relayer does not send the transaction. L1 operations, FPC funding, and prover claim batches stay pending and the relayer quotes them again on the next poll. The max pending age still applies, and a prover claim can expire while the fee stays above the cap.
+
 ## Economic model
 
 The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal token.

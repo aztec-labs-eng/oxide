@@ -13,7 +13,7 @@ import {
   L1SubmissionType,
   enqueueL1Submission,
 } from '../../l1_submission_batcher.js';
-import type { RelayerL1TxUtils } from '../../relayer_l1_tx_utils.js';
+import { type RelayerL1TxUtils, isAboveMaxFeePerGas } from '../../relayer_l1_tx_utils.js';
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
 
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
@@ -32,6 +32,8 @@ export interface BatchPublisherOptions {
 }
 
 type MinedReceipt = { blockNumber: bigint; transactionHash: Hex; status: 'success' | 'reverted' };
+
+export type BatchPublishResult = { status: 'deferred' } | { status: 'published'; confirmed: Promise<void> };
 
 export class BatchPublisher {
   private readonly queue = new SerialQueue();
@@ -52,17 +54,20 @@ export class BatchPublisher {
     await this.queue.cancel();
   }
 
-  // Resolves once the tx is MINED; submission stays serial so batch N+1 estimates against the state batch N left.
+  // Returns a deferral or resolves once the tx is mined. Serial submission keeps estimates after the previous tx.
   // The returned `confirmed` resolves once the tx is `confirmations` deep.
-  async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
+  async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<BatchPublishResult> {
     const receipt = await this.queue.put(() => this.submit(portal, claims));
+    if (receipt === undefined) {
+      return { status: 'deferred' };
+    }
     const confirmed = this.awaitConfirmations(receipt);
     // Keep an unawaited `confirmed` from surfacing as an unhandled rejection; the returned promise still rejects.
     void confirmed.catch(() => {});
-    return { confirmed };
+    return { status: 'published', confirmed };
   }
 
-  private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
+  private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt | undefined> {
     const retry = this.retryNextBatch;
     this.retryNextBatch = false;
     const sent = await enqueueL1Submission(this.options.l1SubmissionBatcher, this.options.l1TxUtils, {
@@ -70,6 +75,10 @@ export class BatchPublisher {
       retry,
       submit: sender => this.prepareAndSubmit(portal, claims, sender),
     });
+    if (sent === undefined) {
+      this.retryNextBatch = retry;
+      return undefined;
+    }
     const receipt = await sent.settled.catch(error => {
       this.retryNextBatch = true;
       throw error;
@@ -95,11 +104,21 @@ export class BatchPublisher {
     await contract.simulate.claimProverTips(args, { account });
     const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'claimProverTips', args });
 
+    const price = await this.options.l1TxUtils.getGasPrice();
+    if (isAboveMaxFeePerGas(this.options.l1TxUtils, price.maxFeePerGas)) {
+      this.log.info('Prover claim batch deferred by the max fee per gas', {
+        maxFeePerGas: price.maxFeePerGas.toString(),
+        maxFeePerGasCap: this.options.l1TxUtils.maxFeePerGasCap?.toString(),
+      });
+      return undefined;
+    }
+
     this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
-    return await sender.sendTransaction({
-      to: this.options.portal.address.toString(),
-      data,
-    });
+    return await sender.sendTransactionWithGasPrice(
+      { to: this.options.portal.address.toString(), data },
+      undefined,
+      price,
+    );
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
