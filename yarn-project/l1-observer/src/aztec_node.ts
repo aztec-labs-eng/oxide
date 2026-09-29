@@ -45,6 +45,7 @@ export interface NodeSource {
   ssm: Pick<SSMClient, 'send'>;
   secrets: Pick<SecretsManagerClient, 'send'>;
   versionsParameterPrefix: string;
+  skipLabels?: ReadonlySet<string>;
   create?: (endpoint: AztecNodeEndpoint) => ObserverNode;
 }
 
@@ -63,10 +64,17 @@ export async function connectManifestNodes(
   source: NodeSource,
 ): Promise<CheckResult<NodesByLabel>> {
   const failures: LabelFailure[] = [];
-  const endpoints = await readEndpoints(manifest.deployments, source, failures);
+  const skip = source.skipLabels ?? new Set<string>();
+  const deployments = manifest.deployments.filter(deployment => !skip.has(deployment.label));
+  for (const deployment of manifest.deployments) {
+    if (skip.has(deployment.label)) {
+      log.info(`label ${deployment.label} is in the L2 skip list; the L2 checks skip it`);
+    }
+  }
+  const endpoints = await readEndpoints(deployments, source, failures);
   const resolved = await resolveApiKeys(endpoints, source.secrets, failures);
   const nodes = createClients(resolved, source.create ?? createNodeClient, failures);
-  await verifyRollups(nodes, manifest.deployments, failures);
+  await verifyRollups(nodes, deployments, failures);
   return { value: nodes, failures };
 }
 
@@ -81,8 +89,6 @@ async function readEndpoints(
     const { label } = deployments[index];
     if (result.status === 'rejected') {
       failures.push(labelFailure(label, result.reason));
-    } else if (result.value === undefined) {
-      log.info(`label ${label} has no runtime document; the L2 checks skip it`);
     } else {
       endpoints.set(label, result.value);
     }
@@ -90,12 +96,12 @@ async function readEndpoints(
   return endpoints;
 }
 
-async function readEndpoint(source: NodeSource, label: string): Promise<NodeEndpoint | undefined> {
+async function readEndpoint(source: NodeSource, label: string): Promise<NodeEndpoint> {
   const prefix = source.versionsParameterPrefix;
   const name = `${prefix}/${label}/desired-runtime`;
   const raw = await readParameter(source.ssm, name);
   if (raw === undefined) {
-    return undefined;
+    throw new Error(`label ${label} has no ${name}`);
   }
   const document = parseRuntimeDocument(raw, name);
   const url = document.values[`${prefix}/${label}/${NODE_URL_KEY}`];

@@ -78,6 +78,10 @@ locals {
   observer = zipmap([for name in data.aws_ssm_parameters_by_path.observer.names : basename(name)], nonsensitive(data.aws_ssm_parameters_by_path.observer.values))
   name     = local.observer["function-name"]
   adopt    = var.adopt_existing ? toset(["existing"]) : toset([])
+
+  # Labels that predate the desired-state deploy have no desired-runtime document, so the L2 checks skip them.
+  # Remove a label from this list when it is retired from the manifest.
+  l2_skip_labels = lookup({ prod = ["v2", "v3"] }, var.deployment_env, [])
 }
 
 resource "aws_lambda_function" "observer" {
@@ -103,6 +107,7 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
       OXIDE_L1_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
       OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
+      OXIDE_L1_OBSERVER_L2_SKIP_LABELS                 = join(",", local.l2_skip_labels)
       OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
       OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
       OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]

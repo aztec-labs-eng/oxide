@@ -116,6 +116,7 @@ function runNodesCheck(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Pr
         ssm,
         secrets: secretsManager,
         versionsParameterPrefix: requiredEnv(env, 'OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX'),
+        skipLabels: listEnv(env, 'OXIDE_L1_OBSERVER_L2_SKIP_LABELS'),
       }),
     NODES_TIMEOUT_MS,
   );
@@ -263,6 +264,15 @@ function integerEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): num
     throw new Error(`${name} is not a non-negative integer: ${raw}`);
   }
   return value;
+}
+
+function listEnv(env: NodeJS.ProcessEnv, name: string): Set<string> {
+  return new Set(
+    (env[name] ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(value => value !== ''),
+  );
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
