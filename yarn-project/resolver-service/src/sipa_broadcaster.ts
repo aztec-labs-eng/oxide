@@ -120,6 +120,7 @@ export class SipaBroadcaster {
         payoutToken: depositPayoutTokenFor(BigInt(chainId), token).toString() as Address,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
+        // TODO(spyros): Change back to `Immediate`, which costs relayers no balance read: OX-1843
         condition: L1OperationCondition.balance(token, record.sipa),
       };
       return deployed
