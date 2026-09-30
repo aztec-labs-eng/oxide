@@ -673,12 +673,18 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       messageHash,
       account.masterNullifierHidingKey,
     );
-    // The low leaf for the deposit nullifier: once the nullifier is in the tree, the low leaf points at it.
+    // Before the insert, the low leaf `n - 1` skips over the deposit nullifier `n` to the leaf `n + 1`, so it is the
+    // low leaf of `n` and of no other key. The insert appends `n` and points the low leaf at it.
     const low = siloedNullifier.sub(new Fr(1));
-    const beforeInsert = [new NullifierLeafPreimage(new NullifierLeaf(low), Fr.ZERO, 0n)];
+    const next = siloedNullifier.add(new Fr(1));
+    const beforeInsert = [
+      new NullifierLeafPreimage(new NullifierLeaf(low), next, 1n),
+      new NullifierLeafPreimage(new NullifierLeaf(next), Fr.ZERO, 0n),
+    ];
     const afterInsert = [
-      new NullifierLeafPreimage(new NullifierLeaf(low), siloedNullifier, 1n),
-      new NullifierLeafPreimage(new NullifierLeaf(siloedNullifier), Fr.ZERO, 0n),
+      new NullifierLeafPreimage(new NullifierLeaf(low), siloedNullifier, 2n),
+      new NullifierLeafPreimage(new NullifierLeaf(next), Fr.ZERO, 0n),
+      new NullifierLeafPreimage(new NullifierLeaf(siloedNullifier), next, 1n),
     ];
     const nullifierLeaves = opts.nullifier === 'unspent' ? beforeInsert : afterInsert;
     const witnessLeaves = opts.nullifier === 'spent' ? afterInsert : beforeInsert;
