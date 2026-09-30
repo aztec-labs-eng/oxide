@@ -83,7 +83,8 @@ async function main(): Promise<void> {
     const core = JSON.parse((await pinnedObject(s3, bucket, source.core)).toString('utf8'));
     const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, source.hostRelease), source.hostRelease.sha256);
     if (hostRelease.hostReleaseId !== source.id || hostRelease.core.path !== source.core.path ||
-        hostRelease.core.sha256 !== source.core.sha256 || core.schemaVersion !== 2 || core.stage !== 'core' ||
+        hostRelease.core.sha256 !== source.core.sha256 ||
+        (core.schemaVersion !== 2 && core.schemaVersion !== 3) || core.stage !== 'core' ||
         hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== core.portal.toLowerCase() ||
         hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== core.token.toLowerCase() ||
         hostRelease.bridgeContext.L1_CHAIN_ID !== String(core.l1ChainId) ||

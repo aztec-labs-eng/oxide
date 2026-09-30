@@ -51,7 +51,7 @@ resource "terraform_data" "namespace" {
         release.asg_name == "${local.name}-${release.id}" &&
         try(local.hosts[release.id].hostReleaseId == release.id &&
           local.hosts[release.id].core == release.core &&
-          local.cores[release.id].schemaVersion == 2 &&
+          contains([2, 3], local.cores[release.id].schemaVersion) &&
         local.cores[release.id].environment == "dev", false)
       ])
       error_message = "Host, core, and ASG identities must agree."
