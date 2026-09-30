@@ -29,7 +29,7 @@ master = secret(os.environ['MASTER_ARN'])
 app = secret(os.environ['APP_ARN'])
 schema = os.environ['DB_SCHEMA']
 database = os.environ['DB_NAME']
-for value in (schema, database, app['username']):
+for value in (schema, database, app['username'], master['username']):
     if not re.fullmatch(r'[a-z][a-z0-9_]*', value):
         raise ValueError('invalid SQL identifier')
 host = os.environ['DB_ENDPOINT'].split(':')[0]
@@ -47,6 +47,9 @@ if psql(master['username'], master['password'],
         f"SELECT 1 FROM pg_roles WHERE rolname = '{role}'") != '1':
     psql(master['username'], master['password'], f'CREATE ROLE {role} LOGIN')
 psql(master['username'], master['password'], f"ALTER ROLE {role} PASSWORD '{role_password}'")
+# PostgreSQL 16+ only lets a non-superuser create a schema owned by a role it can SET ROLE to, and the RDS
+# master is not a superuser. Grant it membership (idempotent) before creating the schema.
+psql(master['username'], master['password'], f"GRANT {role} TO {master['username']}")
 psql(master['username'], master['password'], f'CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role}')
 psql(master['username'], master['password'], f'ALTER SCHEMA {schema} OWNER TO {role}')
 psql(master['username'], master['password'], f'GRANT CONNECT ON DATABASE {database} TO {role}')

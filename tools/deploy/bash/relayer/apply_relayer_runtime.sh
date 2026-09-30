@@ -30,7 +30,9 @@ if [[ $phase != apply-plan ]]; then
   fi
   [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid image digest' >&2; exit 1; }
   enabled=false
-  if [[ $existing -gt 0 ]]; then enabled=$(jq -er '.submission_enabled.value' "$relayer_out/runtime-previous.json"); fi
+  # Not `jq -e`: it exits 1 when the value is false, which aborts image updates before activation.
+  if [[ $existing -gt 0 ]]; then enabled=$(jq -r '.submission_enabled.value' "$relayer_out/runtime-previous.json"); fi
+  [[ $enabled == true || $enabled == false ]] || { echo 'Invalid submission_enabled in runtime state' >&2; exit 1; }
   case "$submission" in on) enabled=true ;; off) enabled=false ;; esac
   jq --arg bucket "$relayer_bucket" --arg key "$relayer_foundation_key" --arg digest "$digest" \
     --argjson enabled "$enabled" '
