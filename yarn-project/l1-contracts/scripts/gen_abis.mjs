@@ -117,6 +117,10 @@ const TARGETS = {
   CCTPBridgeEscrow: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrow.sol/CCTPBridgeEscrow.json' },
   CCTPBridgeEscrowFactory: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrowFactory.sol/CCTPBridgeEscrowFactory.json' },
   MockTokenMessengerV2: { root: FOUNDRY_OUT, rel: 'MockTokenMessengerV2.sol/MockTokenMessengerV2.json' },
+  // Across bridge-on-withdraw feature (disposable — purge these with `src/across_bridge_on_withdraw.ts`).
+  AcrossBridgeEscrow: { root: FOUNDRY_OUT, rel: 'AcrossBridgeEscrow.sol/AcrossBridgeEscrow.json' },
+  AcrossBridgeEscrowFactory: { root: FOUNDRY_OUT, rel: 'AcrossBridgeEscrowFactory.sol/AcrossBridgeEscrowFactory.json' },
+  MockAcrossSpokePool: { root: FOUNDRY_OUT, rel: 'MockAcrossSpokePool.sol/MockAcrossSpokePool.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
