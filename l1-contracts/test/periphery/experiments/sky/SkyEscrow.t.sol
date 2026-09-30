@@ -16,6 +16,7 @@ import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExe
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
+import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {SkyTestBase, MockERC1271Account} from "@test/periphery/experiments/sky/SkyTestBase.sol";
 import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol";
 
@@ -49,6 +50,7 @@ contract SkyEscrowTest is SkyTestBase {
     assertEq(address(implementation.DAI_PORTAL()), address(portal));
     assertEq(address(implementation.SUSDS_PORTAL()), address(sUsdsPortal));
     assertEq(address(implementation.SKY_EXECUTOR()), address(skyExecutor));
+    assertEq(implementation.REFERRAL_CODE(), 2014);
     assertEq(address(escrowFactory.DAI_PORTAL()), address(portal));
     assertEq(address(escrowFactory.SUSDS_PORTAL()), address(sUsdsPortal));
     assertEq(address(escrowFactory.SKY_EXECUTOR()), address(skyExecutor));
@@ -90,6 +92,8 @@ contract SkyEscrowTest is SkyTestBase {
     assertEq(escrow.code.length, 0, "the escrow is not deployed yet");
 
     uint256 expectedShares = sUsds.convertToShares(escrowed - ESCROW_TIP);
+    vm.expectEmit(true, true, false, true, address(sUsds));
+    emit ISUsds.Referral(2014, escrow, escrowed - ESCROW_TIP, expectedShares);
     vm.expectEmit(true, false, false, false, address(sUsdsPortal));
     emit Deposit(RECIPIENT_COMMITMENT, expectedShares, bytes32(0), 0);
     vm.expectEmit(true, false, false, true, address(escrowFactory));

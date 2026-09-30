@@ -7,7 +7,6 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -20,6 +19,7 @@ import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExe
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {IDaiUsds} from "@periphery/experiments/sky/interfaces/IDaiUsds.sol";
+import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol";
 import {MockSUsds} from "@test/periphery/experiments/sky/mocks/MockSUsds.sol";
@@ -183,7 +183,7 @@ abstract contract SkyTestBase is SkyHelpers {
     return SkyRoute({
       dai: IERC20(address(dai)),
       usds: IERC20(address(usds)),
-      sUsds: IERC4626(address(sUsds)),
+      sUsds: ISUsds(address(sUsds)),
       daiUsds: IDaiUsds(address(converter))
     });
   }

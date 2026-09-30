@@ -2,12 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {IDaiUsds} from "@periphery/experiments/sky/interfaces/IDaiUsds.sol";
-import {SkyRoute, SKY_ROUTE_STAKE, SKY_ROUTE_UNSTAKE} from "@periphery/experiments/sky/SkyTypes.sol";
+import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
+import {SkyRoute, SKY_ROUTE_STAKE, SKY_ROUTE_UNSTAKE, SKY_REFERRAL_CODE} from "@periphery/experiments/sky/SkyTypes.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 
@@ -24,6 +24,7 @@ contract SkyEscrow is EscrowBase {
 
   uint8 public constant ROUTE_STAKE = SKY_ROUTE_STAKE;
   uint8 public constant ROUTE_UNSTAKE = SKY_ROUTE_UNSTAKE;
+  uint16 public constant REFERRAL_CODE = SKY_REFERRAL_CODE;
 
   bytes32 public constant WITHDRAW_IN_SHARES_TYPEHASH = keccak256(
     "SkyEscrow.withdrawInShares(address escrow,uint256 chainId,bytes32 withdrawalId,bytes32 nonce,uint256 deadline)"
@@ -31,7 +32,7 @@ contract SkyEscrow is EscrowBase {
 
   IERC20 public immutable DAI;
   IERC20 public immutable USDS;
-  IERC4626 public immutable SUSDS;
+  ISUsds public immutable SUSDS;
   IDaiUsds public immutable DAI_USDS;
 
   IOxidePortal public immutable DAI_PORTAL;
@@ -108,7 +109,7 @@ contract SkyEscrow is EscrowBase {
       DAI.forceApprove(address(DAI_USDS), daiAmount);
       DAI_USDS.daiToUsds(address(this), daiAmount);
       USDS.forceApprove(address(SUSDS), daiAmount);
-      deposited = SUSDS.deposit(daiAmount, address(this));
+      deposited = SUSDS.deposit(daiAmount, address(this), REFERRAL_CODE);
       IERC20(address(SUSDS)).forceApprove(address(SUSDS_PORTAL), deposited);
       SUSDS_PORTAL.deposit(args.recipientCommitment, deposited);
     } else {

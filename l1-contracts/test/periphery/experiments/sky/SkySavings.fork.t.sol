@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
-import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -15,6 +14,7 @@ import {SkyEscrow} from "@periphery/experiments/sky/SkyEscrow.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {IDaiUsds} from "@periphery/experiments/sky/interfaces/IDaiUsds.sol";
+import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {DAI} from "@periphery/ThreePoolLib.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -31,7 +31,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
 
   IDaiUsds internal constant DAI_USDS = IDaiUsds(0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A);
   IERC20 internal constant USDS = IERC20(0xdC035D45d973E3EC169d2276DDab16f1e407384F);
-  IERC4626 internal constant SUSDS = IERC4626(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
+  ISUsds internal constant SUSDS = ISUsds(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
 
   uint256 internal constant DAI_PORTAL_CUT = 0.5 ether;
   uint256 internal constant RELEASE_TIP = 1e18;
@@ -122,6 +122,8 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
 
     uint256 escrowed = amount - DAI_PORTAL_CUT - RELEASE_TIP;
     uint256 expectedShares = SUSDS.previewDeposit(escrowed - ESCROW_TIP);
+    vm.expectEmit(true, true, false, true, address(SUSDS));
+    emit ISUsds.Referral(2014, escrow, escrowed - ESCROW_TIP, expectedShares);
     vm.prank(RELAYER);
     before = gasleft();
     escrowFactory.deployAndExecute(args);

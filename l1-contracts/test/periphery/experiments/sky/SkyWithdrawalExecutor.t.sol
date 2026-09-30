@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
-import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -14,6 +13,7 @@ import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExe
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {IDaiUsds} from "@periphery/experiments/sky/interfaces/IDaiUsds.sol";
+import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {SkyTestBase, RecordingWithdrawalSubsidy} from "@test/periphery/experiments/sky/SkyTestBase.sol";
 import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol";
 import {MockSUsds} from "@test/periphery/experiments/sky/mocks/MockSUsds.sol";
@@ -229,7 +229,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     OxidePortal hookedPortal = _newPortal(address(hooked), 0);
     _initializeAndRegister(hookedPortal, bytes32(uint256(0x4E57)));
     SkyRoute memory route = _skyRoute();
-    route.sUsds = IERC4626(address(hooked));
+    route.sUsds = ISUsds(address(hooked));
     SkyWithdrawalExecutor hookedExecutor = new SkyWithdrawalExecutor(hookedPortal, route);
 
     deal(address(hooked), address(hookedPortal), 20e18, true);
