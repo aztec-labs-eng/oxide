@@ -39,8 +39,8 @@ test('fleet readiness requires completed deployments and running selected task r
     writeFileSync(path.join(bin, name), contents, { mode: 0o755 });
   executable('aws', fakeAws);
   executable('curl', '#!/usr/bin/env bash\nexit 0\n');
-  executable('node', `#!/usr/bin/env bash\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`);
-  executable('date', '#!/usr/bin/env bash\nif [[ $1 == +%s%3N ]]; then echo 1000; else echo 2026-09-30T00:00:00Z; fi\n');
+  // `node -p 'Date.now()'` is the script's clock; any other call is the public probe.
+  executable('node', `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`);
   const write = (name: string, value: unknown) => writeFileSync(path.join(directory, `${name}.json`), JSON.stringify(value));
   const output = (value: unknown) => ({ value });
   write('services-outputs', {
@@ -91,4 +91,9 @@ test('fleet readiness requires completed deployments and running selected task r
   assert.equal(passed.status, 0, passed.stderr);
   assert.deepEqual(JSON.parse(readFileSync(readiness, 'utf8')).runningTaskDefinitions,
     { registrar: 'td-registrar-new', router: 'td-router-new' });
+
+  write('leases', { Items: [{ Status: { S: 'READY' }, ReleaseId: { S: host },
+    TeeAddress: { S: address }, LeaseExpiresAt: { N: '999' } }] });
+  assert.match(verify().stderr, /No live READY host lease/);
+  assert.equal(existsSync(readiness), false);
 });
