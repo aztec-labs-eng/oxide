@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: GitHub environment with the composer AWS role and chain secrets
+        description: GitHub environment with the deployment AWS role and chain secrets
         required: true
         type: environment
       mode:
@@ -72,7 +72,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.DEPLOYMENT_COMPOSE_AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: eu-west-2
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools

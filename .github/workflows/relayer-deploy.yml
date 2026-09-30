@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: GitHub environment with relayer AWS role and secrets
+        description: GitHub environment with the deployment AWS role and relayer secrets
         required: true
         type: environment
       relayer_id:
@@ -66,7 +66,7 @@ jobs:
           terraform_wrapper: false
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.RELAYER_AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ vars.RELAYER_AWS_REGION }}
       - name: Install deployment dependencies
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools

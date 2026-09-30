@@ -138,7 +138,7 @@ journal. Configure these non-secret environment variables:
 
 | Variable | Value |
 | --- | --- |
-| `ETHERPLAN_AWS_ROLE_ARN` | OIDC role with access to the selected Etherplan backend resources |
+| `AWS_DEPLOYMENT_ROLE_ARN` | The deployment role every workflow assumes through OIDC |
 | `CORE_L1_DEPLOYERS` | Comma-separated L1 deployer addresses |
 | `CORE_L1_VERIFICATION_RPC_URL` | Fallback Sepolia RPC with historical state-override support for Etherplan creation replay |
 | `ENCLAVE_RELEASE_BUCKET` | Versioned private releases bucket for core receipts and TEE artifacts |
@@ -189,7 +189,7 @@ The configuration reaches the coordinator as process environment variables,
 which also provides a place to load values from SSM later without changing the
 coordinator command. Fill in the selected
 [`etherplan/backends/<environment>.json`](../etherplan/backends/staging.json) file
-before dispatch; CI requires it and assumes `ETHERPLAN_AWS_ROLE_ARN` through
+before dispatch; CI requires it and assumes `AWS_DEPLOYMENT_ROLE_ARN` through
 GitHub OIDC. Etherplan keeps state and the encrypted transaction journal in the
 remote backend and archives plans in S3. The workflow uploads the saved plan
 even after failure. To resume an interrupted apply, restore that plan artifact

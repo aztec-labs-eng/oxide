@@ -55,7 +55,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.ETHERPLAN_AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.ETHERPLAN_REGION }}
 
       - uses: foundry-rs/foundry-toolchain@v1
