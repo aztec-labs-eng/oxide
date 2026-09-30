@@ -17,7 +17,7 @@ import { getL1PrivateKey, getL1RpcUrl } from './l1/l1.js';
 import { FEED_DECIMALS } from './l1/price_feed_stub.js';
 import type { Settlement } from './l1/settlement.js';
 import type { Portal } from './portal/portal.js';
-import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
+import { type RelayerDecision, RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
@@ -37,6 +37,8 @@ export interface WithdrawalRelayer {
   executor: EthAddress;
   /** {@link RelayerHarness.waitForOperation} on {@link WithdrawalRelayer.store}. */
   waitForOperation(operationId: Hex, predicate?: (row: PendingL1Operation) => boolean): Promise<PendingL1Operation>;
+  /** {@link RelayerHarness.waitForDecision} on {@link WithdrawalRelayer.store}. */
+  waitForDecision(operationId: Hex, options?: { after?: number }): Promise<RelayerDecision>;
   stop(): Promise<void>;
 }
 
@@ -85,23 +87,23 @@ export async function startWithdrawalRelayer(
     relayer: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
     executor,
     waitForOperation: (operationId, predicate) => harness.waitForOperation(operationId, predicate, store),
+    waitForDecision: (operationId, options) => harness.waitForDecision(operationId, { ...options, store }),
     stop: () => harness.stop(),
   };
 }
 
 /**
- * Expects the relayer to defer `operationId` because its payout does not cover the gas: pending, short of the floor,
- * and no attempt charged. It then waits for the next quote and expects the same result, so the relayer keeps the
- * operation for a later, cheaper block. A failed evaluation also defers without an attempt, so each check reads the
- * reason too.
+ * Expects the relayer to defer `operationId` because its payout does not cover the gas: two consecutive quotes leave
+ * it pending, short of the floor, with no attempt charged. So the relayer keeps the operation for a later, cheaper
+ * block.
  */
 export async function expectDeferred(relayer: WithdrawalRelayer, operationId: Hex): Promise<void> {
-  const isDeferred = (row: PendingL1Operation) =>
-    row.status === 'pending' && row.lastReason === 'unprofitable' && row.attempts === 0;
-  const deferred = await relayer.waitForOperation(operationId, isDeferred);
-  const quotedAt = deferred.lastCheckedAt!.getTime();
-  const requoted = await relayer.waitForOperation(operationId, row => (row.lastCheckedAt?.getTime() ?? 0) > quotedAt);
-  expect(requoted).toMatchObject({ status: 'pending', lastReason: 'unprofitable', attempts: 0 });
+  expect(await relayer.waitForDecision(operationId)).toBe('unprofitable');
+  expect(await relayer.store.getPendingL1Operation(operationId)).toMatchObject({
+    status: 'pending',
+    lastReason: 'unprofitable',
+    attempts: 0,
+  });
 }
 
 /**
