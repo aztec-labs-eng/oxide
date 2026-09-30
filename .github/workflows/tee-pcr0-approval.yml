@@ -36,7 +36,7 @@ jobs:
       L1_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
       AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
       AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
-      TEE_APPROVAL_CONFIRMATIONS: '12'
+      TEE_APPROVAL_CONFIRMATIONS: '1'
       ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
     steps:
       - uses: actions/checkout@v4

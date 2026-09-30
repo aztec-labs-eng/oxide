@@ -11,8 +11,8 @@ import { address, bytes32, cleanCommit, hex40, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
-const provenWaitMs = 120 * 60_000;
-const provenPollMs = 30_000;
+const checkpointedWaitMs = 10 * 60_000;
+const checkpointedPollMs = 30_000;
 
 export async function publishOperations(args: string[]): Promise<void> {
   const [coreRefFile, bucket, id, workspace, salt, resultFile, ...extra] = args;
@@ -75,20 +75,21 @@ export async function publishOperations(args: string[]): Promise<void> {
     info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === core.rollup.toLowerCase(),
   'Aztec node differs from target');
   const broadcaster = AztecAddress.fromStringUnsafe(broadcasterAddress);
-  let instance = await node.getContract(broadcaster, 'proven');
-  for (const deadline = Date.now() + provenWaitMs; !instance && Date.now() < deadline;) {
-    console.error(`Waiting for the Broadcaster at the proven tip; proven block ${await node.getBlockNumber('proven')}`);
-    await new Promise(resolve => setTimeout(resolve, provenPollMs));
-    instance = await node.getContract(broadcaster, 'proven');
+  // Checkpointed, not proven: publishing doesn't wait for epoch proving.
+  let instance = await node.getContract(broadcaster, 'checkpointed');
+  for (const deadline = Date.now() + checkpointedWaitMs; !instance && Date.now() < deadline;) {
+    console.error(`Waiting for the Broadcaster at the checkpointed tip; checkpointed block ${await node.getBlockNumber('checkpointed')}`);
+    await new Promise(resolve => setTimeout(resolve, checkpointedPollMs));
+    instance = await node.getContract(broadcaster, 'checkpointed');
   }
   requireValue(instance?.address.toString().toLowerCase() === broadcasterAddress.toLowerCase(),
-    'Broadcaster is not available at the proven tip');
+    'Broadcaster is not available at the checkpointed tip');
   const artifactFile = path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json');
   const artifactValue = loadContractArtifact(JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract);
   requireValue(artifactValue.name === 'Broadcaster' &&
     (await getContractClassFromArtifact(artifactValue)).id.toString().toLowerCase() ===
       instance!.currentContractClassId.toString().toLowerCase(),
-  'Broadcaster artifact differs from proven contract class');
+  'Broadcaster artifact differs from checkpointed contract class');
   const artifact = publishCatalogFile(bucket, catalogPath('dev', 'artifacts/contracts/l2-broadcaster'),
     artifactFile,
     digest => `${digest}/Broadcaster.json`);

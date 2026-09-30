@@ -68,7 +68,7 @@ Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account wit
 
 For catalog deployments, the name stack derives the executor and
 Broadcaster addresses from the verified operations receipt. The relayer
-reads the same receipt at startup. `publish_operations` waits up to two hours
-for a newly deployed Broadcaster to reach the proven tip before it publishes. Start the relayer's discovery loop
+reads the same receipt at startup. `publish_operations` waits up to ten minutes
+for a newly deployed Broadcaster to reach the checkpointed tip before it publishes. Start the relayer's discovery loop
 before any client broadcasts an operation, because the operation payload in
 the L2 transaction is short lived.

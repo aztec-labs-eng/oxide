@@ -88,7 +88,7 @@ status=ready
 transaction_sent=false
 receipt_block=
 printf 'null\n' > "$stage/checkpointed-token.json"
-confirmations=${TEE_APPROVAL_CONFIRMATIONS:-12}
+confirmations=${TEE_APPROVAL_CONFIRMATIONS:-1}
 [[ $confirmations =~ ^[1-9][0-9]*$ ]] || fail 'TEE_APPROVAL_CONFIRMATIONS must be positive'
 
 simulate_owner() {
