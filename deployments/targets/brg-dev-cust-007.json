@@ -1,0 +1,21 @@
+{
+  "id": "cust-007",
+  "environment": "dev",
+  "chainId": 11155111,
+  "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+  "registryAddress": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
+  "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439",
+  "rollupVersion": "1821665230",
+  "rollup": "0xD73A91bdcF6891C7642F3e460036e1ef2CC23178",
+  "inbox": "0x3047dBF2b7dd9f58AC41113525480F94745a4f7C",
+  "outbox": "0x905f80009bBef9d9426675B45009922971eD42fF",
+  "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
+  "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+  "subsidyOwner": "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A",
+  "rate": "578703703703703703",
+  "globalLimit": "50000000000000000000000",
+  "fpcFundingCut": "100000000000000000",
+  "withdrawalSubsidyEnabled": true,
+  "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+  "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"
+}
