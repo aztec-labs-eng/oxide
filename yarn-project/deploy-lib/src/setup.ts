@@ -14,7 +14,12 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
-import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
+import {
+  ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
+  ALIAS_FEE_JUICE_MIN_BALANCE,
+  type FundingContext,
+  ensureAccountFunded,
+} from './fee_juice.js';
 import { withL1PriorityFee } from './l1_fees.js';
 import { PasskeyTestEmbeddedWallet } from './passkey_test_account/index.js';
 import { withResilientReads } from './resilient_node.js';
@@ -153,8 +158,8 @@ export async function loadAliasAccount(alias: string, wallet: PasskeyTestEmbedde
 
 /**
  * Resolve `alias` to a passkey test account that holds fee juice on the live rollup. Reuses the persisted keypair
- * when present, generates a fresh one otherwise, and in both cases bridges juice and claims it if the account has
- * none (see {@link ensureAccountFunded}). Returns once the account is usable.
+ * when present, generates a fresh one otherwise, and in both cases bridges juice and claims it if the account holds
+ * less than {@link ALIAS_FEE_JUICE_MIN_BALANCE} (see {@link ensureAccountFunded}). Returns once the account is usable.
  *
  * A generated keypair is persisted before the bridge, not after the claim: the bridge's pending
  * claim is stored against the alias, and the claim secret is the only spend path for the funds it
@@ -165,6 +170,7 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
     const account = await loadAliasAccount(alias, ctx.wallet);
     await ensureAccountFunded(alias, account, ctx, accountStore.claimStore(alias), {
       bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
+      minBalance: ALIAS_FEE_JUICE_MIN_BALANCE,
     });
     return account;
   }
@@ -176,6 +182,7 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
   accountStore.save(alias, secret, salt, account.address);
   await ensureAccountFunded(alias, account, ctx, accountStore.claimStore(alias), {
     bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
+    minBalance: ALIAS_FEE_JUICE_MIN_BALANCE,
   });
   return account;
 }

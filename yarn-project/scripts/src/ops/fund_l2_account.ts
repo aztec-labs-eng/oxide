@@ -35,8 +35,8 @@ import { runAsScript } from '../lib/entrypoint.js';
  *   ops:fund-l2-account --deployment-env dev --version v5 --role resolver
  *       a version's SSM-pinned `operator` or `resolver` Schnorr account, with its config hydrated from SSM.
  *
- * Idempotent and resumable: an account already at the minimum balance is left alone, and a crash
- * between the L1 bridge and the L2 claim resumes from the persisted claim on the next run.
+ * Each run bridges the bridge amount at any balance, so each run spends L1 funds. If a run stops after
+ * it persists the claim and before the L2 claim, the next run resumes that claim without a new bridge.
  */
 export async function run(): Promise<void> {
   const alias = parseStringFlag(process.argv, 'alias');

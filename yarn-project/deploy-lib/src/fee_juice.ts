@@ -22,10 +22,12 @@ import type { PasskeyTestEmbeddedWallet } from './passkey_test_account/index.js'
 
 /** Base units (18-dec). Overridable per version via the `fee-juice-bridge-amount` seed input. */
 export const DEFAULT_FEE_JUICE_BRIDGE_AMOUNT = 10n ** 20n;
-/** Balance under which a re-run tops up. */
-export const DEFAULT_FEE_JUICE_MIN_BALANCE = 10n ** 19n;
+/** Balance under which a deploy re-run bridges to an account it has not deployed, or warns about a deployed one. */
+export const DEFAULT_FEE_JUICE_MIN_BALANCE = 50n * 10n ** 18n;
 /** Ad-hoc alias accounts (`alice`, `bob`, …) only pay for a handful of manual txs, never a fleet. */
 export const ALIAS_FEE_JUICE_BRIDGE_AMOUNT = 10n ** 19n;
+/** Balance under which an alias re-run bridges again. */
+export const ALIAS_FEE_JUICE_MIN_BALANCE = 10n ** 19n;
 
 /** A fee-juice bridge broadcast on L1 but not yet claimed on L2. */
 export interface FeeJuicePendingClaim {
@@ -72,23 +74,26 @@ const ERC20_BALANCE_OF_ABI = [
 ] as const;
 
 /**
- * Ensure `recipient` can pay L2 fees: no-op at `minBalance`, otherwise resume-or-start a bridge and
- * wait for the L1→L2 message. Returns the claim-and-pay method for the recipient's next tx, or
- * undefined when no claim is pending. The caller clears the store once that tx has mined.
+ * Ensure `recipient` can pay L2 fees: no-op at `minBalance` unless `topUp` is set, otherwise
+ * resume-or-start a bridge and wait for the L1→L2 message. Returns the claim-and-pay method for the
+ * recipient's next tx, or undefined when no claim is pending. The caller clears the store once that
+ * tx has mined.
  */
 export async function ensureFeeJuice(
   claims: ClaimStore,
   node: AztecNode,
   l1Client: ExtendedViemWalletClient,
   recipient: AztecAddress,
-  opts: { minBalance?: bigint; bridgeAmount?: bigint; timeoutSeconds?: number } = {},
+  opts: { minBalance?: bigint; bridgeAmount?: bigint; topUp?: boolean; timeoutSeconds?: number } = {},
 ): Promise<FeeJuicePaymentMethodWithClaim | undefined> {
   const minBalance = opts.minBalance ?? DEFAULT_FEE_JUICE_MIN_BALANCE;
   const bridgeAmount = opts.bridgeAmount ?? DEFAULT_FEE_JUICE_BRIDGE_AMOUNT;
   const timeoutSeconds = opts.timeoutSeconds ?? 30 * 60;
 
   const balance = await getFeeJuiceBalance(recipient, node);
-  if (balance >= minBalance) {
+  if (opts.topUp) {
+    console.log(`Fee-juice balance of ${recipient.toString()} is ${balance}; topping up.`);
+  } else if (balance >= minBalance) {
     console.log(`Fee-juice balance of ${recipient.toString()} is ${balance} (>= ${minBalance}) — no bridge needed.`);
     return undefined;
   }
@@ -160,32 +165,34 @@ export async function feeJuiceBridgeAmount(state: {
  * provisioning idempotent: bridge and deploy claim-and-pay when UNINITIALIZED, no-op when INITIALIZED.
  *
  * An initializerless account (the passkey test account) has no deployment tx and is never INITIALIZED. It counts as
- * deployed, and its fee-juice balance decides whether the bridge runs: a fresh alias has none and gets funded, a
- * funded one is left alone.
+ * deployed, and its fee-juice balance decides whether the bridge runs: below `minBalance` it gets funded, at or above
+ * it is left alone. Aliases pass {@link ALIAS_FEE_JUICE_MIN_BALANCE}, because they get only
+ * {@link ALIAS_FEE_JUICE_BRIDGE_AMOUNT}.
  *
  * An already-deployed account is only reported on, never re-funded, unless `topUp` is set: the deploy
- * path must not spend L1 funds on an account that is already working. `ops:fund-l2-account` passes
- * `topUp` to do it deliberately.
+ * path must not spend L1 funds on an account that is already working, and only warns below `minBalance`.
+ * `ops:fund-l2-account` passes `topUp` to bridge `bridgeAmount` at any balance, or to resume a pending claim.
  */
 export async function ensureAccountFunded(
   alias: string,
   account: AccountManager,
   ctx: FundingContext,
   claims: ClaimStore,
-  opts: { bridgeAmount?: bigint; topUp?: boolean } = {},
+  opts: { bridgeAmount?: bigint; minBalance?: bigint; topUp?: boolean } = {},
 ): Promise<void> {
+  const minBalance = opts.minBalance ?? DEFAULT_FEE_JUICE_MIN_BALANCE;
   const hasInitializer = await account.hasInitializer();
   const { initializationStatus } = await ctx.wallet.getContractMetadata(account.address);
   const deployed = !hasInitializer || initializationStatus === ContractInitializationStatus.INITIALIZED;
 
   if (deployed && !opts.topUp) {
     const balance = await getFeeJuiceBalance(account.address, ctx.node);
-    if (hasInitializer || balance >= DEFAULT_FEE_JUICE_MIN_BALANCE) {
+    if (hasInitializer || balance >= minBalance) {
       console.log(`  ${alias} already deployed (fee-juice balance ${balance}).`);
-      if (balance < DEFAULT_FEE_JUICE_MIN_BALANCE) {
+      if (balance < minBalance) {
         console.log(
-          `  WARNING: balance is below ${DEFAULT_FEE_JUICE_MIN_BALANCE} — top it up with ` +
-            `\`yarn workspace @oxide/scripts ops:fund-l2-account\`.`,
+          `  WARNING: balance is below ${minBalance} — top it up with ` +
+            `\`yarn workspace @oxide/scripts ops:fund-l2-account\`, which bridges at any balance.`,
         );
       }
       return;
@@ -195,6 +202,8 @@ export async function ensureAccountFunded(
 
   const claimMethod = await ensureFeeJuice(claims, ctx.node, ctx.l1Client, account.address, {
     bridgeAmount: opts.bridgeAmount,
+    minBalance,
+    topUp: opts.topUp,
   });
 
   if (deployed) {
