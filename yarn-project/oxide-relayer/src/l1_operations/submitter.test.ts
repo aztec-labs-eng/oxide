@@ -383,7 +383,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('doubles the backoff on each reverting quote, up to 1 h, and keeps the operation pending', async () => {
+  it('doubles the backoff on each reverting quote, up to 15 min, and keeps the operation pending', async () => {
     await withStore(async store => {
       const dateProvider = new TestDateProvider();
       const { submitter, sendTransaction } = buildSubmitter(store, {
@@ -401,7 +401,7 @@ describe('L1OperationSubmitter', () => {
         dateProvider.advanceTime(gap / 1000);
       }
 
-      expect(gaps.map(gap => gap / 1000)).toEqual([30, 60, 120, 240, 480, 960, 1920, 3600, 3600]);
+      expect(gaps.map(gap => gap / 1000)).toEqual([30, 60, 120, 240, 480, 900, 900, 900, 900]);
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
         status: 'pending',
         attempts: 9,
@@ -419,11 +419,11 @@ describe('L1OperationSubmitter', () => {
 
           await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
           const row = await store.getPendingL1Operation(OPERATION_ID);
-          expect(row).toMatchObject({ status: 'pending', attempts: 6 });
-          // The sixth revert waits 30 s x 2^5.
-          expect(row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime()).toBe(960_000);
+          expect(row).toMatchObject({ status: 'pending', attempts: 5 });
+          // The fifth revert waits 30 s x 2^4.
+          expect(row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime()).toBe(480_000);
         },
-        { ...OPERATION, attempts: 5 },
+        { ...OPERATION, attempts: 4 },
       );
     });
 

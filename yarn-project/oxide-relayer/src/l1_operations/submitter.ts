@@ -34,7 +34,7 @@ import type { WithdrawalCompletion } from './withdrawal_completion.js';
 export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
 
 /** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
-const MAX_REVERT_BACKOFF_MS = 60 * 60_000;
+const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
