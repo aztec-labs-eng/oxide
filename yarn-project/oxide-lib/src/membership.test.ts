@@ -1,13 +1,5 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { DomainSeparator, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { SiblingPath } from '@aztec/foundation/trees';
-import {
-  AppendOnlyTreeSnapshot,
-  NullifierLeaf,
-  NullifierLeafPreimage,
-  NullifierMembershipWitness,
-} from '@aztec/stdlib/trees';
+import { AppendOnlyTreeSnapshot, NullifierLeaf, NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import { PartialStateReference, StateReference } from '@aztec/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
@@ -15,7 +7,7 @@ import { describe, expect, it } from '@jest/globals';
 import { testConstrained } from './constrained.js';
 import { assertIsFrozenTip, verifyNullifierNonMembership } from './membership.js';
 import { frozenTipFixture } from './testing/frozen_tip.js';
-import { SparseTree } from './testing/sparse_tree.js';
+import { nullifierTreeFixture } from './testing/nullifier_tree.js';
 
 const NULLIFIER = new Fr(1000);
 
@@ -23,25 +15,9 @@ function leaf(nullifier: Fr, nextNullifier: Fr = Fr.ZERO, nextIndex = 0n): Nulli
   return new NullifierLeafPreimage(new NullifierLeaf(nullifier), nextNullifier, nextIndex);
 }
 
-/** A nullifier tree that holds `leaves` from index 0, with the witness a claimant gives for the leaf at `index`. */
 async function nullifierTree(leaves: NullifierLeafPreimage[]) {
-  const tree = await SparseTree.build(
-    NULLIFIER_TREE_HEIGHT,
-    await Promise.all(leaves.map(preimage => poseidon2Hash(preimage.toHashInputs()))),
-    DomainSeparator.NULLIFIER_MERKLE,
-  );
-  return {
-    root: testConstrained(tree.root),
-    witness: (index: number) =>
-      new NullifierMembershipWitness(
-        BigInt(index),
-        leaves[index],
-        new SiblingPath(
-          NULLIFIER_TREE_HEIGHT,
-          tree.siblingPath<typeof NULLIFIER_TREE_HEIGHT>(index).map(node => node.toBuffer()),
-        ),
-      ),
-  };
+  const { root, witness } = await nullifierTreeFixture(leaves);
+  return { root: testConstrained(root), witness };
 }
 
 describe('verifyNullifierNonMembership', () => {
@@ -72,10 +48,11 @@ describe('verifyNullifierNonMembership', () => {
     );
   });
 
-  it('refuses an empty low leaf', async () => {
-    const { root, witness } = await nullifierTree([NullifierLeafPreimage.empty()]);
+  // The empty leaf at an unused index is in the tree and skips over every key.
+  it('refuses an empty leaf at an unused index as the low leaf', async () => {
+    const { root, witness } = await nullifierTree([...afterInsert, NullifierLeafPreimage.empty()]);
 
-    await expect(verifyNullifierNonMembership(NULLIFIER, witness(0), root)).rejects.toThrow(
+    await expect(verifyNullifierNonMembership(NULLIFIER, witness(3), root)).rejects.toThrow(
       'Low-nullifier leaf is empty',
     );
   });

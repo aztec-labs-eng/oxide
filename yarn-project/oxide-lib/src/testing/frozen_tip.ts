@@ -1,7 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec/constants';
 import { BlockNumber } from '@aztec/foundation/branded-types';
-import { MembershipWitness } from '@aztec/foundation/trees';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, GlobalVariables, type StateReference } from '@aztec/stdlib/tx';
 
@@ -33,10 +32,6 @@ export async function frozenTipFixture(opts: { state?: StateReference; laterBloc
   return {
     frozenArchiveRoot: archive.root,
     frozenTip,
-    frozenTipMembershipWitness: new MembershipWitness(
-      ARCHIVE_HEIGHT,
-      BigInt(TIP_BLOCK_NUMBER),
-      archive.siblingPath<typeof ARCHIVE_HEIGHT>(TIP_BLOCK_NUMBER),
-    ),
+    frozenTipMembershipWitness: archive.membershipWitness<typeof ARCHIVE_HEIGHT>(TIP_BLOCK_NUMBER),
   };
 }

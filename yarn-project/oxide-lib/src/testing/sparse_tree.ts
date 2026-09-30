@@ -1,6 +1,7 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 
 /** A test Merkle tree that holds its leaves from index 0 and pads every missing node with the zero subtree hash. */
 export class SparseTree {
@@ -45,5 +46,16 @@ export class SparseTree {
       idx >>= 1;
     }
     return path as Tuple<Fr, N>;
+  }
+
+  membershipWitness<N extends number>(leafIndex: number): MembershipWitness<N> {
+    return new MembershipWitness(this.height as N, BigInt(leafIndex), this.siblingPath<N>(leafIndex));
+  }
+
+  siblingPathObject<N extends number>(leafIndex: number): SiblingPath<N> {
+    return new SiblingPath(
+      this.height as N,
+      this.siblingPath<N>(leafIndex).map(node => node.toBuffer()),
+    );
   }
 }
