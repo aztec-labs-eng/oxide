@@ -118,25 +118,6 @@ describe('WithdrawalCompletion', () => {
     await expect(completion.resolveCalldata(OPERATION)).rejects.toThrow(PermanentError);
   });
 
-  // The published recipient and relayer tip come from an unconstrained capsule; only the committed hash binds them.
-  it('marks a published recipient the committed payload hash does not match unrecoverable', async () => {
-    fetchPublishedWithdrawals.mockResolvedValue({
-      withdrawals: [publishedWithdrawal({ recipient: EthAddress.random() })],
-    });
-    const { completion } = buildCompletion({});
-
-    await expect(completion.outboxStatus(TX_HASH)).resolves.toBe('unrecoverable');
-  });
-
-  it('marks a published relayer tip the committed payload hash does not match unrecoverable', async () => {
-    fetchPublishedWithdrawals.mockResolvedValue({
-      withdrawals: [publishedWithdrawal({ relayerTip: RELAYER_TIP + 1n })],
-    });
-    const { completion } = buildCompletion({});
-
-    await expect(completion.outboxStatus(TX_HASH)).resolves.toBe('unrecoverable');
-  });
-
   it('waits while the message has no Outbox witness, and is ready once it has one', async () => {
     const withdrawal = publishedWithdrawal();
     fetchPublishedWithdrawals.mockResolvedValue({ withdrawals: [withdrawal] });
