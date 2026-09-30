@@ -9,6 +9,7 @@ import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { deploymentAztecNode } from './lib/aztec_node.js';
 import { bytes32, noArgs, requireValue, root } from './lib/commands.js';
 
 function requiredEnv(name: string): string {
@@ -41,7 +42,8 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifact.name}`);
 
-  const wallet = await EmbeddedWallet.create(nodeUrl, { ephemeral: true, pxe: { proverEnabled: !local } });
+  const wallet = await EmbeddedWallet.create(deploymentAztecNode(nodeUrl),
+    { ephemeral: true, pxe: { proverEnabled: !local } });
   try {
     const deploy = Contract.deploy(wallet, artifact, [], undefined,
       { salt: Fr.fromString(saltText), universalDeploy: true });
