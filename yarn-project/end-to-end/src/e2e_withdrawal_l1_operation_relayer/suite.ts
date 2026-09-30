@@ -58,7 +58,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
                 portal: await new PortalFactory(rollupSetup).deployPortal(),
                 broadcaster: (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract,
               };
-        const { harness, store, relayer, executor } = await startWithdrawalRelayer(
+        const { store, relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
           rollupSetup,
           portal,
           broadcaster,
@@ -80,7 +80,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
               proverTip: PROVER_TIP,
             },
           );
-          const discovered = await harness.waitForOperation(operationId, undefined, store);
+          const discovered = await waitForOperation(operationId);
           expect(discovered.target.equals(portal.portal.address)).toBe(true);
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
@@ -96,7 +96,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           logger.info('Waiting for the burn to prove so the Outbox carries the message');
           await rollupSetup.waitForReceiptProven(receipt);
 
-          await harness.waitForOperation(operationId, row => row.status === 'executed', store);
+          await waitForOperation(operationId, row => row.status === 'executed');
 
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
           // The portal paid Bob the net, the executor swept the processor tip to the relayer key, and the prover
@@ -109,7 +109,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(await portal.getPublicTokenBalance(portal.portal.address)).toBe(PROVER_TIP);
           logger.info(`Withdrawal settled; relayer ${relayer} earned ${PROCESSOR_TIP}`);
         } finally {
-          await harness.stop();
+          await stop();
         }
       },
       TIMEOUT,

@@ -6,7 +6,7 @@ import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-co
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
 import type { Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -18,14 +18,19 @@ import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 
-/** A running production relayer that settles the withdrawals of one portal. */
+/**
+ * A running production relayer that settles the withdrawals of one portal. Every read goes to the state of that
+ * portal, also when the relayer is pinned to another deployment.
+ */
 export interface WithdrawalRelayer {
-  harness: RelayerHarness;
   /** The state of `portal`, the deployment under test. */
   store: SqliteStateStore;
   /** The relayer key's address, which receives the payouts. */
   relayer: EthAddress;
   executor: EthAddress;
+  /** {@link RelayerHarness.waitForOperation} on {@link WithdrawalRelayer.store}. */
+  waitForOperation(operationId: Hex, predicate?: (row: PendingL1Operation) => boolean): Promise<PendingL1Operation>;
+  stop(): Promise<void>;
 }
 
 /**
@@ -67,11 +72,13 @@ export async function startWithdrawalRelayer(
       l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
     },
   });
+  const store = pinned ? harness.historicalStores[0] : harness.store;
   return {
-    harness,
-    store: pinned ? harness.historicalStores[0] : harness.store,
+    store,
     relayer: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
     executor,
+    waitForOperation: (operationId, predicate) => harness.waitForOperation(operationId, predicate, store),
+    stop: () => harness.stop(),
   };
 }
 

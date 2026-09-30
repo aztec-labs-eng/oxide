@@ -136,7 +136,11 @@ describe('e2e_swap_on_withdraw', () => {
       // The waiting mechanism under test depends on the production profit policy: the unfunded escrow quotes payout
       // 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup), so the relayer
       // defers instead of submitting a no-op.
-      const { harness, relayer, executor } = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+      const { store, relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
+        rollupSetup,
+        portal,
+        broadcaster,
+      );
       try {
         logger.info('Alice deposits');
         const [alice] = accounts;
@@ -191,8 +195,8 @@ describe('e2e_swap_on_withdraw', () => {
           .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, swapOperation])]);
         const operationId = computeL1OperationId(swapOperation);
         const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
-        const discovered = await harness.waitForOperation(operationId);
-        const withdrawal = (await harness.store.getPendingL1Operation(withdrawalId))!;
+        const discovered = await waitForOperation(operationId);
+        const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
         expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
         expect(withdrawal.status).toBe('waiting');
@@ -205,9 +209,9 @@ describe('e2e_swap_on_withdraw', () => {
         // no RPC cost per poll.
         expect(discovered.condition).toEqual(swapCondition);
         expect(discovered.status).toBe('waiting');
-        await expect(harness.store.listPendingL1Operations()).resolves.toHaveLength(0);
+        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
         await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-        const stillWaiting = (await harness.store.getPendingL1Operation(operationId))!;
+        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
         expect(stillWaiting.status).toBe('waiting');
         expect(stillWaiting.lastCheckedAt).toBeUndefined();
         expect(stillWaiting.lastReason).toBeUndefined();
@@ -217,10 +221,10 @@ describe('e2e_swap_on_withdraw', () => {
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
         await rollupSetup.waitForReceiptProven(receipt);
-        await harness.waitForOperation(withdrawalId, row => row.status === 'executed');
+        await waitForOperation(withdrawalId, row => row.status === 'executed');
 
         // The escrow is funded: the condition fires and the operation joins the quote loop.
-        await harness.waitForOperation(operationId, row => row.status === 'executed');
+        await waitForOperation(operationId, row => row.status === 'executed');
 
         // The funded escrow swapped for Bob and paid the relayer key its DAI tip through the executor's sweep.
         expect((await usdtContract.read.balanceOf([BOB_L1_RECIPIENT.toString()])) as bigint).toBe(
@@ -232,7 +236,7 @@ describe('e2e_swap_on_withdraw', () => {
         await expectContractCode(l1Client, escrow);
         logger.info(`Swap executed; relayer ${relayer} earned ${SWAP_TIP}`);
       } finally {
-        await harness.stop();
+        await stop();
       }
     },
     TIMEOUT,
