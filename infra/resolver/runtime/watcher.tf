@@ -15,25 +15,26 @@ resource "aws_ebs_volume" "watcher_index" {
 
 locals {
   watcher_env = {
-    AWS_REGION                                 = var.aws_region
-    OXIDE_RESOLVER_MODE                        = "watcher"
-    OXIDE_RESOLVER_DATA_DIR                    = "/var/lib/oxide-resolver"
-    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS       = var.name_registry_address
-    OXIDE_RESOLVER_ADDRESS                     = var.resolver_address
-    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS        = var.sipa_factory_address
-    OXIDE_RESOLVER_OPERATION_EXECUTOR          = var.operation_executor_address
-    OXIDE_RESOLVER_BROADCASTER_ADDRESS         = var.broadcaster_address
-    OXIDE_RESOLVER_DEPOSIT_TOKENS              = join(",", var.deposit_token_addresses)
-    OXIDE_RESOLVER_DB_SCHEMA                   = var.db_schema
-    OXIDE_RESOLVER_LOG_SCAN_WINDOW             = tostring(var.watcher_log_scan_window)
-    OXIDE_RESOLVER_SCAN_FLOOR_BLOCK            = tostring(var.watcher_scan_floor_block)
-    OXIDE_RESOLVER_POLL_INTERVAL_MS            = tostring(var.watcher_poll_interval_ms)
-    OXIDE_RESOLVER_SDN_URL                     = var.sdn_url
-    OXIDE_RESOLVER_DB_URL_SECRET_ID            = local.foundation.secret_arns["db-url"]
-    OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID        = local.foundation.secret_arns["l1-rpc-url"]
-    OXIDE_RESOLVER_AZTEC_NODE_URL_SECRET_ID    = local.foundation.secret_arns["aztec-node-url"]
-    OXIDE_RESOLVER_L2_ACCOUNT_SECRET_SECRET_ID = local.foundation.secret_arns["l2-account-secret"]
-    OXIDE_RESOLVER_L2_ACCOUNT_SALT_SECRET_ID   = local.foundation.secret_arns["l2-account-salt"]
+    AWS_REGION                                  = var.aws_region
+    OXIDE_RESOLVER_MODE                         = "watcher"
+    OXIDE_RESOLVER_DATA_DIR                     = "/var/lib/oxide-resolver"
+    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS        = var.name_registry_address
+    OXIDE_RESOLVER_ADDRESS                      = var.resolver_address
+    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS         = var.sipa_factory_address
+    OXIDE_RESOLVER_OPERATION_EXECUTOR           = var.operation_executor_address
+    OXIDE_RESOLVER_BROADCASTER_ADDRESS          = var.broadcaster_address
+    OXIDE_RESOLVER_DEPOSIT_TOKENS               = join(",", var.deposit_token_addresses)
+    OXIDE_RESOLVER_DB_SCHEMA                    = var.db_schema
+    OXIDE_RESOLVER_LOG_SCAN_WINDOW              = tostring(var.watcher_log_scan_window)
+    OXIDE_RESOLVER_SCAN_FLOOR_BLOCK             = tostring(var.watcher_scan_floor_block)
+    OXIDE_RESOLVER_POLL_INTERVAL_MS             = tostring(var.watcher_poll_interval_ms)
+    OXIDE_RESOLVER_SDN_URL                      = var.sdn_url
+    OXIDE_RESOLVER_DB_URL_SECRET_ID             = local.foundation.secret_arns["db-url"]
+    OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID         = local.foundation.secret_arns["l1-rpc-url"]
+    OXIDE_RESOLVER_AZTEC_NODE_URL_SECRET_ID     = local.foundation.secret_arns["aztec-node-url"]
+    OXIDE_RESOLVER_AZTEC_NODE_API_KEY_SECRET_ID = local.foundation.secret_arns["aztec-node-api-key"]
+    OXIDE_RESOLVER_L2_ACCOUNT_SECRET_SECRET_ID  = local.foundation.secret_arns["l2-account-secret"]
+    OXIDE_RESOLVER_L2_ACCOUNT_SALT_SECRET_ID    = local.foundation.secret_arns["l2-account-salt"]
   }
 }
 resource "aws_instance" "watcher" {
