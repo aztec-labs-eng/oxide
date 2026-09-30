@@ -1,21 +1,15 @@
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
+import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, deriveKeys, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
-import {
-  AppendOnlyTreeSnapshot,
-  NullifierLeaf,
-  NullifierLeafPreimage,
-  NullifierMembershipWitness,
-} from '@aztec/stdlib/trees';
+import { AppendOnlyTreeSnapshot, NullifierLeaf, NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import {
@@ -46,6 +40,7 @@ import {
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
+import { nullifierTreeFixture } from '@oxide/oxide-lib/testing/nullifier_tree.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 import type {
   FrozenDepositRefundFinalizationInput,
@@ -660,13 +655,6 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
   const sharedSecretSalt = new Fr(42);
   const messageLeafIndex = 3;
 
-  const nullifierTreeOf = async (leaves: NullifierLeafPreimage[]) =>
-    SparseTree.build(
-      NULLIFIER_TREE_HEIGHT,
-      await Promise.all(leaves.map(leaf => poseidon2Hash(leaf.toHashInputs()))),
-      DomainSeparator.NULLIFIER_MERKLE,
-    );
-
   /**
    * A frozen-deposit refund of a deposit at `messageLeafIndex`, frozen in a tip whose L1-to-L2 tree holds `inTree`.
    * When the deposit is spent, the tip's nullifier tree also holds the deposit nullifier after its low leaf. A stale
@@ -706,8 +694,8 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     ];
     const nullifierLeaves = opts.nullifier === 'unspent' ? beforeInsert : afterInsert;
     const witnessLeaves = opts.nullifier === 'spent' ? afterInsert : beforeInsert;
-    const nullifierTree = await nullifierTreeOf(nullifierLeaves);
-    const witnessTree = await nullifierTreeOf(witnessLeaves);
+    const nullifierTree = await nullifierTreeFixture(nullifierLeaves);
+    const witnessTree = await nullifierTreeFixture(witnessLeaves);
 
     const empty = PartialStateReference.empty();
     const frozen = await frozenTipFixture({
@@ -731,19 +719,8 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       l2RecipientPublicKeys: account.publicKeys,
       l2RecipientInstance: account.instance,
       l2RecipientNhkM: account.masterNullifierHidingKey,
-      messageMembershipWitness: new MembershipWitness(
-        L1_TO_L2_MSG_TREE_HEIGHT,
-        BigInt(messageLeafIndex),
-        messageTree.siblingPath<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
-      ),
-      lowNullifierMembershipWitness: new NullifierMembershipWitness(
-        0n,
-        witnessLeaves[0],
-        new SiblingPath(
-          NULLIFIER_TREE_HEIGHT,
-          witnessTree.siblingPath<typeof NULLIFIER_TREE_HEIGHT>(0).map(node => node.toBuffer()),
-        ),
-      ),
+      messageMembershipWitness: messageTree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
+      lowNullifierMembershipWitness: witnessTree.witness(0),
       auth: await account.authorize(authMessage),
     };
   }
