@@ -14,7 +14,7 @@ const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 const attestation = readFileSync(path.join(packageDir, 'fixtures/nitro-attestation.cose'));
 const address = `0x${'11'.repeat(20)}` as Hex;
 
-test('staging waits for each dependent receipt, then confirms the final write once', async () => {
+test('staging waits for one receipt per dependent write', async () => {
   const sent: string[] = [];
   const waits: { hash: Hex; confirmations: number }[] = [];
   const adapter = new PortalAdapter('http://localhost', `0x${'22'.repeat(32)}`, address, 0n,
@@ -45,6 +45,5 @@ test('staging waits for each dependent receipt, then confirms the final write on
     ...getCertStagingEntries(attestation).ca.map(() => 'verifyTeeCACert'),
     'verifyTeeClientCert', 'verifyTeeAttestationHash', 'verifyTeeAttestationSig',
   ]);
-  assert.deepEqual(waits.map(wait => wait.confirmations), [...sent.map(() => 1), 12]);
-  assert.equal(waits.at(-1)?.hash, waits.at(-2)?.hash);
+  assert.deepEqual(waits.map(wait => wait.confirmations), sent.map(() => 1));
 });

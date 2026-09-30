@@ -22,7 +22,6 @@ const NitroValidatorAbi = parseAbi([
 ]);
 const TeeAddedEvent = parseAbiItem('event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)');
 const ZERO32 = `0x${'00'.repeat(32)}`;
-const STAGING_CONFIRMATIONS = 12;
 
 function hex(bytes: Buffer): Hex { return `0x${bytes.toString('hex')}`; }
 
@@ -50,8 +49,9 @@ export class PortalAdapter implements PortalPort {
   private async send(functionName: string, args: readonly unknown[], onSubmitted?: (hash: Hex) => Promise<void>): Promise<{ hash: Hex; logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }> {
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
-    // A later staging call may depend on this write, so wait for inclusion.
-    // stageAttestation waits for confirmations once after the final write.
+    // A later staging call may depend on this write, so wait for inclusion. One receipt is enough, as in
+    // upstream: staging and registerTee share this signer, so nonce order keeps registerTee behind every
+    // staging write on any fork.
     const receipt = await this.public.waitForTransactionReceipt({ hash, confirmations: 1,
       timeout: 10 * 60 * 1000 });
     if (receipt.status !== 'success') throw new Error(`L1 ${functionName} reverted (${hash})`);
@@ -104,36 +104,27 @@ export class PortalAdapter implements PortalPort {
     const certManager = await this.read('TEE_CERT_MANAGER') as Address;
     const validator = await this.read('TEE_NITRO_VALIDATOR') as Address;
     const entries = getCertStagingEntries(attestation.attestation);
-    let finalStagingHash: Hex | undefined;
     for (const entry of entries.ca) {
       const cached = await this.public.readContract({ address: certManager, abi: CertManagerAbi,
         functionName: 'verified', args: [entry.certHash.toString() as Hex] });
-      if (cached === '0x') finalStagingHash = (await this.send('verifyTeeCACert',
-        [hex(entry.cert), entry.parentCertHash.toString()])).hash;
+      if (cached === '0x') await this.send('verifyTeeCACert', [hex(entry.cert), entry.parentCertHash.toString()]);
     }
     const leafCached = await this.public.readContract({ address: certManager, abi: CertManagerAbi,
       functionName: 'verified', args: [entries.leafCertHash.toString() as Hex] });
-    if (leafCached === '0x') finalStagingHash = (await this.send('verifyTeeClientCert', [
+    if (leafCached === '0x') await this.send('verifyTeeClientCert', [
       hex(entries.client.cert), entries.client.parentCertHash.toString(),
-    ])).hash;
+    ]);
 
     const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation.attestation);
     const key = attestationTbsKeccak.toString() as Hex;
     const sha384 = await this.public.readContract({ address: validator, abi: NitroValidatorAbi,
       functionName: 'attestationSha384', args: [key] });
-    if (sha384 === '0x') finalStagingHash = (await this.send('verifyTeeAttestationHash', [hex(attestationTbs)])).hash;
+    if (sha384 === '0x') await this.send('verifyTeeAttestationHash', [hex(attestationTbs)]);
     const verifiedLeaf = await this.public.readContract({ address: validator, abi: NitroValidatorAbi,
       functionName: 'verifiedAttestationLeaf', args: [key] });
-    if (verifiedLeaf.toLowerCase() === ZERO32) finalStagingHash = (await this.send('verifyTeeAttestationSig', [
+    if (verifiedLeaf.toLowerCase() === ZERO32) await this.send('verifyTeeAttestationSig', [
       key, hex(signature), entries.leafCertHash.toString(),
-    ])).hash;
-    if (finalStagingHash) {
-      // One confirmation gate covers every earlier staging write from this signer.
-      // registerTee follows only after the staged chain is stable.
-      const receipt = await this.public.waitForTransactionReceipt({ hash: finalStagingHash,
-        confirmations: STAGING_CONFIRMATIONS, timeout: 10 * 60 * 1000 });
-      if (receipt.status !== 'success') throw new Error(`L1 staging reverted (${finalStagingHash})`);
-    }
+    ]);
   }
 
   async registerTee(attestation: AttestationData, onPrepared: (hash: string, signedTransaction: string) => Promise<void>): Promise<L1Registration> {
