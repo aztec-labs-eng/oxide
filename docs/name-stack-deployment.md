@@ -134,5 +134,7 @@ as the provisioned name stack, and its fleet must use the same host release. It 
 `sipaSweepTxHash`, `l2TxHash`, `relayerTxHash`, and at least two historical
 `balances` entries. Each balance entry has `address`, `beforeBlock`,
 `before`, `afterBlock`, and `after`. Include the funded SIPA and Portal;
-the SIPA must empty and the Portal balance must rise. For a retry after the
-owner transaction, include `resolverTxHash`.
+the SIPA must empty and the Portal balance must rise. The `l2TxHash` broadcast
+must be checkpointed (or later) on L2 and must have executed successfully; the
+smoke test does not wait for it to be proven. For a retry after the owner
+transaction, include `resolverTxHash`.

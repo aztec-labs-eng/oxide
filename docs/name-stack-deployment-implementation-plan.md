@@ -173,7 +173,8 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
 - Install a reviewed operator record for a test name and the public gateway
   URL/key. From an external client, complete CCIP lookup and on-chain proof
   verification. Fund a test SIPA and observe screening, watcher broadcast,
-  L2 finality, and relayer sweep with expected token balances/events.
+  L2 inclusion (a successful checkpointed broadcast, not proven), and relayer
+  sweep with expected token balances/events.
 - Only after that smoke test, submit the NameRegistry owner's
   `updateResolver` call, verify its transaction and getter, and publish an
   **activated** receipt referencing the provisioned and relayer receipts.

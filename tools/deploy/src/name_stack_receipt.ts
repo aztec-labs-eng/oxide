@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
   publishCatalogJson, readCatalogPointer, writeCatalogPointer, type CatalogRef } from './catalog.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
@@ -455,8 +455,10 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
   const l2Receipt = await deploymentAztecNode(aztecUrl).getTxReceipt(TxHash.fromString(
     stringField(deposit.l2TxHash, 'L2 broadcast transaction', /^0x[a-fA-F0-9]{64}$/)));
-  requireValue([TxStatus.PROVEN, TxStatus.FINALIZED].includes(l2Receipt.status as TxStatus),
-    'funded-deposit broadcast has not reached L2 finality');
+  // A smoke check, not a finality gate: like upstream's deploy smoke, a checkpointed, successful tx is enough.
+  requireValue([TxStatus.CHECKPOINTED, TxStatus.PROVEN, TxStatus.FINALIZED].includes(l2Receipt.status as TxStatus),
+    'funded-deposit broadcast is not checkpointed on L2');
+  requireValue(l2Receipt.executionResult === TxExecutionResult.SUCCESS, 'funded-deposit broadcast reverted on L2');
   const registry = stringField(contracts.nameRegistryAddress,
     'NameRegistry', /^0x[a-fA-F0-9]{40}$/);
   const registryOwner = run('cast', ['call', registry, 'owner()(address)', '--rpc-url', rpc]).stdout.trim();
