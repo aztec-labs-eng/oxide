@@ -568,16 +568,29 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     ).rejects.toThrow(/Master nullifier hiding key does not hash/);
   });
 
-  it('rejects a message the frozen tip already absorbed', async () => {
-    const account = await makePasskeyAccount();
-    const { input } = await refundInput(account);
-    // The frozen tip's L1-to-L2 tree holds leaves up to index 5, so the message there is processed.
-    const processed = await frozenTipFixture({
+  // A frozen tip whose L1-to-L2 tree holds leaves up to index 5, so the message there is processed.
+  const processedFrozenTip = () =>
+    frozenTipFixture({
       state: new StateReference(new AppendOnlyTreeSnapshot(Fr.random(), 6), PartialStateReference.empty()),
     });
 
-    await expect(signer.signUnprocessedDepositRefundFinalization({ ...input, ...processed })).rejects.toThrow(
-      /attempting to spend a processed message/,
+  it('rejects a message the frozen tip already absorbed', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(account);
+
+    await expect(
+      signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await processedFrozenTip()) }),
+    ).rejects.toThrow(/attempting to spend a processed message/);
+  });
+
+  it('rejects a frozen tip that is not in the frozen archive', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(account);
+    const { frozenArchiveRoot } = await processedFrozenTip();
+
+    // The header claims that no message is absorbed, but the frozen archive ends at a block that absorbed it.
+    await expect(signer.signUnprocessedDepositRefundFinalization({ ...input, frozenArchiveRoot })).rejects.toThrow(
+      `Membership witness verification failed for block hash ${await input.frozenTip.hash()}`,
     );
   });
 
@@ -585,9 +598,10 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input } = await refundInput(account);
 
+    // A later block of the frozen archive absorbed the message.
     await expect(
       signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await frozenTipFixture({ laterBlocks: 1 })) }),
-    ).rejects.toThrow(/Membership witness verification failed/);
+    ).rejects.toThrow(`Membership witness verification failed for block hash ${Fr.ZERO}`);
   });
 
   // A fallback-key owner - an address that commits to no passkey, such as a shared-secret escrow - authorizes with
@@ -755,6 +769,29 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
         await refundInput(account, { inTree: 'message', nullifier: 'spent, stale low leaf' }),
       ),
     ).rejects.toThrow(/Membership witness verification failed for low-nullifier/);
+  });
+
+  it('rejects a frozen tip that is not in the frozen archive', async () => {
+    const account = await makePasskeyAccount();
+    const input = await refundInput(account, { inTree: 'message', nullifier: 'unspent' });
+    const { frozenArchiveRoot } = await refundInput(account, { inTree: 'message', nullifier: 'spent' });
+
+    // The header claims a state without the deposit nullifier, but the frozen archive ends at a block that holds it.
+    await expect(signer.signFrozenDepositRefundFinalization({ ...input, frozenArchiveRoot })).rejects.toThrow(
+      `Membership witness verification failed for block hash ${await input.frozenTip.hash()}`,
+    );
+  });
+
+  it('rejects a block from before the spend as the frozen tip', async () => {
+    const account = await makePasskeyAccount();
+    const input = await refundInput(account, { inTree: 'message', nullifier: 'unspent' });
+
+    // The deposit was spent in a later block of the frozen archive, so this block does not hold its nullifier yet.
+    const beforeSpend = await frozenTipFixture({ state: input.frozenTip.state, laterBlocks: 1 });
+
+    await expect(signer.signFrozenDepositRefundFinalization({ ...input, ...beforeSpend })).rejects.toThrow(
+      `Membership witness verification failed for block hash ${Fr.ZERO}`,
+    );
   });
 });
 
