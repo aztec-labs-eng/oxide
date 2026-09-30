@@ -140,9 +140,7 @@ mod tests {
         address::{AztecAddress, EthAddress},
         constants::{DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
         hash::{compute_app_siloed_secret_key, compute_siloed_nullifier},
-        merkle_tree::{
-            MembershipWitness, nullifier_merkle_hash, root::root_from_sibling_path, test_utils::SingleSubtreeMerkleTree,
-        },
+        merkle_tree::{MembershipWitness, nullifier_merkle_hash, test_utils::SingleSubtreeMerkleTree},
         public_keys::{hash_public_key, IvpkM, PublicKeys},
         traits::{Empty, FromField, Hash},
     };
@@ -231,6 +229,11 @@ mod tests {
         ]
     }
 
+    /// The L1-to-L2 tree of the frozen tip, with earlier messages before `inbox_leaf` at the message index 3.
+    fn message_tree(inbox_leaf: Field) -> SingleSubtreeMerkleTree<4, 2, L1_TO_L2_MSG_TREE_HEIGHT> {
+        SingleSubtreeMerkleTree::new([0x5e0, 0x5e1, 0x5e2, inbox_leaf])
+    }
+
     fn nullifier_tree(leaves: [NullifierLeafPreimage; 4]) -> SingleSubtreeMerkleTree<4, 2, NULLIFIER_TREE_HEIGHT> {
         SingleSubtreeMerkleTree::new_with_hasher(leaves.map(|leaf| leaf.hash()), nullifier_merkle_hash)
     }
@@ -239,11 +242,7 @@ mod tests {
     /// `nullifier_leaves`.
     fn frozen_state(inbox_leaf: Field, nullifier_leaves: [NullifierLeafPreimage; 4]) -> StateReference {
         let mut state = StateReference::empty();
-        state.l1_to_l2_message_tree.root = root_from_sibling_path(
-            inbox_leaf,
-            MESSAGE_LEAF_INDEX,
-            [0; L1_TO_L2_MSG_TREE_HEIGHT],
-        );
+        state.l1_to_l2_message_tree.root = message_tree(inbox_leaf).get_root();
         state.partial.nullifier_tree.root = nullifier_tree(nullifier_leaves).get_root();
         state
     }
@@ -293,7 +292,7 @@ mod tests {
             unread_instance(),
             nhk_m(),
             MESSAGE_LEAF_INDEX,
-            [0; L1_TO_L2_MSG_TREE_HEIGHT],
+            message_tree(message_hash()).get_sibling_path(MESSAGE_LEAF_INDEX),
             witness_nullifier_leaves[low_leaf_index],
             MembershipWitness { leaf_index: low_leaf_index as Field, sibling_path: low_leaf_path },
             unread_authorization(),
