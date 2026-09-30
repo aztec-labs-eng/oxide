@@ -172,6 +172,7 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
+          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           destination: cctpEvmDestination('base'),
           recipient: BOB_L1_RECIPIENT,
           minFinalityThreshold: CctpFinality.Fast,

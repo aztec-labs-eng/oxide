@@ -187,6 +187,7 @@ describe('e2e_swap_on_withdraw', () => {
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
+          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
           recoveryAccount: RECOVERY_ACCOUNT,
