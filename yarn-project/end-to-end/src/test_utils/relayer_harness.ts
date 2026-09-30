@@ -213,10 +213,11 @@ export class RelayerHarness {
 
   /**
    * Waits for what the relayer decides about `operationId` in evaluations it writes after `after` (epoch ms):
-   * `executed`, or `unprofitable` once two consecutive evaluations defer the operation with no attempt charged. The
-   * second evaluation starts after the first one is written, so it reads only inputs from after `after`, even when the
-   * first one was already running. An evaluation that fails without an attempt, for example because an input changed
-   * while it ran, only makes this wait. A dropped or blocked operation, or a charged attempt, throws.
+   * `executed`, or `unprofitable` once two consecutive evaluations defer the operation. The second evaluation starts
+   * after the first one is written, so it reads only inputs from after `after`, even when the first one was already
+   * running. An evaluation that fails, for example because an input changed while it ran, only makes this wait. So
+   * does a charged attempt: the relayer can quote an operation again after its settlement lands and before it records
+   * the operation as executed, and that quote reverts. A dropped or blocked operation throws.
    */
   async waitForDecision(
     operationId: Hex,
@@ -237,7 +238,7 @@ export class RelayerHarness {
           if (row?.status === 'executed') {
             return 'executed';
           }
-          if (row?.status === 'dropped' || row?.status === 'blocked' || (row?.attempts ?? 0) > 0) {
+          if (row?.status === 'dropped' || row?.status === 'blocked') {
             throw new Error(`L1 operation ${operationId} left the relayer's decision: ${describeRow(row)}`);
           }
           const checkedAt = row?.lastCheckedAt?.getTime();
