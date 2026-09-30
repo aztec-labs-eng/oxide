@@ -101,7 +101,7 @@ The relayer sets the L1 priority fee with the fee strategy of `L1TxUtils` from `
 - the 75th percentile of the priority fees in the pending block,
 - the median of the 75th percentile priority fee of each of the last 5 blocks.
 
-The relayer adds 20% to this value. It does not increase the priority fee after it sends the transaction.
+The relayer signs this value as it is, and does not increase it after it sends the transaction.
 
 ### Max fee per gas
 
