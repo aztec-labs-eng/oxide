@@ -74,15 +74,19 @@ export async function holdL1BaseFee(
   // `rpcCall` pins the fee without the cheat codes' log line for each block.
   const pin = (fee: bigint) => eth.rpcCall('anvil_setNextBlockBaseFeePerGas', [fee.toString()]);
 
-  await pin(wei);
+  // Read before the first pin, so a block mined right after the pin still counts as new and the next one is pinned.
   let lastBlock = await l1Client.getBlockNumber({ cacheTime: 0 });
+  await pin(wei);
+  // A block mined before the first pin took effect does not carry `wei`, so `rise` and `fall` start from the next one.
+  let started = false;
   let stopped = false;
   const holding = (async () => {
     while (!stopped) {
       const latest = await l1Client.getBlock({ blockTag: 'latest' });
       if (latest.number !== lastBlock) {
         lastBlock = latest.number;
-        await pin(nextOf(latest.baseFeePerGas!));
+        started ||= latest.baseFeePerGas === wei;
+        await pin(started ? nextOf(latest.baseFeePerGas!) : wei);
       }
       await sleep(HOLD_POLL_MS);
     }
