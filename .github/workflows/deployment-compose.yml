@@ -1,0 +1,121 @@
+name: Compose deployment entry
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the composer AWS role and chain secrets
+        required: true
+        type: environment
+      mode:
+        description: plan runs every check and writes the entry; publish also moves the entry's current pointer
+        required: true
+        type: choice
+        options: [plan, publish]
+      deployment_type:
+        description: Deployment type; it decides which receipt references are required
+        required: true
+        type: choice
+        options: [oxide-bridge, oxide-relayed, oxide-full]
+      core_reference:
+        description: Core receipt reference JSON
+        required: true
+        type: string
+      fleet_reference:
+        description: Fleet receipt reference JSON (the fleet's current revision)
+        required: true
+        type: string
+      relayer_reference:
+        description: Verified relayer receipt reference JSON (oxide-relayed and oxide-full)
+        required: false
+        type: string
+      name_stack_reference:
+        description: Activated name stack receipt reference JSON (oxide-full)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deployment-compose-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      AWS_REGION: eu-west-2
+      AWS_DEFAULT_REGION: eu-west-2
+      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+      MODE: ${{ inputs.mode }}
+      CORE_REFERENCE: ${{ inputs.core_reference }}
+      FLEET_REFERENCE: ${{ inputs.fleet_reference }}
+      RELAYER_REFERENCE: ${{ inputs.relayer_reference }}
+      NAME_STACK_REFERENCE: ${{ inputs.name_stack_reference }}
+      DEPLOYMENT_MIN_RELAYER_BALANCE_WEI: ${{ vars.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOYMENT_COMPOSE_AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+      - name: Install deployment tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Build public sealed RPC probe
+        working-directory: yarn-project
+        run: |
+          corepack yarn install --immutable
+          corepack yarn workspace @oxide/oxide-lib build
+          corepack yarn workspace @oxide/telemetry build
+          corepack yarn workspace @oxide/tee-router build
+          corepack yarn workspace @oxide/tee-registrar build
+      - name: Write receipt references
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compose/refs"
+          refs=("$RUNNER_TEMP/compose/refs/core.json" "$RUNNER_TEMP/compose/refs/fleet.json")
+          printf '%s' "$CORE_REFERENCE" > "${refs[0]}"
+          printf '%s' "$FLEET_REFERENCE" > "${refs[1]}"
+          if [[ -n $RELAYER_REFERENCE ]]; then
+            printf '%s' "$RELAYER_REFERENCE" > "$RUNNER_TEMP/compose/refs/relayer.json"
+            refs+=("$RUNNER_TEMP/compose/refs/relayer.json")
+          fi
+          if [[ -n $NAME_STACK_REFERENCE ]]; then
+            printf '%s' "$NAME_STACK_REFERENCE" > "$RUNNER_TEMP/compose/refs/name-stack.json"
+            refs+=("$RUNNER_TEMP/compose/refs/name-stack.json")
+          fi
+          printf '%s\n' "${refs[@]}" > "$RUNNER_TEMP/compose/ref-files"
+      - name: Compose entry
+        env:
+          ETH_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
+          AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
+          AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
+        run: |
+          set -euo pipefail
+          mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
+          corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+            "$RELEASE_BUCKET" "${refs[@]}"
+          if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
+            echo "### Deployment entry ($MODE)"
+            echo '```json'
+            cat "$RUNNER_TEMP/compose/out/entry.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deployment-compose-${{ github.run_id }}
+          path: ${{ runner.temp }}/compose/out/*.json
+          if-no-files-found: ignore

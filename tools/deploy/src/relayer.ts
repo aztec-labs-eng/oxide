@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
@@ -96,7 +98,7 @@ function save(file: string, value: unknown): void {
   writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
 }
 
-function aws(config: Config, args: string[]): Json {
+function aws(config: { aws_region: string }, args: string[]): Json {
   const result = run('aws', [...args, '--region', config.aws_region, '--output', 'json', '--no-cli-pager'],
     { maxBuffer: 16 * 1024 * 1024 });
   return record(parseJson(result.stdout, 'AWS ' + args[0] + ' response'), 'AWS response');
@@ -124,7 +126,7 @@ function secretValue(name: string): string {
   return '';
 }
 
-function requiredSecret(config: Config, arn: string, name: string): void {
+function requiredSecret(config: { aws_region: string }, arn: string, name: string): void {
   const result = aws(config, ['secretsmanager', 'get-secret-value', '--secret-id', arn]);
   requireValue(typeof result.SecretString === 'string' && result.SecretString.length > 0,
     name + ' is not seeded');
@@ -152,7 +154,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function waitHost(config: Config, instance: string): Promise<void> {
+async function waitHost(config: { aws_region: string }, instance: string): Promise<void> {
   requireValue(instancePattern.test(instance), 'invalid relayer instance ID');
   run('aws', ['ec2', 'wait', 'instance-status-ok', '--instance-ids', instance, '--region', config.aws_region],
     { inherit: true });
@@ -166,7 +168,7 @@ async function waitHost(config: Config, instance: string): Promise<void> {
   throw new Error('instance did not register with SSM: ' + instance);
 }
 
-async function ssm(config: Config, instance: string, commands: string[]): Promise<void> {
+async function ssm(config: { aws_region: string }, instance: string, commands: string[]): Promise<void> {
   const sent = aws(config, ['ssm', 'send-command', '--instance-ids', instance,
     '--document-name', 'AWS-RunShellScript', '--timeout-seconds', '600',
     '--parameters', JSON.stringify({ commands })]);
@@ -191,7 +193,7 @@ async function ssm(config: Config, instance: string, commands: string[]): Promis
   throw new Error('SSM command timed out on ' + instance);
 }
 
-function metric(config: Config, instance: string, name: string, statistic: 'Minimum' | 'Maximum',
+function metric(config: RelayerHost, instance: string, name: string, statistic: 'Minimum' | 'Maximum',
   start: string): number | undefined {
   const data = aws(config, ['cloudwatch', 'get-metric-statistics', '--namespace', 'Oxide/Relayer',
     '--metric-name', name, '--dimensions', 'Name=Environment,Value=' + config.environment,
@@ -460,35 +462,36 @@ export async function restartRelayer(args: string[]): Promise<void> {
   console.log('Relayer service restarted on ' + instance);
 }
 
-export async function checkRelayer(args: string[]): Promise<void> {
-  const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR sync|submission', 1);
-  const mode = args[2];
-  requireValue(mode === 'sync' || mode === 'submission', 'expected sync or submission check');
-  state(ctx, 'both');
-  const foundation = outputs(ctx, 'foundation');
-  const runtime = outputs(ctx, 'runtime');
-  const instance = field(outputValue(runtime, 'instance_id'), 'instance ID', instancePattern);
-  const image = field(outputValue(runtime, 'image_uri'), 'image URI', /^[A-Za-z0-9./_:@-]+$/);
-  const group = field(outputValue(foundation, 'log_group_name'), 'log group');
+// The fields of a relayer deployment that identify its host and what it must be running.
+export type RelayerHost = { aws_region: string; environment: string; relayer_id: string; portal_address: string;
+  cursor_age_alarm_seconds?: unknown };
+
+// Requires the relayer host to run the recorded image against the recorded Portal and report fresh health metrics.
+// `foundation` and `runtime` are Terraform output values, as a relayer receipt records them.
+export async function requireRelayerRunning(config: RelayerHost, foundation: Json, runtime: Json,
+  mode: 'sync' | 'submission'): Promise<{ instance: string; group: string; age: number }> {
+  const instance = field(runtime.instance_id, 'instance ID', instancePattern);
+  const image = field(runtime.image_uri, 'image URI', /^[A-Za-z0-9./_:@-]+$/);
+  const group = field(foundation.log_group_name, 'log group');
   if (mode === 'submission') {
-    requireValue(outputValue(runtime, 'submission_enabled') === true, 'submission is disabled in runtime state');
+    requireValue(runtime.submission_enabled === true, 'submission is disabled in runtime state');
   }
-  await waitHost(ctx.config, instance);
+  await waitHost(config, instance);
   const commands = ['set -e', 'mountpoint -q /var/lib/oxide-relayer',
     'systemctl is-active --quiet oxide-relayer.service',
     'test "$(cat /run/oxide-relayer/image-uri)" = ' + JSON.stringify(image),
-    'test "$(cat /run/oxide-relayer/portal-address)" = ' + JSON.stringify(ctx.config.portal_address),
+    'test "$(cat /run/oxide-relayer/portal-address)" = ' + JSON.stringify(config.portal_address),
     'systemctl start oxide-relayer-probe.service'];
   if (mode === 'submission') commands.push('grep -qx DISABLE_SUBMISSION=false /run/oxide-relayer/runtime.env');
-  await ssm(ctx.config, instance, commands);
+  await ssm(config, instance, commands);
   const start = new Date(Date.now() - 120_000).toISOString();
-  const maxAge = typeof ctx.config.cursor_age_alarm_seconds === 'number' ?
-    ctx.config.cursor_age_alarm_seconds : 600;
+  const maxAge = typeof config.cursor_age_alarm_seconds === 'number' ?
+    config.cursor_age_alarm_seconds : 600;
   let healthy: number | undefined;
   let age: number | undefined;
   for (let attempt = 0; attempt < 24; attempt++) {
-    healthy = metric(ctx.config, instance, 'RelayerHealthy', 'Minimum', start);
-    age = metric(ctx.config, instance, 'CursorAgeSeconds', 'Maximum', start);
+    healthy = metric(config, instance, 'RelayerHealthy', 'Minimum', start);
+    age = metric(config, instance, 'CursorAgeSeconds', 'Maximum', start);
     if (healthy === 1 && age !== undefined && age >= 0 && age < maxAge) break;
     await sleep(10_000);
   }
@@ -496,12 +499,22 @@ export async function checkRelayer(args: string[]): Promise<void> {
     'relayer health/cursor metrics are not ready');
   let streams = 0;
   for (let attempt = 0; attempt < 12; attempt++) {
-    const logs = aws(ctx.config, ['logs', 'describe-log-streams', '--log-group-name', group]);
+    const logs = aws(config, ['logs', 'describe-log-streams', '--log-group-name', group]);
     streams = Array.isArray(logs.logStreams) ? logs.logStreams.length : 0;
     if (streams > 0) break;
     await sleep(10_000);
   }
   requireValue(streams > 0, 'relayer has not written a CloudWatch log stream');
+  return { instance, group, age };
+}
+
+export async function checkRelayer(args: string[]): Promise<void> {
+  const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR sync|submission', 1);
+  const mode = args[2];
+  requireValue(mode === 'sync' || mode === 'submission', 'expected sync or submission check');
+  state(ctx, 'both');
+  const { group, age } = await requireRelayerRunning(ctx.config, outputValues(outputs(ctx, 'foundation')),
+    outputValues(outputs(ctx, 'runtime')), mode);
   const operation = process.env.RELAYER_EXPECTED_OPERATION_ID;
   if (operation) {
     field(operation, 'operation ID', bytes32);
@@ -542,6 +555,15 @@ export async function checkRelayer(args: string[]): Promise<void> {
 
 function outputValues(data: Json): Json {
   return Object.fromEntries(Object.keys(data).map(name => [name, outputValue(data, name)]));
+}
+
+// The address the relayer signs L1 transactions with, derived from its seeded key so operators can fund it.
+function signerAddress(config: Config, foundation: Json): string {
+  const arn = field(record(foundation.secret_arns, 'secret ARNs')['l1-private-key'], 'signer ARN');
+  const secret = aws(config, ['secretsmanager', 'get-secret-value', '--secret-id', arn]);
+  const key = field(secret.SecretString, 'relayer L1 private key', /^(0x)?[a-fA-F0-9]{64}$/);
+  return new Secp256k1Signer(Buffer32.fromString(key.startsWith('0x') ? key : `0x${key}`))
+    .address.toString().toLowerCase();
 }
 
 function publishRelayerReceipt(ctx: Context, receipt: Json, previous: Current | undefined): void {
@@ -601,5 +623,6 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
   publishRelayerReceipt(ctx, { schemaVersion: 1, stage: 'verified', environment: config.environment,
     relayerId: config.relayer_id, deployed: deployedRef, ...config.receipts,
     deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit: cleanCommit(),
+    signerAddress: signerAddress(config, foundation),
     image, foundation, runtime, readiness: { submission: true, checkedAt: new Date().toISOString() } }, current);
 }

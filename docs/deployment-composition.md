@@ -1,0 +1,349 @@
+# Deployment composer
+
+Status: implemented 2026-09-30 as `compose_deployment`
+([compose_deployment.ts](../tools/deploy/src/compose_deployment.ts)) and the
+[`deployment-compose.yml`](../.github/workflows/deployment-compose.yml)
+workflow. [Decisions](#decisions) records the choices made for the first
+version.
+
+The composer turns unit receipts into one **deployment entry**. Its input is a
+deployment type and one receipt reference for each part that type requires.
+It validates that the receipts form one working deployment, and then it
+publishes the entry. Unit workflows publish receipts, but they never decide
+that a deployment is live
+([workflow contracts](deployment-workflow-contracts.md)); the composer is the
+stage that makes that decision.
+
+An entry describes one Portal and the parts that make it usable. It has the
+same flat shape as a v4 manifest entry, with two additions:
+`deploymentType` and `warnings`.
+
+## Deployment types
+
+The types nest. Each type adds one chosen receipt, and that receipt brings
+further records with it through its references.
+
+| Type | Receipts chosen | Records reached through references | Evidence that exists only on chain |
+| --- | --- | --- | --- |
+| `oxide-bridge` | core, fleet | target and L2 token artifact (from core); host release, registrar and router records (from fleet) | PCR0 approval |
+| `oxide-relayed` | the above, plus a relayer | operations pair (from relayer) | none |
+| `oxide-full` | the above, plus a name stack | provisioned receipt, image record, bootstrap record (from name stack) | none |
+
+The composer rejects a request whose receipts don't exactly match the type.
+For example, `oxide-bridge` with a relayer reference is rejected.
+
+## Checks
+
+A failed **error** stops composition. A **warning** is recorded in the
+entry's `warnings` field, and the entry is still published. Checks marked
+*live* read chain or service state at compose time. All other checks read
+only catalog records.
+
+Several of these checks already run inside the unit workflows. The composer
+repeats them for two reasons. First, it chooses the whole set at once, and a
+unit can publish a new revision after a dependent receipt pinned an old one.
+Second, live state changes after a receipt is written.
+
+### `oxide-bridge`
+
+**Errors:**
+
+1. **Core receipt:** it is fetched by `{path, sha256}` with a matching hash,
+   and it passes `parseCoreReceipt`. That parser requires schema 3, a
+   checkpointed L2 token, an initialized Portal and every field in
+   [Receipt additions](#receipt-additions). The target agrees with
+   the core on chain ID, genesis hash, rollup and rollup version.
+2. **One core per bridge:** exactly one core receipt exists under the bridge
+   ID, so the bridge ID and the Portal are one-to-one.
+3. **Fleet receipt:** it has a matching hash, `readiness.ready`, and
+   `fleet.core` equal to the core reference.
+4. **Fleet revision:** the fleet reference is that fleet's `current.json`
+   revision.
+5. **Host release:** the host release named by the fleet names this core. It
+   was also built for this Portal, chain, token and rollup version
+   (`requireHostCore`).
+6. **Service records:** the registrar and router records named by the fleet
+   exist, and their images are the images the fleet applied.
+7. *Live* **Portal:** its code hash equals `core.portalDeployment.codeHash`,
+   `$initialized` is true, and `$l2Portal` is the token. The Portal's
+   getters (underlying, Registry, Rollup, Inbox, Outbox) match the target.
+   Its CertManager, NitroValidator and three refund verifier getters match
+   the core receipt. The L2 token is live and points at the Portal.
+8. *Live* **PCR0:** `keccak(host PCR0)` is approved on the Portal and is not
+   the debug PCR0. Approval is add-only, so once this passes it keeps
+   passing.
+9. *Live* **Fleet readiness:** `verify_tee_fleet.sh` passes. The router
+   responds, and a host from this host release is READY and registered on
+   the Portal.
+
+**Warnings:**
+
+- *Live* `portal-frozen`: `$frozen` is true. The entry stays published
+  because users reclaim frozen funds through the Portal's refund functions.
+- *Live* `rollup-not-canonical`: the Registry's canonical rollup is no longer
+  this Portal's rollup, so anyone can now freeze the Portal.
+
+The composer also records the current Portal owner in `portalOwner`. It is
+not a check.
+
+### `oxide-relayed`
+
+Every `oxide-bridge` check applies, plus the following.
+
+**Errors:**
+
+10. **Operations receipt:** it has a matching hash and stage `verified`. It
+    has the same target reference as the core, and `bridgeId` equal to the
+    core's.
+11. **Relayer receipt:** it has a matching hash, stage `verified` and
+    `readiness.submission`. `relayer.core` and `relayer.operations` are the
+    entry's core and operations references.
+12. **Relayer revision:** the relayer reference is that relayer's
+    `current.json` revision.
+13. **Relayer's fleet:** `relayer.fleet` is a revision of the entry's fleet
+    ID. Its `outputs.services.router_url` equals the current fleet's. The
+    relayer takes its enclave URL from that field.
+14. *Live* **Operations contracts:** the executor's code hash equals the
+    receipt's, and the Broadcaster is visible at the checkpointed tip.
+15. *Live* **Relayer running:** `relayer_check … submission` passes. That
+    means submission is enabled and the cursor is fresh.
+
+**Warnings:**
+
+- *Live* `relayer-signer-low-balance`: the L1 balance of the relayer
+  receipt's `signerAddress` is below the composer's minimum.
+
+### `oxide-full`
+
+Every `oxide-relayed` check applies, plus the following.
+
+**Errors:**
+
+16. **Name-stack receipt:** it has a matching hash, schema 2, stage `activated`, and is
+    that name stack's `current.json` revision. The provisioned receipt it
+    names has a matching hash, and `contracts.portalAddress` is the Portal.
+17. **Name-stack anchors:** the name stack's core, operations and target
+    references are the entry's.
+18. **Name-stack relayer:** `nameStack.relayer` is a revision of the entry's
+    relayer ID. The name stack does not name a host release. The PCR0 check
+    runs against the fleet's host (check 8).
+19. *Live* **Name-stack contracts:** `NameRegistry.resolver()` is the name
+    stack's Resolver. `RegistrationController.NAME_PORTAL()` and
+    `ENTRY_POINT()` match the provisioned receipt. The deposit and
+    registration SIPA implementations are still blessed for this Portal.
+20. *Live* **Name-stack services:** the public gateway returns a proof that
+    the Resolver accepts, and the watcher instance is running.
+
+## Entry shape
+
+The entry is flat. Every field is a scalar, except `warnings`, which is a
+list of codes. The entry carries no receipt references. The composer fetches
+the chosen receipts and every record they reference, and parses them into the
+type's full list of fields. It reads receipts and live state only, never
+Etherplan state or Terraform outputs directly. Every field therefore comes
+from a receipt, the request, a live read or a constant.
+
+An `oxide-full` entry looks like this. Every type has the fields from `label`
+through `enclaveUrl`. `oxide-relayed` adds the fields from
+`operationExecutor` through `relayerAddress`, and `oxide-full` adds the rest.
+
+```json
+{
+  "label": "…",
+  "deploymentType": "oxide-full",
+  "warnings": [],
+  "gitSha": "…",
+  "deployedAt": "…",
+  "updatedAt": "…",
+  "chainId": "11155111",
+  "token": "0x…",
+  "portal": "0x…",
+  "portalOwner": "0x…",
+  "l2Token": "0x…",
+  "rollupVersion": "…",
+  "certManager": "0x…",
+  "nitroValidator": "0x…",
+  "fpcFunder": "0x…",
+  "fpcBeneficiary": "0x…",
+  "fpcBeneficiarySalt": "0x…",
+  "proverSubsidy": "0x…",
+  "withdrawalSubsidy": "0x…",
+  "plainWithdrawalExecutor": "0x…",
+  "frozenNotesRefundVerifier": "0x…",
+  "frozenDepositRefundVerifier": "0x…",
+  "unprocessedDepositRefundVerifier": "0x…",
+  "frozenNotesRefundVkSha256": "…",
+  "frozenDepositRefundVkSha256": "…",
+  "unprocessedDepositRefundVkSha256": "…",
+  "pcr0": "…",
+  "enclaveUrl": "https://…/rpc",
+  "operationExecutor": "0x…",
+  "l2Broadcaster": "0x…",
+  "withdrawalProtocol": "l1-operation",
+  "relayerAddress": "0x…",
+  "nameRegistry": "0x…",
+  "accountMetadataRegistry": "0x…",
+  "registrationController": "0x…",
+  "namePortal": "0x…",
+  "sipaFactory": "0x…",
+  "depositSIPAImplementation": "0x…",
+  "registrationSIPAImplementation": "0x…",
+  "sipaResolver": "0x…",
+  "sipaRecoveryProtocol": "account",
+  "resolverProofVerifier": "0x…",
+  "zkTranscriptLib": "0x…",
+  "accountFactory": "0x…",
+  "entryPoint": "0x4337084d9e255ff0702461cf8895ce9e3b5ff108",
+  "paymaster": "0x0000000000000000000000000000000000000000",
+  "resolverGatewayUrl": "https://…/{sender}/{data}.json",
+  "ensDomain": "",
+  "ensNode": "",
+  "accountServiceUrl": ""
+}
+```
+
+### Every type
+
+| Field | Source |
+| --- | --- |
+| `label` | The core's bridge ID; see decision 1 |
+| `deploymentType` | Request |
+| `warnings` | Checks |
+| `gitSha` | The composer's source commit; see decision 5 |
+| `deployedAt`, `updatedAt` | Composer |
+| `chainId` | Core `l1ChainId`, as a string |
+| `token` | Target `underlyingAddress` |
+| `portal` | Core `portal` |
+| `portalOwner` | Live read |
+| `l2Token` | Core `token` |
+| `rollupVersion` | Core `rollupVersion` |
+| `certManager`, `nitroValidator` | Core `certManager`, `nitroValidator` (added) |
+| `fpcFunder` | Core `fpcFunder` |
+| `fpcBeneficiary`, `fpcBeneficiarySalt` | Core `claimFpc.beneficiary`, `claimFpc.salt` |
+| `proverSubsidy` | Core `proverSubsidy` |
+| `withdrawalSubsidy` | Core `withdrawalSubsidy`, or the zero address when disabled |
+| `plainWithdrawalExecutor` | Core `plainWithdrawalExecutor` |
+| `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | Core fields of the same names (added) |
+| `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | Core fields of the same names (added) |
+| `pcr0` | Host release `measurements.PCR0`, through the fleet |
+| `enclaveUrl` | Fleet `outputs.services.router_url` plus `/rpc`, as the relayer derives it in [deployment_receipts.ts](../yarn-project/oxide-relayer/src/config/deployment_receipts.ts) |
+
+### `oxide-relayed` adds
+
+| Field | Source |
+| --- | --- |
+| `operationExecutor` | Operations `executor.address` |
+| `l2Broadcaster` | Operations `broadcaster.address` |
+| `withdrawalProtocol` | The constant `l1-operation`. The relayer's manifest reader watches only entries that carry it |
+| `relayerAddress` | Relayer `signerAddress` (added) |
+
+### `oxide-full` adds
+
+| Field | Source |
+| --- | --- |
+| `nameRegistry` | Provisioned `contracts.nameRegistryAddress` |
+| `accountMetadataRegistry` | Provisioned `contracts.accountMetadataRegistryAddress` |
+| `registrationController` | Provisioned `contracts.registrationControllerAddress` |
+| `namePortal` | Provisioned `contracts.namePortalAddress` (added) |
+| `sipaFactory` | Provisioned `contracts.sipaFactoryAddress` |
+| `depositSIPAImplementation` | Provisioned `contracts.depositSIPAAddress` |
+| `registrationSIPAImplementation` | Provisioned `contracts.registrationSIPAAddress` |
+| `sipaResolver` | Provisioned `contracts.resolverAddress`, which `NameRegistry.resolver()` points to |
+| `sipaRecoveryProtocol` | The constant `account`, as upstream writes it |
+| `resolverProofVerifier` | Provisioned `contracts.resolverVerifierAddress` |
+| `zkTranscriptLib` | Provisioned `contracts.resolverTranscriptAddress` (added) |
+| `accountFactory` | Provisioned `accountFactoryPins.factory` |
+| `entryPoint` | Provisioned `contracts.entryPointAddress` (added) |
+| `paymaster` | Zero address; not deployed (upstream skips it too) |
+| `resolverGatewayUrl` | Provisioned `runtime.public_url`, in upstream's `<url>/{sender}/{data}.json` form |
+| `ensDomain`, `ensNode` | Empty until ENS convergence |
+| `accountServiceUrl` | Empty; the account service is deferred |
+
+We omit these optional v4 fields until the contracts are deployed:
+`depositSubsidy`, `firstProverProofSubmitter`,
+`updateMetadataSIPAImplementation`, `swapEscrowFactory`,
+`environmentGeneration`.
+
+## Receipt additions
+
+The fields marked *added* are values that the unit workflows already hold
+but didn't write into their receipts. Each one is a new receipt field plus
+the line that writes it. Receipts from runs before 007 are not supported:
+the parsers require the current schema and these fields, and those
+deployments are torn down.
+
+| Receipt | New field | Written by | Value |
+| --- | --- | --- | --- |
+| Core | `certManager`, `nitroValidator` | `deploy_bridge.sh` | Etherplan output `contract:certManager` and `contract:nitroValidator`. The script already reads the Portal's address from the same output |
+| Core | `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | `deploy_bridge.sh` | Etherplan output `contract:frozenNotesVerifier`, `contract:frozenDepositVerifier` and `contract:unprocessedDepositVerifier` |
+| Core | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | `deploy_bridge.sh` | SHA-256 of `dist/refund_verifiers/keys/<circuit>/vk`. `build_refund_verifiers` writes this file earlier in the same run and checks the verifier it generates against the checked-in one. Upstream hashes the same file |
+| Relayer (`verified`) | `signerAddress` | `relayer_publish_verified` | Derived from the `l1-private-key` secret. Activation already reads that secret to check it's seeded (`relayer_check_secrets … require-signer`) |
+| Name stack (`provisioned`) | `contracts.namePortalAddress` | `name_stack_inputs runtime` | Name-registration output `contract:namePortal` |
+| Name stack (`provisioned`) | `contracts.resolverTranscriptAddress` | `name_stack_inputs runtime` | Resolver output `contract:resolverTranscript`, the `ZKTranscriptLib` that the resolver verifier links |
+| Name stack (`provisioned`) | `contracts.entryPointAddress` | `name_stack_inputs runtime` | `RegistrationController.ENTRY_POINT()`. This is a compile-time constant (`ERC4337Utils.ENTRYPOINT_V08`), not a deployment output |
+
+Every addition except one copies a value that is already at hand where the
+receipt is written. The exception is `signerAddress`, which is derived from
+the key. `parseCoreReceipt` and the `select` guard in
+`deploy_bridge_contracts.sh` require the new core fields.
+`check_resolver_pre_relayer` checks `NAME_PORTAL()` and `ENTRY_POINT()`
+against the new name-stack fields when the stack is provisioned.
+
+## Revisions
+
+An entry belongs to one Portal. A new revision of the entry is composed when:
+- a part publishes a new revision, such as a fleet update or a new relayer
+  image;
+- the type is raised, from bridge to relayed to full;
+- the warnings change.
+
+A new core is a new Portal, and therefore a new entry. Composing a revision
+repeats every check, and `deployedAt` carries over from the first revision.
+The composer publishes nothing when a revision would be identical to the
+current one apart from `gitSha`, `deployedAt` and `updatedAt`. The entry
+carries no receipt references,
+so a part revision that changes no field, such as a new relayer image, passes
+the checks and publishes nothing.
+
+## Running it
+
+```sh
+corepack yarn deploy compose_deployment plan|publish TYPE OUT_DIR BUCKET \
+  CORE_REF FLEET_REF [RELAYER_REF [NAME_STACK_REF]]
+```
+
+Each `*_REF` is a file holding one `{path, sha256}` reference, and `TYPE`
+decides how many there are. Both modes run every check and write
+`request.json` and `entry.json` to `OUT_DIR`. `publish` also requires a clean
+checkout, publishes the entry and its request record, and moves the entry's
+`current.json`. The command needs AWS credentials for the catalog and for the
+fleet, relayer and resolver accounts, and `ETH_RPC_URL`, `AZTEC_NODE_URL` and
+`AWS_REGION`. It also needs the built `tee-registrar` probe, which
+`verify_tee_fleet.sh` runs.
+
+## Decisions
+
+These are the choices made for the first version. Each one can change
+without touching the unit workflows.
+
+1. **Paths and namespacing.**
+   - An entry is keyed by its bridge ID, and `label` is the bridge ID.
+   - Each revision is published at
+     `deployments/entry/<bridgeId>/<sha256>.json`, and `current.json` points
+     to the current one.
+   - Each revision's request (its receipt references, `gitSha` and time) is
+     published at `deployments/entry/<bridgeId>/requests/<sha256>.json`.
+   - Entries are private to the catalog. The relayer's
+     `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` and the l1-observer are unchanged.
+     A public aggregated `<env>.v4.json` view is still open.
+2. **Upstream schema.** The deployment type decides which fields an entry
+   has. `oxide-bridge` and `oxide-relayed` entries don't validate against
+   upstream's v4 schema, which requires the name-stack fields.
+3. **A frozen Portal.** A first entry for a frozen Portal is an error. For a
+   revision, `portal-frozen` is a warning.
+4. **Lowering the type.** The composer refuses it.
+5. **`gitSha`.** It is the composer's commit. It doesn't count as a change
+   when the composer compares a revision with the current entry.
+
+`relayer-signer-low-balance` fires below 0.05 ETH, or below
+`DEPLOYMENT_MIN_RELAYER_BALANCE_WEI` when that is set.

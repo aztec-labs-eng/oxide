@@ -1,20 +1,23 @@
 # Name stack deployment and output receipt
 
-The name stack consumes two catalog references: a verified host release and a
-verified operations receipt. The host release supplies the core receipt, and
-the core receipt supplies the target. Each reference is `{path, sha256}` and
-every fetched object is checked against its digest. The preflight checks the
-live Portal, approved host PCR0, L2 token, and operations contracts before an
+The name stack consumes two catalog references: a core receipt and a verified
+operations receipt. The core receipt supplies the target. Each reference is
+`{path, sha256}` and every fetched object is checked against its digest. The
+preflight checks the live Portal, L2 token, and operations contracts before an
 apply. No operator-authored name-stack spec is published.
+
+The name stack does not use the enclave, so it names no host release. Its
+activation needs a verified relayer, and that relayer's fleet is ready only
+with an approved PCR0. The deployment composer checks that approval against
+the fleet's host release.
 
 ## Inputs
 
 1. Run the core deployment for a fresh target and publish its core receipt.
-2. Publish the host release for that core and approve its PCR0 on the Portal.
-3. Run `ensure-operations.yml` for the same target. It publishes the verified
+2. Run `ensure-operations.yml` for the same target. It publishes the verified
    OperationExecutor and Broadcaster receipt.
-4. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`,
-   `host_path`, `host_sha256`, `operations_path`, `operations_sha256`, and a
+3. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`,
+   `core_path`, `core_sha256`, `operations_path`, `operations_sha256`, and a
    `stage`.
 
 The checked-in [Etherplan profile](../etherplan/profiles/name-stack/README.md)
@@ -64,6 +67,15 @@ Fee Juice before `provision` starts its watcher.
    external CCIP and funded-deposit evidence. It then updates the registry
    resolver pointer and publishes an activated receipt.
 
+A name stack's identity is `anchorsSha256`: the SHA-256 of its core and
+operations references, contract choices and resolver pins. A later `plan` or
+`provision` under the same `namestack_id` must produce the same anchors. The
+host release and source commit are not anchors, so a fleet update or a
+runtime rebuild from a newer commit keeps the name stack. A rebuild must still
+reuse every contract. When a current receipt exists, each Etherplan plan must
+be reuse-only before its apply, and the published contract addresses must
+equal the previous receipt's. A contract change needs a new `namestack_id`.
+
 Saved Etherplan and Terraform plans are published to immutable catalog keys
 before apply. The three Etherplan projects share the
 `environment__namestack_id` workspace and keep separate state and journals.
@@ -83,11 +95,11 @@ includes:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "stage": "provisioned",
   "environment": "dev",
   "namestackId": "ns-dev-005",
-  "host": { "path": "<host receipt key>", "sha256": "<sha256>" },
+  "anchorsSha256": "<sha256 of core, operations, contract choices and resolver pins>",
   "core": { "path": "<core receipt key>", "sha256": "<sha256>" },
   "target": { "path": "<target key>", "sha256": "<sha256>" },
   "operations": { "path": "<operations receipt key>", "sha256": "<sha256>" },
@@ -117,6 +129,9 @@ includes:
 The actual receipt also carries verified Terraform outputs, state keys,
 plan references, bootstrap evidence, watcher funding observation, secret
 version IDs, and live verification results. It contains no secret values.
+Schema 1 receipts, such as `ns-dev-006`, also name a `host` and hash it with
+the source commit into `anchorsSha256`. Readers still verify them, and a
+schema 1 name stack keeps its identity under the schema 2 formula.
 The activated receipt references the exact provisioned and relayer receipts
 and records the resolver update transaction. Both stages advance
 `current.json` only after verification passes.
@@ -127,7 +142,7 @@ The activation dispatch takes the verified relayer `path` and `sha256` and
 a JSON `smoke_evidence` value. `relayer-activate.yml` writes that reference as
 `verified-ref.json` in its artifact; the relayer's `current.json` names the
 same receipt. The relayer must serve the same core and operations receipts
-as the provisioned name stack, and its fleet must use the same host release. It must contain `schemaVersion: 1`, the exact
+as the provisioned name stack, and its fleet must serve the same core. The evidence must contain `schemaVersion: 1`, the exact
 `provisioned` and `relayer` references, `operator` with `address` and
 `txHash`, `ccip` with the public gateway `url`, `extraData`, and
 `expectedResult`, and `fundedDeposit` with `sipa`, `token`, positive `amount`,

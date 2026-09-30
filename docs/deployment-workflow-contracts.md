@@ -160,8 +160,8 @@ Portal needs a different relayer ID and state identity.
 
 ## Name-stack workflow
 
-**Current input:** an approved host release reference (which names the core
-receipt and target), an operations-pair receipt for the watcher, a stable
+**Current input:** a core receipt reference (which names the target), an
+operations-pair receipt for the watcher, a stable
 name-stack ID, and an environment. A checked-in Etherplan profile supplies
 reviewed constructor parameters for that environment and ID. The GitHub
 environment supplies site-specific DNS/network values; Terraform supplies

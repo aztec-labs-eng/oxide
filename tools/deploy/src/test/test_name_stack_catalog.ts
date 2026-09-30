@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { immutableAnchors, parseContractChoices, parseContractProfileText, readContractProfile,
-  resolveNameStack } from '../name_stack_catalog.js';
+import { nameStackAnchors, parseContractChoices, parseContractProfileText, provisionedAnchors,
+  readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack } from '../name_stack_catalog.js';
 
 const hash = 'a'.repeat(64);
 const ref = (part: string) => ({ path: `oxide-poc/dev/${part}/${hash}.json`, sha256: hash });
 const coreRef = ref('deployments/bridge/brg-dev-cust-005');
 const targetRef = ref('deployments/targets/brg-dev-cust-005');
-const hostRef = ref('deployments/host/enc-dev-cust-005-001');
 const operationsRef = ref('deployments/operations/ops-dev-005');
 const portal = `0x${'1'.repeat(40)}`;
 const token = `0x${'2'.repeat(64)}`;
@@ -31,15 +30,6 @@ const core = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'b
   portalDeployment: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token },
   l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${hash}/OxideToken.json`,
     sha256: hash, classId: token } };
-const artifact = (kind: string, file: string) => ({
-  path: `oxide-poc/dev/artifacts/host/${kind}/${hash}/${file}`, sha256: hash });
-const host = { schemaVersion: 1, environment: 'dev', hostReleaseId: 'enc-dev-cust-005-001',
-  core: coreRef, sourceCommit: 'b'.repeat(40), builder: {}, dockerImageId: `sha256:${hash}`,
-  eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
-  proxyBundle: artifact('proxy', 'proxy.bundle'),
-  measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-  bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111',
-    L2_TOKEN_ADDRESS: token, ROLLUP_VERSION: '1' } };
 const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev',
   operationsId: 'ops-dev-005', bridgeId: 'brg-dev-cust-005', target: targetRef,
   l1ChainId: target.chainId, l1GenesisHash: target.genesisHash, rollup,
@@ -50,23 +40,64 @@ const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev',
 const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal,
     depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10' };
 
-test('name stack resolves one linked target and rejects a cross-bridge operations pair', () => {
-  const objects = new Map<string, unknown>([[hostRef.path, host], [coreRef.path, core],
+const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
+const provisioned = () => {
+  const receipt: Record<string, unknown> = { schemaVersion: 2, stage: 'provisioned', core: coreRef,
+    operations: operationsRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
+    resolverPin: pin };
+  receipt.anchorsSha256 = provisionedAnchors(receipt, 'dev');
+  return receipt;
+};
+
+test('name stack resolves one linked target from its core and rejects a cross-bridge operations pair', () => {
+  const objects = new Map<string, unknown>([[coreRef.path, core],
     [targetRef.path, target], [operationsRef.path, operations]]);
   const fetch = (reference: { path: string }) => objects.get(reference.path);
-  const resolved = resolveNameStack(hostRef, operationsRef, 'dev', 'ns-dev-005', fetch);
+  const resolved = resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch);
   assert.equal(resolved.core.bridgeId, 'brg-dev-cust-005');
   objects.set(operationsRef.path, { ...operations, bridgeId: 'brg-dev-other' });
-  assert.throws(() => resolveNameStack(hostRef, operationsRef, 'dev', 'ns-dev-005', fetch),
+  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
     /operations pair belongs to another target/);
 });
 
-test('immutable anchors pin upstream receipts and contract choices', () => {
+test('anchors pin the core, operations pair, contract choices and resolver pins only', () => {
   const parsed = parseContractChoices(choices);
-  const anchor = immutableAnchors(hostRef, operationsRef, 'b'.repeat(40), parsed);
-  assert.equal(anchor, immutableAnchors(hostRef, operationsRef, 'b'.repeat(40), parsed));
-  assert.notEqual(anchor, immutableAnchors(hostRef, operationsRef, 'b'.repeat(40),
-    parseContractChoices({ ...choices, registrationFee: '21' })));
+  const anchor = nameStackAnchors(coreRef, operationsRef, parsed, pin);
+  assert.equal(anchor, nameStackAnchors(coreRef, operationsRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(coreRef, operationsRef,
+    parseContractChoices({ ...choices, registrationFee: '21' }), pin));
+  assert.notEqual(anchor, nameStackAnchors(ref('deployments/bridge/brg-dev-other'), operationsRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(coreRef, ref('deployments/operations/ops-dev-other'), parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(coreRef, operationsRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
+});
+
+test('a new host release or source commit leaves the anchors unchanged', () => {
+  const receipt = provisioned();
+  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-dev-cust-005-002') };
+  assert.equal(provisionedAnchors(rebuilt, 'dev'), receipt.anchorsSha256);
+});
+
+test('stored anchors are checked against the recorded inputs', () => {
+  requireStoredAnchors(provisioned(), 'dev');
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), operations: ref('deployments/operations/ops-x') },
+    'dev'), /anchors differ from its recorded inputs/);
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), schemaVersion: 1 }, 'dev'),
+    /recorded on the provisioned receipt/);
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev'),
+    /recorded on the provisioned receipt/);
+});
+
+test('re-provisioning must reuse every contract', () => {
+  const contracts = { chainId: 11155111, portalAddress: portal, nameRegistryAddress: `0x${'A'.repeat(40)}`,
+    registryResolverPointerBefore: `0x${'0'.repeat(40)}` };
+  const pins = { factory: `0x${'b'.repeat(40)}`, implementation: `0x${'c'.repeat(40)}` };
+  const previous = { contracts, accountFactoryPins: pins };
+  requireUnchangedContracts(previous, { ...contracts, nameRegistryAddress: `0x${'a'.repeat(40)}`,
+    registryResolverPointerBefore: `0x${'d'.repeat(40)}` }, pins);
+  assert.throws(() => requireUnchangedContracts(previous,
+    { ...contracts, nameRegistryAddress: `0x${'e'.repeat(40)}` }, pins), /contracts differ/);
+  assert.throws(() => requireUnchangedContracts(previous, contracts,
+    { ...pins, factory: `0x${'e'.repeat(40)}` }), /contracts differ/);
 });
 
 test('contract choices reject underfunded registration', () => {

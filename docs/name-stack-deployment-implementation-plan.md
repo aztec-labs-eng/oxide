@@ -6,6 +6,11 @@ AWS plans, first fresh dev provision, external proof and funded-deposit
 exercise, and activation remain to be run. The [deployment guide](name-stack-deployment.md)
 gives the current operator interface.
 
+Update 2026-09-30: the name stack now takes the core receipt instead of the
+host release, and its anchors no longer include the host release or source
+commit. The PCR0 check has moved to the deployment composer. Passages below
+that describe a host-release input record the original plan.
+
 ## Boundary and order
 
 ```text

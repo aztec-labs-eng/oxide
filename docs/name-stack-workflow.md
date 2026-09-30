@@ -2,10 +2,10 @@
 
 The [deployment guide](name-stack-deployment.md) describes the
 [GitHub workflow](../.github/workflows/name-stack-deploy.yml). Dispatch it
-with a stable `namestack_id`, the host and operations `{path, sha256}`
+with a stable `namestack_id`, the core and operations `{path, sha256}`
 references, and one of `plan`, `bootstrap`, `provision`, `verify`, or
-`activate`. The host release references the core receipt, which references
-the target. The workflow checks all four records and live chain state.
+`activate`. The core receipt references the target. The workflow checks all
+three records and live chain state.
 
 Portal, token, Aztec Registry, OperationExecutor, and Broadcaster addresses
 come from those verified receipts. Contract bytecode and resolver proof pins

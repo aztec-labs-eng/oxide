@@ -9,10 +9,10 @@ on:
       namestack_id:
         required: true
         type: string
-      host_path:
+      core_path:
         required: false
         type: string
-      host_sha256:
+      core_sha256:
         required: false
         type: string
       operations_path:
@@ -101,27 +101,29 @@ jobs:
       - name: Install Aztec toolchain
         if: ${{ inputs.stage != 'verify' }}
         run: bash tools/deploy/bash/shared/install_aztec.sh
-      - name: Resolve host and operations receipts and preflight
+      - name: Resolve core and operations receipts and preflight
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'bootstrap' || inputs.stage == 'provision' }}
         env:
-          HOST_PATH: ${{ inputs.host_path }}
-          HOST_SHA256: ${{ inputs.host_sha256 }}
+          CORE_PATH: ${{ inputs.core_path }}
+          CORE_SHA256: ${{ inputs.core_sha256 }}
           OPERATIONS_PATH: ${{ inputs.operations_path }}
           OPERATIONS_SHA256: ${{ inputs.operations_sha256 }}
         run: |
           set -euo pipefail
           : "${ETH_RPC_URL:?}" "${AZTEC_NODE_URL:?}" "${RESOLVER_STATE_BUCKET:?}" "${NAME_STACK_RELEASE_BUCKET:?}"
-          : "${HOST_PATH:?}" "${HOST_SHA256:?}" "${OPERATIONS_PATH:?}" "${OPERATIONS_SHA256:?}"
+          : "${CORE_PATH:?}" "${CORE_SHA256:?}" "${OPERATIONS_PATH:?}" "${OPERATIONS_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack/plans"
           echo "NAME_STACK_PLAN_DIR=$RUNNER_TEMP/name-stack/plans" >> "$GITHUB_ENV"
-          jq -n --arg path "$HOST_PATH" --arg sha256 "$HOST_SHA256" \
-            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/host-ref.json"
+          jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/core-ref.json"
           jq -n --arg path "$OPERATIONS_PATH" --arg sha256 "$OPERATIONS_SHA256" \
             '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/operations-ref.json"
-          corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/host-ref.json" \
+          corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/core-ref.json" \
             "$RUNNER_TEMP/name-stack/operations-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
           echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
+          echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
+            "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
           echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")" >> "$GITHUB_ENV"
           printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
             > "$RUNNER_TEMP/name-stack/resolver-backend.hcl"

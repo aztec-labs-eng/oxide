@@ -74,8 +74,13 @@ export async function checkResolverPreRelayer(args: string[]): Promise<Record<st
     'L1 genesis block changed since contract deployment');
   equalAddress(call(rpcUrl, registry, 'accountMetadataRegistry()(address)'),
     stringField(contracts.accountMetadataRegistryAddress, 'metadata registry', address), 'metadata registry');
-  equalAddress(call(rpcUrl, registry, 'registrationController()(address)'),
-    stringField(contracts.registrationControllerAddress, 'registration controller', address), 'registration controller');
+  const controller = stringField(contracts.registrationControllerAddress, 'registration controller', address);
+  equalAddress(call(rpcUrl, registry, 'registrationController()(address)'), controller, 'registration controller');
+  equalAddress(call(rpcUrl, controller, 'NAME_PORTAL()(address)'),
+    stringField(contracts.namePortalAddress, 'NamePortal', address), 'NamePortal');
+  equalAddress(call(rpcUrl, controller, 'ENTRY_POINT()(address)'),
+    stringField(contracts.entryPointAddress, 'EntryPoint', address), 'EntryPoint');
+  stringField(contracts.resolverTranscriptAddress, 'resolver transcript library', address);
   equalAddress(call(rpcUrl, factory, 'implementationFor(address,uint8)(address)', [portal, '1']),
     stringField(contracts.depositSIPAAddress, 'DepositSIPA', address), 'deposit blessing');
   equalAddress(call(rpcUrl, factory, 'implementationFor(address,uint8)(address)', [portal, '2']),

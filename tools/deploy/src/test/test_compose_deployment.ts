@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { buildEntry, nextRevision, parseRequest, resolveRecords, type Catalog, type ComposeRequest,
+  type Entry } from '../compose_deployment.js';
+import { root } from '../lib/commands.js';
+
+type Json = Record<string, unknown>;
+type Ref = { path: string; sha256: string };
+
+const hex = (digit: string, length: number) => `0x${digit.repeat(length)}`;
+const portal = hex('1', 40);
+const token = hex('2', 64);
+const rollup = hex('3', 40);
+
+// An in-memory catalog whose objects are content addressed like the real one.
+function fixture() {
+  const objects = new Map<string, unknown>();
+  const pointers = new Map<string, Ref>();
+  const add = (prefix: string, value: unknown): Ref => {
+    const sha256 = createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const ref = { path: `oxide-poc/dev/${prefix}/${sha256}.json`, sha256 };
+    objects.set(ref.path, value);
+    return ref;
+  };
+  const current = (prefix: string, ref: Ref) => pointers.set(`oxide-poc/dev/${prefix}/`, ref);
+  const catalog: Catalog = {
+    fetch: ref => {
+      assert.ok(objects.has(ref.path), `missing ${ref.path}`);
+      return structuredClone(objects.get(ref.path));
+    },
+    current: prefix => pointers.get(prefix),
+    list: prefix => [...objects.keys()].filter(key => key.startsWith(prefix)),
+  };
+
+  const target = { environment: 'dev', id: 'cust-007', chainId: 11155111, genesisHash: hex('4', 64),
+    rollupVersion: '1821665230', rollup, underlyingAddress: hex('5', 40), registryAddress: hex('6', 40),
+    inbox: hex('7', 40), outbox: hex('8', 40) };
+  const targetRef = add('deployments/targets/brg-dev-cust-007', target);
+  const artifactSha = 'e'.repeat(64);
+  const core = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
+    workspace: 'dev__brg-dev-cust-007', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
+    target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
+    rollupVersion: target.rollupVersion, rollup, portal, token, proverSubsidy: hex('9', 40),
+    withdrawalSubsidy: null, withdrawalPriceFeed: null, plainWithdrawalExecutor: hex('a', 40),
+    fpcFunder: hex('b', 40), certManager: hex('c', 40), nitroValidator: hex('d', 40),
+    frozenNotesRefundVerifier: hex('e', 40), frozenDepositRefundVerifier: hex('f', 40),
+    unprocessedDepositRefundVerifier: hex('A', 40), frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositRefundVkSha256: '2'.repeat(64), unprocessedDepositRefundVkSha256: '3'.repeat(64),
+    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64) },
+    l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: hex('7', 64) },
+    initialization: { action: 'initialized' },
+    portalDeployment: { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64),
+      codeHash: hex('a', 64) },
+    l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`,
+      sha256: artifactSha, classId: hex('7', 64) } };
+  const coreRef = add('deployments/bridge/brg-dev-cust-007', core);
+  const artifact = (kind: string, file: string) => ({
+    path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
+  const hostRef = add('deployments/host/enc-dev-cust-007-abc', {
+    schemaVersion: 1, environment: 'dev', hostReleaseId: 'enc-dev-cust-007-abc', core: coreRef,
+    sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
+    eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
+    proxyBundle: artifact('proxy', 'proxy.bundle'),
+    measurements: { PCR0: 'AB'.repeat(48), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
+    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
+      ROLLUP_VERSION: target.rollupVersion } });
+  const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
+  const registrarRef = add('deployments/service/registrar', { schemaVersion: 1, service: 'registrar',
+    image: image('registrar') });
+  const routerRef = add('deployments/service/router', { schemaVersion: 1, service: 'router', image: image('router') });
+  const fleetRecord = (routerUrl: string) => ({ schemaVersion: 1, environment: 'dev', fleetId: 'flt-dev-cust-007',
+    core: coreRef, host: hostRef, services: { registrar: registrarRef, router: routerRef },
+    outputs: { services: { router_url: routerUrl, registrar_image: image('registrar'), router_image: image('router') },
+      releases: { host_id: 'enc-dev-cust-007-abc' } },
+    readiness: { ready: true } });
+  const fleetRef = add('deployments/fleet/flt-dev-cust-007', fleetRecord('https://flt-dev-cust-007.example'));
+  current('deployments/fleet/flt-dev-cust-007', fleetRef);
+  const operationsRef = add('deployments/operations/ops-dev-007', { schemaVersion: 1, stage: 'verified',
+    environment: 'dev', bridgeId: 'brg-dev-cust-007', target: targetRef,
+    executor: { address: hex('B', 40), codeHash: hex('b', 64) },
+    broadcaster: { address: hex('c', 64), classId: hex('d', 64) } });
+  const relayer = { schemaVersion: 1, stage: 'verified', environment: 'dev', relayerId: 'rly-dev-cust-007',
+    core: coreRef, operations: operationsRef, fleet: fleetRef, signerAddress: hex('C', 40),
+    foundation: { aws_region: 'eu-west-2' }, runtime: { portal_address: portal },
+    readiness: { submission: true } };
+  const relayerRef = add('deployments/relayer/rly-dev-cust-007', relayer);
+  current('deployments/relayer/rly-dev-cust-007', relayerRef);
+  const contracts = { portalAddress: portal, nameRegistryAddress: hex('D', 40),
+    accountMetadataRegistryAddress: hex('E', 40), registrationControllerAddress: hex('F', 40),
+    namePortalAddress: hex('0', 39) + '1', sipaFactoryAddress: hex('0', 39) + '2',
+    depositSIPAAddress: hex('0', 39) + '3', registrationSIPAAddress: hex('0', 39) + '4',
+    resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
+    resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
+  const provisionedRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 2, stage: 'provisioned',
+    namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, target: targetRef, contracts,
+    accountFactoryPins: { factory: hex('0', 39) + '8' }, runtime: { public_url: 'https://ns-dev-007.example/' } });
+  const nameStackRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 2, stage: 'activated',
+    environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
+    core: coreRef, operations: operationsRef });
+  current('deployments/name-stack/ns-dev-007', nameStackRef);
+  const request: ComposeRequest = { deploymentType: 'oxide-full', core: coreRef, fleet: fleetRef,
+    relayer: relayerRef, nameStack: nameStackRef };
+  return { objects, catalog, add, current, request, relayer, fleetRecord, coreRef, fleetRef, relayerRef };
+}
+
+const live = { portalOwner: hex('9', 40), warnings: [] };
+const meta = { gitSha: 'a'.repeat(40), deployedAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z' };
+
+test('the request must name exactly the receipts its type requires', () => {
+  const ref = (component: string) => ({ path: `oxide-poc/dev/deployments/${component}/x/${'a'.repeat(64)}.json`,
+    sha256: 'a'.repeat(64) });
+  assert.equal(parseRequest('oxide-bridge', [ref('bridge'), ref('fleet')], 'dev').deploymentType, 'oxide-bridge');
+  assert.throws(() => parseRequest('oxide-bridge', [ref('bridge'), ref('fleet'), ref('relayer')], 'dev'),
+    /takes exactly 2 receipt references/);
+  assert.throws(() => parseRequest('oxide-full', [ref('bridge'), ref('fleet'), ref('relayer')], 'dev'),
+    /takes exactly 4 receipt references/);
+  assert.throws(() => parseRequest('oxide-relayed', [ref('bridge'), ref('relayer'), ref('fleet')], 'dev'),
+    /wrong component/);
+  assert.throws(() => parseRequest('oxide-max', [], 'dev'), /unknown deployment type/);
+});
+
+test('a full entry is the flat field list of the design example, in order', () => {
+  const { catalog, request } = fixture();
+  const entry = buildEntry(resolveRecords(request, 'dev', catalog), live, meta) as Json;
+  const doc = readFileSync(path.join(root, 'docs/deployment-composition.md'), 'utf8');
+  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(doc)![1]!) as Json;
+  assert.deepEqual(Object.keys(entry), Object.keys(example));
+  assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
+  assert.equal(entry.label, 'brg-dev-cust-007');
+  assert.equal(entry.token, hex('5', 40));
+  assert.equal(entry.withdrawalSubsidy, hex('0', 40));
+  assert.equal(entry.pcr0, 'ab'.repeat(48));
+  assert.equal(entry.enclaveUrl, 'https://flt-dev-cust-007.example/rpc');
+  assert.equal(entry.relayerAddress, hex('C', 40));
+  assert.equal(entry.zkTranscriptLib, hex('0', 39) + '7');
+  assert.equal(entry.resolverGatewayUrl, 'https://ns-dev-007.example/{sender}/{data}.json');
+});
+
+test('lower types stop at their own fields', () => {
+  const { catalog, request } = fixture();
+  const bridge = buildEntry(resolveRecords({ deploymentType: 'oxide-bridge', core: request.core,
+    fleet: request.fleet }, 'dev', catalog), live, meta) as Json;
+  assert.equal(Object.keys(bridge).at(-1), 'enclaveUrl');
+  assert.equal(bridge.operationExecutor, undefined);
+  const relayed = buildEntry(resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined },
+    'dev', catalog), live, meta) as Json;
+  assert.equal(Object.keys(relayed).at(-1), 'relayerAddress');
+  assert.equal(relayed.nameRegistry, undefined);
+});
+
+test('catalog checks reject records that do not form one deployment', () => {
+  const stale = fixture();
+  stale.current('deployments/fleet/flt-dev-cust-007', stale.add('deployments/fleet/flt-dev-cust-007',
+    { ...stale.fleetRecord('https://flt-dev-cust-007.example'), amiId: 'ami-1' }));
+  assert.throws(() => resolveRecords(stale.request, 'dev', stale.catalog), /fleet's current revision/);
+
+  const twoCores = fixture();
+  twoCores.add('deployments/bridge/brg-dev-cust-007', { other: true });
+  assert.throws(() => resolveRecords(twoCores.request, 'dev', twoCores.catalog), /exactly one core receipt/);
+
+  const router = fixture();
+  const otherFleet = router.add('deployments/fleet/flt-dev-cust-007', router.fleetRecord('https://old.example'));
+  const relayerRef = router.add('deployments/relayer/rly-dev-cust-007', { ...router.relayer, fleet: otherFleet });
+  router.current('deployments/relayer/rly-dev-cust-007', relayerRef);
+  assert.throws(() => resolveRecords({ ...router.request, deploymentType: 'oxide-relayed', relayer: relayerRef,
+    nameStack: undefined }, 'dev', router.catalog), /another router/);
+
+  const unsigned = fixture();
+  const { signerAddress: _signer, ...withoutSigner } = unsigned.relayer;
+  const unsignedRef = unsigned.add('deployments/relayer/rly-dev-cust-007', withoutSigner);
+  unsigned.current('deployments/relayer/rly-dev-cust-007', unsignedRef);
+  assert.throws(() => resolveRecords({ ...unsigned.request, deploymentType: 'oxide-relayed', relayer: unsignedRef,
+    nameStack: undefined }, 'dev', unsigned.catalog), /relayer signer address/);
+
+  const provisioning = fixture();
+  const provisioned = provisioning.add('deployments/name-stack/ns-dev-007', { schemaVersion: 2,
+    stage: 'provisioned', environment: 'dev', namestackId: 'ns-dev-007' });
+  provisioning.current('deployments/name-stack/ns-dev-007', provisioned);
+  assert.throws(() => resolveRecords({ ...provisioning.request, nameStack: provisioned }, 'dev',
+    provisioning.catalog), /not an activated name stack/);
+});
+
+test('a revision is published only when a field other than provenance changes', () => {
+  const { catalog, request } = fixture();
+  const records = resolveRecords(request, 'dev', catalog);
+  const first = buildEntry(records, live, meta);
+  assert.equal(nextRevision(undefined, first), first);
+  const later = { gitSha: 'b'.repeat(40), deployedAt: '2026-10-02T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z' };
+  assert.equal(nextRevision(first, buildEntry(records, live, later)), undefined);
+  const warned = nextRevision(first, buildEntry(records, { ...live, warnings: ['relayer-signer-low-balance'] }, later));
+  assert.equal(warned?.deployedAt, meta.deployedAt);
+  assert.equal(warned?.updatedAt, later.updatedAt);
+  const bridge = buildEntry(resolveRecords({ deploymentType: 'oxide-bridge', core: request.core,
+    fleet: request.fleet }, 'dev', catalog), live, later);
+  assert.throws(() => nextRevision(first, bridge), /lowering oxide-full to oxide-bridge/);
+  assert.equal((nextRevision(bridge, first) as Entry).deploymentType, 'oxide-full');
+  assert.throws(() => nextRevision(undefined, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, meta)),
+    /Portal is frozen/);
+  assert.ok(nextRevision(first, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)));
+});

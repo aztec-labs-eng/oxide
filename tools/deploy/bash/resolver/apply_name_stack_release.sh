@@ -33,6 +33,10 @@ if [[ $release == name-registration ]]; then
   review_args+=("$(dirname "$(realpath "$4")")/account-factory-pins.json")
 fi
 corepack yarn deploy review_name_stack_plan "${review_args[@]}"
+if [[ ${NAME_STACK_REQUIRE_REUSE:-0} == 1 ]]; then
+  # An existing name stack keeps its contracts. A plan that deploys or calls anything needs a new name stack ID.
+  corepack yarn deploy verify_name_stack_repeat_plan "$release" "$plan_file"
+fi
 if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
   mkdir -p "$NAME_STACK_PLAN_DIR"
   cp "$plan_file" "$NAME_STACK_PLAN_DIR/$release-plan.json"
