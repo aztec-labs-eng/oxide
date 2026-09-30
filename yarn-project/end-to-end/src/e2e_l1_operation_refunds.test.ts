@@ -58,7 +58,7 @@ interface BroadcastRefund {
   calldata: Hex;
 }
 
-/** The same field element under another bytes32: the nullifier plus the BN254 modulus. */
+/** The nullifier plus the BN254 modulus: a different bytes32, but the same field element. */
 function aliasedByTheModulus(nullifier: Hex): Hex {
   return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
@@ -325,9 +325,10 @@ describe.each([
     TIMEOUT,
   );
 
-  // The portal keys a spent refund nullifier by its raw bytes32, so an aliased nullifier gets past the spent set. The
-  // unprocessed flow runs the verifier before the enclave signature, and the verifier refuses a public input at or above
-  // the modulus.
+  // The nullifier plus the BN254 modulus is a different bytes32, but the same field element. The circuit cannot tell
+  // the two apart, and the portal keys a spent refund nullifier by its raw bytes32, so the alias gets past the spent
+  // set. The verifier contract refuses a public input at or above the modulus, so the portal accepts only the canonical
+  // nullifier. The unprocessed flow runs the verifier before the enclave signature, so the verifier refuses it first.
   (executes ? it : it.skip)(
     'refuses an executed unprocessed deposit refund replayed under its nullifier plus the field modulus',
     async () => {
