@@ -83,9 +83,14 @@ jobs:
           set -euo pipefail
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
           cp "etherplan/l1-operations/.etherplan/$OPERATIONS_WORKSPACE/plan.json" dist/operations/first-plan.json
+          # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
+          owner_args=()
+          if jq -e '.signers.owner != null' dist/operations/first-plan.json > /dev/null; then
+            owner_args=(--owner "$ETHERPLAN_OWNER")
+          fi
           (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js schedule \
             --workspace "$OPERATIONS_WORKSPACE" --plan ".etherplan/$OPERATIONS_WORKSPACE/plan.json" \
-            --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" \
+            --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
             --var-file "../../dist/operations/operations.ethpvars" --var "operations_id=$OPERATIONS_ID")
           corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
           corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
