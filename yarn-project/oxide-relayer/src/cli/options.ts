@@ -18,7 +18,7 @@ import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
-const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_MS = 72 * 60 * 60_000;
+const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS = 72 * 60 * 60;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
@@ -48,7 +48,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
-  'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_MS',
+  'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
@@ -203,10 +203,10 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parsePositiveInteger(value, 'L1 operations retry backoff'),
   },
   {
-    flags: '--l1-operations-max-pending-age-ms <ms>',
+    flags: '--l1-operations-max-pending-age-seconds <seconds>',
     description: 'age after which a deferred L1 operation is dropped, whatever the defer cause',
-    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_MS',
-    defaultValue: DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_MS,
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
+    defaultValue: DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS,
     parseVal: value => parsePositiveInteger(value, 'L1 operations max pending age'),
   },
   {

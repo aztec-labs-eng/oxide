@@ -39,6 +39,7 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
   condition: L1OperationCondition.immediate(),
   status: 'pending',
   attempts: 0,
+  createdAt: new Date(),
 };
 
 const WAITING_BALANCE_OPERATION: PendingL1Operation = {

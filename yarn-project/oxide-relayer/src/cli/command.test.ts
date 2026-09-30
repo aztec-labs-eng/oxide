@@ -58,6 +58,12 @@ describe('createCliProgram', () => {
     expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
   });
 
+  it('reads the max pending age in seconds', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-pending-age-seconds', '3600'], {});
+
+    expect(config.l1OperationsSubmission?.maxPendingAgeMs).toBe(3_600_000);
+  });
+
   it('accepts the SQLite backend and rejects unsupported backends', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
     expect(config.state.backend).toBe('sqlite');

@@ -232,7 +232,7 @@ export class SqliteStateStore implements StateStore {
         iso(operation.nextCheckAt),
         iso(operation.lastBalanceCheckAt),
         operation.lastReason ?? null,
-        iso(operation.createdAt ?? new Date()),
+        iso(operation.createdAt),
         iso(operation.updatedAt ?? new Date()),
       ]),
     );

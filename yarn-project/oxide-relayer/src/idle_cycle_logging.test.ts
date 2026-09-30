@@ -137,6 +137,7 @@ describe('idle-cycle logging', () => {
         condition: L1OperationCondition.immediate(),
         status: 'pending',
         attempts: 0,
+        createdAt: new Date(),
       });
 
       const recorder = new LogRecorder();

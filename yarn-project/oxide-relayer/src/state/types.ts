@@ -53,14 +53,14 @@ export interface PendingL1Operation {
   /** The broadcaster-chosen condition that must fire before the operation leaves `waiting`. */
   condition: L1OperationCondition;
   status: L1OperationStatus;
-  /** Consecutive failed executor simulations; the submitter doubles the revert backoff on each one. */
+  /** Consecutive failed executor simulations. */
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
   /** When a waiting Balance operation's one-time `balanceOf` read ran; a set value stops it being read again. */
   lastBalanceCheckAt?: Date;
   lastReason?: PendingL1OperationReason;
-  createdAt?: Date;
+  createdAt: Date;
   updatedAt?: Date;
 }
 

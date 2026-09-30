@@ -21,11 +21,8 @@ export interface BalanceWatcherDeps {
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
   maxReorgDepth?: bigint;
-  /**
-   * Age from `created_at` after which a waiting operation is dropped. A recipient that another relayer already swept
-   * never receives a transfer, so without this its operation waits for ever. Undefined keeps waiting operations.
-   */
-  maxAgeMs?: number;
+  /** Age from `created_at` after which a waiting operation is dropped. */
+  maxAgeMs: number;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
 }
@@ -77,9 +74,6 @@ export class BalanceWatcher {
   }
 
   async #dropExpired(): Promise<void> {
-    if (this.deps.maxAgeMs === undefined) {
-      return;
-    }
     const createdBefore = new Date(Date.now() - this.deps.maxAgeMs);
     const dropped = await this.deps.store.dropWaitingL1Operations(L1OperationConditionKind.Balance, createdBefore);
     if (dropped === 0) {

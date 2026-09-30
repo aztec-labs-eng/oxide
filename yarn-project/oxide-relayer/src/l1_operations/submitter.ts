@@ -433,7 +433,6 @@ export class L1OperationSubmitter {
     });
   }
 
-  /** A failed read returns false, so the operation keeps its revert backoff. */
   private async isBalanceConditionCleared(operation: PendingL1Operation): Promise<boolean> {
     if (operation.condition.kind !== L1OperationConditionKind.Balance) {
       return false;
@@ -447,6 +446,7 @@ export class L1OperationSubmitter {
       });
       return balance === 0n;
     } catch (err) {
+      // A failed read returns false, so the operation keeps its revert backoff.
       this.log.warn('L1 operation balance condition read failed', {
         event: 'l1_operation_condition_read_failed',
         error: errMessage(err),
@@ -532,7 +532,7 @@ export class L1OperationSubmitter {
       await this.drop(operation, summary, 'L1 operation dropped after exceeding the max pending age', {
         cause: opts.cause,
         attempts: operation.attempts,
-        createdAt: operation.createdAt?.toISOString(),
+        createdAt: operation.createdAt.toISOString(),
       });
       return false;
     }
@@ -564,10 +564,7 @@ export class L1OperationSubmitter {
    * a deferral checks it: an operation that executes on its first pending check is never dropped for its age.
    */
   private isStale(operation: PendingL1Operation, now: Date): boolean {
-    return (
-      operation.createdAt !== undefined &&
-      now.getTime() - operation.createdAt.getTime() >= this.deps.config.maxPendingAgeMs
-    );
+    return now.getTime() - operation.createdAt.getTime() >= this.deps.config.maxPendingAgeMs;
   }
 
   private async drop(

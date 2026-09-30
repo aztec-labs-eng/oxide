@@ -143,7 +143,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
-  l1OperationsMaxPendingAgeMs?: number;
+  l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsMaxFeeHeadroomPercent?: number;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
