@@ -7,7 +7,7 @@ import { verifyProvenL2Token } from './check_proven_l2_token.js';
 import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
 import { parseHostRelease, requireHostCore, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
-import { address, bytes32, cleanCommit, parseJson, record, requireValue,
+import { address, bytes32, castUint, cleanCommit, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -168,7 +168,7 @@ function equalHex(actual: string, expected: unknown, name: string): void {
 }
 
 function equalNumber(actual: string, expected: unknown, name: string): void {
-  requireValue(BigInt(actual) === BigInt(String(expected)), `${name} differs from pinned inputs`);
+  requireValue(castUint(actual) === BigInt(String(expected)), `${name} differs from pinned inputs`);
 }
 
 export async function liveNamePreflight(resolved: ResolvedNameStack,

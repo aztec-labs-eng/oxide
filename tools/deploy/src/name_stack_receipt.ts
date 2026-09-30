@@ -7,7 +7,7 @@ import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publ
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { immutableAnchors, parseContractChoices, readContractProfile, resolveNameStack,
   liveNamePreflight, resolverPins } from './name_stack_catalog.js';
-import { cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
+import { castUint, cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 
 type Current = { ref: CatalogRef; receipt: Record<string, unknown>; etag: string };
@@ -420,7 +420,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
       const block = stringField(balance[`${point}Block`], `${point} block`, /^[0-9]+$/);
       const observed = run('cast', ['call', token, 'balanceOf(address)(uint256)', holder,
         '--block', block, '--rpc-url', rpc]).stdout.trim();
-      requireValue(BigInt(observed) === BigInt(String(balance[point])),
+      requireValue(castUint(observed) === BigInt(String(balance[point])),
         `token balance ${point} differs from on-chain history`);
     }
     if (holder.toLowerCase() === sipa.toLowerCase()) {
