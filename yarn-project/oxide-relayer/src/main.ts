@@ -309,13 +309,19 @@ export async function readPayoutToken(
  * execute an operation. One trivial simulation at startup fails the process instead of deferring every operation
  * forever. Providers answer an unsupported method in different ways (`-32601`, custom messages, plain-text HTTP
  * bodies), so every error counts as unsupported.
+ *
+ * The probe runs with validation on, as the relayer simulates every operation. The probe call pays no fee, so the
+ * block's base fee is 0 to keep it valid.
  */
 export async function assertSimulateV1Supported(
   client: Pick<PublicClient, 'simulateBlocks'>,
   readL1RpcUrl: string,
 ): Promise<void> {
   try {
-    await client.simulateBlocks({ blocks: [{ calls: [{ to: zeroAddress }] }] });
+    await client.simulateBlocks({
+      blocks: [{ blockOverrides: { baseFeePerGas: 0n }, calls: [{ to: zeroAddress }] }],
+      validation: true,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(

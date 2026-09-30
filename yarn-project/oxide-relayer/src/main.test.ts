@@ -17,6 +17,20 @@ describe('assertSimulateV1Supported', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('probes with validation on, as the relayer simulates every operation', async () => {
+    const probes: unknown[] = [];
+    const client = {
+      simulateBlocks: (params: unknown) => {
+        probes.push(params);
+        return Promise.resolve([{ calls: [] }]);
+      },
+    } as unknown as Parameters<typeof assertSimulateV1Supported>[0];
+
+    await assertSimulateV1Supported(client, READ_RPC_URL);
+
+    expect(probes).toEqual([expect.objectContaining({ validation: true })]);
+  });
+
   it('fails startup on a method-not-found error, naming the host but not the URL', async () => {
     const error = Object.assign(new Error('the method eth_simulateV1 does not exist/is not available'), {
       code: -32601,
