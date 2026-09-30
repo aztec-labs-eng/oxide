@@ -10,6 +10,7 @@ import { type Address, getContract, parseGwei } from 'viem';
 import {
   GAS_LADDER,
   type GasRung,
+  LADDER_ETH_USD,
   type LadderSettlement,
   closeGate,
   decideAtRung,
@@ -189,18 +190,18 @@ describe('e2e_withdrawal_relayer_economics', () => {
     }, TIMEOUT);
 
     afterAll(async () => {
-      await relayer?.harness.stop();
+      await relayer?.stop();
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
     });
 
-    // The gate holds every operation between rungs. A failed rung's withdrawal stays pending, and a later rung can
+    // The gate defers every operation between rungs. A failed rung's withdrawal stays pending, and a later rung can
     // settle it too, so each rung finds its settlement by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
     /** Withdraws with a tip of `tip`, runs `rung` for it, and expects a profitable settlement with a subsidy. */
     const settleAtRung = async (rung: GasRung, tip: bigint): Promise<LadderSettlement> => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      const { harness, store, executor } = relayer;
+      const { executor } = relayer;
       const recipient = EthAddress.random();
 
       await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
@@ -210,12 +211,12 @@ describe('e2e_withdrawal_relayer_economics', () => {
         processorTip: tip,
         proverTip: PROVER_TIP,
       });
-      await harness.waitForOperation(operationId, row => row.status === 'waiting', store);
-      // The gate holds the withdrawal once it is proven.
+      await relayer.waitForOperation(operationId, row => row.status === 'waiting');
+      // The gate defers the withdrawal once it is proven.
       await rollupSetup.waitForReceiptProven(receipt);
       expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
 
-      const { decision, baseFeeWei } = await decideAtRung(rollupSetup, harness, operationId, rung, store);
+      const { decision, baseFeeWei } = await decideAtRung(rollupSetup, relayer, operationId, rung);
       logger.info(`${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
       expect(decision).toBe('executed');
 
@@ -229,7 +230,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
       });
       expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
       // The executor forwards the tip and the subsidy to the relayer in the settlement tx.
-      return await expectProfitableSettlement(l1Client, {
+      const settlement = await expectProfitableSettlement(l1Client, {
         hash: paid.transactionHash,
         token: portal.token.address,
         executor: executor.toString() as Address,
@@ -237,6 +238,15 @@ describe('e2e_withdrawal_relayer_economics', () => {
         relayer: relayer.relayer,
         rung,
       });
+      // The subsidy pays for no more than the modeled gas at the settlement's gas price.
+      const { effectiveGasPrice } = await l1Client.getTransactionReceipt({ hash: paid.transactionHash });
+      const modeledGas = await getContract({
+        address: portal.withdrawalSubsidyAddress.toString() as Address,
+        abi: WithdrawalSubsidyAbi,
+        client: l1Client,
+      }).read.WITHDRAWAL_TX_GAS();
+      expect(settlement.subsidyPaid).toBeLessThanOrEqual(modeledGas * effectiveGasPrice * LADDER_ETH_USD);
+      return settlement;
     };
 
     // A tip below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the

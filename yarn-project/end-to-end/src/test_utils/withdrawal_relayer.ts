@@ -7,7 +7,7 @@ import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcas
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
 import { type Address, type Hex, getContract } from 'viem';

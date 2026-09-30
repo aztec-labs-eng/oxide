@@ -2,7 +2,6 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
-import type { SqliteStateStore } from '@oxide/oxide-relayer';
 import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-relayer/l1_operations/submitter.js';
 
 import { expect } from '@jest/globals';
@@ -10,7 +9,7 @@ import { type Address, type Hex, decodeFunctionData, parseEventLogs, parseGwei }
 
 import { type L1BaseFeeStep, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
 import { FEED_DECIMALS } from './l1/price_feed_stub.js';
-import type { RelayerDecision, RelayerHarness } from './relayer_harness.js';
+import type { RelayerDecision } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
 /**
@@ -40,7 +39,7 @@ export const GAS_LADDER: GasRung[] = [
 export const LADDER_ETH_USD = 2_741n;
 
 /**
- * The ETH/USD price that holds every operation between rungs. At this price the relayer's floor is far above any
+ * The ETH/USD price that defers every operation between rungs. At this price the relayer's floor is far above any
  * payout a capped subsidy can reach, even with no base fee. Only the relayer and the Oxide subsidies read the feed, so
  * the sequencer and the prover see no change.
  */
@@ -51,27 +50,26 @@ const MAX_FEE_HEADROOM_BPS = BigInt(Math.round(DEFAULT_MAX_FEE_HEADROOM_PERCENT 
 
 const feedAnswer = (ethUsd: bigint) => ethUsd * 10n ** BigInt(FEED_DECIMALS);
 
-/** Holds every operation the relayer could settle, until the next rung lifts the gate. */
+/** Defers every operation the relayer could settle, until the next rung lifts the gate. */
 export async function closeGate(rollupSetup: RollupSetup): Promise<void> {
   await setEthUsdPrice(rollupSetup, feedAnswer(GATE_ETH_USD));
 }
 
 /**
- * Runs `rung` for an operation that the gate holds: pins the base fee, lifts the gate to {@link LADDER_ETH_USD}, and
+ * Runs `rung` for an operation that the gate defers: pins the base fee, lifts the gate to {@link LADDER_ETH_USD}, and
  * returns what the relayer decides in the evaluations it writes after that. The base fee stays pinned until the
  * decision, so a settlement lands at the rung. The caller closes the gate again after the rung.
  */
 export async function decideAtRung(
   rollupSetup: RollupSetup,
-  harness: RelayerHarness,
+  relayer: { waitForDecision(operationId: Hex, options: { after: number }): Promise<RelayerDecision> },
   operationId: Hex,
   rung: GasRung,
-  store?: SqliteStateStore,
 ): Promise<{ decision: RelayerDecision; baseFeeWei: bigint }> {
   const stopHolding = await holdL1BaseFee(rollupSetup, rung.baseFeeWei, { step: rung.step });
   try {
     await setEthUsdPrice(rollupSetup, feedAnswer(LADDER_ETH_USD));
-    const decision = await harness.waitForDecision(operationId, { after: Date.now(), store });
+    const decision = await relayer.waitForDecision(operationId, { after: Date.now() });
     const { baseFeePerGas } = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlock();
     return { decision, baseFeeWei: baseFeePerGas! };
   } finally {

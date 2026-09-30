@@ -180,7 +180,7 @@ describe('e2e_deposit_relayer_economics', () => {
     await rollupSetup?.teardown();
   });
 
-  // The gate holds every operation between rungs. A failed rung's sweep stays pending, and a later rung can settle it
+  // The gate defers every operation between rungs. A failed rung's sweep stays pending, and a later rung can settle it
   // too, so each rung finds its settlement by its own SIPA.
   afterEach(() => closeGate(rollupSetup));
 
@@ -231,7 +231,7 @@ describe('e2e_deposit_relayer_economics', () => {
     const { sipa, operation } = await prepareSweep(flow);
     const operationId = computeL1OperationId(operation);
     await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
-    // The gate holds the sweep once the relayer stores it.
+    // The gate defers the sweep once the relayer stores it.
     await relayer.waitForOperation(operationId);
     expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
 
