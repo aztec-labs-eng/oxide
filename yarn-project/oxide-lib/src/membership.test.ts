@@ -45,19 +45,27 @@ async function nullifierTree(leaves: NullifierLeafPreimage[]) {
 }
 
 describe('verifyNullifierNonMembership', () => {
-  // The leaf below the nullifier before the insert, and the two leaves the insert leaves behind.
-  const lowBeforeInsert = leaf(NULLIFIER.sub(new Fr(1)));
-  const lowAfterInsert = leaf(NULLIFIER.sub(new Fr(1)), NULLIFIER, 1n);
-  const inserted = leaf(NULLIFIER);
+  // Before the insert, the low leaf skips over the nullifier to the next leaf, so it is the low leaf of the nullifier
+  // and of no other key. The insert appends the nullifier and points the low leaf at it.
+  const low = NULLIFIER.sub(new Fr(1));
+  const next = leaf(NULLIFIER.add(new Fr(1)));
+  const beforeInsert = [leaf(low, next.leaf.nullifier, 1n), next];
+  const afterInsert = [leaf(low, NULLIFIER, 2n), next, leaf(NULLIFIER, next.leaf.nullifier, 1n)];
 
   it('accepts the low leaf of a nullifier that the tree does not hold', async () => {
-    const { root, witness } = await nullifierTree([lowBeforeInsert]);
+    const { root, witness } = await nullifierTree(beforeInsert);
+
+    await expect(verifyNullifierNonMembership(NULLIFIER, witness(0), root)).resolves.toBeUndefined();
+  });
+
+  it('accepts the rightmost leaf as the low leaf of a nullifier above every key', async () => {
+    const { root, witness } = await nullifierTree([leaf(low)]);
 
     await expect(verifyNullifierNonMembership(NULLIFIER, witness(0), root)).resolves.toBeUndefined();
   });
 
   it('refuses the zero nullifier', async () => {
-    const { root, witness } = await nullifierTree([lowBeforeInsert]);
+    const { root, witness } = await nullifierTree(beforeInsert);
 
     await expect(verifyNullifierNonMembership(Fr.ZERO, witness(0), root)).rejects.toThrow(
       'Cannot prove non-inclusion for zero nullifier',
@@ -73,15 +81,15 @@ describe('verifyNullifierNonMembership', () => {
   });
 
   it('refuses a low leaf that is not below the nullifier', async () => {
-    const { root, witness } = await nullifierTree([lowAfterInsert, inserted]);
+    const { root, witness } = await nullifierTree(afterInsert);
 
-    await expect(verifyNullifierNonMembership(NULLIFIER, witness(1), root)).rejects.toThrow(
+    await expect(verifyNullifierNonMembership(NULLIFIER, witness(2), root)).rejects.toThrow(
       `Low-nullifier witness ${NULLIFIER} is not below nullifier ${NULLIFIER}`,
     );
   });
 
   it('refuses the current low leaf of a nullifier that the tree holds', async () => {
-    const { root, witness } = await nullifierTree([lowAfterInsert, inserted]);
+    const { root, witness } = await nullifierTree(afterInsert);
 
     await expect(verifyNullifierNonMembership(NULLIFIER, witness(0), root)).rejects.toThrow(
       `Low-nullifier witness for ${NULLIFIER} does not skip over it`,
@@ -91,8 +99,8 @@ describe('verifyNullifierNonMembership', () => {
   // The low leaf and path from before the insert pass every range check. Only the root that holds the nullifier
   // refuses them.
   it('refuses a stale low leaf from before the nullifier was inserted', async () => {
-    const before = await nullifierTree([lowBeforeInsert]);
-    const after = await nullifierTree([lowAfterInsert, inserted]);
+    const before = await nullifierTree(beforeInsert);
+    const after = await nullifierTree(afterInsert);
 
     await expect(verifyNullifierNonMembership(NULLIFIER, before.witness(0), after.root)).rejects.toThrow(
       `Membership witness verification failed for low-nullifier for ${NULLIFIER}`,
