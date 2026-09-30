@@ -8,6 +8,7 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, getContract } from 'viem';
 
+import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import {
@@ -45,7 +46,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'holds a withdrawal whose processor tip does not cover the relayer gas',
+    'defers a withdrawal whose processor tip does not cover the relayer gas',
     async () => {
       const { accounts, wallet } = rollupSetup.context;
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
@@ -65,8 +66,8 @@ describe('e2e_withdrawal_relayer_economics', () => {
         await waitForOperation(operationId, row => row.status === 'pending' && row.lastReason === 'unprofitable');
         await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
         // A short payout never burns the retry budget, so the operation stays for a later, cheaper block.
-        const held = (await store.getPendingL1Operation(operationId))!;
-        expect(held).toMatchObject({ status: 'pending', attempts: 0 });
+        const deferred = (await store.getPendingL1Operation(operationId))!;
+        expect(deferred).toMatchObject({ status: 'pending', attempts: 0 });
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
         expect(await portal.getPublicTokenBalance(relayer)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
@@ -124,9 +125,13 @@ describe('e2e_withdrawal_relayer_economics', () => {
         });
         const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
         logger.info(`Relayer received ${received} for a settlement that used ${settlement.gasUsed} gas`);
-        // The forge tests of WithdrawalSubsidy pin the payout formula.
-        expect(received).toBeGreaterThan(PROCESSOR_TIP);
-        // The subsidy pays for no more gas than the settlement used.
+        // The forge tests of WithdrawalSubsidy pin the payout formula. The e2e pins its bounds: the subsidy pays for
+        // no more than the modeled gas at the settlement's gas price, and the model is no more than the gas used.
+        const subsidyPaid = received - PROCESSOR_TIP;
+        expect(subsidyPaid).toBeGreaterThan(0n);
+        expect(subsidyPaid).toBeLessThanOrEqual(
+          (modeledGas * settlement.effectiveGasPrice * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS),
+        );
         expect(modeledGas).toBeLessThanOrEqual(settlement.gasUsed);
         expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
       } finally {
