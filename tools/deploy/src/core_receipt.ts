@@ -11,14 +11,14 @@ const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 export type CoreReceipt = {
-  schemaVersion: 1 | 2 | 3;
+  schemaVersion: 3;
   stage: 'core';
   environment: string;
   bridgeId: string;
   workspace: string;
   sourceCommit: string;
   targetSha256: string;
-  target?: CatalogRef;
+  target: CatalogRef;
   l1ChainId: number;
   l1GenesisHash: string;
   rollupVersion: string;
@@ -28,17 +28,24 @@ export type CoreReceipt = {
   proverSubsidy: string;
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
-  plainWithdrawalExecutor?: string;
-  fpcFunder?: string;
+  plainWithdrawalExecutor: string;
+  fpcFunder: string;
+  certManager: string;
+  nitroValidator: string;
+  frozenNotesRefundVerifier: string;
+  frozenDepositRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
+  frozenNotesRefundVkSha256: string;
+  frozenDepositRefundVkSha256: string;
+  unprocessedDepositRefundVkSha256: string;
   claimFpc: { beneficiary: string; classId: string; salt: string };
-  portalDeployment?: { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
-  l2Artifact?: CatalogRef & { classId: string };
+  portalDeployment: { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
+  l2Artifact: CatalogRef & { classId: string };
 };
 
 export function parseCoreReceipt(value: unknown): CoreReceipt {
   const r = record(value, 'core receipt');
-  requireValue((r.schemaVersion === 1 || r.schemaVersion === 2 || r.schemaVersion === 3) && r.stage === 'core',
-    'unsupported core receipt schema or stage');
+  requireValue(r.schemaVersion === 3 && r.stage === 'core', 'unsupported core receipt schema or stage');
   const environment = stringField(r.environment, 'environment', label);
   const bridgeId = stringField(r.bridgeId, 'bridgeId', label);
   requireValue(bridgeId.startsWith(`brg-${environment}-`), 'bridgeId differs from environment');
@@ -54,50 +61,38 @@ export function parseCoreReceipt(value: unknown): CoreReceipt {
   requireValue(stringField(l2.portal, 'l2Deployment.portal', address).toLowerCase() === portal.toLowerCase(),
     'L2 deployment Portal differs from core Portal');
   requireValue(l2.verifiedAt === 'checkpointed', 'L2 token has not reached the checkpointed gate');
-  let portalDeployment: CoreReceipt['portalDeployment'];
-  let l2Artifact: CoreReceipt['l2Artifact'];
-  if (r.schemaVersion === 2 || r.schemaVersion === 3) {
-    const proof = record(r.portalDeployment, 'portalDeployment');
-    portalDeployment = {
-      blockNumber: stringField(proof.blockNumber, 'portalDeployment.blockNumber', /^[1-9][0-9]*$/),
-      transactionHash: stringField(proof.transactionHash, 'portalDeployment.transactionHash', bytes32),
-      blockHash: stringField(proof.blockHash, 'portalDeployment.blockHash', bytes32),
-      codeHash: stringField(proof.codeHash, 'portalDeployment.codeHash', bytes32),
-    };
-    const artifact = record(r.l2Artifact, 'l2Artifact');
-    const ref = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
-    requireValue(ref.path === catalogPath(environment,
-      `artifacts/contracts/l2-token/${ref.sha256}/OxideToken.json`), 'invalid L2 artifact path');
-    const classId = stringField(artifact.classId, 'l2Artifact.classId', bytes32);
-    requireValue(classId.toLowerCase() === stringField(l2.classId, 'l2Deployment.classId', bytes32).toLowerCase(),
-      'L2 artifact class ID differs from deployed token');
-    l2Artifact = { ...ref, classId };
-  }
+  const proof = record(r.portalDeployment, 'portalDeployment');
+  const portalDeployment = {
+    blockNumber: stringField(proof.blockNumber, 'portalDeployment.blockNumber', /^[1-9][0-9]*$/),
+    transactionHash: stringField(proof.transactionHash, 'portalDeployment.transactionHash', bytes32),
+    blockHash: stringField(proof.blockHash, 'portalDeployment.blockHash', bytes32),
+    codeHash: stringField(proof.codeHash, 'portalDeployment.codeHash', bytes32),
+  };
+  const artifact = record(r.l2Artifact, 'l2Artifact');
+  const artifactRef = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
+  requireValue(artifactRef.path === catalogPath(environment,
+    `artifacts/contracts/l2-token/${artifactRef.sha256}/OxideToken.json`), 'invalid L2 artifact path');
+  const classId = stringField(artifact.classId, 'l2Artifact.classId', bytes32);
+  requireValue(classId.toLowerCase() === stringField(l2.classId, 'l2Deployment.classId', bytes32).toLowerCase(),
+    'L2 artifact class ID differs from deployed token');
   const initialization = record(r.initialization, 'initialization');
   requireValue(initialization.action === 'initialized' || initialization.action === 'reused',
     'Portal initialization was not verified');
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   const targetSha256 = stringField(r.targetSha256, 'targetSha256', hex64);
-  const target = r.schemaVersion === 3 ? parseCatalogRef(r.target, environment,
-    `deployments/targets/${bridgeId}/`) : undefined;
-  const executors = r.schemaVersion === 3 ? {
-    plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
-    fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
-  } : {};
-  if (target) {
-    requireValue(target.path === catalogPath(environment,
-      `deployments/targets/${bridgeId}/${target.sha256}.json`), 'invalid target catalog path');
-    requireValue(target.sha256 === targetSha256, 'target reference differs from targetSha256');
-  }
+  const target = parseCatalogRef(r.target, environment, `deployments/targets/${bridgeId}/`);
+  requireValue(target.path === catalogPath(environment,
+    `deployments/targets/${bridgeId}/${target.sha256}.json`), 'invalid target catalog path');
+  requireValue(target.sha256 === targetSha256, 'target reference differs from targetSha256');
   return {
-    schemaVersion: r.schemaVersion as 1 | 2 | 3,
+    schemaVersion: 3,
     stage: 'core',
     environment,
     bridgeId,
     workspace: stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     targetSha256,
-    ...(target ? { target } : {}),
+    target,
     l1ChainId: r.l1ChainId as number,
     l1GenesisHash: stringField(r.l1GenesisHash, 'l1GenesisHash', bytes32),
     rollupVersion: stringField(r.rollupVersion, 'rollupVersion', decimal),
@@ -107,14 +102,25 @@ export function parseCoreReceipt(value: unknown): CoreReceipt {
     proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
     withdrawalSubsidy,
     withdrawalPriceFeed,
-    ...executors,
+    plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
+    fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
+    certManager: stringField(r.certManager, 'certManager', address),
+    nitroValidator: stringField(r.nitroValidator, 'nitroValidator', address),
+    frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
+    frozenDepositRefundVerifier: stringField(r.frozenDepositRefundVerifier, 'frozenDepositRefundVerifier', address),
+    unprocessedDepositRefundVerifier: stringField(r.unprocessedDepositRefundVerifier,
+      'unprocessedDepositRefundVerifier', address),
+    frozenNotesRefundVkSha256: stringField(r.frozenNotesRefundVkSha256, 'frozenNotesRefundVkSha256', hex64),
+    frozenDepositRefundVkSha256: stringField(r.frozenDepositRefundVkSha256, 'frozenDepositRefundVkSha256', hex64),
+    unprocessedDepositRefundVkSha256: stringField(r.unprocessedDepositRefundVkSha256,
+      'unprocessedDepositRefundVkSha256', hex64),
     claimFpc: {
       beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
       classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
       salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
     },
-    ...(portalDeployment ? { portalDeployment } : {}),
-    ...(l2Artifact ? { l2Artifact } : {}),
+    portalDeployment,
+    l2Artifact: { ...artifactRef, classId },
   };
 }
 
@@ -135,18 +141,14 @@ function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; bytes
   const bytes = fetchCatalogBytes(bucket, ref);
   const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
   validateRef(ref, receipt);
-  if (receipt.target) {
-    const targetBytes = fetchCatalogBytes(bucket, receipt.target);
-    const target = record(parseJson(targetBytes, 'remote target'), 'remote target');
-    requireValue(receipt.target.sha256 === receipt.targetSha256 &&
-      target.environment === receipt.environment &&
-      `brg-${receipt.environment}-${target.id}` === receipt.bridgeId &&
-      target.chainId === receipt.l1ChainId &&
-      String(target.genesisHash).toLowerCase() === receipt.l1GenesisHash.toLowerCase() &&
-      target.rollupVersion === receipt.rollupVersion &&
-      String(target.rollup).toLowerCase() === receipt.rollup.toLowerCase(),
-    'remote target differs from core receipt');
-  }
+  const target = record(parseJson(fetchCatalogBytes(bucket, receipt.target), 'remote target'), 'remote target');
+  requireValue(target.environment === receipt.environment &&
+    `brg-${receipt.environment}-${target.id}` === receipt.bridgeId &&
+    target.chainId === receipt.l1ChainId &&
+    String(target.genesisHash).toLowerCase() === receipt.l1GenesisHash.toLowerCase() &&
+    target.rollupVersion === receipt.rollupVersion &&
+    String(target.rollup).toLowerCase() === receipt.rollup.toLowerCase(),
+  'remote target differs from core receipt');
   return { receipt, bytes };
 }
 
@@ -167,11 +169,8 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   const sourceCommit = cleanCommit();
   const bytes = readFileSync(requireIgnoredOutput(file));
   const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
-  requireValue(receipt.schemaVersion === 3, 'new core receipts must include a target reference');
   requireValue(receipt.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
-  requireValue(receipt.l2Artifact !== undefined, 'core receipt needs an L2 artifact');
   requireValue(receipt.workspace === `${receipt.environment}__${receipt.bridgeId}`, 'core workspace differs from bridge identity');
-  requireValue(receipt.target !== undefined, 'core receipt needs a target reference');
   const remoteTarget = fetchCatalogBytes(bucket, receipt.target);
   requireValue(remoteTarget.equals(readFileSync(path.join(root, 'deployments/targets', `${receipt.bridgeId}.json`))),
     'remote target differs from checked-in target');

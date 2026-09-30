@@ -87,15 +87,33 @@ plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor
 fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_subsidy=$(jq -r '.addresses["contract:withdrawalSubsidy"] // ""' "$etherplan_output_file")
 withdrawal_price_feed=$(jq -r '.addresses["external:withdrawalPriceFeed"] // ""' "$etherplan_output_file")
+cert_manager=$(jq -er '.addresses["contract:certManager"]' "$etherplan_output_file")
+nitro_validator=$(jq -er '.addresses["contract:nitroValidator"]' "$etherplan_output_file")
+frozen_notes_verifier=$(jq -er '.addresses["contract:frozenNotesVerifier"]' "$etherplan_output_file")
+frozen_deposit_verifier=$(jq -er '.addresses["contract:frozenDepositVerifier"]' "$etherplan_output_file")
+unprocessed_deposit_verifier=$(jq -er '.addresses["contract:unprocessedDepositVerifier"]' "$etherplan_output_file")
 chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
 [[ $portal =~ ^0x[[:xdigit:]]{40}$ && $prover_subsidy =~ ^0x[[:xdigit:]]{40}$ &&
    $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ && $fpc_funder =~ ^0x[[:xdigit:]]{40}$ &&
+   $cert_manager =~ ^0x[[:xdigit:]]{40}$ && $nitro_validator =~ ^0x[[:xdigit:]]{40}$ &&
+   $frozen_notes_verifier =~ ^0x[[:xdigit:]]{40}$ && $frozen_deposit_verifier =~ ^0x[[:xdigit:]]{40}$ &&
+   $unprocessed_deposit_verifier =~ ^0x[[:xdigit:]]{40}$ &&
    ( -z $withdrawal_subsidy || $withdrawal_subsidy =~ ^0x[[:xdigit:]]{40}$ ) &&
    ( -z $withdrawal_price_feed || $withdrawal_price_feed =~ ^0x[[:xdigit:]]{40}$ ) &&
    ( ( -z $withdrawal_subsidy && -z $withdrawal_price_feed ) ||
      ( -n $withdrawal_subsidy && -n $withdrawal_price_feed ) ) &&
    $chain_id =~ ^[0-9]+$ ]] || {
   echo 'Etherplan output has an invalid core address or chain ID' >&2
+  exit 1
+}
+# build_refund_verifiers wrote these keys above and matched their verifiers to the checked-in ones.
+vk_sha256() { sha256sum "dist/refund_verifiers/keys/$1/vk" | cut -d' ' -f1; }
+frozen_notes_vk=$(vk_sha256 frozen_notes_refund)
+frozen_deposit_vk=$(vk_sha256 frozen_deposit_refund)
+unprocessed_deposit_vk=$(vk_sha256 unprocessed_deposit_refund)
+[[ $frozen_notes_vk =~ ^[0-9a-f]{64}$ && $frozen_deposit_vk =~ ^[0-9a-f]{64}$ &&
+   $unprocessed_deposit_vk =~ ^[0-9a-f]{64}$ ]] || {
+  echo 'Refund verifier keys are missing or unreadable' >&2
   exit 1
 }
 
@@ -168,6 +186,11 @@ jq -cn --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal
   --arg proverSubsidy "$prover_subsidy" --arg withdrawalSubsidy "$withdrawal_subsidy" \
   --arg withdrawalPriceFeed "$withdrawal_price_feed" \
   --arg plainWithdrawalExecutor "$plain_withdrawal_executor" --arg fpcFunder "$fpc_funder" \
+  --arg certManager "$cert_manager" --arg nitroValidator "$nitro_validator" \
+  --arg frozenNotesVerifier "$frozen_notes_verifier" --arg frozenDepositVerifier "$frozen_deposit_verifier" \
+  --arg unprocessedDepositVerifier "$unprocessed_deposit_verifier" \
+  --arg frozenNotesVk "$frozen_notes_vk" --arg frozenDepositVk "$frozen_deposit_vk" \
+  --arg unprocessedDepositVk "$unprocessed_deposit_vk" \
   --arg token "$token" --arg action "$init_action" --arg initTxHash "$init_tx_hash" \
   --argjson chainId "$chain_id" --slurpfile l2 "$token_result_file" \
   '{workspace: $workspace, bridgeId: (if $bridgeId == "" then null else $bridgeId end), l1ChainId: $chainId, rollup: $rollup, portal: $portal,
@@ -175,6 +198,11 @@ jq -cn --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal
     withdrawalSubsidy: (if $withdrawalSubsidy == "" then null else $withdrawalSubsidy end),
     withdrawalPriceFeed: (if $withdrawalPriceFeed == "" then null else $withdrawalPriceFeed end),
     plainWithdrawalExecutor: $plainWithdrawalExecutor, fpcFunder: $fpcFunder,
+    certManager: $certManager, nitroValidator: $nitroValidator,
+    frozenNotesRefundVerifier: $frozenNotesVerifier, frozenDepositRefundVerifier: $frozenDepositVerifier,
+    unprocessedDepositRefundVerifier: $unprocessedDepositVerifier,
+    frozenNotesRefundVkSha256: $frozenNotesVk, frozenDepositRefundVkSha256: $frozenDepositVk,
+    unprocessedDepositRefundVkSha256: $unprocessedDepositVk,
     l2Deployment: $l2[0], initialization: {
       action: $action, txHash: (if $initTxHash == "" then null else $initTxHash end)
     }}'

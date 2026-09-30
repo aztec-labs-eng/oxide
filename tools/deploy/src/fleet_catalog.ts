@@ -89,22 +89,20 @@ function validateSelection(bucket: string, selection: Selection): {
   const { fleetId: id, core: coreRef, host: hostRef } = selection;
   const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
   const bridgeId = `brg-${id.slice(4)}`;
-  requireValue((core.schemaVersion === 2 || core.schemaVersion === 3) && core.stage === 'core' &&
+  requireValue(core.schemaVersion === 3 && core.stage === 'core' &&
     core.environment === 'dev' && core.bridgeId === bridgeId &&
     coreRef.path === catalogPath('dev', `deployments/bridge/${bridgeId}/${coreRef.sha256}.json`),
     'core receipt does not belong to fleet');
-  if (core.schemaVersion === 3) {
-    const targetRef = parseCatalogRef(core.target, 'dev', `deployments/targets/${bridgeId}/`);
-    requireValue(targetRef.path === catalogPath('dev',
-      `deployments/targets/${bridgeId}/${targetRef.sha256}.json`) &&
-      targetRef.sha256 === core.targetSha256, 'fleet core target reference is invalid');
-    const target = record(fetchCatalogJson(bucket, targetRef), 'remote target');
-    requireValue(target.environment === 'dev' && `brg-dev-${target.id}` === bridgeId &&
-      target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
-      target.rollupVersion === core.rollupVersion &&
-      String(target.rollup).toLowerCase() === String(core.rollup).toLowerCase(),
-    'fleet core target identity differs from receipt');
-  }
+  const targetRef = parseCatalogRef(core.target, 'dev', `deployments/targets/${bridgeId}/`);
+  requireValue(targetRef.path === catalogPath('dev',
+    `deployments/targets/${bridgeId}/${targetRef.sha256}.json`) &&
+    targetRef.sha256 === core.targetSha256, 'fleet core target reference is invalid');
+  const target = record(fetchCatalogJson(bucket, targetRef), 'remote target');
+  requireValue(target.environment === 'dev' && `brg-dev-${target.id}` === bridgeId &&
+    target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
+    target.rollupVersion === core.rollupVersion &&
+    String(target.rollup).toLowerCase() === String(core.rollup).toLowerCase(),
+  'fleet core target identity differs from receipt');
   const artifact = parseCatalogRef(core.l2Artifact, 'dev', 'artifacts/contracts/l2-token/');
   requireValue(artifact.path === catalogPath('dev',
     `artifacts/contracts/l2-token/${artifact.sha256}/OxideToken.json`), 'invalid L2 artifact path');

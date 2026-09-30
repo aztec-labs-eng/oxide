@@ -63,11 +63,14 @@ test('first fleet uses exact records and only advances current after readiness',
   const artifactSha = hash(artifactBytes);
   const artifact = { path: `${prefix}artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`, sha256: artifactSha };
   objects[artifact.path] = artifactBytes.toString('base64');
-  const core = add('deployments/bridge/brg-dev-test/$sha.json', {
-    schemaVersion: 2, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
-    portal: `0x${'1'.repeat(40)}`, token: `0x${'2'.repeat(64)}`,
-    l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact,
+  const target = add('deployments/targets/brg-dev-test/$sha.json', {
+    environment: 'dev', id: 'test', chainId: 1, genesisHash: `0x${'3'.repeat(64)}`,
+    rollupVersion: '0', rollup: `0x${'4'.repeat(40)}`,
   });
+  const coreFields = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
+    target, targetSha256: target.sha256, l1GenesisHash: `0x${'3'.repeat(64)}`, rollup: `0x${'4'.repeat(40)}`,
+    token: `0x${'2'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact };
+  const core = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
   const host = add(`deployments/host/${hostId}/$sha.json`, {
     schemaVersion: 1, environment: 'dev', hostReleaseId: hostId, core,
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'b'.repeat(64)}`,
@@ -102,11 +105,7 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_HOST_REFERENCE = JSON.stringify({ ...host, sha256: '0'.repeat(64) });
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /content addressed/);
   env.TEE_HOST_REFERENCE = JSON.stringify(host);
-  const changedCore = add('deployments/bridge/brg-dev-test/$sha.json', {
-    schemaVersion: 2, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
-    portal: `0x${'9'.repeat(40)}`, token: `0x${'2'.repeat(64)}`,
-    l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact,
-  });
+  const changedCore = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'9'.repeat(40)}` });
   writeFileSync(mapFile, JSON.stringify(objects));
   env.TEE_CORE_REFERENCE = JSON.stringify(changedCore);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /different core receipt/);

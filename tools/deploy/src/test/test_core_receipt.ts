@@ -78,6 +78,10 @@ test('core receipt publication reuses the original pinned object across clean re
     token: `0x${'3'.repeat(64)}`, proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null, withdrawalPriceFeed: null,
     plainWithdrawalExecutor: `0x${'e'.repeat(40)}`, fpcFunder: `0x${'f'.repeat(40)}`,
+    certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
+    frozenNotesRefundVerifier: `0x${'c'.repeat(40)}`, frozenDepositRefundVerifier: `0x${'d'.repeat(40)}`,
+    unprocessedDepositRefundVerifier: `0x${'1'.repeat(40)}`, frozenNotesRefundVkSha256: 'c'.repeat(64),
+    frozenDepositRefundVkSha256: 'd'.repeat(64), unprocessedDepositRefundVkSha256: '1'.repeat(64),
     l2Deployment: { action: 'deployed', address: `0x${'3'.repeat(64)}`,
       portal: `0x${'2'.repeat(40)}`, txHash: `0x${'5'.repeat(64)}`,
       classId: `0x${'a'.repeat(64)}`, verifiedAt: 'checkpointed' },
@@ -123,6 +127,11 @@ test('core receipt publication reuses the original pinned object across clean re
   const missing = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /plainWithdrawalExecutor/);
+  const { certManager: _certManager, ...withoutCertManager } = receipt;
+  writeFileSync(candidate, JSON.stringify(withoutCertManager));
+  const missingCertManager = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
+  assert.notEqual(missingCertManager.status, 0);
+  assert.match(missingCertManager.stderr, /certManager/);
 
   const fetched = path.join(output, 'fetched.json');
   const download = invoke('fetch_core_receipt', [refFile, fetched, 'oxidepoc-releases-dev-test'], secondCommit);

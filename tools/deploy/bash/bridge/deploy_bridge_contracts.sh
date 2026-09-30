@@ -111,7 +111,9 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile portalDeployment "$CORE_OUTPUT_DIR/portal-deployment.json" \
     --slurpfile l2Artifact "$CORE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile target "$CORE_OUTPUT_DIR/target-ref.json" \
-    'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and .initialization.action) |
+    'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and
+      .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
+      .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
     . + {schemaVersion: 3, stage: "core", environment: $environment,
       sourceCommit: $sourceCommit, targetSha256: $targetSha256,
       target: $target[0],
