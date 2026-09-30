@@ -1,30 +1,19 @@
 # Fleet services stack
 
-This root deploys the private registrar and router ECS services, public HTTPS
-ALB, lifecycle event queue, DynamoDB claim/job stores, registrar secret path,
-IAM, and alarms. Apply the platform root first. The services root reads its
-state and the shared ingress certificate from SSM.
+This root runs the private registrar and router ECS services, public HTTPS
+ALB, lifecycle queue, DynamoDB claim and job stores, registrar secret, IAM,
+and alarms. Apply the platform root first.
 
-Use the [TEE fleet apply entry point](../README.md#fleet-apply-entry-point).
-Its only release input is a pinned TEE receipt reference. The preparation
-helper supplies fleet ID, image digests, manifest pin, Portal code hash,
-Portal creation block, pinned L2 token artifact, and registrar count to
-Terraform. The domain is derived from the fleet ID. The state bucket, public
-zone, alarm topic, and release KMS key are Terraform defaults.
+The [fleet apply entry point](../README.md#fleet-apply-entry-point) reads the
+selected core, host, registrar, and router records from the private catalog.
+Terraform receives the two ECR digests and `{path,sha256}` references for the
+matching core and host. The registrar reads and hashes those records at start,
+checks their Portal and token context, and downloads the L2 artifact named by
+the core receipt. Its role can read only those selected catalog objects.
 
-The core receipt gets the Portal creation block from Etherplan's verified
-creation proof and pins a class-matched `OxideToken.json` artifact. The TEE
-release receipt copies both from that pinned core receipt. The registrar uses
-the block as the start of its `TEEAdded` recovery scan and downloads the exact
-artifact version and SHA256 before interacting with the L2 token.
-
-After the count-zero apply, export `terraform output -json` or use the apply
-script's `services-outputs.json`. Seed `TEE_REGISTRAR_FUNDED_KEYS` with
-[`seed_env_secrets.sh`](../../../tools/deploy/bash/shared/seed_env_secrets.sh),
-then apply at registrar count one. No funded key belongs in Terraform state or
-a container image.
-
-The service configuration uses a single registrar task and a stop-before-start
-deployment to serialize use of its funded accounts. The per-instance claim
-still fences crash recovery. Scale-out of registrar tasks requires a separately
-reviewed account nonce and transaction-journal design.
+On a first deployment, apply with registrar count zero, seed
+`TEE_REGISTRAR_FUNDED_KEYS`, then apply with count one. The secret stays out of
+Terraform state and images. A later image-only deployment applies this root
+without changing the host pool. During a host update, the registrar reviews
+both the old and new releases until the new host is READY and the old pool has
+drained. A second services apply then removes the old release from its selection.

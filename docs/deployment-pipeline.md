@@ -39,10 +39,10 @@ local overlay disables it because no reviewed local feed exists. Both subsidy
 contracts begin unfunded; rate configuration and funding need separate owner
 transactions and verification before relayer modes rely on their quotes.
 
-Publish the verified `proverSubsidy` address from the core deployment result
-in the relayer manifest. Publish `withdrawalSubsidy` when enabled; otherwise
-use the zero address while the v4 manifest still requires that field. The L1
-`OperationExecutor` used by the relayer remains a separate release. The
+The core receipt records `proverSubsidy`, `withdrawalSubsidy` (null when
+disabled), `plainWithdrawalExecutor`, and `fpcFunder`; the relayer reads them
+from that receipt. The L1 `OperationExecutor` used by the relayer remains a
+separate release. The
 withdrawal subsidy authorizes the core `PlainWithdrawalExecutor`, not that
 reusable operations contract.
 
@@ -88,7 +88,7 @@ has twelve `deploy` actions; enabling withdrawal adds a thirteenth and a price
 feed external. Then apply it:
 
 ```sh
-(cd etherplan/core && ../../node_modules/.bin/etherplan validate --workspace local)
+(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266

@@ -26,12 +26,30 @@ fi
 
 cd "$root"
 corepack yarn deploy run_etherplan plan "etherplan/$release" "$workspace" "${variables[@]}"
+plan_file="$root/etherplan/$release/.etherplan/$workspace/plan.json"
+review_args=("$release" "$plan_file")
+if [[ $release == name-registration ]]; then
+  [[ $# -eq 4 ]] || { echo 'name-registration needs the derived variables written with its account factory pins' >&2; exit 2; }
+  review_args+=("$(dirname "$(realpath "$4")")/account-factory-pins.json")
+fi
+corepack yarn deploy review_name_stack_plan "${review_args[@]}"
+if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAME_STACK_PLAN_DIR"
+  cp "$plan_file" "$NAME_STACK_PLAN_DIR/$release-plan.json"
+  corepack yarn deploy publish_name_stack_plan "$plan_file" "$NAME_STACK_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$release" > "$NAME_STACK_PLAN_DIR/$release-plan-ref.json"
+fi
 (
   cd "$root/etherplan/$release"
-  "$root/node_modules/.bin/etherplan" schedule --workspace "$workspace" \
+  node "$root/node_modules/etherplan/dist/cli.js" schedule --workspace "$workspace" \
     --plan ".etherplan/$workspace/plan.json" \
     --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" \
     "${variables[@]}"
 )
 corepack yarn deploy run_etherplan apply "etherplan/$release" "$workspace" "${variables[@]}"
 corepack yarn deploy run_etherplan verify "etherplan/$release" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan plan "etherplan/$release" "$workspace" "${variables[@]}"
+corepack yarn deploy verify_name_stack_repeat_plan "$release" "$plan_file"
+if [[ -n ${NAME_STACK_PLAN_DIR:-} ]]; then
+  cp "$plan_file" "$NAME_STACK_PLAN_DIR/$release-repeat-plan.json"
+fi

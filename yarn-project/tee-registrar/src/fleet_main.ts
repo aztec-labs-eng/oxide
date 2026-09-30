@@ -21,12 +21,11 @@ import { PortalAdapter } from './portal.js';
 import { canResumeL1, registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
-import { checkedNitroRoot, parseReleaseManifest, verifyHostAttestation } from './verification.js';
+import { checkedNitroRoot, parseHostRelease, verifyHostAttestation } from './verification.js';
 
-interface PinnedObject { bucket: string; key: string; versionId: string; sha256: string }
+interface PinnedObject { path: string; sha256: string }
 interface ReleaseSource {
-  id: string; asgName: string; manifest: PinnedObject;
-  portalDeploymentBlock: string; portalCodeHash: string; l2Artifact: PinnedObject;
+  id: string; asgName: string; hostRelease: PinnedObject; core: PinnedObject;
 }
 interface RuntimeRelease extends ReviewedRelease {
   portalDeploymentBlock: bigint; portalCodeHash: Hex; l2ArtifactPath: string; l2ArtifactSha256: string;
@@ -44,17 +43,15 @@ function int(name: string, fallback: number, min: number, max: number): number {
   return value;
 }
 
-async function pinnedObject(s3: S3Client, object: PinnedObject): Promise<Buffer> {
-  if (!object.bucket || !object.key || !object.versionId || !/^[a-f0-9]{64}$/.test(object.sha256)) {
-    throw new Error('release object must be pinned by S3 version and SHA256');
+async function pinnedObject(s3: S3Client, bucket: string, object: PinnedObject): Promise<Buffer> {
+  if (!object.path?.startsWith('oxide-poc/dev/') || !/^[a-f0-9]{64}$/.test(object.sha256)) {
+    throw new Error('release object must have a catalog path and SHA256');
   }
-  const response = await s3.send(new GetObjectCommand({
-    Bucket: object.bucket, Key: object.key, VersionId: object.versionId,
-  }));
-  if (!response.Body) throw new Error(`pinned release object ${object.key} is empty`);
+  const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: object.path }));
+  if (!response.Body) throw new Error(`pinned release object ${object.path} is empty`);
   const bytes = Buffer.from(await response.Body.transformToByteArray());
   if (createHash('sha256').update(bytes).digest('hex') !== object.sha256) {
-    throw new Error(`pinned release object ${object.key} has unexpected SHA256`);
+    throw new Error(`pinned release object ${object.path} has unexpected SHA256`);
   }
   return bytes;
 }
@@ -70,6 +67,7 @@ function eventInstanceId(body: string | undefined): string | undefined {
 
 async function main(): Promise<void> {
   const s3 = new S3Client({});
+  const bucket = required('OXIDE_CATALOG_BUCKET');
   const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../certs/aws-nitro-root-g1.pem');
   const trustedRoot = checkedNitroRoot(readFileSync(rootPath));
   const sources = JSON.parse(required('OXIDE_FLEET_RELEASES_JSON')) as ReleaseSource[];
@@ -79,20 +77,31 @@ async function main(): Promise<void> {
   const groups = new Map<string, string>();
   for (const source of sources) {
     if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(source.id) || !source.asgName ||
-        !/^[0-9]+$/.test(source.portalDeploymentBlock) ||
-        !/^0x[0-9a-fA-F]{64}$/.test(source.portalCodeHash) ||
         releases.has(source.id) || groups.has(source.asgName)) {
       throw new Error('invalid or duplicate reviewed fleet release');
     }
-    const manifest = parseReleaseManifest(await pinnedObject(s3, source.manifest), source.manifest.sha256);
-    const artifact = await pinnedObject(s3, source.l2Artifact);
+    const core = JSON.parse((await pinnedObject(s3, bucket, source.core)).toString('utf8'));
+    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, source.hostRelease), source.hostRelease.sha256);
+    if (hostRelease.hostReleaseId !== source.id || hostRelease.core.path !== source.core.path ||
+        hostRelease.core.sha256 !== source.core.sha256 || core.schemaVersion !== 2 || core.stage !== 'core' ||
+        hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== core.portal.toLowerCase() ||
+        hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== core.token.toLowerCase() ||
+        hostRelease.bridgeContext.L1_CHAIN_ID !== String(core.l1ChainId) ||
+        hostRelease.bridgeContext.ROLLUP_VERSION !== String(core.rollupVersion)) {
+      throw new Error('host release and core receipt disagree');
+    }
+    if (core.l2Artifact?.path !==
+        `oxide-poc/dev/artifacts/contracts/l2-token/${core.l2Artifact?.sha256}/OxideToken.json`) {
+      throw new Error('core receipt has an invalid L2 artifact path');
+    }
+    const artifact = await pinnedObject(s3, bucket, core.l2Artifact);
     const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
     await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
     releases.set(source.id, {
-      id: source.id, asgName: source.asgName, manifest, manifestSha256: source.manifest.sha256,
-      portalDeploymentBlock: BigInt(source.portalDeploymentBlock),
-      portalCodeHash: source.portalCodeHash as Hex, l2ArtifactPath,
-      l2ArtifactSha256: source.l2Artifact.sha256,
+      id: source.id, asgName: source.asgName, hostRelease, hostReleaseSha256: source.hostRelease.sha256,
+      portalDeploymentBlock: BigInt(core.portalDeployment.blockNumber),
+      portalCodeHash: core.portalDeployment.codeHash as Hex, l2ArtifactPath,
+      l2ArtifactSha256: core.l2Artifact.sha256,
     });
     groups.set(source.asgName, source.id);
   }
@@ -113,37 +122,37 @@ async function main(): Promise<void> {
       fetchAttestation: () => fetchBootAttestation(url),
       probeSealed: attestation => probeSealedAttestation(url, attestation),
     }),
-    verify: (attestation, release) => verifyHostAttestation(attestation, release.manifest, trustedRoot),
+    verify: (attestation, release) => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
     canResumeL1: async (release, instance, verified, jobs) => {
       const config = releases.get(release.id)!;
       const portal = new PortalAdapter(
         required('L1_RPC_URL'), required('L1_PRIVATE_KEY') as Hex,
-        release.manifest.bridgeContext.PORTAL_ADDRESS as Address,
+        release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
         config.portalDeploymentBlock, config.portalCodeHash,
       );
       const [job, binding] = await Promise.all([
         jobs.load(instance.instanceId, verified.teeAddress), portal.getBinding(verified.teeAddress),
       ]);
       return canResumeL1(job, binding, verified, { instanceId: instance.instanceId,
-        releaseId: release.id, manifestSha256: release.manifestSha256, manifest: release.manifest });
+        releaseId: release.id, hostReleaseSha256: release.hostReleaseSha256, hostRelease: release.hostRelease });
     },
     register: async (release, instance, host, jobs) => {
       const config = releases.get(release.id)!;
       const portal = new PortalAdapter(
         required('L1_RPC_URL'), required('L1_PRIVATE_KEY') as Hex,
-        release.manifest.bridgeContext.PORTAL_ADDRESS as Address,
+        release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
         config.portalDeploymentBlock, config.portalCodeHash,
       );
       const token = await TokenAdapter.create({
-        nodeUrl: required('AZTEC_NODE_URL'), tokenAddress: release.manifest.bridgeContext.L2_TOKEN_ADDRESS,
+        nodeUrl: required('AZTEC_NODE_URL'), tokenAddress: release.hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
         artifactPath: config.l2ArtifactPath, artifactSha256: config.l2ArtifactSha256,
         operatorSecret: required('AZTEC_OPERATOR_SECRET'), operatorSalt: required('AZTEC_OPERATOR_SALT'),
       });
       try {
         return await registerHost({ instanceId: instance.instanceId, releaseId: release.id,
-          manifestSha256: release.manifestSha256, manifest: release.manifest },
+          hostReleaseSha256: release.hostReleaseSha256, hostRelease: release.hostRelease },
         { host, portal, token, store: jobs,
-          verify: attestation => verifyHostAttestation(attestation, release.manifest, trustedRoot),
+          verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
           onPhase: (phase, durationMs) => log('registration phase', {
             instanceId: instance.instanceId, releaseId: release.id, phase, durationMs,
           }) });

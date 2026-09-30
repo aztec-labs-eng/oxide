@@ -66,7 +66,7 @@ The outline below omits parsing and input validation; the script performs them.
       --var-file "$CORE_VARS_FILE"
     corepack yarn deploy run_etherplan apply etherplan/core "$ETHP_WORKSPACE" \
       --var-file "$CORE_VARS_FILE"
-    core_output=$(cd etherplan/core && ../../node_modules/.bin/etherplan output \
+    core_output=$(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js output \
       --workspace "$ETHP_WORKSPACE")
     portal=$(parse_portal "$core_output")
     prover_subsidy=$(parse_prover_subsidy "$core_output")

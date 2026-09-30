@@ -1,7 +1,7 @@
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { assertRegistrationWindow, type ReleaseManifest, type VerifiedHost } from './verification.js';
+import { assertRegistrationWindow, type HostRelease, type VerifiedHost } from './verification.js';
 
 export interface L1Registration {
   messageKey: string;
@@ -15,7 +15,7 @@ export interface PortalBinding {
 }
 
 export interface PortalPort {
-  assertTopology(manifest: ReleaseManifest): Promise<void>;
+  assertTopology(hostRelease: HostRelease): Promise<void>;
   isPcr0Approved(pcr0Hash: string): Promise<boolean>;
   getBinding(teeAddress: string): Promise<PortalBinding | undefined>;
   /** Read cached staging state, submit missing steps, and wait for successful L1 receipts. */
@@ -29,7 +29,7 @@ export interface PortalPort {
 }
 
 export interface TokenPort {
-  assertTopology(manifest: ReleaseManifest): Promise<void>;
+  assertTopology(hostRelease: HostRelease): Promise<void>;
   /** Reads approved_signers at a checkpointed L2 state. */
   isSignerCheckpointed(keys: UserData): Promise<boolean>;
   waitForMessage(messageKey: string): Promise<void>;
@@ -47,7 +47,7 @@ export interface JobRecord {
   schemaVersion: 1;
   instanceId: string;
   releaseId: string;
-  manifestSha256: string;
+  hostReleaseSha256: string;
   teeAddress: string;
   phase: 'verified' | 'l1-registered' | 'l2-checkpointed' | 'admitted';
   l1?: L1Registration;
@@ -68,8 +68,8 @@ export interface JobStore {
 export interface RegistrarInput {
   instanceId: string;
   releaseId: string;
-  manifestSha256: string;
-  manifest: ReleaseManifest;
+  hostReleaseSha256: string;
+  hostRelease: HostRelease;
 }
 
 export interface RegistrarPorts {
@@ -77,7 +77,7 @@ export interface RegistrarPorts {
   portal: PortalPort;
   token: TokenPort;
   store: JobStore;
-  verify(attestation: AttestationData, manifest: ReleaseManifest): VerifiedHost;
+  verify(attestation: AttestationData, hostRelease: HostRelease): VerifiedHost;
   now?(): number;
   onPhase?(phase: 'l1' | 'l2' | 'sealed-probe', durationMs: number): void;
 }
@@ -97,7 +97,7 @@ function assertBinding(binding: PortalBinding | undefined, host: VerifiedHost): 
 /** A matching binding or a journaled exact transaction permits aged recovery. */
 export function canResumeL1(record: JobRecord | undefined, binding: PortalBinding | undefined,
   host: VerifiedHost, input: RegistrarInput): boolean {
-  if (record && (record.releaseId !== input.releaseId || record.manifestSha256 !== input.manifestSha256)) {
+  if (record && (record.releaseId !== input.releaseId || record.hostReleaseSha256 !== input.hostReleaseSha256)) {
     throw new Error('durable registration job belongs to a different reviewed release');
   }
   if (binding) {
@@ -112,20 +112,20 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
   const now = ports.now ?? Date.now;
   const startedAt = now();
   const attestation = await ports.host.fetchAttestation();
-  const host = ports.verify(attestation, input.manifest);
-  await Promise.all([ports.portal.assertTopology(input.manifest), ports.token.assertTopology(input.manifest)]);
+  const host = ports.verify(attestation, input.hostRelease);
+  await Promise.all([ports.portal.assertTopology(input.hostRelease), ports.token.assertTopology(input.hostRelease)]);
   if (!(await ports.portal.isPcr0Approved(host.pcr0Hash.toString()))) {
     throw new Error('reviewed PCR0 is not approved by OxidePortal');
   }
   let record = await ports.store.load(input.instanceId, host.teeAddress);
-  if (record && (record.releaseId !== input.releaseId || record.manifestSha256 !== input.manifestSha256)) {
+  if (record && (record.releaseId !== input.releaseId || record.hostReleaseSha256 !== input.hostReleaseSha256)) {
     throw new Error('durable registration job belongs to a different reviewed release');
   }
   record ??= {
     schemaVersion: 1,
     instanceId: input.instanceId,
     releaseId: input.releaseId,
-    manifestSha256: input.manifestSha256,
+    hostReleaseSha256: input.hostReleaseSha256,
     teeAddress: host.teeAddress,
     phase: 'verified',
     updatedAt: new Date(now()).toISOString(),

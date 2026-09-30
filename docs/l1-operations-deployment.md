@@ -11,7 +11,7 @@ corepack yarn install --immutable
 corepack yarn deploy:build
 corepack yarn deploy setup_l1_dependencies
 corepack yarn deploy build_l1_operation_executor_contract
-(cd etherplan/l1-operations && ../../node_modules/.bin/etherplan validate --workspace local)
+(cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 ```
 
 The dedicated build writes `dist/l1_operation_executor/artifacts/`. The [Etherplan spec](../etherplan/l1-operations/main.ethp) has its own state and transaction journal. Its chain ID and `operations_id` mixer are local examples. Review both against the target network before planning. With a running local network, save and review the plan, apply it with the deployer key in the environment, and verify:
@@ -41,9 +41,15 @@ corepack yarn deploy run_l1_operations verify dev ops-001 --var-file path/to/ope
 
 The helper selects the dev backend settings and scopes the executor's remote
 state and journal to `dev__ops-001`. Use the same `operations_id` in the
-reviewed record for the separately deployed Broadcaster. There is no remote
-operations workflow or combined receipt yet; these commands cover the L1
-Etherplan state only.
+reviewed record for the separately deployed Broadcaster. For a persistent
+dev target, `ensure-operations.yml` now runs these L1 steps together with
+the L2 Broadcaster deployment and publishes a verified operations receipt
+under `deployments/operations/<operations_id>/`. Dispatch it with the exact
+schema-3 core receipt reference, `operations_id`, and reviewed Broadcaster
+salt. The receipt pins the core target reference, executor creation proof
+and live code hash, Broadcaster artifact, salt, class ID, address, and
+checkpointed readback. Pass its `{path, sha256}` reference to the name stack
+and relayer workflows.
 
 ## Build and verify the L2 Broadcaster
 
@@ -60,4 +66,9 @@ corepack yarn deploy deploy_l2_broadcaster
 
 Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account with Fee Juice first. The command reports `reused` or `deployed` as JSON and waits for a checkpointed deployment. Confirm the transaction becomes proven, `aztec_getContract` returns the Broadcaster at the reported address, and the address and artifact match the intended Aztec rollup. Record the salt, artifact hash, address, transaction receipt, and rollup identity together. A pending deployment is not yet visible as published; check its transaction status before retrying.
 
-Publish the executor and Broadcaster addresses in the deployment environment manifest and resolver watcher configuration. Start the relayer's discovery loop before any client broadcasts an operation, because the operation payload in the L2 transaction is short lived.
+For catalog deployments, the name stack derives the executor and
+Broadcaster addresses from the verified operations receipt. The relayer
+reads the same receipt at startup. `publish_operations` waits up to two hours
+for a newly deployed Broadcaster to reach the proven tip before it publishes. Start the relayer's discovery loop
+before any client broadcasts an operation, because the operation payload in
+the L2 transaction is short lived.

@@ -36,10 +36,19 @@ if ! jq -e --arg environment "$TARGET_ENVIRONMENT" --arg namestack_id "$NAMESTAC
   exit 1
 fi
 node "$root/tools/deploy/dist/cli.js" check_resolver_bootstrap "$previous_outputs"
+: "${NAME_STACK_RELEASE_BUCKET:?NAME_STACK_RELEASE_BUCKET is required}"
+node "$root/tools/deploy/dist/cli.js" verify_name_stack_bootstrap \
+  "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$previous_outputs"
 
 terraform -chdir="$project" plan -input=false -var-file="$var_file" \
   -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
   -var='bootstrap_enabled=false' -out="$plan"
+if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAME_STACK_PLAN_DIR"
+  cp "$plan" "$NAME_STACK_PLAN_DIR/foundation.tfplan"
+  node "$root/tools/deploy/dist/cli.js" publish_name_stack_plan "$plan" "$NAME_STACK_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" foundation > "$NAME_STACK_PLAN_DIR/foundation-plan-ref.json"
+fi
 terraform -chdir="$project" apply -input=false "$plan"
 
 mkdir -p "$(dirname "$output_file")"

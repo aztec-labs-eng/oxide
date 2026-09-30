@@ -20,8 +20,10 @@ const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
+  'OXIDE_CORE_RECEIPT',
+  'OXIDE_OPERATIONS_RECEIPT',
+  'OXIDE_FLEET_RECEIPT',
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
-  'OXIDE_PORTAL',
   'READ_L1_RPC_URL',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
@@ -71,12 +73,18 @@ export interface CliOptionSpec {
 }
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
+  { flags: '--core-receipt <path>', description: 'core receipt of the deployment to run', env: 'OXIDE_CORE_RECEIPT' },
+  {
+    flags: '--operations-receipt <path>',
+    description: 'operations receipt for the same target',
+    env: 'OXIDE_OPERATIONS_RECEIPT',
+  },
+  { flags: '--fleet-receipt <path>', description: 'fleet receipt for the same core', env: 'OXIDE_FLEET_RECEIPT' },
   {
     flags: '--deployment-env-manifest <url>',
-    description: 'deployment env manifest URL',
+    description: 'optional deployment env manifest; also watch its other L1-operation deployments on the same rollup',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 read RPC; L1 operations require eth_simulateV1; Sepolia also submits here; must not be Protect',

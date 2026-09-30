@@ -22,7 +22,7 @@ corepack yarn install --immutable
 corepack yarn deploy:build
 corepack yarn deploy setup_l1_dependencies
 corepack yarn deploy build_l1_stealth_deposit_contracts
-(cd etherplan/stealth-deposit && ../../node_modules/.bin/etherplan validate --workspace local)
+(cd etherplan/stealth-deposit && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 ```
 
 The build writes only `dist/l1_stealth_deposit/artifacts/`; the core artifact

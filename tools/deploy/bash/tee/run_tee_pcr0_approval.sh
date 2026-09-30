@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../../../.."
   exit 1
 }
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
-: "${MANIFEST_REFERENCE:?MANIFEST_REFERENCE is required}"
+: "${HOST_RELEASE_REFERENCE:?HOST_RELEASE_REFERENCE is required}"
 : "${L1_RPC_URL:?L1_RPC_URL is required}"
 : "${OWNER_KEYSTORE_JSON:?OWNER_KEYSTORE_JSON is required}"
 : "${OWNER_KEYSTORE_PASSWORD:?OWNER_KEYSTORE_PASSWORD is required}"
@@ -27,10 +27,10 @@ done
 
 output_dir="$RUNNER_TEMP/tee-pcr0-approval"
 mkdir -p "$output_dir"
-printf '%s\n' "$MANIFEST_REFERENCE" > "$output_dir/manifest-reference.json"
+printf '%s\n' "$HOST_RELEASE_REFERENCE" > "$output_dir/host-reference.json"
 
 bash tools/deploy/bash/tee/tee_pcr0_approval.sh simulate \
-  "$output_dir/manifest-reference.json" > "$output_dir/simulation.json"
+  "$output_dir/host-reference.json" > "$output_dir/simulation.json"
 
 umask 077
 secret_dir=$(mktemp -d)
@@ -42,7 +42,7 @@ export OWNER_KEYSTORE="$secret_dir/owner.json"
 export OWNER_KEYSTORE_PASSWORD_FILE="$secret_dir/password"
 export APPROVAL_TX_HASH_FILE="$output_dir/transaction-hash.txt"
 
-args=(approve "$output_dir/manifest-reference.json")
+args=(approve "$output_dir/host-reference.json")
 if [[ -n ${EXISTING_TRANSACTION_HASH:-} ]]; then
   args+=("$EXISTING_TRANSACTION_HASH")
 fi

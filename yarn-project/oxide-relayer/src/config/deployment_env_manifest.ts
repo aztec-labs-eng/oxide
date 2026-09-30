@@ -3,45 +3,25 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFile } from 'node:fs/promises';
 
+import type { ResolvedDeployment } from './deployment_receipts.js';
+
 /**
- * Reader for the published `<deployment-env>.v4.json` deployment env manifest
- * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal and
- * watches the other L1-operation entries on the same rollup version.
+ * Reader for an optional `<deployment-env>.v4.json` deployment env manifest
+ * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer's own deployment comes from its
+ * receipts; the manifest only names other L1-operation deployments on the same rollup version for it to watch.
  */
 
-/** The deployment-env-manifest fields the relayer uses for one deployment. */
-export interface DeploymentEnvManifestPublicConfig {
-  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
-   *  blessed under. */
-  portal: EthAddress;
-  l2Token: AztecAddress;
-  rollupVersion: bigint;
-  enclaveUrl: string;
-  broadcaster: AztecAddress;
-  withdrawalSubsidy: EthAddress;
-  proverSubsidy: EthAddress;
-  plainWithdrawalExecutor: EthAddress;
-  operationExecutor: EthAddress;
-  fpcFunder: EthAddress;
-}
-
-/** One manifest deployment and the label that names it. */
-export interface ResolvedManifestDeployment {
-  label: string;
-  publicConfig: DeploymentEnvManifestPublicConfig;
-}
-
+/** Other manifest deployments to watch, and why the relayer cannot read each other entry that it would watch. */
 export interface ResolvedDeploymentEnvManifest {
-  current: ResolvedManifestDeployment;
-  historical: ResolvedManifestDeployment[];
-  /** Why this relayer cannot read each historical entry that it would watch. */
+  historical: ResolvedDeployment[];
   unreadable: string[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
 export interface ResolveDeploymentEnvManifestOptions {
   deploymentEnvManifestUrl: string;
-  portal: EthAddress;
+  /** The receipt deployment: its entry, if listed, is skipped, and its rollup version selects the others. */
+  current: ResolvedDeployment;
   fetch?: typeof fetch;
 }
 
@@ -66,31 +46,23 @@ interface DeploymentEnvManifestDocument {
 }
 
 /**
- * Fetch `<deployment-env>.v4.json`, pin one entry by portal and select the historical entries to watch.
- * Only these entries are parsed. An older entry can lack a field that this relayer reads, and it stays a supported
- * deployment for other consumers.
+ * Fetch `<deployment-env>.v4.json` and select the other entries to watch. Only these entries are parsed. An older
+ * entry can lack a field that this relayer reads, and it stays a supported deployment for other consumers.
  */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const url = opts.deploymentEnvManifestUrl;
   const entries = await readDocument(url, opts.fetch ?? fetch);
-  const portal = opts.portal.toString().toLowerCase();
-  const pinned = entries.find(entry => typeof entry.portal === 'string' && entry.portal.toLowerCase() === portal);
-  if (!pinned) {
-    const available = entries.map(nameOf).join(', ') || '(none)';
-    throw new Error(
-      `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
-    );
-  }
-  const current = parseDeployment(url, pinned);
-  const historical: ResolvedManifestDeployment[] = [];
+  const portal = opts.current.publicConfig.portal.toString().toLowerCase();
+  const rollupVersion = opts.current.publicConfig.rollupVersion.toString();
+  const historical: ResolvedDeployment[] = [];
   const unreadable: string[] = [];
   for (const entry of entries) {
     if (
-      entry === pinned ||
+      (typeof entry.portal === 'string' && entry.portal.toLowerCase() === portal) ||
       entry.withdrawalProtocol !== 'l1-operation' ||
-      entry.rollupVersion !== pinned.rollupVersion
+      entry.rollupVersion !== rollupVersion
     ) {
       continue;
     }
@@ -100,14 +72,14 @@ export async function resolveDeploymentEnvManifest(
       unreadable.push(message(err));
     }
   }
-  return { current, historical, unreadable };
+  return { historical, unreadable };
 }
 
 function nameOf(entry: RawDeployment): string {
   return `${String(entry.label)}:${String(entry.portal)}`;
 }
 
-function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment {
+function parseDeployment(url: string, raw: unknown): ResolvedDeployment {
   const entry = (raw ?? {}) as RawDeployment;
   const portal = typeof entry.portal === 'string' ? entry.portal : '(no portal)';
   const label = typeof entry.label === 'string' ? entry.label : '(no label)';

@@ -1,5 +1,11 @@
 # Unit deployment workflows: contract with the request coordinator
 
+This document describes a future request-coordinator interface. It is not
+the current operator interface. The implemented name-stack workflow takes
+host and operations receipt references directly and publishes a verified
+[name-stack receipt](name-stack-deployment.md#output-json-for-consumers); it
+does not require a separate operator-authored spec.
+
 This is the design boundary for the four workflows being developed now:
 **bridge**, **fleet**, **relayer**, and **name stack**. The future request
 coordinator chooses which units to create or reuse, allocates their IDs and
@@ -81,28 +87,30 @@ it needs.
 **Work:** verify target and underlying; build/pin Solidity, Noir and refund
 artifacts; plan/apply the L1 contracts; deploy and verify the universal L2
 Token; call `Portal.initialize` once; build and measure the EIF against that
-Portal/Token/target tuple; review and approve exactly one PCR0; renounce Portal
-ownership; read back PCR0, Token binding and zero owner. The core L1 plan also
+Portal/Token/target tuple; review and approve the selected PCR0; read back
+approval, Token binding and current owner. Ownership renunciation is a
+separate policy stage. The core L1 plan also
 deploys the Portal-bound prover subsidy and, when enabled, the withdrawal
 subsidy bound to `PlainWithdrawalExecutor`. Positive FPC funding adds its funder
 before the Portal. The existing core Etherplan example and L2 command cover
 only part of this sequence; the [local deployment guide](deployment-pipeline.md)
 and [PCR0 preflight](tee-release-approval.md) show the current seams.
 
-**Final receipt:** Portal and Token addresses, trust/verifier addresses,
+**Verified receipt:** Portal and Token addresses, trust/verifier addresses,
 underlying, target, plain withdrawal executor, prover subsidy, optional
 withdrawal subsidy and feed pin, FPC choice, exact EIF lock and PCR0, all
-creation/initialization/approval/renunciation proofs, and
-Portal `owner() == address(0)`. Subsidy ownership remains with the separate
+creation/initialization/approval proofs and Portal owner readback. An optional
+renunciation receipt records the separate owner transaction and zero-owner
+readback. Subsidy ownership remains with the separate
 `subsidyOwner`; rates and token balances need their own operational readbacks
 before a relayer assumes a nonzero subsidy. This receipt can exist without a
-fleet or public endpoint. A different Portal, Token, constructor input or PCR0
-gets a new bridge ID; a finalized bridge cannot be revised to approve another
-PCR0.
+fleet or public endpoint. A different Portal, Token, or constructor input gets
+a new bridge ID. The selected host PCR0 must be approved; the owner can approve
+additional PCR0s while ownership remains, and cannot do so after renunciation.
 
 ## Fleet workflow
 
-**Input:** a finalized bridge receipt; independent network and endpoint
+**Input:** an approved bridge receipt; independent network and endpoint
 settings; router/registrar images; registrar signer references; host and proxy
 bundle pins; Nitro host sizing, pool revisions/capacity and Terraform state
 keys. A fleet serves exactly one bridge context.
@@ -123,7 +131,7 @@ More hosts or a router image change revises that fleet rather than the bridge.
 
 ## Relayer workflow
 
-**Input:** a finalized bridge receipt, a ready fleet receipt for that bridge,
+**Input:** an approved bridge receipt, a ready fleet receipt for that bridge,
 an operations-pair receipt, immutable image digest, enabled modes, signer and
 RPC references, scan floor, durable SQLite identity and infrastructure state
 keys. Name-stack state is not an input unless a selected mode actually uses
@@ -141,7 +149,8 @@ address in the manifest. Relayer preflight checks each nonzero subsidy against
 its Portal or withdrawal executor and the Portal's underlying token. A
 deployed subsidy starts with zero payout and no funding, so enabling a mode
 that depends on a positive quote requires separate configuration and balance
-readbacks.
+readbacks. A durable verified relayer receipt pins the core, fleet and
+operations catalog references after submission and readiness checks pass.
 
 **Final receipt:** Portal and fleet URL consumed, operations addresses, image
 and modes, signer identity (never the key), state volume and cursor identity,
@@ -151,11 +160,14 @@ Portal needs a different relayer ID and state identity.
 
 ## Name-stack workflow
 
-**Input:** a finalized bridge receipt; fee token and registration economics;
-factory/registry/domain owner references; salts; resolver circuit/VK/verifier
-pin; gateway/watcher image and infrastructure inputs; and an operations-pair
-receipt for the watcher. A bridge ID is mandatory. The fee token and rollup
-must be compatible with the referenced Portal.
+**Current input:** an approved host release reference (which names the core
+receipt and target), an operations-pair receipt for the watcher, a stable
+name-stack ID, and an environment. A checked-in Etherplan profile supplies
+reviewed constructor parameters for that environment and ID. The GitHub
+environment supplies site-specific DNS/network values; Terraform supplies
+service defaults. Resolver pins come from checked-in build inputs
+and are recorded with the image. The fee token and rollup must be compatible
+with the referenced Portal.
 
 **Work:** deploy the SIPA factory and Portal-specific deposit implementation,
 then the name registry, metadata registry, name portal, account factory,
@@ -206,11 +218,12 @@ the request ID and pinned revision. The unit workflows should not depend on
 which submission UI is chosen.
 
 For `full-stack`, a new target-scoped operations pair and bridge can run their
-independent early stages, then the fleet uses the finalized bridge, the
+independent early stages, then the fleet uses the approved bridge, the
 relayer uses bridge + fleet + operations, and the name stack uses bridge +
 operations. A name stack cannot be requested without a bridge. A bridge-only
-request finishes after Portal/Token/PCR0/renunciation; it does not provision a
-fleet, relayer or name stack. No request or receipt is maintained by hand in
+request finishes after Portal/Token/PCR0 approval; optional ownership
+renunciation is a separate policy decision. It does not provision a fleet,
+relayer or name stack. No request or receipt is maintained by hand in
 Git. The bridge receipt includes its prover subsidy and any enabled withdrawal
 subsidy. `DepositSubsidy` and the intentionally excluded auxiliary contracts
 remain outside these standard unit contracts for now.

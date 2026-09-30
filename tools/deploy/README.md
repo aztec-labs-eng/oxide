@@ -1,7 +1,7 @@
 # Deployment tools
 
 `@oxide/deploy-tools` contains the operator and CI commands for release artifacts,
-TEE deployment locks, and one-shot local contract deployment calls. It is built
+the deployment catalog, and one-shot local contract deployment calls. It is built
 with strict TypeScript and uses the root Yarn lockfile. Run from the repository root:
 
 ```sh
@@ -19,13 +19,14 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `build_l2_contracts`, `deploy_l2_token`, `build_l2_broadcaster`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
-`build_tee_service_image`, `publish_tee_service_image`, `prepare_lock`, and
-`publish_tee_lock`.
+`build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
+`publish_host_release`, `prepare_fleet`, and `publish_fleet`.
 
-Relayer deployment uses TypeScript commands `relayer_write_config`,
-`relayer_check_inputs`, `relayer_seed_secrets`, `relayer_publish_image`,
-`relayer_start`, `relayer_restart`, and `relayer_check` for structured
-validation and AWS operations. Bash scripts `build_relayer_image`,
+Relayer deployment uses TypeScript commands `relayer_prepare`,
+`relayer_current_refs`, `relayer_check_inputs`, `relayer_check_secrets`,
+`relayer_publish_image`, `relayer_start`, `relayer_restart`, `relayer_check`,
+`relayer_publish_deployed`, and `relayer_publish_verified` for receipt
+resolution, validation, AWS operations, and receipt publication. Bash scripts `build_relayer_image`,
 `apply_relayer_foundation`, `apply_relayer_runtime`, and
 `set_relayer_submission` handle CLI build/apply sequencing. See the
 [relayer deployment guide](../../infra/relayer/README.md) for the local order.
@@ -36,8 +37,8 @@ and `deploy_bridge`. `src/cli.ts` invokes the corresponding grouped script in `b
 with Bash or sh and passes through its output and exit status. Each script can
 also be run directly with its interpreter.
 
-`tee_pcr0_approval {simulate|approve} MANIFEST_REFERENCE_JSON [TRANSACTION_HASH]`
-verifies a pinned S3 manifest and checks Portal state. Approval mode requires
+`tee_pcr0_approval {simulate|approve} HOST_REFERENCE_JSON [TRANSACTION_HASH]`
+verifies a catalog host release and checks Portal state. Approval mode requires
 the token to be present at the Aztec node's proven tip and the owner keystore;
 it submits once, or verifies the supplied transaction hash after an
 interruption. See the
@@ -89,11 +90,10 @@ writes generated inputs, logs, `core.json`, and `core-ref.json` under ignored
 `dist/core-deployment/<environment>/<bridge-id>/`. The receipt records the
 source commit, target SHA256, L1 genesis, rollup version, deployment addresses,
 and verification results. `publish_core_receipt CORE_JSON RELEASES_BUCKET`
-stores it at `deployments/<environment>/bridge/<bridge-id>/<sha256>.json` and
-returns `{bucket,key,versionId,sha256}`. On a rerun, it returns the existing
+stores it at `oxide-poc/<environment>/deployments/bridge/<bridge-id>/<sha256>.json` and
+returns `{path,sha256}`. On a rerun, it returns the existing
 receipt if the bridge facts match, preserving the original transaction hashes.
-`fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that exact S3
-version and checks its hash and namespace before writing to an ignored path.
+`fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that catalog path and checks its byte hash and namespace before writing to an ignored path.
 The TEE release workflow consumes this reference.
 
 `run_etherplan {init|plan|apply|verify|all|status} SPEC_DIRECTORY [WORKSPACE]` requires
@@ -177,13 +177,18 @@ and root `yarn.lock` define the CLI build; `dist/` is generated and
 ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so it
 can be redirected to a file. Build logs go to stderr.
 
-The [name-stack workflow](../../docs/name-stack-workflow.md) composes the
-existing three Etherplan projects with resolver foundation, image publication,
-runtime, and startup. Its commands are deliberately small:
-`apply_name_stack_release`, `name_stack_inputs`, `apply_resolver_foundation`,
-`build_resolver_image`, `publish_resolver_image`, `check_resolver_bootstrap`,
-`apply_resolver_runtime`, `configure_resolver_db_url`, `start_resolver_watcher`,
-and `check_resolver_pre_relayer`.
+The [name-stack workflow](../../docs/name-stack-deployment.md) resolves the
+host and operations receipts, then composes the three Etherplan projects with
+resolver foundation, image publication, runtime, startup, and separate
+activation. Its catalog commands include `publish_target`, `publish_operations`,
+`prepare_name_stack`, `review_name_stack_plan`,
+`publish_name_stack_plan`, `publish_name_stack_image`,
+`publish_name_stack_provisioned`, `verify_name_stack_current`, and
+`activate_name_stack`. The bootstrap and runtime commands are
+`bootstrap_resolver_foundation`, `apply_resolver_foundation`,
+`apply_resolver_runtime`, `check_resolver_watcher_account`,
+`configure_resolver_db_url`, `start_resolver_watcher`, and
+`check_resolver_pre_relayer`.
 `apply_name_stack_release` passes `NAMESTACK_ID` as the `namestack_id` mixer
 when that environment variable is set, including for plan, schedule, apply,
 and verify.
@@ -200,16 +205,12 @@ receipt. An existing tag is reusable only when its remote config digest equals
 the local image ID. The integrated workflow and local sequence are in
 [`docs/tee-release-build.md`](../../docs/tee-release-build.md).
 
-`prepare_lock` requires an expected manifest SHA256 and checks the manifest's
-source commit against the clean checkout's `HEAD` before writing a candidate
-local JSON lock. Add `--publish-lock` to
-publish those same bytes to versioned S3, and optionally `--lock-bucket BUCKET`
-to use a different bucket from the EIF manifest. The command then prints the
-lock's `{bucket,key,versionId,sha256}` reference. After reviewing a local
-candidate, `publish_tee_lock LOCK_FILE BUCKET` publishes the existing file from
-the same source commit.
-Both paths check the referenced S3 objects before publication.
-
-The release manifest, bundle receipt, and lock are parsed from untrusted JSON
-and validated at runtime in `src/release_schema.ts`. TypeScript checks the code
-using those values after validation.
+`publish_catalog_artifact` and `publish_tee_host_bundles` write immutable
+SHA-named artifact keys. `publish_host_release` combines the core reference,
+EIF, measurements, and host bundles into one record without selecting an AMI.
+`prepare_fleet` reads the explicit references or the last verified S3 pointer,
+validates the selected records, and writes temporary Terraform variables.
+`publish_fleet` requires applied outputs and readiness evidence before it
+publishes an immutable fleet record and conditionally advances `current.json`.
+The [release guide](../../docs/tee-release-build.md) and
+[Terraform guide](../../infra/tee/README.md) show the workflow handoffs.

@@ -30,7 +30,7 @@ corepack yarn deploy setup_l1_dependencies
 corepack yarn deploy build_l1_stealth_deposit_contracts
 corepack yarn deploy build_l1_name_registration_contracts
 corepack yarn deploy build_l1_resolver_contracts
-(cd etherplan/resolver && ../../node_modules/.bin/etherplan validate --workspace local)
+(cd etherplan/resolver && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 
 export ETH_RPC_URL=http://localhost:8545
 export ETHERPLAN_DEPLOYERS=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266

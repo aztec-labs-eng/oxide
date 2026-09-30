@@ -38,7 +38,8 @@ registry=$(printf '%s' "$image_uri" | cut -d/ -f1)
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin "$registry"
 docker pull "$image_uri"
 exec docker run --rm --name oxide-relayer --network host --env-file /run/oxide-relayer/runtime.env \
-  --volume /var/lib/oxide-relayer:/data --log-driver awslogs --log-opt awslogs-region=${region} \
+  --volume /var/lib/oxide-relayer:/data --volume /run/oxide-relayer/receipts:/receipts:ro \
+  --log-driver awslogs --log-opt awslogs-region=${region} \
   --log-opt awslogs-group=${log_group} "$image_uri" run
 SH
 chmod 0755 /usr/local/bin/oxide-relayer-prepare.py /usr/local/bin/oxide-relayer-probe.py /usr/local/bin/oxide-relayer-run.sh

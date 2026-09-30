@@ -23,6 +23,8 @@ resource "aws_iam_role_policy" "relayer" {
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = aws_ssm_parameter.release.arn },
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(local.foundation.secret_arns) },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.foundation.secrets_kms_key_arn },
+    { Effect = "Allow", Action = ["s3:GetObject"], Resource = [for ref in values(var.receipts) : "arn:aws:s3:::${var.catalog_bucket}/${ref.path}"] },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.catalog_kms_key_arn, Condition = { StringEquals = { "kms:ViaService" = "s3.${var.aws_region}.amazonaws.com" } } },
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
     { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = local.foundation.repository_arn },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = "${trimsuffix(local.foundation.log_group_arn, ":*")}:*" },

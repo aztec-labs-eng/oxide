@@ -29,13 +29,17 @@ fi
 exec '${process.execPath}' "$@"
 `;
 
-const fakeAws = `#!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+const fakeCorepack = `#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-if (args[0] !== 's3api' || args[1] !== 'get-object' ||
-    args[args.indexOf('--version-id') + 1] !== 'v1') process.exit(2);
-writeFileSync(args.at(-1), Buffer.from(process.env.FAKE_MANIFEST, 'base64'));
-console.log(JSON.stringify({ VersionId: 'v1' }));
+if (args[0] !== 'yarn' || args[1] !== 'deploy' || args[2] !== 'fetch_catalog_object') process.exit(2);
+const ref = JSON.parse(readFileSync(args[3], 'utf8'));
+const bytes = Buffer.from(ref.path.includes('/deployments/host/') ? process.env.FAKE_HOST : process.env.FAKE_CORE, 'base64');
+if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) {
+  console.error('catalog SHA256 mismatch'); process.exit(1);
+}
+writeFileSync(args[4], bytes);
 `;
 
 const fakeCast = `#!/usr/bin/env node
@@ -80,36 +84,40 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
   mkdirSync(bin);
-  writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'corepack'), fakeCorepack, { mode: 0o755 });
   writeFileSync(path.join(bin, 'cast'), fakeCast, { mode: 0o755 });
   writeFileSync(path.join(bin, 'node'), fakeNode, { mode: 0o755 });
 
   const commit = 'a'.repeat(40);
+  const core = Buffer.from(JSON.stringify({ schemaVersion: 2, stage: 'core',
+    portal, token: `0x${'7'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0' }));
+  const coreSha = createHash('sha256').update(core).digest('hex');
+  const coreRef = { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${coreSha}.json`, sha256: coreSha };
   const eifSha = 'b'.repeat(64);
-  const key = `artifacts/enclave/${commit}/${eifSha}/release.json`;
-  const manifest = Buffer.from(JSON.stringify({ schemaVersion: 1, sourceCommit: commit, eifSha256: eifSha,
-    eifObjectKey: `artifacts/enclave/${commit}/${eifSha}/oxide.eif`,
+  const host = Buffer.from(JSON.stringify({ schemaVersion: 1, environment: 'dev',
+    hostReleaseId: 'enc-dev-test-001', core: coreRef, sourceCommit: commit,
+    eif: { path: `oxide-poc/dev/artifacts/host/eif/${eifSha}/oxide.eif`, sha256: eifSha },
     bridgeContext: { PORTAL_ADDRESS: portal, L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
       L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
-    measurements: { PCR0: 'A'.repeat(96) } }));
+    measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) } }));
+  const hostSha = createHash('sha256').update(host).digest('hex');
   const reference = path.join(directory, 'reference.json');
   const state = path.join(directory, 'approved');
   const sendLog = path.join(directory, 'sends');
   const provenLog = path.join(directory, 'proven-checks');
   const hashFile = path.join(directory, 'transaction-hash.txt');
-  writeFileSync(reference, JSON.stringify({ bucket: 'test-bucket', key, versionId: 'v1',
-    sha256: createHash('sha256').update(manifest).digest('hex') }));
+  writeFileSync(reference, JSON.stringify({ path: `oxide-poc/dev/deployments/host/enc-dev-test-001/${hostSha}.json`, sha256: hostSha }));
   writeFileSync(state, 'false');
 
   const invoke = (mode: string, extra: string[] = [], overrides: Record<string, string> = {}) =>
     spawnSync('bash', [script, mode, reference, ...extra], { encoding: 'utf8', env: {
       ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-      AWS_REGION: 'eu-west-2', L1_RPC_URL: 'http://fake.invalid',
+      AWS_REGION: 'eu-west-2', ENCLAVE_RELEASE_BUCKET: 'test-bucket', L1_RPC_URL: 'http://fake.invalid',
       AZTEC_NODE_URL: 'http://fake-aztec.invalid',
       OWNER_KEYSTORE: path.join(directory, 'owner.json'),
       OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
       APPROVAL_TX_HASH_FILE: hashFile,
-      FAKE_MANIFEST: manifest.toString('base64'), FAKE_STATE: state,
+      FAKE_HOST: host.toString('base64'), FAKE_CORE: core.toString('base64'), FAKE_STATE: state,
       FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
       FAKE_ROLLUP: rollup, FAKE_PROVEN_LOG: provenLog,
       FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,
@@ -119,7 +127,7 @@ function fixture(t: TestContext) {
   return { reference, sendLog, provenLog, hashFile, invoke };
 }
 
-test('simulation verifies the pinned manifest and does not send', t => {
+test('simulation verifies the pinned host release and does not send', t => {
   const f = fixture(t);
   const result = f.invoke('simulate');
   assert.equal(result.status, 0, result.stderr);
@@ -155,14 +163,14 @@ test('approval checks the signer, receipt, calldata, event, and readback', t => 
   assert.equal(readFileSync(f.sendLog, 'utf8'), 'send\n');
 });
 
-test('rejects mismatched manifest bytes and an incorrect keystore signer', t => {
+test('rejects mismatched host bytes and an incorrect keystore signer', t => {
   const f = fixture(t);
   const ref = JSON.parse(readFileSync(f.reference, 'utf8'));
   ref.sha256 = '0'.repeat(64);
   writeFileSync(f.reference, JSON.stringify(ref));
   const mismatch = f.invoke('approve');
   assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /manifest SHA256 mismatch/);
+  assert.match(mismatch.stderr, /catalog SHA256 mismatch/);
   assert.equal(existsSync(f.sendLog), false);
 
   const wrongPortal = fixture(t);

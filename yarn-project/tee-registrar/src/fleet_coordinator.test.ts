@@ -18,13 +18,15 @@ const attestation = { attestation: Buffer.alloc(0), userData: keys } as Attestat
 const fingerprint = createHash('sha256').update(Buffer.concat([
   keys.publicKeyX.toBuffer(), keys.publicKeyY.toBuffer(), keys.encPubKeyX.toBuffer(), keys.encPubKeyY.toBuffer(),
 ])).digest('hex');
-const release = { id: 'release-one', asgName: 'oxide-tee-release-one', manifest: {}, manifestSha256: 'a'.repeat(64) } as ReviewedRelease;
+const release = { id: 'release-one', asgName: 'oxide-tee-release-one', hostRelease: {}, hostReleaseSha256: 'a'.repeat(64) } as ReviewedRelease;
 
 function fixture(lifecycle: ObservedInstance['lifecycle']) {
   let now = 1_000_000;
   let probeFails = false;
   let changedEncryption = false;
   let recoverDrain = false;
+  let observed = true;
+  let leases: Awaited<ReturnType<FleetRegistry['list']>> = [];
   let instance: ObservedInstance = {
     instanceId: 'i-123abc', asgName: release.asgName, releaseId: release.id,
     privateIp: '10.82.20.5', lifecycle,
@@ -35,7 +37,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
   let job: JobRecord | undefined;
   const calls: string[] = [];
   const cloud: FleetCloud = {
-    list: async () => [instance], describe: async () => instance,
+    list: async () => observed ? [instance] : [], describe: async () => observed ? instance : undefined,
     heartbeat: async (_instance, hook) => { calls.push(`heartbeat:${hook}`); },
     complete: async (_instance, hook, result) => {
       calls.push(`complete:${hook}:${result}`);
@@ -62,7 +64,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
       releaseId: release.id, ip: instance.privateIp, port: 3000,
       status: 'DRAINING', leaseExpiresAt: now + 90_000, drainDeadlineAt: now + 120_000,
     } : undefined,
-    list: async () => [],
+    list: async () => leases,
     admit: async () => { calls.push('admit'); },
     renewReady: async () => { calls.push('renewReady'); throw new Error('no existing row'); },
     drain: async () => {
@@ -87,7 +89,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
     register: async () => {
       calls.push('register');
       job = { schemaVersion: 1, instanceId: instance.instanceId, releaseId: release.id,
-        manifestSha256: release.manifestSha256, teeAddress, phase: 'admitted', updatedAt: 'now' };
+        hostReleaseSha256: release.hostReleaseSha256, teeAddress, phase: 'admitted', updatedAt: 'now' };
       return job;
     },
   });
@@ -95,7 +97,9 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
     failProbe: () => { probeFails = true; }, changeEncryptionKey: () => { changedEncryption = true; },
     recoverExistingDrain: () => { recoverDrain = true; },
     setReleaseTag: (releaseId: string) => { instance = { ...instance, releaseId }; },
-    setState: (value: Partial<FleetState>) => { state = { ...state, ...value }; } };
+    setState: (value: Partial<FleetState>) => { state = { ...state, ...value }; },
+    setObserved: (value: boolean) => { observed = value; },
+    setLeases: (value: Awaited<ReturnType<FleetRegistry['list']>>) => { leases = value; } };
 }
 
 test('launch hook completes before the first READY lease, with fresh InService probe', async () => {
@@ -135,6 +139,20 @@ test('an unreviewed ASG release is abandoned without registration or a lease', a
   assert.ok(f.calls.includes('complete:tee-admission:ABANDON'));
   assert.equal(f.calls.includes('register'), false);
   assert.equal(f.calls.includes('admit'), false);
+});
+
+test('a rolling registrar leaves another release worker and lease untouched', async () => {
+  const f = fixture('InService');
+  f.setObserved(false);
+  f.setState({ teeAddress, bootGeneration: generation, releaseId: 'release-two', phase: 'READY' });
+  f.setLeases([{ teeAddress, instanceId: 'i-123abc', bootGeneration: generation,
+    releaseId: 'release-two', ip: '10.82.20.5', port: 3000,
+    status: 'READY', leaseExpiresAt: 1_090_000 }]);
+  await f.coordinator.reconcile();
+  assert.equal(await f.coordinator.process('i-123abc'), true);
+  assert.equal(f.state().fence, 0);
+  assert.equal(f.state().phase, 'READY');
+  assert.deepEqual(f.calls, []);
 });
 
 test('failed live probe revokes and replaces instead of renewing READY', async () => {
@@ -291,7 +309,7 @@ function twoHostFixture() {
       }
       if (stageExpiry === instance.instanceId) throw new RegistrationWindowExpired(times.get(instance.instanceId)! + 50 * 60_000);
       const job: JobRecord = { schemaVersion: 1, instanceId: instance.instanceId,
-        releaseId: release.id, manifestSha256: release.manifestSha256,
+        releaseId: release.id, hostReleaseSha256: release.hostReleaseSha256,
         teeAddress: addresses.get(instance.instanceId)!, phase: 'admitted', updatedAt: 'now' };
       jobs.set(instance.instanceId, job);
       return job;
@@ -346,7 +364,7 @@ test('an expired second waiter abandons promptly and frees the slot for a later 
 test('an aged launch resumes a journaled L1 send without abandoning', async () => {
   const f = twoHostFixture();
   f.jobs.set(f.ids[1], { schemaVersion: 1, instanceId: f.ids[1], releaseId: release.id,
-    manifestSha256: release.manifestSha256, teeAddress: `0x${'2'.repeat(40)}`,
+    hostReleaseSha256: release.hostReleaseSha256, teeAddress: `0x${'2'.repeat(40)}`,
     phase: 'verified', pendingL1RegistrationHash: '0xhash', pendingL1RawTransaction: '0xraw', updatedAt: 'now' });
   f.advance(1_000_000 - 1_000 + 50 * 60_000 + 1);
   await f.coordinator.process(f.ids[1]);
@@ -367,7 +385,7 @@ test('an aged launch resumes recorded L1 work without abandoning', async () => {
 test('a queued launch with a journaled L1 send remains recoverable after its deadline', async () => {
   const f = twoHostFixture();
   f.jobs.set(f.ids[1], { schemaVersion: 1, instanceId: f.ids[1], releaseId: release.id,
-    manifestSha256: release.manifestSha256, teeAddress: `0x${'2'.repeat(40)}`,
+    hostReleaseSha256: release.hostReleaseSha256, teeAddress: `0x${'2'.repeat(40)}`,
     phase: 'verified', pendingL1RegistrationHash: '0xhash', pendingL1RawTransaction: '0xraw', updatedAt: 'now' });
   const first = f.coordinator.process(f.ids[0]);
   await f.firstEntered.promise;

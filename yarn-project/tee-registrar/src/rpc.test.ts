@@ -30,6 +30,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
       const request = await decodeRequest(new FrameReader().push(Buffer.concat(chunks))[0].toString());
       let response: string;
       if (request.kind === 'encrypted') {
+        assert.equal(req.headers['x-oxide-tee'], '0xselected');
         const opened = await openRequest(keypair, request.payload);
         const inner = await decodeRequest(opened.innerPlaintext.toString());
         assert.equal(inner.kind, 'plaintext');
@@ -52,7 +53,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     if (!address || typeof address === 'string') throw new Error('missing server address');
     const url = `http://127.0.0.1:${address.port}/rpc`;
     const fetched = await fetchBootAttestation(url);
-    await probeSealedAttestation(url, fetched);
+    await probeSealedAttestation(url, fetched, '0xselected');
     assert.equal(fetched.userData.encPubKeyX.toString(), keypair.publicKey.x.toString());
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

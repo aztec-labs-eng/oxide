@@ -22,10 +22,37 @@ variable "image_digest" {
     error_message = "image_digest must be an immutable sha256 digest."
   }
 }
-variable "deployment_env_manifest_url" {
+variable "catalog_bucket" {
   type = string
   validation {
-    condition     = can(regex("^https://[^/@]+", var.deployment_env_manifest_url)) && !can(regex("^https://[^/]*@", var.deployment_env_manifest_url))
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{2,62}$", var.catalog_bucket))
+    error_message = "catalog_bucket must be an S3 bucket name."
+  }
+}
+variable "catalog_kms_key_arn" {
+  type    = string
+  default = "arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"
+}
+variable "receipts" {
+  description = "Content-addressed core, operations, and fleet catalog references the relayer serves."
+  type = object({
+    core       = object({ path = string, sha256 = string })
+    operations = object({ path = string, sha256 = string })
+    fleet      = object({ path = string, sha256 = string })
+  })
+  validation {
+    condition = alltrue([for ref in values(var.receipts) :
+      can(regex("^oxide-poc/[a-z][a-z0-9-]*/deployments/[A-Za-z0-9/._-]+$", ref.path)) &&
+    can(regex("^[a-f0-9]{64}$", ref.sha256)) && endswith(ref.path, "/${ref.sha256}.json")])
+    error_message = "Each receipt must be a content-addressed catalog reference."
+  }
+}
+variable "deployment_env_manifest_url" {
+  description = "Optional public v4 manifest; the relayer also watches its other L1-operation deployments on the same rollup."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.deployment_env_manifest_url == null ? true : can(regex("^https://[^/@?#]+($|/)", var.deployment_env_manifest_url)) && !can(regex("@", var.deployment_env_manifest_url))
     error_message = "The deployment manifest URL must use HTTPS and contain no credentials."
   }
 }

@@ -3,28 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildHostBundle } from './build_tee_host_bundle.js';
-import { cleanCommit, requireValue, run, stringField } from './lib/commands.js';
-import { bucketPattern, type ObjectRef } from './release_schema.js';
-import { awsJson } from './s3.js';
-
-function publish(region: string, bucket: string, label: string, file: string, filename: string): ObjectRef {
-  const bytes = readFileSync(file);
-  const digest = createHash('sha256').update(bytes).digest();
-  const sha256 = digest.toString('hex');
-  const checksum = digest.toString('base64');
-  const key = `artifacts/tee-host/${label}/${sha256}/${filename}`;
-  const attempted = run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', key,
-    '--body', file, '--checksum-sha256', checksum, '--if-none-match', '*', '--region', region, '--no-cli-pager'], { allowFailure: true });
-  if (attempted.error) throw attempted.error;
-  if (attempted.status !== 0 && !/PreconditionFailed|412/.test(attempted.stderr)) {
-    throw new Error(attempted.stderr.trim());
-  }
-  const head = awsJson(region, ['head-object', '--bucket', bucket, '--key', key, '--checksum-mode', 'ENABLED']);
-  const versionId = stringField(head.VersionId, `${label} VersionId`, /^\S+$/);
-  requireValue(versionId !== 'null', `${label}: bucket versioning must be enabled`);
-  requireValue(head.ChecksumSHA256 === checksum, `${label}: stored S3 checksum differs from local bytes`);
-  return { bucket, key, versionId, sha256 };
-}
+import { catalogPath, publishCatalogBytes } from './catalog.js';
+import { cleanCommit, requireValue, run } from './lib/commands.js';
+import { bucketPattern } from './release_schema.js';
 
 export async function publishHostBundles(args: string[]): Promise<void> {
   const [bucket, hostFile, proxyFile, ...extra] = args;
@@ -46,7 +27,9 @@ export async function publishHostBundles(args: string[]): Promise<void> {
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  const hostRuntimeBundle = publish(region, bucket, 'runtime', hostFile, 'host-runtime.tar.gz');
-  const proxyBundle = publish(region, bucket, 'proxy', proxyFile, 'proxy.bundle');
+  const hostRuntimeBundle = publishCatalogBytes(bucket, catalogPath('dev', 'artifacts/host/runtime'),
+    readFileSync(hostFile), digest => `${digest}/host-runtime.tar.gz`, region);
+  const proxyBundle = publishCatalogBytes(bucket, catalogPath('dev', 'artifacts/host/proxy'),
+    readFileSync(proxyFile), digest => `${digest}/proxy.bundle`, region);
   console.log(JSON.stringify({ sourceCommit, hostRuntimeBundle, proxyBundle }, null, 2));
 }

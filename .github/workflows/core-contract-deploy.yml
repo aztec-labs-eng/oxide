@@ -63,6 +63,12 @@ jobs:
       - name: Install Aztec 5.2.0 toolchain
         run: bash tools/deploy/bash/shared/install_aztec.sh
 
+      - name: Publish immutable target
+        env:
+          CORE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+          TARGET_FILE: ${{ inputs.target_file }}
+        run: corepack yarn deploy publish_target "$TARGET_FILE" "$TARGET_ENVIRONMENT" "$CORE_RELEASE_BUCKET" "$CORE_TARGET_SHA256" > "$CORE_OUTPUT_DIR/target-ref.json"
+
       - name: Deploy core and bind token
         env:
           CORE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
@@ -88,6 +94,7 @@ jobs:
           path: |
             ${{ env.CORE_OUTPUT_DIR }}/core.json
             ${{ env.CORE_OUTPUT_DIR }}/core-ref.json
+            ${{ env.CORE_OUTPUT_DIR }}/target-ref.json
             ${{ env.CORE_OUTPUT_DIR }}/l2-artifact-ref.json
             ${{ env.CORE_OUTPUT_DIR }}/portal-deployment.json
             ${{ env.CORE_OUTPUT_DIR }}/deployment-plan.json

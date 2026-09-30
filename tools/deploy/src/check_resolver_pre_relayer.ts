@@ -52,7 +52,7 @@ function watcherHealth(instance: string): void {
   requireValue(invocation.Status === 'Success', `watcher check failed: ${String(invocation.Status)}`);
 }
 
-export async function checkResolverPreRelayer(args: string[]): Promise<void> {
+export async function checkResolverPreRelayer(args: string[]): Promise<Record<string, unknown>> {
   const [contractsFile, runtimeFile, mode, ...extra] = args;
   requireValue(contractsFile && runtimeFile && (mode === 'static' || mode === 'live') && extra.length === 0,
     'usage: check_resolver_pre_relayer CONTRACTS_JSON RUNTIME_OUTPUT_JSON {static|live}');
@@ -87,11 +87,22 @@ export async function checkResolverPreRelayer(args: string[]): Promise<void> {
 
   stringField(terraformValue(runtime, 'public_url'), 'public gateway URL');
   stringField(terraformValue(runtime, 'watcher_instance_id'), 'watcher instance ID');
-  console.log(`Contract links verified. Registry resolver pointer: ${call(rpcUrl, registry, 'resolver()(address)')}`);
+  const resolverPointer = call(rpcUrl, registry, 'resolver()(address)');
+  if (contracts.registryResolverPointerBefore !== undefined) {
+    equalAddress(resolverPointer,
+      stringField(contracts.registryResolverPointerBefore, 'prior resolver pointer', address),
+    'NameRegistry resolver pointer');
+  }
+  console.log(`Contract links verified. Registry resolver pointer: ${resolverPointer}`);
 
-  if (mode === 'static') return;
+  const observed = { resolverPointer, registry, resolver, factory,
+    publicUrl: stringField(terraformValue(runtime, 'public_url'), 'public gateway URL'),
+    watcherInstanceId: stringField(terraformValue(runtime, 'watcher_instance_id'), 'watcher instance ID'),
+    live: mode === 'live' };
+  if (mode === 'static') return observed;
 
   await publicHealth(stringField(terraformValue(runtime, 'public_url'), 'public gateway URL'));
   watcherHealth(stringField(terraformValue(runtime, 'watcher_instance_id'), 'watcher instance ID'));
   console.log('Gateway health and watcher probe passed. Funded sweep remains for the relayer stage.');
+  return observed;
 }

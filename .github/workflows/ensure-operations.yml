@@ -1,0 +1,108 @@
+name: Ensure target operations pair
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        required: true
+        type: environment
+      operations_id:
+        required: true
+        type: string
+      core_path:
+        required: true
+        type: string
+      core_sha256:
+        required: true
+        type: string
+      broadcaster_salt:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: name-stack-l1-signer-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  ensure:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    env:
+      AWS_REGION: ${{ vars.RESOLVER_AWS_REGION }}
+      ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      ETHERPLAN_DEPLOYERS: ${{ vars.NAME_STACK_L1_DEPLOYERS }}
+      ETHERPLAN_OWNER: ${{ vars.NAME_STACK_OWNER }}
+      ETHERPLAN_MAX_SPEND_WEI: ${{ vars.NAME_STACK_MAX_SPEND_WEI }}
+      ETH_RPC_URL: ${{ secrets.NAME_STACK_L1_RPC_URL }}
+      AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
+      AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
+      AZTEC_LOCAL: 'false'
+      L2_BROADCASTER_SALT: ${{ inputs.broadcaster_salt }}
+      OPERATIONS_ID: ${{ inputs.operations_id }}
+      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.RESOLVER_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.RESOLVER_AWS_REGION }}
+      - run: bash tools/deploy/bash/shared/install_aztec.sh
+      - run: |
+          corepack yarn install --immutable
+          corepack yarn deploy:build
+          corepack yarn deploy setup_l1_dependencies
+          corepack yarn deploy build_l1_operation_executor_contract
+          corepack yarn deploy build_l2_broadcaster
+      - name: Validate target and prepare L1 variables
+        env:
+          CORE_PATH: ${{ inputs.core_path }}
+          CORE_SHA256: ${{ inputs.core_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ $OPERATIONS_ID =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]]
+          [[ $L2_BROADCASTER_SALT =~ ^0x[[:xdigit:]]{64}$ ]]
+          mkdir -p dist/operations
+          jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" '{path: $path, sha256: $sha256}' > dist/operations/core-ref.json
+          corepack yarn deploy fetch_core_receipt dist/operations/core-ref.json dist/operations/core.json "$RELEASE_BUCKET"
+          jq -r '"chainId = \(.l1ChainId)"' dist/operations/core.json > dist/operations/operations.ethpvars
+          echo "OPERATIONS_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$OPERATIONS_ID")" >> "$GITHUB_ENV"
+      - name: Ensure L1 executor
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
+          cp "etherplan/l1-operations/.etherplan/$OPERATIONS_WORKSPACE/plan.json" dist/operations/first-plan.json
+          (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js schedule \
+            --workspace "$OPERATIONS_WORKSPACE" --plan ".etherplan/$OPERATIONS_WORKSPACE/plan.json" \
+            --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" \
+            --var-file "../../dist/operations/operations.ethpvars" --var "operations_id=$OPERATIONS_ID")
+          corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
+          corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
+      - name: Ensure L2 Broadcaster
+        env:
+          AZTEC_DEPLOYER_SECRET: ${{ secrets.CORE_L2_DEPLOYER_SECRET }}
+        run: corepack yarn deploy deploy_l2_broadcaster > dist/operations/broadcaster.json
+      - name: Publish verified operations receipt
+        run: corepack yarn deploy publish_operations dist/operations/core-ref.json "$RELEASE_BUCKET" "$OPERATIONS_ID" "$OPERATIONS_WORKSPACE" "$L2_BROADCASTER_SALT" dist/operations/broadcaster.json > dist/operations/operations-ref.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: operations-${{ inputs.operations_id }}-${{ github.run_id }}
+          path: |
+            dist/operations/operations-ref.json
+            dist/operations/first-plan.json
+            etherplan/l1-operations/.etherplan/${{ env.OPERATIONS_WORKSPACE }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

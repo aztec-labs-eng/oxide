@@ -1,191 +1,71 @@
-# Dev bridge and TEE fleet rerun
+# Fresh dev fleet run
 
-This is the operator log for a fresh `brg-dev-cust-004` deployment on Sepolia.
-It follows the same deployment scripts as the [core](../.github/workflows/core-contract-deploy.yml),
-[TEE release](../.github/workflows/tee-release.yml),
-[PCR0 approval](../.github/workflows/tee-pcr0-approval.yml), and
-[TEE infrastructure](../.github/workflows/tee-infra.yml) workflows. Record the
-verified commands, references, and results as the `004` run progresses.
+This runbook is for the **next** dev fleet. The recorded `004` run below is
+historical and does not need conversion. Complete the implementation checks
+in [the catalog plan](deployment-catalog-implementation-plan.md) before
+changing live stacks.
 
-During the run, write evidence to ignored `.context/004-run-log.md` so the
-clean-tree checks keep passing. Copy verified results into this runbook after
-the clean-gated deployment and release builds.
+## Prepare the fresh run
 
-The scope ends when the host has registered and the fleet endpoint works.
-Portal ownership renouncement and the public Oxide manifest are later steps.
+Inventory every applied non-root Terraform state and retain state snapshots and
+a compatible checkout for destruction. Destroy old non-root stacks in reverse
+dependency order: TEE releases, services, platform, then any applied resolver
+and relayer runtime/foundation roots. Preserve the root bucket, keys, ECR,
+certificates, and other root resources. Historical on-chain contracts remain.
 
-## Identity and handoffs
+Create and commit a fresh `deployments/targets/<bridge-id>.json`. Use clean
+checkouts for core and host builds. Keep generated JSON and logs in ignored
+`dist/` or `.context/`. Check the dev AWS account, region, SSM secrets,
+Etherplan backend, releases bucket, ECR repositories, host AMI, and ingress
+certificate. Fund the L1 deployer and Portal owner and prepare the L2 token
+fees as described by the core workflow.
 
-| Item | Value for this run | Produced by |
-| --- | --- | --- |
-| Target | `deployments/targets/brg-dev-cust-004.json` | Checked-in input |
-| Bridge ID | `brg-dev-cust-004` | Target preparation |
-| Etherplan workspace | `dev__brg-dev-cust-004` | Target preparation |
-| Fleet ID | `flt-dev-cust-004` | TEE release preparation |
-| Enclave ID | `enc-dev-cust-004-<release-hash>` | TEE release build |
-| Core receipt reference | `{bucket,key,versionId,sha256}` | Core deployment |
-| TEE release receipt reference | `{bucket,key,versionId,sha256}` | TEE release finish |
+## Publish the four inputs
 
-The core preparer writes ignored `dist/core-deployment/dev/brg-dev-cust-004/target.json`
-and `main.ethpvars`. The core deployer reads their derived values from the
-environment. GitHub Actions uses `GITHUB_ENV` to carry those values between
-steps; a local operator exports the same values below. The **receipt handoff**
-starts when the core receipt is published to S3. Etherplan separately uses its
-S3 remote backend during core deployment. The TEE release downloads the exact
-core receipt version and later publishes its own receipt. Terraform takes only
-the TEE receipt reference.
+1. Run the real [core workflow](../.github/workflows/core-contract-deploy.yml).
+   Save its `core-ref.json`, inspect the Portal creation proof, and verify the
+   L2 token artifact at `oxide-poc/dev/artifacts/contracts/l2-token/...`.
+2. Run the [host build](../.github/workflows/tee-release.yml) with that
+   `{path,sha256}`. Review `dist/tee-release/host-release.json` and
+   `host-ref.json`, including the core reference, EIF hash, and PCRs.
+3. Run [service builds](../.github/workflows/tee-services.yml) for `both` or
+   each selected service. Save `registrar-ref.json` and `router-ref.json`.
+   Check the records against their ECR digests.
+4. Run the [PCR0 approval workflow](../.github/workflows/tee-pcr0-approval.yml)
+   with `host-ref.json`. Record the verified owner transaction evidence.
 
-## Before sending transactions
+The host and service builds can run in parallel after core. A GitHub artifact
+may carry evidence for inspection; it is never a deployment input for a later
+workflow.
 
-- Commit the `004` target and deployment code, then use clean committed
-  checkouts. The TEE source commit may be later than the core commit; its
-  receipt pins the core receipt it consumed. The core and TEE release scripts
-  reject a dirty tree. Keep logs and generated inputs in ignored `dist/` or
-  `.context/`.
-- Use AWS account `537528034684` in `eu-west-2`. Confirm the dev SSM deploy
-  secrets, Etherplan backend, releases bucket, ECR repositories, shared TEE
-  host AMI, and wildcard ingress certificate are available.
-- Review the target's Sepolia contracts, feed, economics, Portal owner, subsidy
-  owner, and ClaimFPC class ID. Fund the L1 deployer and Portal owner, and
-  arrange Fee Juice for the new L2 deployer/token flow. Record the balances
-  before deploying.
-- Install Node 24, Yarn dependencies, Foundry, and the pinned Aztec toolchain.
-  The TEE build later needs the reviewed eight-core Linux builder described in
-  [TEE release build](tee-release-build.md).
+## Deploy and verify
 
-## 1. Deploy core and publish its receipt
+Dispatch [Apply TEE infrastructure](../.github/workflows/tee-infra.yml) with
+`fleet_id` and the four JSON references. For a first run, use stages
+`platform`, `services-bootstrap`, `seed-registrar`, `services-start`,
+`releases`, then `verify-publish`. The seed stage takes the funded registrar
+secret from the GitHub environment. The final stage records the applied
+Terraform outputs and readiness result and advances `current.json` only on
+success. [Manual commands](../infra/tee/README.md#fleet-apply-entry-point)
+use the same scripts and references.
 
-Set these non-secret values to the same reviewed values that the core workflow
-uses. The SSM wrapper supplies the L1 RPC, Aztec endpoint and API key, deployer
-keys, ClaimFPC password hash, and temporary owner keystore files to each child
-command. Do not print those values into the run log.
+Confirm host registration, READY state, and a public sealed RPC response. Run
+the remaining non-root stack stages and their readiness checks for the full
+end-to-end result. Then inspect the immutable fleet record and
+`oxide-poc/dev/deployments/fleet/<fleet-id>/current.json` against the running
+host, AMI, and ECR digests.
 
-```sh
-export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2
-export TARGET_FILE=brg-dev-cust-004.json TARGET_ENVIRONMENT=dev
-export CORE_PORTAL_OWNER='REPLACE_WITH_REVIEWED_OWNER_ADDRESS'
-export CORE_CLAIM_FPC_CLASS_ID='REPLACE_WITH_REVIEWED_CLASS_ID'
-export ETHERPLAN_DEPLOYERS='REPLACE_WITH_FUNDED_L1_DEPLOYER_ADDRESS'
-export ETHERPLAN_MAX_SPEND_WEI='REPLACE_WITH_REVIEWED_WEI_LIMIT'
-export L2_TOKEN_NAME='REPLACE_WITH_REVIEWED_TOKEN_NAME'
-export L2_TOKEN_SYMBOL='REPLACE_WITH_REVIEWED_TOKEN_SYMBOL'
-export L2_TOKEN_DECIMALS='REPLACE_WITH_REVIEWED_TOKEN_DECIMALS'
-export AZTEC_LOCAL=false
-export CORE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684
-export ETHERPLAN_BACKEND_ENVIRONMENT=dev ETHERPLAN_REQUIRE_BACKEND=1
+Exercise a service-only image update with the `update` stage and only a service
+reference override; its host plan should have no changes. Exercise a host
+selection with a new host reference while keeping service records pinned. The
+host update keeps the old pool in the registrar's reviewed set until the new
+release is READY, then drains the old pool before removing its selection. The final gate
+checks running ECS task revisions and repeats public readiness before advancing
+`current.json`.
+These update runs start from the last verified `current.json`. Public CDN
+catalog delivery is a separate later change after the whole stack succeeds.
 
-corepack yarn install --immutable
-corepack yarn deploy:build
-node infra/root/with_deploy_env.mjs -- \
-  bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
-```
-
-Set `ETH_VERIFICATION_RPC_URL` to the reviewed fallback Sepolia RPC when
-Etherplan needs creation replay. Do not leave any `REPLACE_WITH_` value in the
-environment when starting deployment.
-
-Export the public values written by preparation. `select_bridge_backend.sh`
-checks the workspace/backend pairing; it does not load secrets.
-
-```sh
-core_dir=dist/core-deployment/dev/brg-dev-cust-004
-target="$core_dir/target.json"
-export BRIDGE_ID=$(jq -er .bridgeId "$target")
-export WORKSPACE=$(jq -er .workspace "$target")
-export ETHERPLAN_OWNER=$(jq -er .owner "$target")
-export EXPECTED_L1_GENESIS_HASH=$(jq -er .genesisHash "$target")
-export CORE_ROLLUP_VERSION=$(jq -er .rollupVersion "$target")
-export CORE_TARGET_SHA256=$(jq -er .targetSha256 "$target")
-export CORE_VARS_FILE=$(jq -er .varFile "$target")
-export CORE_FPC_BENEFICIARY=$(jq -er .fpcBeneficiary "$target")
-export CORE_CLAIM_FPC_SALT=$(jq -er .claimFpcSalt "$target")
-export L2_DEPLOYMENT_SALT=$(jq -er .l2TokenSalt "$target")
-export CORE_OUTPUT_DIR=$core_dir
-bash tools/deploy/bash/bridge/select_bridge_backend.sh
-node infra/root/with_deploy_env.mjs -- \
-  bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
-```
-
-Review `core.json` and `core-ref.json` in `$core_dir`. The entry point saves
-the initial Etherplan plan, makes a read-only post-apply plan to recover the
-verified Portal creation proof, publishes the class-matched `OxideToken.json`
-artifact, and includes both pins in the core receipt. Save the exact
-`core-ref.json`; do not select an S3 object's latest version by name. The L2
-token must reach the proven tip before the later PCR0 approval call.
-
-## 2. Build and publish the TEE release
-
-On the Linux builder, check out the reviewed TEE source commit. Transfer only
-the core receipt reference, save it as `core-ref.json`, and provide its value
-as `CORE_RECEIPT_REFERENCE`. Set
-`ENCLAVE_RELEASE_BUCKET`, `TEE_REGISTRAR_ECR_REPOSITORY`,
-`TEE_ROUTER_ECR_REPOSITORY`, `EXPECTED_BUILDX_VERSION`, and
-`EXPECTED_NITRO_BLOBS_SHA256` to the reviewed workflow values. Set the pinned
-Docker, BuildKit, and Nitro CLI versions as in the
-[TEE release workflow](../.github/workflows/tee-release.yml). Use AWS
-credentials for the dev account.
-
-```sh
-export CORE_RECEIPT_REFERENCE=$(jq -c . < core-ref.json)
-YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false \
-  corepack yarn workspaces focus @oxide/deploy-tools
-corepack yarn deploy:build
-node infra/root/with_deploy_env.mjs -- \
-  bash tools/deploy/bash/tee/tee_release_prepare.sh
-bash tools/deploy/bash/tee/tee_release_build.sh
-bash tools/deploy/bash/tee/tee_release_publish.sh
-node infra/root/with_deploy_env.mjs -- \
-  bash tools/deploy/bash/tee/tee_release_finish.sh
-```
-
-Review `dist/tee-release/release-receipt.json` and retain
-`release-receipt-ref.json`. The finish script simulates PCR0 approval and
-publishes the candidate lock; it does not submit the owner transaction.
-The Portal deployment block in this release receipt must agree with the
-pinned core receipt.
-
-## 3. Approve PCR0
-
-Use the same approval implementation the workflow calls. The release receipt
-itself contains the pinned manifest reference accepted by this script. It
-checks the L2 token at the proven tip before submitting a new owner call.
-
-```sh
-node infra/root/with_deploy_env.mjs -- \
-  bash tools/deploy/bash/tee/tee_pcr0_approval.sh approve \
-    dist/tee-release/release-receipt.json
-```
-
-Save the approval transaction hash and verified result. If confirmation
-waiting is interrupted, pass the existing transaction hash as the script's
-third argument; do not send a second approval blindly. This step does not
-renounce Portal ownership.
-
-## 4. Apply the TEE roots
-
-Use the same receipt reference for all roots. The
-[apply script](../tools/deploy/bash/tee/apply_tee.sh) downloads and checks that
-exact version, derives the fleet's state keys, then plans and applies each
-root. Run `plan` and review the saved plan before `apply-plan` where needed.
-
-```sh
-ref=dist/tee-release/release-receipt-ref.json
-out=.context/tee-infra-004
-bash tools/deploy/bash/tee/apply_tee.sh platform "$ref" "$out"
-bash tools/deploy/bash/tee/apply_tee.sh services "$ref" "$out" all 0
-export TEE_REGISTRAR_FUNDED_KEYS_FILE='/private/path/registrar-funded-keys.json'
-bash tools/deploy/bash/shared/seed_env_secrets.sh infra/tee/env.json \
-  "$out/services-outputs.json" --require TEE_REGISTRAR_FUNDED_KEYS
-bash tools/deploy/bash/tee/apply_tee.sh services "$ref" "$out" all 1
-bash tools/deploy/bash/tee/apply_tee.sh releases "$ref" "$out"
-```
-
-Before starting the registrar, review the dev HTTPS RPC egress rule and seed
-the funded-keys secret with `AZTEC_NODE_API_KEY`. Confirm the registrar is
-running before the releases apply;
-the script checks that condition. After the host pool launches, verify the
-registrar's registration record, host health, router health, and
-`flt-dev-cust-004.oxide.dev.zk.money` response.
+## Historical 004 run
 
 ## Run record
 

@@ -4,25 +4,43 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: GitHub environment containing the name-stack deployment inputs
         required: true
         type: environment
       namestack_id:
-        description: Stable ID for this name stack's resolver state and AWS resources
         required: true
         type: string
-      skip_start:
-        description: Leave the resolver watcher stopped after provisioning
+      host_path:
+        required: false
+        type: string
+      host_sha256:
+        required: false
+        type: string
+      operations_path:
+        required: false
+        type: string
+      operations_sha256:
+        required: false
+        type: string
+      stage:
         required: true
-        type: boolean
-        default: false
+        type: choice
+        options: [plan, bootstrap, provision, verify, activate]
+      relayer_path:
+        required: false
+        type: string
+      relayer_sha256:
+        required: false
+        type: string
+      smoke_evidence:
+        required: false
+        type: string
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: name-stack-deploy-${{ inputs.environment }}
+  group: name-stack-l1-signer-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
@@ -36,22 +54,33 @@ jobs:
     env:
       AWS_REGION: ${{ vars.RESOLVER_AWS_REGION }}
       RESOLVER_STATE_BUCKET: ${{ vars.RESOLVER_STATE_BUCKET }}
-      RESOLVER_OPERATION_EXECUTOR_ADDRESS: ${{ vars.RESOLVER_OPERATION_EXECUTOR_ADDRESS }}
-      RESOLVER_BROADCASTER_ADDRESS: ${{ vars.RESOLVER_BROADCASTER_ADDRESS }}
+      NAME_STACK_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       NAMESTACK_ID: ${{ inputs.namestack_id }}
       ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       ETHERPLAN_DEPLOYERS: ${{ vars.NAME_STACK_L1_DEPLOYERS }}
-      ETHERPLAN_OWNER: ${{ vars.NAME_STACK_OWNER }}
       ETHERPLAN_MAX_SPEND_WEI: ${{ vars.NAME_STACK_MAX_SPEND_WEI }}
+      RESOLVER_VPC_CIDR: ${{ vars.RESOLVER_VPC_CIDR }}
+      RESOLVER_AVAILABILITY_ZONES: ${{ vars.RESOLVER_AVAILABILITY_ZONES }}
+      RESOLVER_DB_ENGINE_VERSION: ${{ vars.RESOLVER_DB_ENGINE_VERSION }}
+      RESOLVER_VALKEY_ENGINE_VERSION: ${{ vars.RESOLVER_VALKEY_ENGINE_VERSION }}
+      RESOLVER_ZONE_ID: ${{ vars.RESOLVER_ZONE_ID }}
+      RESOLVER_PUBLIC_DOMAIN: ${{ vars.RESOLVER_PUBLIC_DOMAIN }}
+      RESOLVER_ORIGIN_DOMAIN: ${{ vars.RESOLVER_ORIGIN_DOMAIN }}
+      RESOLVER_ALARM_TOPIC_ARN: ${{ vars.RESOLVER_ALARM_TOPIC_ARN }}
+      RESOLVER_SDN_URL: ${{ vars.RESOLVER_SDN_URL }}
+      RESOLVER_WATCHER_SCAN_FLOOR_BLOCK: ${{ vars.RESOLVER_WATCHER_SCAN_FLOOR_BLOCK }}
       ETH_RPC_URL: ${{ secrets.NAME_STACK_L1_RPC_URL }}
-      STEALTH_ETHPVARS: ${{ vars.NAME_STACK_STEALTH_ETHPVARS }}
-      REGISTRATION_ETHPVARS: ${{ vars.NAME_STACK_REGISTRATION_ETHPVARS }}
-      RESOLVER_ETHPVARS: ${{ vars.NAME_STACK_RESOLVER_ETHPVARS }}
-      FOUNDATION_TFVARS: ${{ vars.RESOLVER_FOUNDATION_TFVARS }}
-      RUNTIME_TFVARS: ${{ vars.RESOLVER_RUNTIME_TFVARS }}
-
+      AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
+      AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
+      RESOLVER_DB_APP: ${{ secrets.RESOLVER_DB_APP }}
+      OXIDE_RESOLVER_PRIVATE_KEY: ${{ secrets.OXIDE_RESOLVER_PRIVATE_KEY }}
+      OXIDE_RESOLVER_L1_RPC_URL: ${{ secrets.OXIDE_RESOLVER_L1_RPC_URL }}
+      OXIDE_RESOLVER_AZTEC_NODE_URL: ${{ secrets.OXIDE_RESOLVER_AZTEC_NODE_URL }}
+      OXIDE_RESOLVER_AZTEC_NODE_API_KEY: ${{ secrets.OXIDE_RESOLVER_AZTEC_NODE_API_KEY }}
+      OXIDE_RESOLVER_L2_ACCOUNT_SECRET: ${{ secrets.OXIDE_RESOLVER_L2_ACCOUNT_SECRET }}
+      OXIDE_RESOLVER_L2_ACCOUNT_SALT: ${{ secrets.OXIDE_RESOLVER_L2_ACCOUNT_SALT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,135 +94,176 @@ jobs:
         with:
           role-to-assume: ${{ vars.RESOLVER_AWS_ROLE_ARN }}
           aws-region: ${{ vars.RESOLVER_AWS_REGION }}
-
-      - name: Install Aztec 5.2.0 toolchain
-        run: bash tools/deploy/bash/shared/install_aztec.sh
-
-      - name: Validate and write deployment inputs
-        id: deployment_inputs
-        run: |
-          set -euo pipefail
-          : "${ETH_RPC_URL:?}"
-          : "${ETHERPLAN_DEPLOYERS:?}"
-          : "${ETHERPLAN_OWNER:?}"
-          : "${ETHERPLAN_MAX_SPEND_WEI:?}"
-          : "${RESOLVER_STATE_BUCKET:?}"
-          : "${AWS_REGION:?}"
-          : "${NAMESTACK_ID:?}"
-          : "${STEALTH_ETHPVARS:?}"
-          : "${REGISTRATION_ETHPVARS:?}"
-          : "${RESOLVER_ETHPVARS:?}"
-          : "${FOUNDATION_TFVARS:?}"
-          : "${RUNTIME_TFVARS:?}"
-          [[ $RESOLVER_STATE_BUCKET =~ ^[a-z0-9.-]+$ ]]
-          [[ $AWS_REGION =~ ^[a-z0-9-]+$ ]]
-          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]]
-          [[ $NAMESTACK_ID =~ ^[a-z][a-z0-9-]{0,12}[a-z0-9]$ ]]
-          (( ${#TARGET_ENVIRONMENT} + ${#NAMESTACK_ID} <= 17 ))
-          [[ $RESOLVER_OPERATION_EXECUTOR_ADDRESS =~ ^0x[[:xdigit:]]{40}$ ]]
-          [[ $RESOLVER_BROADCASTER_ADDRESS =~ ^0x[[:xdigit:]]{64}$ ]]
-          workspace=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")
-          export ETHP_WORKSPACE=$workspace
-          echo "ETHP_WORKSPACE=$workspace" >> "$GITHUB_ENV"
-          echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
-          bash tools/deploy/bash/etherplan/etherplan_backend_config.sh stealth-deposit "$workspace" >/dev/null
-
-          for command in aws cast docker jq terraform; do
-            command -v "$command" >/dev/null
-          done
-
-          umask 077
-          printf '%s\n' "$STEALTH_ETHPVARS" > "$RUNNER_TEMP/stealth.ethpvars"
-          printf '%s\n' "$REGISTRATION_ETHPVARS" > "$RUNNER_TEMP/registration.ethpvars"
-          printf '%s\n' "$RESOLVER_ETHPVARS" > "$RUNNER_TEMP/resolver.ethpvars"
-          printf '%s\n' "$FOUNDATION_TFVARS" > "$RUNNER_TEMP/foundation.tfvars"
-          printf '%s\n' "$RUNTIME_TFVARS" > "$RUNNER_TEMP/runtime.tfvars"
-          printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
-            > "$RUNNER_TEMP/resolver-backend.hcl"
-
-      - name: Install L1 build dependencies
+      - name: Install deployment tools
         run: |
           corepack yarn install --immutable
           corepack yarn deploy:build
-          corepack yarn deploy setup_l1_dependencies
-
-      - name: Prepare resolver image inputs
-        run: bash tools/deploy/bash/resolver/prepare-resolver-image.sh
-
-      - name: Build name-stack contract artifacts
+      - name: Install Aztec toolchain
+        if: ${{ inputs.stage != 'verify' }}
+        run: bash tools/deploy/bash/shared/install_aztec.sh
+      - name: Resolve host and operations receipts and preflight
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'bootstrap' || inputs.stage == 'provision' }}
+        env:
+          HOST_PATH: ${{ inputs.host_path }}
+          HOST_SHA256: ${{ inputs.host_sha256 }}
+          OPERATIONS_PATH: ${{ inputs.operations_path }}
+          OPERATIONS_SHA256: ${{ inputs.operations_sha256 }}
         run: |
-          # Image preparation focuses the deploy-tools workspace. Restore the
-          # root Etherplan dependency before deploying the contract projects.
+          set -euo pipefail
+          : "${ETH_RPC_URL:?}" "${AZTEC_NODE_URL:?}" "${RESOLVER_STATE_BUCKET:?}" "${NAME_STACK_RELEASE_BUCKET:?}"
+          : "${HOST_PATH:?}" "${HOST_SHA256:?}" "${OPERATIONS_PATH:?}" "${OPERATIONS_SHA256:?}"
+          mkdir -p "$RUNNER_TEMP/name-stack/plans"
+          echo "NAME_STACK_PLAN_DIR=$RUNNER_TEMP/name-stack/plans" >> "$GITHUB_ENV"
+          jq -n --arg path "$HOST_PATH" --arg sha256 "$HOST_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/host-ref.json"
+          jq -n --arg path "$OPERATIONS_PATH" --arg sha256 "$OPERATIONS_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/operations-ref.json"
+          corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/host-ref.json" \
+            "$RUNNER_TEMP/name-stack/operations-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
+          echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
+          echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")" >> "$GITHUB_ENV"
+          printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
+            > "$RUNNER_TEMP/name-stack/resolver-backend.hcl"
+      - name: Prepare pinned image and circuit inputs
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
+        run: |
+          corepack yarn deploy setup_l1_dependencies
+          bash tools/deploy/bash/resolver/prepare-resolver-image.sh
+      - name: Build pinned contract artifacts
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
+        run: |
           corepack yarn install --immutable
           corepack yarn deploy:build
           corepack yarn deploy build_l1_stealth_deposit_contracts
           corepack yarn deploy build_l1_name_registration_contracts
           corepack yarn deploy build_l1_resolver_contracts
-
-      - name: Build resolver Docker image
-        run: corepack yarn deploy build_resolver_image "$RUNNER_TEMP/resolver-image-build.json"
-
+      - name: Preview first contract and foundation plans
+        if: ${{ inputs.stage == 'plan' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy run_etherplan plan etherplan/stealth-deposit "$ETHP_WORKSPACE" \
+            --var-file "$RUNNER_TEMP/name-stack/stealth.ethpvars" --var "namestack_id=$NAMESTACK_ID"
+          corepack yarn deploy review_name_stack_plan stealth-deposit \
+            "etherplan/stealth-deposit/.etherplan/$ETHP_WORKSPACE/plan.json"
+          corepack yarn deploy publish_name_stack_plan \
+            "etherplan/stealth-deposit/.etherplan/$ETHP_WORKSPACE/plan.json" \
+            "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" stealth-deposit \
+            > "$NAME_STACK_PLAN_DIR/stealth-deposit-plan-ref.json"
+          terraform -chdir=infra/resolver/foundation init -reconfigure -input=false \
+            -backend-config="$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+            -backend-config="key=resolver/$TARGET_ENVIRONMENT/$NAMESTACK_ID/foundation/terraform.tfstate"
+          terraform -chdir=infra/resolver/foundation validate
+          terraform -chdir=infra/resolver/foundation plan -input=false \
+            -var-file="$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
+            -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
+            -var='bootstrap_enabled=true' -out="$NAME_STACK_PLAN_DIR/foundation-bootstrap.tfplan"
+          corepack yarn deploy publish_name_stack_plan "$NAME_STACK_PLAN_DIR/foundation-bootstrap.tfplan" \
+            "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" foundation-bootstrap \
+            > "$NAME_STACK_PLAN_DIR/foundation-bootstrap-plan-ref.json"
+      - name: Bootstrap database and retire temporary host
+        if: ${{ inputs.stage == 'bootstrap' }}
+        run: corepack yarn deploy bootstrap_resolver_foundation \
+          "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
+          "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+          "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
+          "$RUNNER_TEMP/name-stack/runtime.tfvars.json"
+      - name: Build and smoke test resolver image
+        if: ${{ inputs.stage == 'provision' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy build_resolver_image "$RUNNER_TEMP/name-stack/resolver-image-build.json"
       - name: Apply resolver foundation
-        run: corepack yarn deploy apply_resolver_foundation "$RUNNER_TEMP/foundation.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/resolver-foundation.json"
-
-      - name: Deploy stealth-deposit contracts
-        env:
-          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
-          OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
-        run: corepack yarn deploy apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/stealth.ethpvars"
-
-      - name: Deploy name-registration contracts
+        if: ${{ inputs.stage == 'provision' }}
+        run: corepack yarn deploy apply_resolver_foundation \
+          "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
+          "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+          "$RUNNER_TEMP/name-stack/resolver-foundation.json"
+      - name: Deploy and verify name contracts
+        if: ${{ inputs.stage == 'provision' }}
         env:
           DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
           OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          corepack yarn deploy name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/registration-derived.ethpvars"
+          corepack yarn deploy apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/stealth.ethpvars"
+          corepack yarn deploy name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/registration-derived.ethpvars"
           corepack yarn deploy apply_name_stack_release name-registration "$ETHP_WORKSPACE" \
-            "$RUNNER_TEMP/registration.ethpvars" "$RUNNER_TEMP/registration-derived.ethpvars"
-
-      - name: Deploy resolver contracts
-        env:
-          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          corepack yarn deploy name_stack_inputs resolver "$ETHP_WORKSPACE" "$RUNNER_TEMP/resolver-derived.ethpvars"
+            "$RUNNER_TEMP/name-stack/registration.ethpvars" "$RUNNER_TEMP/name-stack/registration-derived.ethpvars"
+          corepack yarn deploy name_stack_inputs resolver "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/resolver-derived.ethpvars"
           corepack yarn deploy apply_name_stack_release resolver "$ETHP_WORKSPACE" \
-            "$RUNNER_TEMP/resolver.ethpvars" "$RUNNER_TEMP/resolver-derived.ethpvars"
-          corepack yarn deploy name_stack_inputs runtime "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack-contracts.json"
-
+            "$RUNNER_TEMP/name-stack/resolver.ethpvars" "$RUNNER_TEMP/name-stack/resolver-derived.ethpvars"
+          corepack yarn deploy name_stack_inputs runtime "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/name-stack-contracts.json"
       - name: Publish resolver image
+        if: ${{ inputs.stage == 'provision' }}
         run: |
           set -euo pipefail
-          repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/resolver-foundation.json")
+          repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/name-stack/resolver-foundation.json")
           tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          corepack yarn deploy publish_resolver_image "$RUNNER_TEMP/resolver-image-build.json" \
-            "$repository" "$tag" "$RUNNER_TEMP/resolver-image.json"
-
-      - name: Apply resolver runtime
-        run: corepack yarn deploy apply_resolver_runtime "$RUNNER_TEMP/runtime.tfvars" "$RUNNER_TEMP/resolver-backend.hcl" "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-image.json" "$RUNNER_TEMP/resolver-runtime.json"
-
-      - name: Configure proxy database URL
-        run: corepack yarn deploy configure_resolver_db_url "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
-
-      - name: Check contracts and runtime configuration
-        run: corepack yarn deploy check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" static
-
-      - name: Start resolver watcher
-        if: ${{ !inputs.skip_start }}
-        run: corepack yarn deploy start_resolver_watcher "$RUNNER_TEMP/resolver-foundation.json" "$RUNNER_TEMP/resolver-runtime.json"
-
-      - name: Check running gateway and watcher
-        if: ${{ !inputs.skip_start }}
-        run: corepack yarn deploy check_resolver_pre_relayer "$RUNNER_TEMP/name-stack-contracts.json" "$RUNNER_TEMP/resolver-runtime.json" live
-
+          corepack yarn deploy publish_resolver_image "$RUNNER_TEMP/name-stack/resolver-image-build.json" \
+            "$repository" "$tag" "$RUNNER_TEMP/name-stack/resolver-image.json"
+          corepack yarn deploy publish_name_stack_image "$RUNNER_TEMP/name-stack/resolver-image.json" \
+            "$NAME_STACK_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack/image-ref.json"
+      - name: Seed secrets and apply resolver runtime
+        if: ${{ inputs.stage == 'provision' }}
+        run: |
+          set -euo pipefail
+          bash tools/deploy/bash/shared/seed_env_secrets.sh infra/resolver/env.json \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json" --require-all
+          corepack yarn deploy check_resolver_watcher_account \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
+            > "$RUNNER_TEMP/name-stack/watcher-account.json"
+          corepack yarn deploy apply_resolver_runtime \
+            "$RUNNER_TEMP/name-stack/runtime.tfvars.json" "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+            "$RUNNER_TEMP/name-stack/name-stack-contracts.json" "$RUNNER_TEMP/name-stack/resolver-image.json" \
+            "$RUNNER_TEMP/name-stack/operations.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
+          corepack yarn deploy configure_resolver_db_url \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
+          corepack yarn deploy check_resolver_pre_relayer \
+            "$RUNNER_TEMP/name-stack/name-stack-contracts.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json" static
+      - name: Verify gateway and watcher, publish provisioned receipt
+        if: ${{ inputs.stage == 'provision' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy start_resolver_watcher \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
+          corepack yarn deploy publish_name_stack_provisioned "$RUNNER_TEMP/name-stack" \
+            "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" \
+            > "$RUNNER_TEMP/name-stack/provisioned-ref.json"
+      - name: Verify current name stack
+        if: ${{ inputs.stage == 'verify' }}
+        run: corepack yarn deploy verify_name_stack_current \
+          "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID"
+      - name: Activate after external smoke test
+        if: ${{ inputs.stage == 'activate' }}
+        env:
+          RELAYER_PATH: ${{ inputs.relayer_path }}
+          RELAYER_SHA256: ${{ inputs.relayer_sha256 }}
+          SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
+          OWNER_KEYSTORE_JSON: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_JSON }}
+          OWNER_KEYSTORE_PASSWORD: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${RELAYER_PATH:?}" "${RELAYER_SHA256:?}" "${SMOKE_EVIDENCE:?}"
+          mkdir -p "$RUNNER_TEMP/name-stack"
+          umask 077
+          jq -n --arg path "$RELAYER_PATH" --arg sha256 "$RELAYER_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/relayer-ref.json"
+          printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/name-stack/smoke.json"
+          printf '%s' "$OWNER_KEYSTORE_JSON" > "$RUNNER_TEMP/name-stack/owner.json"
+          printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/name-stack/owner-password"
+          export NAME_STACK_OWNER_KEYSTORE="$RUNNER_TEMP/name-stack/owner.json"
+          export NAME_STACK_OWNER_PASSWORD_FILE="$RUNNER_TEMP/name-stack/owner-password"
+          corepack yarn deploy activate_name_stack "$NAME_STACK_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack/relayer-ref.json" \
+            "$RUNNER_TEMP/name-stack/smoke.json" > "$RUNNER_TEMP/name-stack/activated-ref.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: name-stack-etherplan-plans-${{ github.run_id }}
+          name: name-stack-${{ inputs.namestack_id }}-${{ inputs.stage }}-${{ github.run_id }}
           path: |
-            etherplan/stealth-deposit/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
-            etherplan/name-registration/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
-            etherplan/resolver/.etherplan/${{ steps.deployment_inputs.outputs.workspace }}/plan.json
+            ${{ runner.temp }}/name-stack/name-stack-output.json
+            ${{ runner.temp }}/name-stack/*-ref.json
+            ${{ runner.temp }}/name-stack/plans/*-ref.json
           if-no-files-found: ignore
-          include-hidden-files: true

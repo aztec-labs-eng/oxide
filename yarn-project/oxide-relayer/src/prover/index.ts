@@ -1,5 +1,5 @@
 import type { RunConfig } from '../cli/config.js';
-import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
+import type { ResolvedDeployment } from '../config/deployment_receipts.js';
 import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
@@ -21,7 +21,7 @@ export interface EpochProofsDeps {
  */
 export async function startEpochProofs(
   config: RunConfig,
-  deployment: ResolvedManifestDeployment,
+  deployment: ResolvedDeployment,
   deps: EpochProofsDeps,
 ): Promise<{ stop(): Promise<void> }> {
   const { l1TxUtils, l1SubmissionBatcher, priceOracle } = deps;
@@ -53,7 +53,7 @@ export async function startEpochProofs(
 
 // This is a bit messed up as it enforces this now only when epoch proof mode is enabled as in the withdrawals mode
 // the withdrawal subsidy is now encoded directly in the user supplied calldata. This will get purged soon.
-function assertProverSubsidyPublished(current: ResolvedManifestDeployment): void {
+function assertProverSubsidyPublished(current: ResolvedDeployment): void {
   if (current.publicConfig.proverSubsidy.isZero()) {
     throw new Error(
       `deployment ${current.publicConfig.portal} (${current.label}) publishes the zero address for proverSubsidy.`,

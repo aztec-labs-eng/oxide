@@ -7,12 +7,28 @@ on:
         description: AWS environment for this fleet
         required: true
         type: environment
-      release_receipt_reference:
-        description: Exact TEE release receipt {bucket,key,versionId,sha256}
+      fleet_id:
+        description: Fleet ID, for example flt-dev-cust-005
         required: true
         type: string
+      core_reference:
+        description: Core {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      host_reference:
+        description: Host {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      registrar_reference:
+        description: Registrar {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      router_reference:
+        description: Router {path,sha256}; required for a first deployment
+        required: false
+        type: string
       stage:
-        description: Run one ordered infrastructure stage
+        description: First-run stage, verified publication, or independent update
         required: true
         type: choice
         options:
@@ -21,12 +37,14 @@ on:
           - seed-registrar
           - services-start
           - releases
+          - verify-publish
+          - update
 
 permissions:
   contents: read
 
 concurrency:
-  group: tee-infra-${{ inputs.environment }}
+  group: tee-infra-${{ inputs.environment }}-${{ inputs.fleet_id }}
   cancel-in-progress: false
 
 jobs:
@@ -40,9 +58,34 @@ jobs:
     env:
       AWS_REGION: eu-west-2
       AWS_DEFAULT_REGION: eu-west-2
-      TEE_RELEASE_RECEIPT_REFERENCE: ${{ inputs.release_receipt_reference }}
+      ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      TEE_FLEET_ID: ${{ inputs.fleet_id }}
+      TEE_CORE_REFERENCE: ${{ inputs.core_reference }}
+      TEE_HOST_REFERENCE: ${{ inputs.host_reference }}
+      TEE_REGISTRAR_REFERENCE: ${{ inputs.registrar_reference }}
+      TEE_ROUTER_REFERENCE: ${{ inputs.router_reference }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install deployment tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Build public sealed RPC probe
+        if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
+        working-directory: yarn-project
+        run: |
+          corepack yarn install --immutable
+          corepack yarn workspace @oxide/oxide-lib build
+          corepack yarn workspace @oxide/telemetry build
+          corepack yarn workspace @oxide/tee-router build
+          corepack yarn workspace @oxide/tee-registrar build
 
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -50,15 +93,15 @@ jobs:
 
       - name: Apply TEE platform
         if: inputs.stage == 'platform'
-        run: bash tools/deploy/bash/tee/apply_tee.sh platform "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra"
+        run: bash tools/deploy/bash/tee/apply_tee.sh platform "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - name: Create TEE services and registrar secret
         if: inputs.stage == 'services-bootstrap'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" all 0
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
 
       - name: Read TEE services outputs
         if: inputs.stage == 'seed-registrar'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" outputs
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" outputs
 
       - name: Seed registrar funded keys
         if: inputs.stage == 'seed-registrar'
@@ -68,8 +111,16 @@ jobs:
 
       - name: Start TEE registrar
         if: inputs.stage == 'services-start'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra" all 1
+        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1
 
-      - name: Apply TEE release host pool
+      - name: Apply TEE host pool
         if: inputs.stage == 'releases'
-        run: bash tools/deploy/bash/tee/apply_tee.sh releases "$TEE_RELEASE_RECEIPT_REFERENCE" "$RUNNER_TEMP/tee-infra"
+        run: bash tools/deploy/bash/tee/apply_tee.sh releases "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Verify and publish first fleet deployment
+        if: inputs.stage == 'verify-publish'
+        run: bash tools/deploy/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Apply selected component update and publish
+        if: inputs.stage == 'update'
+        run: bash tools/deploy/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"

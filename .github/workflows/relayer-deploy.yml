@@ -11,8 +11,22 @@ on:
         description: Stable ID for this relayer deployment
         required: true
         type: string
-      deployment_config:
-        description: Public relayer deployment JSON (see infra/relayer/deployment.example.json)
+      core_path:
+        required: true
+        type: string
+      core_sha256:
+        required: true
+        type: string
+      operations_path:
+        required: true
+        type: string
+      operations_sha256:
+        required: true
+        type: string
+      fleet_path:
+        required: true
+        type: string
+      fleet_sha256:
         required: true
         type: string
 
@@ -32,6 +46,14 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       RELAYER_ID: ${{ inputs.relayer_id }}
+      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      RELAYER_STATE_BUCKET: ${{ vars.RELAYER_STATE_BUCKET }}
+      RELAYER_VPC_CIDR: ${{ vars.RELAYER_VPC_CIDR }}
+      RELAYER_AVAILABILITY_ZONES: ${{ vars.RELAYER_AVAILABILITY_ZONES }}
+      RELAYER_AMI_ID: ${{ vars.RELAYER_AMI_ID }}
+      RELAYER_AZTEC_API_KEY_ENABLED: ${{ vars.RELAYER_AZTEC_API_KEY_ENABLED }}
+      RELAYER_ALARM_TOPIC_ARN: ${{ vars.RELAYER_ALARM_TOPIC_ARN }}
+      RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: ${{ vars.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,10 +73,22 @@ jobs:
         run: corepack yarn deploy:build
       - name: Install Aztec 5.2.0 toolchain
         run: bash tools/deploy/bash/shared/install_aztec.sh
-      - name: Write public deployment config
+      - name: Resolve core, operations, and fleet receipts
         env:
-          RELAYER_DEPLOYMENT_CONFIG: ${{ inputs.deployment_config }}
-        run: corepack yarn deploy relayer_write_config "$RUNNER_TEMP/relayer-config.json"
+          CORE_PATH: ${{ inputs.core_path }}
+          CORE_SHA256: ${{ inputs.core_sha256 }}
+          OPERATIONS_PATH: ${{ inputs.operations_path }}
+          OPERATIONS_SHA256: ${{ inputs.operations_sha256 }}
+          FLEET_PATH: ${{ inputs.fleet_path }}
+          FLEET_SHA256: ${{ inputs.fleet_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/relayer"
+          jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/core-ref.json"
+          jq -n --arg path "$OPERATIONS_PATH" --arg sha256 "$OPERATIONS_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/operations-ref.json"
+          jq -n --arg path "$FLEET_PATH" --arg sha256 "$FLEET_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/fleet-ref.json"
+          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/operations-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         env:
           RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
@@ -72,8 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/deploy/bash/shared/seed_env_secrets.sh infra/relayer/env.json \
-            "$RUNNER_TEMP/relayer/foundation-outputs.json" \
-            --sources "$RUNNER_TEMP/relayer-config.json"
+            "$RUNNER_TEMP/relayer/foundation-outputs.json"
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Publish relayer image
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
@@ -81,8 +114,10 @@ jobs:
         run: bash tools/deploy/bash/relayer/apply_relayer_runtime.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Start relayer discovery
         run: corepack yarn deploy relayer_start "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
-      - name: Check relayer discovery
-        run: corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" sync
+      - name: Check discovery and publish deployed relayer receipt
+        run: |
+          corepack yarn deploy relayer_publish_deployed "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            > "$RUNNER_TEMP/relayer/deployed-ref.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

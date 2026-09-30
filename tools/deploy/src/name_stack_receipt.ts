@@ -1,0 +1,479 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
+  publishCatalogJson, readCatalogPointer, writeCatalogPointer, type CatalogRef } from './catalog.js';
+import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
+import { immutableAnchors, parseContractChoices, readContractProfile, resolveNameStack,
+  liveNamePreflight, resolverPins } from './name_stack_catalog.js';
+import { cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
+import { deploymentAztecNode } from './lib/aztec_node.js';
+
+type Current = { ref: CatalogRef; receipt: Record<string, unknown>; etag: string };
+
+export function readNameStackCurrent(bucket: string, environment: string, id: string): Current | undefined {
+  const pointer = readCatalogPointer(bucket, environment, `deployments/name-stack/${id}/current.json`,
+    `deployments/name-stack/${id}/`);
+  if (!pointer) return undefined;
+  const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'name stack receipt');
+  requireValue(receipt.schemaVersion === 1 && receipt.environment === environment &&
+    receipt.namestackId === id && ['provisioned', 'activated'].includes(String(receipt.stage)),
+  'current pointer does not name a verified name stack receipt');
+  return { ...pointer, receipt };
+}
+
+function advanceCurrent(bucket: string, environment: string, id: string,
+  ref: CatalogRef, previous: Current | undefined): void {
+  writeCatalogPointer(bucket, environment, `deployments/name-stack/${id}/current.json`, ref, previous);
+}
+
+export function publishNameStackPlan(args: string[]): void {
+  const [file, bucket, environment, id, stage, ...extra] = args;
+  requireValue(file && bucket && environment && id && stage && extra.length === 0,
+    'usage: publish_name_stack_plan PLAN_FILE BUCKET ENVIRONMENT NAMESTACK_ID STAGE');
+  requireValue(/^[a-z][a-z0-9-]*[a-z0-9]$/.test(id) &&
+    ['stealth-deposit', 'name-registration', 'resolver', 'foundation',
+      'foundation-bootstrap', 'foundation-retire', 'runtime'].includes(stage),
+  'invalid name stack plan identity');
+  const ref = publishCatalogFile(bucket,
+    catalogPath(environment, `deployments/name-stack/${id}/plans/${stage}`), file,
+    digest => `${digest}/${stage.endsWith('foundation') || stage.startsWith('foundation') ||
+      stage === 'runtime' ? 'terraform.tfplan' : 'plan.json'}`);
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+export function publishNameStackImage(args: string[]): void {
+  const [imageFile, bucket, environment, id, outputFile, ...extra] = args;
+  requireValue(imageFile && bucket && environment && id && outputFile && extra.length === 0,
+    'usage: publish_name_stack_image IMAGE_JSON BUCKET ENVIRONMENT NAMESTACK_ID OUTPUT_REF');
+  const image = record(parseJson(readFileSync(imageFile), 'resolver image'), 'resolver image');
+  const sourceCommit = cleanCommit();
+  requireValue(image.sourceCommit === sourceCommit &&
+    /^sha256:[a-f0-9]{64}$/.test(String(image.digest)) &&
+    String(image.image).endsWith(`@${image.digest}`), 'resolver image differs from checkout or digest');
+  const value = { schemaVersion: 1, environment, namestackId: id,
+    sourceCommit, image,
+    resolverPin: resolverPins(), proofSmoke: 'linux/amd64 passed' };
+  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}/image`, value);
+  writeFileSync(outputFile, `${JSON.stringify(ref, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+function bootstrapRef(bucket: string, environment: string, id: string,
+  foundation: Record<string, unknown>): CatalogRef {
+  const prefix = catalogPath(environment, `deployments/name-stack/${id}/bootstrap/`);
+  const listing = record(parseJson(run('aws', ['s3api', 'list-objects-v2', '--bucket', bucket,
+    '--prefix', prefix, '--region', 'eu-west-2', '--output', 'json', '--no-cli-pager']).stdout,
+  'bootstrap receipts'), 'bootstrap receipts');
+  requireValue(listing.IsTruncated !== true, 'too many bootstrap receipts');
+  const matches = (Array.isArray(listing.Contents) ? listing.Contents : [])
+    .map(value => String(record(value, 'bootstrap object').Key))
+    .filter(key => new RegExp(`^${prefix}[a-f0-9]{64}\\.json$`).test(key));
+  const secretArn = String(record(foundation.secret_arns, 'secret ARNs')['db-app']);
+  const version = run('aws', ['secretsmanager', 'get-secret-value', '--secret-id', secretArn,
+    '--query', 'VersionId', '--output', 'text', '--no-cli-pager']).stdout.trim();
+  const selected = matches.map(key => {
+    const ref = { path: key, sha256: key.slice(prefix.length, -5) };
+    return { ref, receipt: record(fetchCatalogJson(bucket, ref), 'bootstrap receipt') };
+  }).filter(({ receipt }) => receipt.schemaVersion === 1 && receipt.environment === environment &&
+    receipt.namestackId === id && receipt.migrationVerified === true &&
+    receipt.stateKey === `resolver/${environment}/${id}/foundation/terraform.tfstate` &&
+    receipt.dbIdentifier === foundation.db_identifier && receipt.dbAppSecretArn === secretArn &&
+    receipt.dbAppSecretVersion === version && foundation.bootstrap_instance_id === null);
+  requireValue(selected.length === 1,
+    'name stack has no unique bootstrap receipt for the current DB credential version');
+  return selected[0]!.ref;
+}
+
+export function verifyNameStackBootstrap(args: string[]): void {
+  const [bucket, environment, id, foundationFile, ...extra] = args;
+  requireValue(bucket && environment && id && foundationFile && extra.length === 0,
+    'usage: verify_name_stack_bootstrap BUCKET ENVIRONMENT NAMESTACK_ID FOUNDATION_OUTPUT_JSON');
+  const foundation = output(foundationFile);
+  requireValue(foundation.environment === environment && foundation.namestack_id === id,
+    'foundation namespace differs from name stack');
+  console.log(JSON.stringify(bootstrapRef(bucket, environment, id, foundation), null, 2));
+}
+
+export function publishNameStackBootstrap(args: string[]): void {
+  const [foundationFile, bucket, environment, id, instanceId, commandId, ...extra] = args;
+  requireValue(foundationFile && bucket && environment && id && instanceId && commandId && extra.length === 0,
+    'usage: publish_name_stack_bootstrap FOUNDATION_OUTPUT_JSON BUCKET ENVIRONMENT NAMESTACK_ID INSTANCE_ID SSM_COMMAND_ID');
+  requireValue(/^i-[a-f0-9]+$/.test(instanceId) && /^[a-f0-9-]{36}$/.test(commandId),
+    'invalid migration SSM evidence');
+  const foundation = output(foundationFile);
+  requireValue(foundation.environment === environment && foundation.namestack_id === id &&
+    foundation.bootstrap_instance_id === null, 'bootstrap host is not retired');
+  const invocation = record(parseJson(run('aws', ['ssm', 'get-command-invocation',
+    '--command-id', commandId, '--instance-id', instanceId,
+    '--output', 'json', '--no-cli-pager']).stdout, 'migration SSM command'), 'migration SSM command');
+  requireValue(invocation.Status === 'Success' &&
+    String(invocation.StandardOutputContent).includes('resolver application role and schema verified'),
+  'database migration command did not verify the schema');
+  const secretArn = String(record(foundation.secret_arns, 'secret ARNs')['db-app']);
+  const secretValue = record(parseJson(run('aws', ['secretsmanager', 'get-secret-value',
+    '--secret-id', secretArn, '--output', 'json', '--no-cli-pager']).stdout,
+  'db-app secret response'), 'db-app secret response');
+  const credential = record(parseJson(stringField(secretValue.SecretString, 'db-app secret value'),
+    'db-app credential'), 'db-app credential');
+  requireValue(typeof credential.username === 'string' && credential.username.length > 0 &&
+    typeof credential.password === 'string' && credential.password.length > 0,
+  'database application credential is missing');
+  const secretVersion = stringField(secretValue.VersionId, 'db-app secret version');
+  const value = { schemaVersion: 1, environment, namestackId: id,
+    stateKey: `resolver/${environment}/${id}/foundation/terraform.tfstate`,
+    dbIdentifier: foundation.db_identifier, dbAppSecretArn: secretArn,
+    dbAppSecretVersion: secretVersion, migrationInstanceId: instanceId,
+    migrationCommandId: commandId, migrationVerified: true };
+  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}/bootstrap`, value);
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+function output(file: string): Record<string, unknown> {
+  const raw = record(parseJson(readFileSync(file), file), file);
+  return Object.fromEntries(Object.entries(raw).map(([key, value]) =>
+    [key, record(value, `${key} output`).value]));
+}
+
+export async function publishProvisionedNameStack(args: string[]): Promise<void> {
+  const [directory, bucket, environment, id, ...extra] = args;
+  requireValue(directory && bucket && environment && id && extra.length === 0,
+    'usage: publish_name_stack_provisioned OUTPUT_DIR BUCKET ENVIRONMENT NAMESTACK_ID');
+  const selection = record(parseJson(readFileSync(path.join(directory, 'selection.json')),
+    'name stack selection'), 'name stack selection');
+  const hostRef = parseCatalogRef(selection.host, environment, 'deployments/host/');
+  const operationsRef = parseCatalogRef(selection.operations, environment, 'deployments/operations/');
+  const choices = parseContractChoices(selection.contractChoices);
+  const profile = readContractProfile(environment, id);
+  const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
+  const resolved = resolveNameStack(hostRef, operationsRef, environment, id,
+    ref => fetchCatalogJson(bucket, ref));
+  requireValue(cleanCommit() === sourceCommit,
+    'provisioned source revision differs from prepared checkout');
+  requireValue(selection.contractProfileSha256 === profile.sha256 &&
+    JSON.stringify(choices) === JSON.stringify(profile.choices) &&
+    selection.anchorsSha256 === immutableAnchors(hostRef, operationsRef, sourceCommit, choices) &&
+    JSON.stringify(selection.core) === JSON.stringify(resolved.coreRef) &&
+    JSON.stringify(selection.target) === JSON.stringify(resolved.core.target) &&
+    JSON.stringify(selection.resolverPin) === JSON.stringify(resolverPins()),
+  'selection differs from prepared artifacts or upstream records');
+  const previous = readNameStackCurrent(bucket, environment, id);
+  if (previous) {
+    requireValue(previous.receipt.stage === 'provisioned',
+      'activated name stack cannot be replaced by provisioning');
+    requireValue(previous.receipt.anchorsSha256 === selection.anchorsSha256,
+      'name stack immutable anchors changed');
+  }
+  const preflight = await liveNamePreflight(resolved, choices);
+  const foundation = output(path.join(directory, 'resolver-foundation.json'));
+  const runtime = output(path.join(directory, 'resolver-runtime.json'));
+  requireValue(foundation.environment === environment && foundation.namestack_id === id &&
+    foundation.bootstrap_instance_id === null && runtime.namestack_id === id,
+  'resolver Terraform outputs disagree with name stack namespace');
+  const bootstrap = bootstrapRef(bucket, environment, id, foundation);
+  const image = record(parseJson(readFileSync(path.join(directory, 'resolver-image.json')),
+    'resolver image'), 'resolver image');
+  const digest = stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
+  requireValue(image.sourceCommit === sourceCommit, 'resolver image source differs from checkout');
+  const imageRef = parseCatalogRef(parseJson(readFileSync(path.join(directory, 'image-ref.json')),
+    'resolver image reference'), environment, `deployments/name-stack/${id}/image/`);
+  const imageRecord = record(fetchCatalogJson(bucket, imageRef), 'resolver image record');
+  requireValue(imageRecord.schemaVersion === 1 && imageRecord.environment === environment &&
+    imageRecord.namestackId === id && JSON.stringify(imageRecord.image) === JSON.stringify(image) &&
+    JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
+  'resolver image record differs from selected image or verifier pins');
+  const functionName = stringField(runtime.gateway_function_name, 'gateway function name');
+  const functionResponse = record(parseJson(run('aws', ['lambda', 'get-function',
+    '--function-name', functionName, '--output', 'json', '--no-cli-pager']).stdout,
+  'gateway Lambda'), 'gateway Lambda');
+  requireValue(String(record(functionResponse.Code, 'Lambda code').ImageUri).endsWith(`@${digest}`),
+    'running gateway image differs from pinned digest');
+  const contractsFile = path.join(directory, 'name-stack-contracts.json');
+  const runtimeFile = path.join(directory, 'resolver-runtime.json');
+  const observed = await checkResolverPreRelayer([contractsFile, runtimeFile, 'live']);
+  if (previous) {
+    const priorPointer = record(previous.receipt.observed, 'prior observations').resolverPointer;
+    requireValue(String(priorPointer).toLowerCase() === String(observed.resolverPointer).toLowerCase(),
+      'NameRegistry resolver pointer changed since prior provisioned receipt');
+  }
+  const contracts = record(parseJson(readFileSync(contractsFile), 'name stack contracts'),
+    'name stack contracts');
+  requireValue(String(contracts.portalAddress).toLowerCase() === resolved.core.portal.toLowerCase(),
+    'deployed contracts reference another Portal');
+  const accountFactoryPins = record(parseJson(readFileSync(path.join(directory, 'account-factory-pins.json')),
+    'account factory pins'), 'account factory pins');
+  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  for (const [contract, hash] of [['factory', 'accountFactoryCodeHash'],
+    ['implementation', 'accountImplementationCodeHash']] as const) {
+    requireValue(run('cast', ['codehash', String(accountFactoryPins[contract]), '--rpc-url', rpc]).stdout.trim()
+      .toLowerCase() === String(accountFactoryPins[hash]).toLowerCase(),
+    `live account ${contract} differs from its computed pin`);
+  }
+  const plans = Object.fromEntries(['stealth-deposit', 'name-registration', 'resolver',
+    'foundation', 'runtime'].map(stage => {
+    const ref = parseCatalogRef(parseJson(readFileSync(path.join(directory, 'plans',
+      `${stage}-plan-ref.json`)), `${stage} plan reference`), environment,
+    `deployments/name-stack/${id}/plans/${stage}/`);
+    fetchCatalogBytes(bucket, ref);
+    return [stage, ref];
+  }));
+  const watcherAccount = record(parseJson(readFileSync(path.join(directory, 'watcher-account.json')),
+    'funded watcher account'), 'funded watcher account');
+  requireValue(BigInt(String(watcherAccount.feeJuiceBalance)) > 0n,
+    'watcher account funding observation is absent');
+  const arns = record(foundation.secret_arns, 'resolver secret ARNs');
+  const secretVersions = Object.fromEntries(Object.entries(arns).map(([name, arn]) => {
+    const current = run('aws', ['secretsmanager', 'get-secret-value',
+      '--secret-id', String(arn), '--query', 'VersionId', '--output', 'text',
+      '--no-cli-pager']).stdout.trim();
+    requireValue(current && current !== 'None', `${name} secret has no current version`);
+    return [name, current];
+  }));
+  const receipt = { schemaVersion: 1, stage: 'provisioned', environment, namestackId: id,
+    anchorsSha256: selection.anchorsSha256, host: hostRef,
+    core: resolved.coreRef, target: resolved.core.target, operations: operationsRef,
+    sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
+    accountFactoryPins, resolverPin: resolverPins(),
+    contracts, image: imageRef, foundation, runtime,
+    runtimeConfig: record(parseJson(readFileSync(path.join(directory, 'runtime.tfvars.json')),
+      'runtime inputs'), 'runtime inputs'), watcherAccount, secretVersions, plans, bootstrap,
+    state: { foundation: `resolver/${environment}/${id}/foundation/terraform.tfstate`,
+      runtime: `resolver/${environment}/${id}/runtime/terraform.tfstate` },
+    observed: { ...observed, preflight },
+  };
+  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}`, receipt);
+  advanceCurrent(bucket, environment, id, ref, previous);
+  writeFileSync(path.join(directory, 'name-stack-output.json'), `${JSON.stringify(receipt, null, 2)}\n`,
+    { mode: 0o600 });
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+export async function verifyCurrentNameStack(args: string[]): Promise<void> {
+  const [bucket, environment, id, ...extra] = args;
+  requireValue(bucket && environment && id && extra.length === 0,
+    'usage: verify_name_stack_current BUCKET ENVIRONMENT NAMESTACK_ID');
+  const current = readNameStackCurrent(bucket, environment, id);
+  requireValue(current, 'name stack has no verified current receipt');
+  const receipt = current.receipt.stage === 'activated' ?
+    record(fetchCatalogJson(bucket, parseCatalogRef(current.receipt.provisioned,
+      environment, `deployments/name-stack/${id}/`)), 'provisioned receipt') : current.receipt;
+  const hostRef = parseCatalogRef(receipt.host, environment, 'deployments/host/');
+  const operationsRef = parseCatalogRef(receipt.operations, environment, 'deployments/operations/');
+  const choices = parseContractChoices(receipt.contractChoices);
+  const profile = readContractProfile(environment, id);
+  const sourceCommit = stringField(receipt.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
+  const resolved = resolveNameStack(hostRef, operationsRef, environment, id,
+    ref => fetchCatalogJson(bucket, ref));
+  requireValue(receipt.contractProfileSha256 === profile.sha256 &&
+    JSON.stringify(choices) === JSON.stringify(profile.choices) &&
+    receipt.anchorsSha256 === immutableAnchors(hostRef, operationsRef, sourceCommit, choices) &&
+    JSON.stringify(receipt.resolverPin) === JSON.stringify(resolverPins()),
+    'current name stack anchors differ from source and artifacts');
+  await liveNamePreflight(resolved, choices);
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-name-verify-'));
+  try {
+    const contracts = path.join(temporary, 'contracts.json');
+    const runtime = path.join(temporary, 'runtime.json');
+    const contractsValue = { ...record(receipt.contracts, 'contracts') };
+    if (current.receipt.stage === 'activated') delete contractsValue.registryResolverPointerBefore;
+    writeFileSync(contracts, JSON.stringify(contractsValue));
+    writeFileSync(runtime, JSON.stringify(Object.fromEntries(Object.entries(
+      record(receipt.runtime, 'runtime outputs')).map(([key, value]) => [key, { value }]))));
+    const observed = await checkResolverPreRelayer([contracts, runtime, 'live']);
+    if (current.receipt.stage === 'activated') {
+      requireValue(String(observed.resolverPointer).toLowerCase() ===
+        String(record(receipt.contracts, 'contracts').resolverAddress).toLowerCase(),
+      'activated NameRegistry resolver pointer has changed');
+    }
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+  console.log(JSON.stringify(current.ref, null, 2));
+}
+
+function l1Receipt(rpc: string, hash: string, to: string): Record<string, unknown> {
+  const receipt = record(parseJson(run('cast', ['receipt', hash, '--json', '--rpc-url', rpc]).stdout,
+    'L1 transaction receipt'), 'L1 transaction receipt');
+  requireValue(['0x1', 1, 'success'].includes(receipt.status as string | number) &&
+    String(receipt.to).toLowerCase() === to.toLowerCase(),
+  `transaction ${hash} did not succeed at expected contract`);
+  return receipt;
+}
+
+export async function activateNameStack(args: string[]): Promise<void> {
+  const [bucket, environment, id, relayerFile, evidenceFile, ...extra] = args;
+  requireValue(bucket && environment && id && relayerFile && evidenceFile && extra.length === 0,
+    'usage: activate_name_stack BUCKET ENVIRONMENT NAMESTACK_ID RELAYER_REF SMOKE_EVIDENCE_JSON');
+  const current = readNameStackCurrent(bucket, environment, id);
+  requireValue(current, 'activation requires a provisioned current receipt');
+  const relayerRef = parseCatalogRef(parseJson(readFileSync(relayerFile), 'relayer reference'),
+    environment, 'deployments/relayer/');
+  if (current.receipt.stage === 'activated') {
+    requireValue(JSON.stringify(current.receipt.relayer) === JSON.stringify(relayerRef),
+      'name stack is already activated with another relayer revision');
+    await verifyCurrentNameStack([bucket, environment, id]);
+    return;
+  }
+  requireValue(current.receipt.stage === 'provisioned', 'activation requires a provisioned current receipt');
+  const provisioned = current.receipt;
+  const hostRef = parseCatalogRef(provisioned.host, environment, 'deployments/host/');
+  const operationsRef = parseCatalogRef(provisioned.operations, environment, 'deployments/operations/');
+  const choices = parseContractChoices(provisioned.contractChoices);
+  const profile = readContractProfile(environment, id);
+  const sourceCommit = stringField(provisioned.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
+  const resolved = resolveNameStack(hostRef, operationsRef, environment, id,
+    ref => fetchCatalogJson(bucket, ref));
+  requireValue(provisioned.contractProfileSha256 === profile.sha256 &&
+    JSON.stringify(choices) === JSON.stringify(profile.choices) &&
+    provisioned.anchorsSha256 === immutableAnchors(hostRef, operationsRef, sourceCommit, choices),
+    'provisioned anchors differ from selected inputs');
+  await liveNamePreflight(resolved, choices);
+  const relayer = record(fetchCatalogJson(bucket, relayerRef), 'relayer receipt');
+  requireValue(relayerRef.path === catalogPath(environment,
+    `deployments/relayer/${relayer.relayerId}/${relayerRef.sha256}.json`),
+  'invalid relayer receipt path');
+  requireValue(relayer.schemaVersion === 1 && relayer.stage === 'verified' &&
+    relayer.environment === environment && relayer.readiness &&
+    record(relayer.readiness, 'relayer readiness').submission === true &&
+    JSON.stringify(relayer.core) === JSON.stringify(provisioned.core) &&
+    JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
+  'relayer is not verified for the provisioned core and operations pair');
+  const fleet = record(fetchCatalogJson(bucket, parseCatalogRef(relayer.fleet, environment,
+    'deployments/fleet/')), 'relayer fleet');
+  requireValue(JSON.stringify(fleet.core) === JSON.stringify(provisioned.core) &&
+    JSON.stringify(fleet.host) === JSON.stringify(provisioned.host),
+  'relayer fleet differs from provisioned host');
+  const evidence = record(parseJson(readFileSync(evidenceFile), 'activation smoke evidence'),
+    'activation smoke evidence');
+  requireValue(evidence.schemaVersion === 1 && JSON.stringify(evidence.provisioned) ===
+    JSON.stringify(current.ref) && JSON.stringify(evidence.relayer) === JSON.stringify(relayerRef),
+  'smoke evidence is for another provisioned or relayer revision');
+  const contracts = record(provisioned.contracts, 'provisioned contracts');
+  const runtime = record(provisioned.runtime, 'provisioned runtime');
+  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const publicUrl = stringField(runtime.public_url, 'public gateway URL');
+  const proof = record(evidence.ccip, 'external CCIP proof');
+  const url = stringField(proof.url, 'external CCIP URL');
+  requireValue(url.startsWith(`${publicUrl}/`), 'CCIP proof did not use selected public gateway');
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  requireValue(response.ok, 'external CCIP gateway request failed');
+  const body = record(await response.json(), 'CCIP gateway response');
+  const proofBytes = stringField(body.data, 'CCIP proof bytes', /^0x[a-fA-F0-9]+$/);
+  const extraData = stringField(proof.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/);
+  const resolver = stringField(contracts.resolverAddress, 'Resolver address', /^0x[a-fA-F0-9]{40}$/);
+  const verified = run('cast', ['call', resolver, 'resolveWithProof(bytes,bytes)(bytes)',
+    proofBytes, extraData, '--rpc-url', rpc]).stdout.trim();
+  requireValue(verified.toLowerCase() === stringField(proof.expectedResult,
+    'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
+  'on-chain resolver proof result differs from external client expectation');
+  const operator = record(evidence.operator, 'operator record');
+  const metadata = stringField(contracts.accountMetadataRegistryAddress,
+    'metadata registry', /^0x[a-fA-F0-9]{40}$/);
+  const operatorAddress = stringField(operator.address, 'operator address', /^0x[a-fA-F0-9]{40}$/);
+  const operatorTx = l1Receipt(rpc, stringField(operator.txHash,
+    'operator transaction', /^0x[a-fA-F0-9]{64}$/), metadata);
+  requireValue(String(operatorTx.from).toLowerCase() === operatorAddress.toLowerCase(),
+    'operator transaction was not sent by the selected operator');
+  const operatorRecord = run('cast', ['call', metadata,
+    'getResolverOperator(address)((uint256,uint256,bytes32,string,address))', operatorAddress,
+    '--rpc-url', rpc]).stdout.trim().toLowerCase();
+  requireValue(operatorRecord.includes(publicUrl.toLowerCase()) &&
+    operatorRecord.includes(String(contracts.portalAddress).toLowerCase()),
+  'operator record does not use selected gateway and Portal');
+  const deposit = record(evidence.fundedDeposit, 'funded-deposit exercise');
+  const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
+  requireValue(amount > 0n, 'funded deposit amount must be positive');
+  const sipa = stringField(deposit.sipa, 'test SIPA', /^0x[a-fA-F0-9]{40}$/);
+  const sweep = l1Receipt(rpc, stringField(deposit.sipaSweepTxHash,
+    'SIPA sweep transaction', /^0x[a-fA-F0-9]{64}$/), sipa);
+  const portal = stringField(contracts.portalAddress, 'Portal', /^0x[a-fA-F0-9]{40}$/);
+  const depositEvent = run('cast', ['sig-event', 'Deposit(bytes32,uint256,bytes32,uint256)']).stdout.trim();
+  requireValue(Array.isArray(sweep.logs) && sweep.logs.some(value => {
+    const log = record(value, 'SIPA sweep log');
+    return String(log.address).toLowerCase() === portal.toLowerCase() &&
+      Array.isArray(log.topics) && String(log.topics[0]).toLowerCase() === depositEvent.toLowerCase();
+  }), 'test SIPA sweep emitted no Portal deposit');
+  const operations = record(fetchCatalogJson(bucket, parseCatalogRef(
+    provisioned.operations, environment, 'deployments/operations/')), 'operations');
+  const executor = stringField(record(operations.executor, 'executor').address,
+    'OperationExecutor address', /^0x[a-fA-F0-9]{40}$/);
+  const relayerSweep = l1Receipt(rpc, stringField(deposit.relayerTxHash,
+    'relayer sweep transaction', /^0x[a-fA-F0-9]{64}$/), executor);
+  requireValue(BigInt(String(sweep.blockNumber)) < BigInt(String(relayerSweep.blockNumber)),
+    'relayer sweep did not follow the funded SIPA deposit');
+  const balances = deposit.balances;
+  requireValue(Array.isArray(balances) && balances.length >= 2, 'missing funded-deposit token balance evidence');
+  const token = stringField(deposit.token, 'deposit token', /^0x[a-fA-F0-9]{40}$/);
+  requireValue(token.toLowerCase() === String(resolved.target.underlyingAddress).toLowerCase(),
+    'funded-deposit token differs from Portal underlying');
+  const holders = new Set(balances.map(value =>
+    stringField(record(value, 'balance').address, 'balance holder', /^0x[a-fA-F0-9]{40}$/).toLowerCase()));
+  requireValue(holders.has(sipa.toLowerCase()) && holders.has(portal.toLowerCase()),
+    'balance evidence must include SIPA and Portal');
+  for (const item of balances) {
+    const balance = record(item, 'token balance');
+    const holder = stringField(balance.address, 'balance holder', /^0x[a-fA-F0-9]{40}$/);
+    requireValue(BigInt(String(balance.beforeBlock)) < BigInt(String(balance.afterBlock)),
+      'token balance block order is invalid');
+    for (const point of ['before', 'after'] as const) {
+      const block = stringField(balance[`${point}Block`], `${point} block`, /^[0-9]+$/);
+      const observed = run('cast', ['call', token, 'balanceOf(address)(uint256)', holder,
+        '--block', block, '--rpc-url', rpc]).stdout.trim();
+      requireValue(BigInt(observed) === BigInt(String(balance[point])),
+        `token balance ${point} differs from on-chain history`);
+    }
+    if (holder.toLowerCase() === sipa.toLowerCase()) {
+      requireValue(BigInt(String(balance.before)) >= amount && BigInt(String(balance.after)) === 0n,
+        'test SIPA was not emptied by the sweep');
+    }
+    if (holder.toLowerCase() === portal.toLowerCase()) {
+      requireValue(BigInt(String(balance.after)) > BigInt(String(balance.before)),
+        'Portal underlying balance did not increase');
+    }
+  }
+  const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
+  const l2Receipt = await deploymentAztecNode(aztecUrl).getTxReceipt(TxHash.fromString(
+    stringField(deposit.l2TxHash, 'L2 broadcast transaction', /^0x[a-fA-F0-9]{64}$/)));
+  requireValue([TxStatus.PROVEN, TxStatus.FINALIZED].includes(l2Receipt.status as TxStatus),
+    'funded-deposit broadcast has not reached L2 finality');
+  const registry = stringField(contracts.nameRegistryAddress,
+    'NameRegistry', /^0x[a-fA-F0-9]{40}$/);
+  const registryOwner = run('cast', ['call', registry, 'owner()(address)', '--rpc-url', rpc]).stdout.trim();
+  let resolverTxHash = typeof evidence.resolverTxHash === 'string' ? evidence.resolverTxHash : '';
+  const currentPointer = run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim();
+  const priorPointer = stringField(record(provisioned.observed, 'provisioned observations').resolverPointer,
+    'provisioned resolver pointer', /^0x[a-fA-F0-9]{40}$/);
+  requireValue(currentPointer.toLowerCase() === resolver.toLowerCase() ||
+    currentPointer.toLowerCase() === priorPointer.toLowerCase(),
+  'NameRegistry points to another resolver');
+  if (currentPointer.toLowerCase() !== resolver.toLowerCase()) {
+    const keyStore = stringField(process.env.NAME_STACK_OWNER_KEYSTORE, 'owner keystore path');
+    const passwordFile = stringField(process.env.NAME_STACK_OWNER_PASSWORD_FILE, 'owner password file');
+    const signer = run('cast', ['wallet', 'address', '--keystore', keyStore,
+      '--password-file', passwordFile]).stdout.trim();
+    requireValue(signer.toLowerCase() === registryOwner.toLowerCase(),
+      'activation signer is not NameRegistry owner');
+    const simulation = run('cast', ['call', '--from', signer, registry,
+      'updateResolver(address)', resolver, '--rpc-url', rpc]).stdout.trim();
+    requireValue(simulation === '0x', 'NameRegistry update simulation failed');
+    resolverTxHash = run('cast', ['send', registry, 'updateResolver(address)', resolver,
+      '--keystore', keyStore, '--password-file', passwordFile, '--rpc-url', rpc,
+      '--async']).stdout.trim();
+    console.error(`NameRegistry resolver transaction: ${resolverTxHash}`);
+  }
+  stringField(resolverTxHash, 'resolver update transaction', /^0x[a-fA-F0-9]{64}$/);
+  l1Receipt(rpc, resolverTxHash, registry);
+  requireValue(run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
+    resolver.toLowerCase(), 'NameRegistry resolver pointer did not update');
+  const receipt = { schemaVersion: 1, stage: 'activated', environment, namestackId: id,
+    anchorsSha256: provisioned.anchorsSha256, provisioned: current.ref,
+    relayer: relayerRef, core: provisioned.core, host: provisioned.host,
+    operations: provisioned.operations, smoke: evidence, resolverTxHash,
+    resolverPointer: resolver, activatedAt: new Date().toISOString() };
+  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}`, receipt);
+  advanceCurrent(bucket, environment, id, ref, current);
+  writeFileSync(path.join(path.dirname(evidenceFile), 'name-stack-output.json'),
+    `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(ref, null, 2));
+}

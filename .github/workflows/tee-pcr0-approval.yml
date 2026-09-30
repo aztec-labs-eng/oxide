@@ -7,8 +7,8 @@ on:
         description: Environment containing the Portal owner keystore and chain settings
         required: true
         type: environment
-      manifest_reference:
-        description: JSON manifest reference from the TEE release receipt
+      host_release_reference:
+        description: Host release {path,sha256} from the host build
         required: true
         type: string
       transaction_hash:
@@ -37,6 +37,7 @@ jobs:
       AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
       AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
       TEE_APPROVAL_CONFIRMATIONS: '12'
+      ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +53,7 @@ jobs:
 
       - name: Simulate and submit Portal approval
         env:
-          MANIFEST_REFERENCE: ${{ inputs.manifest_reference }}
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
           OWNER_KEYSTORE_JSON: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_JSON }}
           OWNER_KEYSTORE_PASSWORD: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_PASSWORD }}
           EXISTING_TRANSACTION_HASH: ${{ inputs.transaction_hash }}

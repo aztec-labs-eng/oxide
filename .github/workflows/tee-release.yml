@@ -1,10 +1,10 @@
-name: Build TEE release
+name: Build TEE host release
 
 on:
   workflow_dispatch:
     inputs:
       core_receipt_reference:
-        description: Exact core receipt {bucket,key,versionId,sha256} from the core deployment
+        description: Core receipt {path,sha256} from the core deployment
         required: true
         type: string
 
@@ -27,8 +27,6 @@ jobs:
       EXPECTED_NITRO_CLI_VERSION: '1.5.0'
       EXPECTED_NITRO_BLOBS_SHA256: ${{ vars.ENCLAVE_NITRO_BLOBS_SHA256 }}
       ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-      TEE_REGISTRAR_ECR_REPOSITORY: ${{ vars.TEE_REGISTRAR_ECR_REPOSITORY }}
-      TEE_ROUTER_ECR_REPOSITORY: ${{ vars.TEE_ROUTER_ECR_REPOSITORY }}
       L1_RPC_URL: ${{ secrets.ENCLAVE_L1_RPC_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +41,7 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
-      - name: Check core receipt, Portal, and host AMI
+      - name: Check core receipt and Portal
         run: bash tools/deploy/bash/tee/tee_release_prepare.sh
 
       - name: Build and compare release artifacts
@@ -53,14 +51,13 @@ jobs:
       - name: Publish release artifacts
         run: bash tools/deploy/bash/tee/tee_release_publish.sh
 
-      - name: Simulate approval and prepare release lock
+      - name: Publish host release and simulate approval
         run: bash tools/deploy/bash/tee/tee_release_finish.sh
 
-      - name: Save release receipts and candidate lock
+      - name: Save host release evidence
         uses: actions/upload-artifact@v4
         with:
           name: tee-release-${{ steps.identity.outputs.enclave_id }}-${{ github.sha }}
           path: |
             dist/tee-release/*.json
-            dist/enclave-release/first/release.json
           if-no-files-found: error

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Simulate or submit the owner approval for one pinned release manifest.
+# Simulate or submit the owner approval for one catalog host release.
 # Portal ABI signatures beginning with $ are literal function names.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -8,7 +8,7 @@ mode=${1:-}
 reference_file=${2:-}
 transaction_hash=${3:-}
 [[ $# -ge 2 && $# -le 3 && ( $mode == simulate || $mode == approve ) ]] || {
-  echo 'usage: tee_pcr0_approval.sh {simulate|approve} MANIFEST_REFERENCE_JSON [TRANSACTION_HASH]' >&2
+  echo 'usage: tee_pcr0_approval.sh {simulate|approve} HOST_REFERENCE_JSON [TRANSACTION_HASH]' >&2
   exit 2
 }
 [[ $mode == approve || -z $transaction_hash ]] || {
@@ -16,6 +16,7 @@ transaction_hash=${3:-}
   exit 2
 }
 : "${L1_RPC_URL:?L1_RPC_URL is required}"
+: "${ENCLAVE_RELEASE_BUCKET:?ENCLAVE_RELEASE_BUCKET is required}"
 
 fail() { echo "TEE PCR0 approval: $*" >&2; exit 1; }
 same_hex() { [[ ${1,,} == "${2,,}" ]]; }
@@ -25,34 +26,27 @@ same_hex() { [[ ${1,,} == "${2,,}" ]]; }
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 
-load_manifest() {
-  # Accept the publisher receipt, combined release receipt, or a bare reference.
-  jq -ec '.enclave.manifest // .manifest // . |
-    {bucket, key, versionId, sha256} |
-    select(all(.[]; type == "string"))' "$reference_file" > "$stage/reference.json"
-  IFS=$'\t' read -r bucket key version_id expected_sha < <(
-    jq -r '[.bucket, .key, .versionId, .sha256] | @tsv' "$stage/reference.json")
-  [[ $bucket =~ ^[a-z0-9][a-z0-9.-]+$ ]] || fail 'invalid manifest bucket'
-  [[ $version_id =~ ^[^[:space:]]+$ && $version_id != null ]] || fail 'invalid manifest version'
-  [[ $expected_sha =~ ^[a-f0-9]{64}$ ]] || fail 'invalid manifest SHA256'
+load_host() {
+  cp "$reference_file" "$stage/reference.json"
+  corepack yarn deploy fetch_catalog_object "$stage/reference.json" \
+    "$stage/host-release.json" "$ENCLAVE_RELEASE_BUCKET" dev
+  jq -e '.schemaVersion == 1 and .environment == "dev" and
+    (.hostReleaseId | test("^enc-[a-z0-9-]{1,27}$")) and
+    (.eif.path == ("oxide-poc/dev/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif"))' \
+    "$stage/host-release.json" >/dev/null || fail 'invalid host release'
+  jq '.core' "$stage/host-release.json" > "$stage/core-ref.json"
+  corepack yarn deploy fetch_catalog_object "$stage/core-ref.json" \
+    "$stage/core.json" "$ENCLAVE_RELEASE_BUCKET" dev
+  jq -e --slurpfile core "$stage/core.json" '
+    (.bridgeContext.PORTAL_ADDRESS | ascii_downcase) == ($core[0].portal | ascii_downcase) and
+    .bridgeContext.L1_CHAIN_ID == ($core[0].l1ChainId | tostring) and
+    (.bridgeContext.L2_TOKEN_ADDRESS | ascii_downcase) == ($core[0].token | ascii_downcase) and
+    .bridgeContext.ROLLUP_VERSION == $core[0].rollupVersion
+  ' "$stage/host-release.json" >/dev/null || fail 'host release and core receipt disagree'
 
-  local region=${AWS_REGION:-eu-west-2} response manifest eif_sha actual_sha expected_root
-  [[ $region == eu-west-2 ]] || fail 'the first fleet is scoped to eu-west-2'
-  response=$(aws s3api get-object --bucket "$bucket" --key "$key" \
-    --version-id "$version_id" --region "$region" --output json --no-cli-pager \
-    "$stage/release.json")
-  [[ $(jq -er .VersionId <<< "$response") == "$version_id" ]] ||
-    fail 'S3 returned a different manifest version'
-  actual_sha=$(sha256sum "$stage/release.json" | cut -d' ' -f1)
-  [[ $actual_sha == "$expected_sha" ]] || fail 'manifest SHA256 mismatch'
-
-  manifest="$stage/release.json"
-  jq -e '.schemaVersion == 1' "$manifest" > /dev/null || fail 'unsupported release manifest schema'
+  manifest="$stage/host-release.json"
   source_commit=$(jq -er '.sourceCommit | select(test("^[a-f0-9]{40}$"))' "$manifest")
-  eif_sha=$(jq -er '.eifSha256 | select(test("^[a-f0-9]{64}$"))' "$manifest")
-  expected_root="artifacts/enclave/$source_commit/$eif_sha"
-  [[ $key == "$expected_root/release.json" ]] || fail 'manifest key disagrees with its contents'
-  [[ $(jq -er .eifObjectKey "$manifest") == "$expected_root/oxide.eif" ]] || fail 'invalid EIF key'
+  expected_sha=$(jq -er .sha256 "$stage/reference.json")
 
   portal=$(jq -er '.bridgeContext.PORTAL_ADDRESS | select(test("^0x[0-9A-Fa-f]{40}$"))' "$manifest")
   l2_token=$(jq -er '.bridgeContext.L2_TOKEN_ADDRESS | select(test("^0x[0-9A-Fa-f]{64}$"))' "$manifest")
@@ -119,14 +113,15 @@ submit_approval() {
 }
 
 verify_transaction() {
-  local receipt transaction event_topic
+  local event_topic
   if [[ -n ${APPROVAL_TX_HASH_FILE:-} ]]; then
     mkdir -p "$(dirname "$APPROVAL_TX_HASH_FILE")"
     printf '%s\n' "$transaction_hash" > "$APPROVAL_TX_HASH_FILE"
   fi
 
-  receipt=$(cast receipt "$transaction_hash" --confirmations "$confirmations" --json --rpc-url "$L1_RPC_URL")
-  transaction=$(cast tx "$transaction_hash" --json --rpc-url "$L1_RPC_URL")
+  cast receipt "$transaction_hash" --confirmations "$confirmations" --json \
+    --rpc-url "$L1_RPC_URL" > "$stage/receipt.json"
+  cast tx "$transaction_hash" --json --rpc-url "$L1_RPC_URL" > "$stage/transaction.json"
   event_topic=$(cast sig-event 'TEEPcr0Approved(bytes32)')
   jq -e --arg hash "${transaction_hash,,}" --arg portal "${portal,,}" \
     --arg owner "${owner,,}" --arg pcr0 "${pcr0_hash,,}" \
@@ -138,17 +133,17 @@ verify_transaction() {
     any(.logs[]; (.address | ascii_downcase) == $portal and
       (.topics[0] | ascii_downcase) == $event and
       (.topics[1] | ascii_downcase) == $pcr0)
-  ' <<< "$receipt" > /dev/null || fail 'receipt does not prove successful Portal PCR0 approval'
+  ' "$stage/receipt.json" > /dev/null || fail 'receipt does not prove successful Portal PCR0 approval'
   jq -e --arg hash "${transaction_hash,,}" --arg portal "${portal,,}" \
     --arg owner "${owner,,}" --arg calldata "${calldata,,}" '
     (.hash | ascii_downcase) == $hash and
     (.to | ascii_downcase) == $portal and
     (.from | ascii_downcase) == $owner and
     (.input | ascii_downcase) == $calldata
-  ' <<< "$transaction" > /dev/null || fail 'transaction target, signer, or calldata differs from approval'
+  ' "$stage/transaction.json" > /dev/null || fail 'transaction target, signer, or calldata differs from approval'
   [[ $(cast call "$portal" '$approvedTeePcr0(bytes32)(bool)' "$pcr0_hash" \
     --rpc-url "$L1_RPC_URL") == true ]] || fail 'PCR0 approval mapping is false after confirmation'
-  receipt_block=$(jq -er .blockNumber <<< "$receipt")
+  receipt_block=$(jq -er .blockNumber "$stage/receipt.json")
 }
 
 write_record() {
@@ -161,7 +156,7 @@ write_record() {
     --arg transactionHash "$transaction_hash" --arg blockNumber "$receipt_block" \
     --argjson confirmations "$confirmations" --argjson transactionSent "$transaction_sent" \
     '{schemaVersion: 1, mode: $mode, status: $status, sourceCommit: $sourceCommit,
-      manifest: $manifest[0], manifestSha256: $manifestSha256,
+      hostRelease: $manifest[0], hostReleaseSha256: $manifestSha256,
       chainId: $chainId, block: $block, portal: $portal,
       portalCodeHash: $portalCodeHash, owner: $owner, rollupVersion: $rollupVersion,
       l2Portal: $l2Portal, provenToken: $provenToken[0], pcr0Hash: $pcr0Hash, transactionData: $transactionData,
@@ -170,7 +165,7 @@ write_record() {
       confirmations: $confirmations, transactionSent: $transactionSent}'
 }
 
-load_manifest
+load_host
 inspect_portal
 calldata=$(cast calldata 'approveTeePcr0(bytes32)' "$pcr0_hash")
 

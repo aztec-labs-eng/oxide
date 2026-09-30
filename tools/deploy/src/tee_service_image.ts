@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
+import { publishCatalogJson } from './catalog.js';
 
 type Service = 'registrar' | 'router';
 type BuildReceipt = { schemaVersion: 1; service: Service; sourceCommit: string; localTag: string; imageId: string };
@@ -135,4 +136,24 @@ export function publishTeeServiceImage(args: string[]): void {
   console.log(JSON.stringify({ schemaVersion: 1, service: receipt.service,
     sourceCommit: receipt.sourceCommit, imageId: receipt.imageId,
     repository: repository.uri, tag, image: `${repository.uri}@${remote.digest}` }, null, 2));
+}
+
+export function publishServiceRecord(args: string[]): void {
+  const [imageFile, bucket, ...extra] = args;
+  requireValue(imageFile && bucket && extra.length === 0, 'usage: publish_service_record IMAGE_JSON BUCKET');
+  const image = record(parseJson(readFileSync(imageFile), 'ECR image receipt'), 'ECR image receipt');
+  const service = serviceName(image.service);
+  const sourceCommit = stringField(image.sourceCommit, 'sourceCommit', hex40);
+  const digestImage = stringField(image.image, 'ECR image', /@sha256:[a-f0-9]{64}$/);
+  requireValue(sourceCommit === cleanCommit(), 'service image source differs from checkout');
+  const repository = ecrRepository(stringField(image.repository, 'ECR repository'),
+    process.env.AWS_REGION ?? 'eu-west-2');
+  const tag = stringField(image.tag, 'ECR tag');
+  const remote = remoteImage(process.env.AWS_REGION ?? 'eu-west-2', repository.name, tag);
+  requireValue(remote && digestImage === `${repository.uri}@${remote.digest}`,
+    'ECR digest differs from image receipt');
+  const ref = publishCatalogJson(bucket, 'dev', `deployments/service/${service}`, {
+    schemaVersion: 1, environment: 'dev', service, sourceCommit, image: digestImage,
+  });
+  console.log(JSON.stringify(ref, null, 2));
 }

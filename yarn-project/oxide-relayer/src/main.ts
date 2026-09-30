@@ -1,6 +1,6 @@
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
+import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
@@ -13,8 +13,9 @@ import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 import { erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
-import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
+import { resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
+import { type ResolvedDeployment, readDeploymentReceipts } from './config/deployment_receipts.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
@@ -51,25 +52,22 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 
-  const manifest = await resolveDeploymentEnvManifest({
-    deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
-    portal: config.portal,
-  });
-  const currentPublicConfig = manifest.current.publicConfig;
-  const historical = config.modes.includes('l1-operations') ? manifest.historical : [];
-  const currentStatePath = statePathForPortal(
-    config.state.sqlitePath,
-    currentPublicConfig.portal,
-    historical.length + 1,
-  );
+  const current = await readDeploymentReceipts(config.receipts);
+  const currentPublicConfig = current.publicConfig;
+  // Only a supplied manifest adds other deployments; the receipts alone define the one this relayer serves.
+  const manifestUrl = config.modes.includes('l1-operations') ? config.deploymentEnvManifestUrl : undefined;
+  const historical = manifestUrl ? await readHistoricalDeployments(manifestUrl, current, log) : [];
+  // Watching may discover more deployments later, so each deployment needs its own state file from the start.
+  const deploymentCount = manifestUrl ? Math.max(2, historical.length + 1) : 1;
+  const currentStatePath = statePathForPortal(config.state.sqlitePath, currentPublicConfig.portal, deploymentCount);
   const historicalPaths = historical.map(deployment => ({
     deployment,
-    path: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, historical.length + 1),
+    path: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, deploymentCount),
   }));
 
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
-  const identity = ({ publicConfig }: ResolvedManifestDeployment) => ({
+  const identity = ({ publicConfig }: ResolvedDeployment) => ({
     chainId,
     portal: publicConfig.portal.toString(),
     l2Token: publicConfig.l2Token.toString(),
@@ -101,17 +99,17 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   }
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
-  // and every instrument is a no-op. The pinned entry's label is service.version.
+  // and every instrument is a no-op. The core receipt's bridge ID is service.version.
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-relayer',
-    serviceVersion: manifest.current.label,
+    serviceVersion: current.label,
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
 
   let sdn: OfacSdnList | undefined;
-  let state: SqliteStateStore | undefined;
   const historicalSupervisors: HistoricalDeploymentSupervisor[] = [];
   let manifestRefresher: DeploymentManifestRefresher | undefined;
+  let state: SqliteStateStore | undefined;
   const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
@@ -120,11 +118,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       sdn = list;
       telemetry.observeSdnListAge(() => list.lastRefreshedAt);
     }
-    state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
+    state = await openSqliteStateStore(currentStatePath, identity(current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
       [
-        `oxide-relayer starting label=${manifest.current.label}`,
+        `oxide-relayer starting label=${current.label}`,
         `modes=${config.modes.join(',')}`,
         // Hostnames only: the read RPC URL embeds a provider API key.
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
@@ -173,7 +171,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       if (config.l1OperationsSubmission && !config.disableSubmission) {
         await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
       }
-      const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
+      const start = async (deployment: ResolvedDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
         const deploymentPayoutToken = await readPayoutToken(publicClient, portal);
@@ -214,8 +212,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         operationStores.add(store);
         return worker;
       };
-      currentServices.push(await start(manifest.current, state));
-      const discover = (deployment: ResolvedManifestDeployment, path: string) => {
+      currentServices.push(await start(current, state));
+      const discover = (deployment: ResolvedDeployment, path: string) => {
         const supervisor = new HistoricalDeploymentSupervisor({
           label: deployment.label,
           portal: deployment.publicConfig.portal.toString(),
@@ -242,20 +240,21 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       for (const { deployment, path } of historicalPaths) {
         discover(deployment, path);
       }
-      manifestRefresher = new DeploymentManifestRefresher({
-        deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
-        initial: manifest,
-        discover: deployment =>
-          discover(deployment, statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, 2)),
-      });
+      if (manifestUrl) {
+        manifestRefresher = new DeploymentManifestRefresher({
+          deploymentEnvManifestUrl: manifestUrl,
+          current,
+          initial: historical,
+          discover: deployment =>
+            discover(deployment, statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, 2)),
+        });
+      }
     }
 
     if (config.modes.includes('epoch-proofs')) {
       // Prover tips and subsidies are paid in the pinned portal's underlying.
       await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
-      currentServices.push(
-        await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
-      );
+      currentServices.push(await startEpochProofs(config, current, { l1TxUtils, l1SubmissionBatcher, priceOracle }));
     }
 
     if (config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher) {
@@ -294,6 +293,27 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.close()));
     await state?.close();
     sdn?.stop();
+  }
+}
+
+/**
+ * Read the manifest's other deployments at startup. The manifest is optional: when it cannot be read, the relayer
+ * still serves its receipt deployment and the refresher retries.
+ */
+async function readHistoricalDeployments(
+  deploymentEnvManifestUrl: string,
+  current: ResolvedDeployment,
+  log: Logger,
+): Promise<ResolvedDeployment[]> {
+  try {
+    const manifest = await resolveDeploymentEnvManifest({ deploymentEnvManifestUrl, current });
+    for (const reason of manifest.unreadable) {
+      log.warn(`Not watching a deployment: ${reason}`);
+    }
+    return manifest.historical;
+  } catch (error) {
+    log.warn(`Deployment manifest is unavailable; serving only the receipt deployment for now: ${String(error)}`);
+    return [];
   }
 }
 

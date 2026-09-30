@@ -83,29 +83,27 @@ variable "registrar_desired_count" {
   }
 }
 
+variable "catalog_bucket" { type = string }
+
 variable "releases" {
   type = list(object({
-    id                      = string
-    asg_name                = string
-    manifest                = object({ bucket = string, key = string, version_id = string, sha256 = string })
-    portal_deployment_block = string
-    portal_code_hash        = string
-    l2_artifact             = object({ bucket = string, key = string, version_id = string, sha256 = string })
+    id           = string
+    asg_name     = string
+    host_release = object({ path = string, sha256 = string })
+    core         = object({ path = string, sha256 = string })
   }))
   validation {
     condition = (
-      length(var.releases) > 0 &&
+      length(var.releases) >= 1 && length(var.releases) <= 2 &&
       length(distinct([for release in var.releases : release.id])) == length(var.releases) &&
-      length(distinct([for release in var.releases : release.asg_name])) == length(var.releases) && alltrue([
-        for release in var.releases :
-        can(regex("^[a-z0-9][a-z0-9-]{2,30}$", release.id)) &&
-        can(regex("^[1-9][0-9]*$", release.portal_deployment_block)) &&
-        can(regex("^0x[0-9a-fA-F]{64}$", release.portal_code_hash)) &&
-        can(regex("^[a-f0-9]{64}$", release.manifest.sha256)) &&
-        can(regex("^[a-f0-9]{64}$", release.l2_artifact.sha256)) &&
-        length(release.manifest.version_id) > 0 && length(release.l2_artifact.version_id) > 0
+      length(distinct([for release in var.releases : release.asg_name])) == length(var.releases) &&
+      alltrue([for release in var.releases :
+        can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
+        release.host_release.path == "oxide-poc/dev/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
+        can(regex("^oxide-poc/dev/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
+        endswith(release.core.path, "/${release.core.sha256}.json")
       ])
     )
-    error_message = "Each fleet release needs reviewed IDs, hashes, object versions, and Portal inputs."
+    error_message = "Select one host release, or two distinct releases during a host update."
   }
 }

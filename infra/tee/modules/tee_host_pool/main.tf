@@ -1,44 +1,11 @@
 locals {
   pool_name = "${var.name}-${var.release.id}"
   bootstrap = {
-    schemaVersion = 2
-    awsRegion     = data.aws_region.current.region
-    releaseId     = var.release.id
-    manifest = {
-      bucket    = var.release.manifest_bucket
-      key       = var.release.manifest_key
-      versionId = var.release.manifest_version_id
-      sha256    = lower(var.release.manifest_sha256)
-    }
-    eif = {
-      bucket = var.release.manifest_bucket
-      key    = var.release.eif_object_key
-      sha256 = lower(var.release.eif_sha256)
-    }
-    measurements = {
-      PCR0 = upper(var.release.pcr0)
-      PCR1 = upper(var.release.pcr1)
-      PCR2 = upper(var.release.pcr2)
-    }
-    sourceCommit = lower(var.release.source_commit)
-    bridgeContext = {
-      PORTAL_ADDRESS   = lower(var.release.bridge_context.portal_address)
-      L1_CHAIN_ID      = var.release.bridge_context.l1_chain_id
-      L2_TOKEN_ADDRESS = lower(var.release.bridge_context.l2_token_address)
-      ROLLUP_VERSION   = var.release.bridge_context.rollup_version
-    }
-    hostRuntimeBundle = {
-      bucket    = var.release.host_runtime_bundle.bucket
-      key       = var.release.host_runtime_bundle.key
-      versionId = var.release.host_runtime_bundle.version_id
-      sha256    = var.release.host_runtime_bundle.sha256
-    }
-    proxyBundle = {
-      bucket    = var.release.proxy_bundle.bucket
-      key       = var.release.proxy_bundle.key
-      versionId = var.release.proxy_bundle.version_id
-      sha256    = var.release.proxy_bundle.sha256
-    }
+    schemaVersion    = 3
+    awsRegion        = data.aws_region.current.region
+    releaseId        = var.release.id
+    catalogBucket    = var.release.bucket
+    hostRelease      = var.release.host_ref
     hostProxyPort    = var.host_proxy_port
     enclaveCpuCount  = var.enclave_cpu_count
     enclaveMemoryMiB = var.enclave_memory_mib

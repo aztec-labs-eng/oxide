@@ -15,19 +15,21 @@ relayer_load() {
     (.relayer_id | type == "string" and test("^[a-z][a-z0-9-]{1,19}$")) and
     (.aws_region | type == "string" and test("^[a-z]{2}-[a-z]+-[0-9]$")) and
     (.state_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
+    (.catalog_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
     (.portal_address | type == "string" and test("^0x[0-9a-fA-F]{40}$")) and
-    (.deployment_env_manifest_url | type == "string" and test("^https://[^/@?#]+($|/)") and (contains("@") | not)) and
+    (.receipts | type == "object" and ([.core, .operations, .fleet] | all(. as $ref |
+      ($ref | type == "object") and ($ref.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+      ($ref.path | type == "string" and endswith("/" + $ref.sha256 + ".json"))))) and
     (.vpc_cidr | type == "string") and
     (.availability_zones | type == "array" and length == 2) and
     (.ami_id | type == "string" and test("^ami-[0-9a-f]+$")) and
-    ((.secret_sources // {}) | type == "object")
+    ((.deployment_env_manifest_url // "https://unset/") | type == "string" and test("^https://[^/@?#]+($|/)") and (contains("@") | not))
   ' "$relayer_config" >/dev/null || { echo 'Invalid relayer deployment config' >&2; return 2; }
   relayer_environment=$(jq -er '.environment' "$relayer_config")
   relayer_id=$(jq -er '.relayer_id' "$relayer_config")
   relayer_region=$(jq -er '.aws_region' "$relayer_config")
   relayer_bucket=$(jq -er '.state_bucket' "$relayer_config")
   relayer_portal=$(jq -er '.portal_address | ascii_downcase' "$relayer_config")
-  relayer_manifest=$(jq -er '.deployment_env_manifest_url' "$relayer_config")
   relayer_foundation_key="relayer/$relayer_environment/$relayer_id/foundation/terraform.tfstate"
   relayer_runtime_key="relayer/$relayer_environment/$relayer_id/runtime/terraform.tfstate"
   [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$relayer_environment" ]] || { echo 'Workflow environment differs from config' >&2; return 2; }

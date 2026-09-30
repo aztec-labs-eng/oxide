@@ -1,6 +1,6 @@
 # Oxide relayer image
 
-The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relayer. Its default mode is `l1-operations`. It reads a schema v4 deployment environment manifest, pins the requested Portal, discovers L2 Broadcaster operations, and keeps a SQLite database for each Portal. Submission uses a separate funded L1 signer. `DISABLE_SUBMISSION=true` keeps discovery active without signing L1 transactions.
+The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relayer. Its default mode is `l1-operations`. It reads one deployment's core, operations, and fleet receipts, discovers that deployment's L2 Broadcaster operations, and keeps a SQLite database for its Portal. Submission uses a separate funded L1 signer. `DISABLE_SUBMISSION=true` keeps discovery active without signing L1 transactions.
 
 ## Build
 
@@ -16,7 +16,9 @@ The preparation command builds production L1 ABI modules and the L2 and refund a
 
 ## Runtime inputs
 
-Set `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PORTAL`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. The manifest entry must identify the Portal, L2 token, rollup version, Broadcaster, OperationExecutor, withdrawal executors and subsidies, FPC funder, and TEE enclave URL. Set `OXIDE_RELAYER_MODES=l1-operations` for the broadcast path. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
+Set `OXIDE_CORE_RECEIPT`, `OXIDE_OPERATIONS_RECEIPT`, `OXIDE_FLEET_RECEIPT`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. Each receipt variable names a local JSON file. The core receipt supplies the Portal, L2 token, rollup version, plain withdrawal executor, subsidies, and FPC funder. The operations receipt supplies the Broadcaster and OperationExecutor, and the fleet receipt supplies the TEE router URL. The relayer rejects an operations receipt for another bridge or target and a fleet receipt published for other core bytes.
+
+`OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` is optional. When it names a schema v4 manifest and `l1-operations` runs, the relayer also watches the manifest's other `l1-operation` deployments on the core receipt's rollup version, and it rereads the manifest every five minutes for new ones. The manifest need not list the receipt deployment; an entry for its Portal is ignored. The state path must then contain `{portal}`. If the manifest cannot be read at startup, the relayer logs a warning, serves its receipt deployment, and retries on the next refresh. Set `OXIDE_RELAYER_MODES=l1-operations` for the broadcast path. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
 
 Mount durable storage at `/data` for the default `oxide-relayer-{portal}.sqlite3` files. Supply either a keystore and password file under the mount or an L1 private key through the configured secret environment. Fund the L1 signer with ETH. The read RPC must support `eth_simulateV1`; the Aztec node and TEE endpoint must be reachable. The payout token must be the Portal's 18-decimal USD underlying, and the configured Chainlink feed and sanctions-list endpoint must be reachable.
 

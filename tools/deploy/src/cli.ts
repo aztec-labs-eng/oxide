@@ -19,17 +19,23 @@ import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { writeResolverDbUrl } from './configure_resolver_db_url.js';
 import { root } from './lib/commands.js';
 import { nameStackInputs } from './name_stack_inputs.js';
-import { prepareLock } from './prepare_lock.js';
 import { publishResolverImage } from './publish_resolver_image.js';
-import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, publishRelayerImage, restartRelayer, startRelayer, writeRelayerConfig } from './relayer.js';
+import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, prepareRelayer, publishDeployedRelayer, publishRelayerImage, publishVerifiedRelayer, restartRelayer, startRelayer, writeRelayerCurrentRefs } from './relayer.js';
 import { publishHostBundles } from './publish_tee_host_bundles.js';
 import { publishL2TokenArtifact } from './publish_l2_token_artifact.js';
-import { publishTeeLock } from './publish_tee_lock.js';
-import { publishTeeReceipt } from './publish_tee_receipt.js';
+import { publishTarget } from './target_catalog.js';
+import { checkResolverWatcherAccount } from './check_resolver_watcher_account.js';
+import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './review_name_stack_plan.js';
+import { prepareNameStack } from './name_stack_catalog.js';
+import { publishOperations } from './operations_catalog.js';
+import { activateNameStack, publishNameStackBootstrap, publishNameStackImage, publishNameStackPlan, publishProvisionedNameStack, verifyCurrentNameStack, verifyNameStackBootstrap } from './name_stack_receipt.js';
+import { fetchCatalogObject, publishCatalogArtifact } from './catalog.js';
+import { publishHostRelease } from './host_release.js';
+import { prepareFleet, publishFleet } from './fleet_catalog.js';
 import { setupL1Dependencies } from './setup_l1_dependencies.js';
-import { buildTeeServiceImage, publishTeeServiceImage } from './tee_service_image.js';
+import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee_service_image.js';
 
-const commands: Record<string, (args: string[]) => void | Promise<void>> = {
+const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
   build_l1_contracts: buildL1Contracts,
   build_l1_name_registration_contracts: buildL1NameRegistrationContracts,
   build_l1_operation_executor_contract: buildL1OperationExecutorContract,
@@ -52,18 +58,37 @@ const commands: Record<string, (args: string[]) => void | Promise<void>> = {
   derive_claim_fpc_address: async args => (await import('./derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
   fetch_core_receipt: fetchCoreReceipt,
   name_stack_inputs: nameStackInputs,
-  prepare_lock: prepareLock,
   publish_tee_host_bundles: publishHostBundles,
   publish_l2_token_artifact: publishL2TokenArtifact,
-  publish_tee_lock: publishTeeLock,
-  publish_tee_receipt: publishTeeReceipt,
+  publish_target: publishTarget,
+  check_resolver_watcher_account: checkResolverWatcherAccount,
+  review_name_stack_plan: reviewNameStackPlan,
+  verify_name_stack_repeat_plan: verifyNameStackRepeatPlan,
+  prepare_name_stack: prepareNameStack,
+  publish_operations: publishOperations,
+  publish_name_stack_provisioned: publishProvisionedNameStack,
+  publish_name_stack_plan: publishNameStackPlan,
+  publish_name_stack_image: publishNameStackImage,
+  publish_name_stack_bootstrap: publishNameStackBootstrap,
+  verify_name_stack_bootstrap: verifyNameStackBootstrap,
+  verify_name_stack_current: verifyCurrentNameStack,
+  activate_name_stack: activateNameStack,
+  fetch_catalog_object: fetchCatalogObject,
+  publish_catalog_artifact: publishCatalogArtifact,
+  publish_host_release: publishHostRelease,
+  prepare_fleet: prepareFleet,
+  publish_fleet: publishFleet,
   publish_tee_service_image: publishTeeServiceImage,
+  publish_service_record: publishServiceRecord,
   publish_core_receipt: publishCoreReceipt,
   publish_resolver_image: publishResolverImage,
-  relayer_write_config: writeRelayerConfig,
+  relayer_prepare: prepareRelayer,
+  relayer_current_refs: writeRelayerCurrentRefs,
   relayer_check_inputs: checkRelayerInputs,
   relayer_check_secrets: checkRelayerSecrets,
   relayer_publish_image: publishRelayerImage,
+  relayer_publish_deployed: publishDeployedRelayer,
+  relayer_publish_verified: publishVerifiedRelayer,
   relayer_start: startRelayer,
   relayer_restart: restartRelayer,
   relayer_check: checkRelayer,
@@ -72,6 +97,7 @@ const commands: Record<string, (args: string[]) => void | Promise<void>> = {
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {
   apply_name_stack_release: { interpreter: 'bash', group: 'resolver' },
+  bootstrap_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },

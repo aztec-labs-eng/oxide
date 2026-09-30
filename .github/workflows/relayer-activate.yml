@@ -11,10 +11,6 @@ on:
         description: Existing relayer deployment ID
         required: true
         type: string
-      deployment_config:
-        description: Public deployment JSON used for this relayer
-        required: true
-        type: string
       operation_id:
         description: Optional operation ID to verify through an L1 receipt after activation
         required: false
@@ -36,6 +32,14 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       RELAYER_ID: ${{ inputs.relayer_id }}
+      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      RELAYER_STATE_BUCKET: ${{ vars.RELAYER_STATE_BUCKET }}
+      RELAYER_VPC_CIDR: ${{ vars.RELAYER_VPC_CIDR }}
+      RELAYER_AVAILABILITY_ZONES: ${{ vars.RELAYER_AVAILABILITY_ZONES }}
+      RELAYER_AMI_ID: ${{ vars.RELAYER_AMI_ID }}
+      RELAYER_AZTEC_API_KEY_ENABLED: ${{ vars.RELAYER_AZTEC_API_KEY_ENABLED }}
+      RELAYER_ALARM_TOPIC_ARN: ${{ vars.RELAYER_ALARM_TOPIC_ARN }}
+      RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: ${{ vars.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,10 +57,12 @@ jobs:
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
       - name: Build deployment tools
         run: corepack yarn deploy:build
-      - name: Write public deployment config
-        env:
-          RELAYER_DEPLOYMENT_CONFIG: ${{ inputs.deployment_config }}
-        run: corepack yarn deploy relayer_write_config "$RUNNER_TEMP/relayer-config.json"
+      - name: Resolve receipts from the deployed relayer
+        run: |
+          set -euo pipefail
+          corepack yarn deploy relayer_current_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$RELAYER_ID" "$RUNNER_TEMP/relayer"
+          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/operations-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         env:
           RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
@@ -72,6 +78,10 @@ jobs:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
           RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
         run: corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
+      - name: Publish verified relayer receipt
+        run: |
+          corepack yarn deploy relayer_publish_verified "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            > "$RUNNER_TEMP/relayer/verified-ref.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,138 @@
+# Name stack deployment and output receipt
+
+The name stack consumes two catalog references: a verified host release and a
+verified operations receipt. The host release supplies the core receipt, and
+the core receipt supplies the target. Each reference is `{path, sha256}` and
+every fetched object is checked against its digest. The preflight checks the
+live Portal, approved host PCR0, L2 token, and operations contracts before an
+apply. No operator-authored name-stack spec is published.
+
+## Inputs
+
+1. Run the core deployment for a fresh target and publish its core receipt.
+2. Publish the host release for that core and approve its PCR0 on the Portal.
+3. Run `ensure-operations.yml` for the same target. It publishes the verified
+   OperationExecutor and Broadcaster receipt.
+4. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`,
+   `host_path`, `host_sha256`, `operations_path`, `operations_sha256`, and a
+   `stage`.
+
+The checked-in [Etherplan profile](../etherplan/profiles/name-stack/README.md)
+at `etherplan/profiles/name-stack/<environment>/<namestack_id>.ethpvars`
+supplies the owners and registration economics. The contract builds provide
+bytecode artifacts. During provision, `name_stack_inputs registration`
+computes the AccountFactory and implementation runtime pins from the job's
+build, the chain, and the `namestack_id` salt, and plan review checks them
+against the saved plan before signing. The provisioned receipt records them
+as `accountFactoryPins`. The GitHub environment supplies the signer keys, not the
+constructor choices. The local profile mirrors the local rehearsal. The dev
+profiles use the dev owner key and borrow the live staging v12 economics from
+Sepolia. The owner key in the environment must match the profile's `owner`.
+
+Resolver infrastructure uses Terraform defaults for service sizing and
+limits. The GitHub environment supplies site-specific values: VPC CIDR,
+two availability zones, pinned PostgreSQL and Valkey engine versions, DNS
+zone and names, alarm topic, sanctions-list URL, and the watcher's first scan
+block. The deposit-token set comes from the
+verified Portal underlying token. The environment and name-stack ID select
+the two state keys. Contract addresses and the image digest come from
+verified deployment outputs. Review all Terraform defaults in the plan before
+an apply.
+
+Foundation Terraform creates the resolver Secrets Manager containers and
+exports their ARNs. `infra/resolver/env.json` names the required secret values;
+the workflow seeds them from its environment secrets after foundation apply.
+No secret value or source ARN belongs in a name-stack input JSON. The watcher
+account derived from the L2 secret and salt must be deployed and funded with
+Fee Juice before `provision` starts its watcher.
+
+## Stages
+
+1. `plan` builds artifacts and saves the first stealth-deposit and foundation
+   plans. Review the CREATE2 addresses, factory creation-proof pins, cost,
+   state namespace, and bootstrap resources.
+2. `bootstrap` creates the temporary SSM database host, seeds the application
+   credential, runs and verifies the schema migration, and retires the host.
+   It publishes a bootstrap receipt.
+3. `provision` builds and smoke-tests the amd64 resolver image, deploys and
+   verifies the three Etherplan projects, applies foundation and runtime,
+   starts the watcher, and publishes a provisioned receipt. It leaves
+   `NameRegistry.resolver` unchanged.
+4. `verify` rechecks the current receipt and live Portal, contracts, gateway,
+   and watcher without moving the current pointer.
+5. `activate` requires a compatible verified relayer receipt and reviewed
+   external CCIP and funded-deposit evidence. It then updates the registry
+   resolver pointer and publishes an activated receipt.
+
+Saved Etherplan and Terraform plans are published to immutable catalog keys
+before apply. The three Etherplan projects share the
+`environment__namestack_id` workspace and keep separate state and journals.
+Resolver foundation and runtime use
+`resolver/<environment>/<namestack_id>/<root>/terraform.tfstate`.
+
+## Output JSON for consumers
+
+The provision stage publishes the immutable JSON receipt at
+`oxide-poc/<environment>/deployments/name-stack/<namestack_id>/<sha256>.json`.
+It writes the exact receipt to the workflow artifact as
+`name-stack-output.json` and its `{path, sha256}` as `provisioned-ref.json`.
+The S3 `current.json` object contains the reference to the last verified
+provisioned or activated receipt. Downstream consumers fetch and hash the
+receipt using that reference, then read the fields they need. The receipt
+includes:
+
+```json
+{
+  "schemaVersion": 1,
+  "stage": "provisioned",
+  "environment": "dev",
+  "namestackId": "ns-dev-005",
+  "host": { "path": "<host receipt key>", "sha256": "<sha256>" },
+  "core": { "path": "<core receipt key>", "sha256": "<sha256>" },
+  "target": { "path": "<target key>", "sha256": "<sha256>" },
+  "operations": { "path": "<operations receipt key>", "sha256": "<sha256>" },
+  "contractProfileSha256": "<sha256 of checked-in Etherplan profile>",
+  "accountFactoryPins": {
+    "factory": "<address>",
+    "implementation": "<address>",
+    "accountFactoryCodeHash": "<bytes32>",
+    "accountImplementationCodeHash": "<bytes32>"
+  },
+  "contracts": {
+    "portalAddress": "<address>",
+    "nameRegistryAddress": "<address>",
+    "resolverAddress": "<address>",
+    "sipaFactoryAddress": "<address>"
+  },
+  "runtime": { "public_url": "<gateway URL>" },
+  "image": { "path": "<image record key>", "sha256": "<sha256>" },
+  "resolverPin": {
+    "circuitSha256": "<sha256>",
+    "vkSha256": "<sha256>",
+    "verifierSha256": "<sha256>"
+  }
+}
+```
+
+The actual receipt also carries verified Terraform outputs, state keys,
+plan references, bootstrap evidence, watcher funding observation, secret
+version IDs, and live verification results. It contains no secret values.
+The activated receipt references the exact provisioned and relayer receipts
+and records the resolver update transaction. Both stages advance
+`current.json` only after verification passes.
+
+## Activation evidence
+
+The activation dispatch takes the verified relayer `path` and `sha256` and
+a JSON `smoke_evidence` value. `relayer-activate.yml` writes that reference as
+`verified-ref.json` in its artifact; the relayer's `current.json` names the
+same receipt. The relayer must serve the same core and operations receipts
+as the provisioned name stack, and its fleet must use the same host release. It must contain `schemaVersion: 1`, the exact
+`provisioned` and `relayer` references, `operator` with `address` and
+`txHash`, `ccip` with the public gateway `url`, `extraData`, and
+`expectedResult`, and `fundedDeposit` with `sipa`, `token`, positive `amount`,
+`sipaSweepTxHash`, `l2TxHash`, `relayerTxHash`, and at least two historical
+`balances` entries. Each balance entry has `address`, `beforeBlock`,
+`before`, `afterBlock`, and `after`. Include the funded SIPA and Portal;
+the SIPA must empty and the Portal balance must rise. For a retry after the
+owner transaction, include `resolverTxHash`.

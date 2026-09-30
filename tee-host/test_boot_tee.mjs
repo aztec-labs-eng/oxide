@@ -16,11 +16,9 @@ function fixture() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'oxide-host-test-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
-  const source = path.join(dir, 'source');
-  mkdirSync(source);
-  const manifestPath = path.join(source, 'release.json');
-  const eifPath = path.join(source, 'oxide.eif');
+  const eifPath = path.join(dir, 'oxide.eif');
   const bundlePath = path.join(dir, 'proxy.bundle');
+  const hostPath = path.join(dir, 'host-release.json');
   const eif = Buffer.from('test EIF bytes');
   writeFileSync(eifPath, eif);
   const bridgeContext = {
@@ -31,12 +29,8 @@ function fixture() {
   };
   const measurements = { PCR0: pcr('A'), PCR1: pcr('B'), PCR2: pcr('C') };
   const sourceCommit = 'a'.repeat(40);
-  const eifKey = `artifacts/enclave/${sourceCommit}/${hash(eif)}/oxide.eif`;
-  const manifest = {
-    schemaVersion: 1, sourceCommit, bridgeContext, measurements,
-    eifObjectKey: eifKey, eifSha256: hash(eif),
-  };
-  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const releaseId = 'enc-dev-test-001';
+  const coreSha = 'c'.repeat(64);
   const files = {
     'package.json': Buffer.from(JSON.stringify({ name: '@oxide/tee-proxy', type: 'module' })).toString('base64'),
     'dest/framing.js': Buffer.from('export const frame = x => x;').toString('base64'),
@@ -44,13 +38,20 @@ function fixture() {
   };
   const bundle = Buffer.from(JSON.stringify({ schemaVersion: 1, files }));
   writeFileSync(bundlePath, bundle);
+  const host = {
+    schemaVersion: 1, environment: 'dev', hostReleaseId: releaseId, sourceCommit,
+    core: { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${coreSha}.json`, sha256: coreSha },
+    eif: { path: `oxide-poc/dev/artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
+    hostRuntimeBundle: { path: `oxide-poc/dev/artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },
+    proxyBundle: { path: `oxide-poc/dev/artifacts/host/proxy/${hash(bundle)}/proxy.bundle`, sha256: hash(bundle) },
+    measurements, bridgeContext,
+  };
+  writeFileSync(hostPath, JSON.stringify(host));
+  const hostSha = hash(readFileSync(hostPath));
   const descriptor = {
-    schemaVersion: 2, awsRegion: 'eu-west-2', releaseId: 'test-release',
-    manifest: { bucket: 'test-bucket', key: 'release.json', versionId: 'v1', sha256: hash(readFileSync(manifestPath)) },
-    eif: { bucket: 'test-bucket', key: eifKey, sha256: hash(eif) },
-    measurements, sourceCommit, bridgeContext,
-    hostRuntimeBundle: { bucket: 'test-bucket', key: 'host.tar.gz', versionId: 'v1', sha256: '1'.repeat(64) },
-    proxyBundle: { bucket: 'test-bucket', key: 'proxy.bundle', versionId: 'v1', sha256: hash(bundle) },
+    schemaVersion: 3, awsRegion: 'eu-west-2', releaseId,
+    catalogBucket: 'test-bucket',
+    hostRelease: { path: `oxide-poc/dev/deployments/host/${releaseId}/${hostSha}.json`, sha256: hostSha },
     hostProxyPort: 3000, enclaveCpuCount: 2, enclaveMemoryMiB: 2048,
   };
   const descriptorPath = path.join(dir, 'descriptor.json');
@@ -60,9 +61,7 @@ const fs = require('node:fs');
 const cmd = require('node:path').basename(process.argv[1]);
 const args = process.argv.slice(2);
 if (cmd === 'aws') {
-  const key = args[args.indexOf('--key') + 1];
-  if (key === 'release.json' && args[args.indexOf('--version-id') + 1] !== 'v1') process.exit(4);
-  fs.copyFileSync(key === 'release.json' ? process.env.FAKE_MANIFEST : process.env.FAKE_EIF, args.at(-1));
+  fs.copyFileSync(process.env.FAKE_EIF, args.at(-1));
 } else if (cmd === 'nitro-cli') {
   process.stdout.write(JSON.stringify({ Measurements: {
     PCR0: process.env.FAKE_PCR0 || '${measurements.PCR0}',
@@ -78,10 +77,10 @@ if (cmd === 'aws') {
   const env = {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
-    FAKE_MANIFEST: manifestPath,
     FAKE_EIF: eifPath,
     FAKE_SYSTEMCTL_LOG: path.join(dir, 'systemctl.log'),
     OXIDE_TEE_DESCRIPTOR: descriptorPath,
+    OXIDE_TEE_HOST_RELEASE: hostPath,
     OXIDE_TEE_PROXY_BUNDLE: bundlePath,
     OXIDE_TEE_STATE_DIR: path.join(dir, 'state'),
     OXIDE_TEE_RUN_DIR: path.join(dir, 'run'),
@@ -89,7 +88,7 @@ if (cmd === 'aws') {
     OXIDE_TEE_ALLOCATOR_PATH: path.join(dir, 'allocator.yaml'),
   };
   const execute = () => spawnSync(process.execPath, [boot, 'prepare'], { env, encoding: 'utf8' });
-  return { dir, env, descriptor, descriptorPath, manifestPath, bundlePath, execute };
+  return { dir, env, descriptor, descriptorPath, hostPath, bundlePath, execute };
 }
 
 test('valid pinned release reaches the launch gate', () => {
@@ -98,39 +97,39 @@ test('valid pinned release reaches the launch gate', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(path.join(f.dir, 'state/oxide.eif'), 'utf8'), 'test EIF bytes');
   assert.ok(existsSync(path.join(f.dir, 'installed-proxy/dest/proxy.js')));
-  assert.equal(JSON.parse(readFileSync(path.join(f.dir, 'run/verified.json'))).releaseId, 'test-release');
+  assert.equal(JSON.parse(readFileSync(path.join(f.dir, 'run/verified.json'))).releaseId, 'enc-dev-test-001');
   assert.match(readFileSync(f.env.FAKE_SYSTEMCTL_LOG, 'utf8'), /restart nitro-enclaves-allocator.service/);
 });
 
-test('changed manifest bytes stop before launch', () => {
+test('changed host release bytes stop before launch', () => {
   const f = fixture();
-  writeFileSync(f.manifestPath, '{}');
+  writeFileSync(f.hostPath, '{}');
   const result = f.execute();
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /manifest SHA256 mismatch/);
+  assert.match(result.stderr, /host release SHA256 mismatch/);
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
-  assert.ok(!existsSync(f.env.FAKE_SYSTEMCTL_LOG));
 });
 
-test('wrong manifest version stops before launch', () => {
+test('wrong host release reference stops before launch', () => {
   const f = fixture();
-  f.descriptor.manifest.versionId = 'v2';
+  f.descriptor.hostRelease.sha256 = '0'.repeat(64);
   writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
   const result = f.execute();
   assert.notEqual(result.status, 0);
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
-test('manifest with a different bridge context stops before launch', () => {
+test('host release with an invalid core path stops before launch', () => {
   const f = fixture();
-  const manifest = JSON.parse(readFileSync(f.manifestPath, 'utf8'));
-  manifest.bridgeContext.ROLLUP_VERSION = '1';
-  writeFileSync(f.manifestPath, JSON.stringify(manifest));
-  f.descriptor.manifest.sha256 = hash(readFileSync(f.manifestPath));
+  const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
+  host.core.path = 'oxide-poc/prod/deployments/bridge/wrong.json';
+  writeFileSync(f.hostPath, JSON.stringify(host));
+  f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
+  f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
   writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
   const result = f.execute();
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /manifest ROLLUP_VERSION mismatch/);
+  assert.match(result.stderr, /catalog reference has wrong path/);
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 

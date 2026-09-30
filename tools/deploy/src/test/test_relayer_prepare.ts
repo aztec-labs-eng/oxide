@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+// Serves s3api get-object from FAKE_CATALOG/<key>; a missing key reports NoSuchKey.
+const fakeAws = `#!/usr/bin/env node
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+if (args[0] !== 's3api' || args[1] !== 'get-object') process.exit(2);
+const withValue = new Set(['--bucket', '--key', '--region', '--output']);
+let key;
+let outfile;
+for (let i = 2; i < args.length; i++) {
+  if (withValue.has(args[i])) { if (args[i] === '--key') key = args[i + 1]; i++; }
+  else if (!args[i].startsWith('--')) outfile = args[i];
+}
+const file = path.join(process.env.FAKE_CATALOG, key);
+if (!existsSync(file)) { console.error('An error occurred (NoSuchKey)'); process.exit(1); }
+writeFileSync(outfile, readFileSync(file));
+console.log(JSON.stringify({ ETag: '"etag"' }));
+`;
+
+const zero64 = (digit: string) => `0x${digit.repeat(64)}`;
+const portal = `0x${'2'.repeat(40)}`;
+const token = zero64('3');
+
+test('relayer_prepare derives its config from linked core, operations, and fleet receipts', t => {
+  const work = mkdtempSync(path.join(os.tmpdir(), 'relayer-prepare-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const catalog = path.join(work, 'catalog');
+  const bin = path.join(work, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
+  const publish = (prefix: string, value: unknown, file?: string) => {
+    const bytes = Buffer.from(JSON.stringify(value));
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const ref = { path: `oxide-poc/dev/${prefix}/${file ? `${sha256}/${file}` : `${sha256}.json`}`, sha256 };
+    mkdirSync(path.dirname(path.join(catalog, ref.path)), { recursive: true });
+    writeFileSync(path.join(catalog, ref.path), bytes);
+    return ref;
+  };
+
+  const target = { id: 'cust-006', environment: 'dev', chainId: 11155111, genesisHash: zero64('4'),
+    rollupVersion: '1821665230', rollup: `0x${'5'.repeat(40)}` };
+  const targetRef = publish('deployments/targets/brg-dev-cust-006', target);
+  const coreRef = publish('deployments/bridge/brg-dev-cust-006', {
+    schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
+    workspace: 'dev__brg-dev-cust-006', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
+    target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
+    rollupVersion: target.rollupVersion, rollup: target.rollup, portal, token,
+    proverSubsidy: `0x${'6'.repeat(40)}`, withdrawalSubsidy: null, withdrawalPriceFeed: null,
+    plainWithdrawalExecutor: `0x${'7'.repeat(40)}`, fpcFunder: `0x${'8'.repeat(40)}`,
+    l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: zero64('9') },
+    initialization: { action: 'initialized' },
+    portalDeployment: { blockNumber: '1', transactionHash: zero64('b'), blockHash: zero64('c'), codeHash: zero64('d') },
+    l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
+      sha256: 'e'.repeat(64), classId: zero64('9') },
+    claimFpc: { beneficiary: zero64('1'), classId: zero64('1'), salt: zero64('1') },
+  });
+  const artifact = (kind: string, file: string) => ({
+    path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
+  const hostRef = publish('deployments/host/enc-dev-cust-006-abc', {
+    schemaVersion: 1, environment: 'dev', hostReleaseId: 'enc-dev-cust-006-abc', core: coreRef,
+    sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
+    eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
+    proxyBundle: artifact('proxy', 'proxy.bundle'),
+    measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
+    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
+      ROLLUP_VERSION: target.rollupVersion },
+  });
+  const fleet = { schemaVersion: 1, environment: 'dev', fleetId: 'flt-dev-cust-006', core: coreRef,
+    host: hostRef, readiness: { ready: true },
+    outputs: { services: { router_url: 'https://router.dev.example' } } };
+  const fleetRef = publish('deployments/fleet/flt-dev-cust-006', fleet);
+  const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev', operationsId: 'ops-dev-006',
+    bridgeId: 'brg-dev-cust-006', target: targetRef, executor: { address: `0x${'9'.repeat(40)}` },
+    broadcaster: { address: zero64('2') } };
+  const operationsRef = publish('deployments/operations/ops-dev-006', operations);
+
+  const prepare = (refs: { core: unknown; operations: unknown; fleet: unknown }, extra: Record<string, string> = {}) => {
+    for (const [name, ref] of Object.entries(refs)) writeFileSync(path.join(work, `${name}-ref.json`), JSON.stringify(ref));
+    return spawnSync(process.execPath, [cli, 'relayer_prepare', path.join(work, 'relayer-config.json'),
+      path.join(work, 'out'), path.join(work, 'core-ref.json'), path.join(work, 'operations-ref.json'),
+      path.join(work, 'fleet-ref.json')], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_CATALOG: catalog,
+        TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-dev-cust-006', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
+        AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
+        RELAYER_VPC_CIDR: '10.42.0.0/16', RELAYER_AVAILABILITY_ZONES: '["eu-west-2a","eu-west-2b"]',
+        RELAYER_AMI_ID: 'ami-0abc123', RELAYER_AZTEC_API_KEY_ENABLED: 'true',
+        RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: '', ...extra },
+    });
+  };
+
+  const prepared = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef });
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const config = JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8'));
+  assert.equal(config.portal_address, portal);
+  assert.equal(config.catalog_bucket, 'oxidepoc-releases-dev-test');
+  assert.deepEqual(config.receipts, { core: coreRef, operations: operationsRef, fleet: fleetRef });
+  assert.deepEqual(config.availability_zones, ['eu-west-2a', 'eu-west-2b']);
+  assert.equal(config.aztec_api_key_enabled, true);
+  assert.equal('alarm_topic_arn' in config, false);
+  assert.equal('deployment_env_manifest_url' in config, false);
+
+  const watching = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef },
+    { RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.dev.example/dev.v4.json' });
+  assert.equal(watching.status, 0, watching.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).deployment_env_manifest_url,
+    'https://manifest.dev.example/dev.v4.json');
+
+  const otherOperations = publish('deployments/operations/ops-dev-005', { ...operations, bridgeId: 'brg-dev-cust-005' });
+  const crossBridge = prepare({ core: coreRef, operations: otherOperations, fleet: fleetRef });
+  assert.notEqual(crossBridge.status, 0);
+  assert.match(crossBridge.stderr, /relayer operations differ from core target/);
+
+  const otherCore = { path: coreRef.path.replace(coreRef.sha256, '0'.repeat(64)), sha256: '0'.repeat(64) };
+  const staleFleet = publish('deployments/fleet/flt-dev-cust-006', { ...fleet, core: otherCore });
+  const wrongFleet = prepare({ core: coreRef, operations: operationsRef, fleet: staleFleet });
+  assert.notEqual(wrongFleet.status, 0);
+  assert.match(wrongFleet.stderr, /relayer fleet differs from core/);
+});

@@ -2,7 +2,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { DeploymentPublicConfig } from '../config/deployment_receipts.js';
 import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
@@ -17,14 +17,14 @@ import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_cla
  */
 export async function startProverClaimCollector(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: DeploymentPublicConfig,
   l1TxUtils: RelayerL1TxUtils,
   l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
-    throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
+    throw new Error('epoch-proofs mode requires the fleet receipt router URL.');
   }
 
   const proverSubsidy = publicConfig.proverSubsidy;

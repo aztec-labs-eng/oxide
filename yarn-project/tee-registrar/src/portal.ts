@@ -9,7 +9,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { PortalAbi } from './portal_abi.js';
 import type { L1Registration, PortalBinding, PortalPort } from './registrar.js';
-import type { ReleaseManifest } from './verification.js';
+import type { HostRelease } from './verification.js';
 import { NITRO_ROOT_CERT_KECCAK } from './verification.js';
 
 const CertManagerAbi = parseAbi([
@@ -50,15 +50,16 @@ export class PortalAdapter implements PortalPort {
   private async send(functionName: string, args: readonly unknown[], onSubmitted?: (hash: Hex) => Promise<void>): Promise<{ hash: Hex; logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }> {
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
-    // Cert staging must finish within the attestation's registration window.
-    const receipt = await this.public.waitForTransactionReceipt({ hash, confirmations: STAGING_CONFIRMATIONS,
+    // A later staging call may depend on this write, so wait for inclusion.
+    // stageAttestation waits for confirmations once after the final write.
+    const receipt = await this.public.waitForTransactionReceipt({ hash, confirmations: 1,
       timeout: 10 * 60 * 1000 });
     if (receipt.status !== 'success') throw new Error(`L1 ${functionName} reverted (${hash})`);
     return { hash, logs: receipt.logs };
   }
 
-  async assertTopology(manifest: ReleaseManifest): Promise<void> {
-    if (manifest.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== this.address.toLowerCase()) {
+  async assertTopology(hostRelease: HostRelease): Promise<void> {
+    if (hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== this.address.toLowerCase()) {
       throw new Error('Portal address differs from reviewed release');
     }
     const [chainId, initialized, l2Portal, rollupVersion, code, certManager] = await Promise.all([
@@ -66,9 +67,9 @@ export class PortalAdapter implements PortalPort {
       this.read('ROLLUP_VERSION'), this.public.getCode({ address: this.address }),
       this.read('TEE_CERT_MANAGER'),
     ]);
-    if (chainId.toString() !== manifest.bridgeContext.L1_CHAIN_ID || initialized !== true ||
-        String(l2Portal).toLowerCase() !== manifest.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() ||
-        String(rollupVersion) !== manifest.bridgeContext.ROLLUP_VERSION || !code || code === '0x' ||
+    if (chainId.toString() !== hostRelease.bridgeContext.L1_CHAIN_ID || initialized !== true ||
+        String(l2Portal).toLowerCase() !== hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() ||
+        String(rollupVersion) !== hostRelease.bridgeContext.ROLLUP_VERSION || !code || code === '0x' ||
         keccak256(code).toLowerCase() !== this.expectedCodeHash.toLowerCase()) {
       throw new Error('deployed Portal topology differs from reviewed release');
     }
@@ -103,27 +104,36 @@ export class PortalAdapter implements PortalPort {
     const certManager = await this.read('TEE_CERT_MANAGER') as Address;
     const validator = await this.read('TEE_NITRO_VALIDATOR') as Address;
     const entries = getCertStagingEntries(attestation.attestation);
+    let finalStagingHash: Hex | undefined;
     for (const entry of entries.ca) {
       const cached = await this.public.readContract({ address: certManager, abi: CertManagerAbi,
         functionName: 'verified', args: [entry.certHash.toString() as Hex] });
-      if (cached === '0x') await this.send('verifyTeeCACert', [hex(entry.cert), entry.parentCertHash.toString()]);
+      if (cached === '0x') finalStagingHash = (await this.send('verifyTeeCACert',
+        [hex(entry.cert), entry.parentCertHash.toString()])).hash;
     }
     const leafCached = await this.public.readContract({ address: certManager, abi: CertManagerAbi,
       functionName: 'verified', args: [entries.leafCertHash.toString() as Hex] });
-    if (leafCached === '0x') await this.send('verifyTeeClientCert', [
+    if (leafCached === '0x') finalStagingHash = (await this.send('verifyTeeClientCert', [
       hex(entries.client.cert), entries.client.parentCertHash.toString(),
-    ]);
+    ])).hash;
 
     const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation.attestation);
     const key = attestationTbsKeccak.toString() as Hex;
     const sha384 = await this.public.readContract({ address: validator, abi: NitroValidatorAbi,
       functionName: 'attestationSha384', args: [key] });
-    if (sha384 === '0x') await this.send('verifyTeeAttestationHash', [hex(attestationTbs)]);
+    if (sha384 === '0x') finalStagingHash = (await this.send('verifyTeeAttestationHash', [hex(attestationTbs)])).hash;
     const verifiedLeaf = await this.public.readContract({ address: validator, abi: NitroValidatorAbi,
       functionName: 'verifiedAttestationLeaf', args: [key] });
-    if (verifiedLeaf.toLowerCase() === ZERO32) await this.send('verifyTeeAttestationSig', [
+    if (verifiedLeaf.toLowerCase() === ZERO32) finalStagingHash = (await this.send('verifyTeeAttestationSig', [
       key, hex(signature), entries.leafCertHash.toString(),
-    ]);
+    ])).hash;
+    if (finalStagingHash) {
+      // One confirmation gate covers every earlier staging write from this signer.
+      // registerTee follows only after the staged chain is stable.
+      const receipt = await this.public.waitForTransactionReceipt({ hash: finalStagingHash,
+        confirmations: STAGING_CONFIRMATIONS, timeout: 10 * 60 * 1000 });
+      if (receipt.status !== 'success') throw new Error(`L1 staging reverted (${finalStagingHash})`);
+    }
   }
 
   async registerTee(attestation: AttestationData, onPrepared: (hash: string, signedTransaction: string) => Promise<void>): Promise<L1Registration> {

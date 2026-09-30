@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { computeAccountFactoryPins } from './account_factory_pins.js';
 import { address, bytes32, output, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
 
 type Release = 'stealth-deposit' | 'name-registration' | 'resolver';
@@ -9,12 +10,12 @@ type ReleaseOutput = { chainId: number; genesisHash: string; addresses: Addresse
 
 function releaseAddresses(release: Release, workspace: string, rpcUrl: string): ReleaseOutput {
   const project = path.join(root, 'etherplan', release);
-  const etherplan = path.join(root, 'node_modules/.bin/etherplan');
+  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
   const backend = output('bash',
     [path.join(root, 'tools/deploy/bash/etherplan/etherplan_backend_config.sh'), release, workspace]);
   if (backend) process.env.AWS_REGION = output('jq', ['-er', '.region', backend]);
-  const raw = output(etherplan,
-    ['output', '--workspace', workspace, ...(backend ? ['--backend', backend] : [])], project);
+  const raw = output(process.execPath,
+    [etherplan, 'output', '--workspace', workspace, ...(backend ? ['--backend', backend] : [])], project);
   const result = record(parseJson(raw, `${release} output`), `${release} output`);
   const chain = record(result.chain, `${release} chain`);
   const chainId = Number(chain.id);
@@ -55,10 +56,10 @@ function variable(name: string, value: string): string {
   return `${name} = "${value}"`;
 }
 
-export function nameStackInputs(args: string[]): void {
+export async function nameStackInputs(args: string[]): Promise<void> {
   const [stage, workspace, file, ...extra] = args;
   requireValue(stage && workspace && file && extra.length === 0,
-    'usage: name_stack_inputs {registration|resolver|runtime} WORKSPACE OUTPUT_FILE');
+    'usage: name_stack_inputs {registration|resolver|runtime} WORKSPACE OUTPUT_FILE; registration also writes account-factory-pins.json beside OUTPUT_FILE');
   requireValue(stage === 'registration' || stage === 'resolver' || stage === 'runtime',
     'stage must be registration, resolver, or runtime');
   requireValue(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(workspace), 'invalid Etherplan workspace');
@@ -69,11 +70,18 @@ export function nameStackInputs(args: string[]): void {
   const factory = contract(stealth.addresses, 'sipaFactory');
 
   if (stage === 'registration') {
+    // The account factory pins follow from the job's build, the chain, and the namestack_id mixer.
+    const id = stringField(process.env.NAMESTACK_ID, 'NAMESTACK_ID');
+    requireValue(workspace.endsWith(`__${id}`), 'NAMESTACK_ID differs from the Etherplan workspace');
+    const pins = await computeAccountFactoryPins(stealth.chainId, id);
     writeOutput(file, [
       variable('sipaFactoryAddress', factory),
       variable('sipaFactoryCodeHash', codeHash(factory, rpcUrl)),
+      variable('accountFactoryCodeHash', pins.accountFactoryCodeHash),
+      variable('accountImplementationCodeHash', pins.accountImplementationCodeHash),
       '',
     ].join('\n'));
+    writeOutput(path.join(path.dirname(file), 'account-factory-pins.json'), `${JSON.stringify(pins, null, 2)}\n`);
     return;
   }
 
@@ -119,6 +127,8 @@ export function nameStackInputs(args: string[]): void {
     sipaFactoryAddress: factory,
     depositSIPAAddress: contract(stealth.addresses, 'depositSIPA'),
     nameRegistryAddress: registry,
+    registryResolverPointerBefore: stringField(output('cast', ['call', registry,
+      'resolver()(address)', '--rpc-url', rpcUrl]), 'NameRegistry resolver pointer', address),
     accountMetadataRegistryAddress: metadata,
     registrationControllerAddress: controller,
     registrationSIPAAddress: contract(registration.addresses, 'registrationSIPA'),

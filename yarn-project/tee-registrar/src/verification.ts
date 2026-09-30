@@ -6,11 +6,13 @@ import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_d
 
 import { createHash, X509Certificate } from 'node:crypto';
 
-export interface ReleaseManifest {
+export interface HostRelease {
   schemaVersion: 1;
+  environment: string;
+  hostReleaseId: string;
+  core: { path: string; sha256: string };
   sourceCommit: string;
-  eifSha256: string;
-  eifObjectKey: string;
+  eif: { path: string; sha256: string };
   measurements: { PCR0: string; PCR1: string; PCR2: string };
   bridgeContext: { PORTAL_ADDRESS: string; L1_CHAIN_ID: string; L2_TOKEN_ADDRESS: string; ROLLUP_VERSION: string };
 }
@@ -45,26 +47,31 @@ function requireMatch(value: unknown, pattern: RegExp, label: string): asserts v
   if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`invalid ${label}`);
 }
 
-export function parseReleaseManifest(raw: Buffer, expectedSha256: string): ReleaseManifest {
-  requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed manifest SHA256');
+export function parseHostRelease(raw: Buffer, expectedSha256: string): HostRelease {
+  requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed host release SHA256');
   if (createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
-    throw new Error('release.json differs from the reviewed SHA256');
+    throw new Error('host release differs from the reviewed SHA256');
   }
-  const manifest: ReleaseManifest = JSON.parse(raw.toString('utf8'));
-  if (manifest.schemaVersion !== 1) throw new Error('unsupported release.json schema');
-  requireMatch(manifest.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
-  requireMatch(manifest.eifSha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
-  if (manifest.eifObjectKey !== `artifacts/enclave/${manifest.sourceCommit}/${manifest.eifSha256}/oxide.eif`) {
-    throw new Error('release.json EIF key is not content addressed');
+  const hostRelease: HostRelease = JSON.parse(raw.toString('utf8'));
+  if (hostRelease.schemaVersion !== 1 || hostRelease.environment !== 'dev') throw new Error('unsupported host release schema');
+  requireMatch(hostRelease.hostReleaseId, /^enc-[a-z0-9-]{1,27}$/, 'host release ID');
+  requireMatch(hostRelease.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
+  requireMatch(hostRelease.eif?.sha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
+  if (hostRelease.eif.path !== `oxide-poc/dev/artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
+    throw new Error('host EIF path is not content addressed');
+  }
+  requireMatch(hostRelease.core?.sha256, /^[a-f0-9]{64}$/, 'core SHA256');
+  if (!/^oxide-poc\/dev\/deployments\/bridge\/brg-[a-z0-9-]+\/[a-f0-9]{64}\.json$/.test(hostRelease.core.path)) {
+    throw new Error('invalid host core reference');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {
-    requireMatch(manifest.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);
+    requireMatch(hostRelease.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);
   }
-  requireMatch(manifest.bridgeContext?.PORTAL_ADDRESS, /^0x[0-9a-fA-F]{40}$/, 'Portal address');
-  requireMatch(manifest.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1 chain ID');
-  requireMatch(manifest.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[0-9a-fA-F]{64}$/, 'L2 token address');
-  requireMatch(manifest.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'rollup version');
-  return manifest;
+  requireMatch(hostRelease.bridgeContext?.PORTAL_ADDRESS, /^0x[0-9a-fA-F]{40}$/, 'Portal address');
+  requireMatch(hostRelease.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1 chain ID');
+  requireMatch(hostRelease.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[0-9a-fA-F]{64}$/, 'L2 token address');
+  requireMatch(hostRelease.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'rollup version');
+  return hostRelease;
 }
 
 export function checkedNitroRoot(pem: Buffer): Buffer {
@@ -86,7 +93,7 @@ export function assertAttestationTimestamp(attestationTimeMs: number, nowMs = Da
 
 export function verifyHostAttestation(
   attestation: AttestationData,
-  manifest: ReleaseManifest,
+  hostRelease: HostRelease,
   trustedRoot: Buffer,
   nowMs = Date.now(),
 ): VerifiedHost {
@@ -100,8 +107,8 @@ export function verifyHostAttestation(
   for (const [name, actual] of [
     ['PCR0', parsed.pcr0], ['PCR1', parsed.pcr1], ['PCR2', parsed.pcr2],
   ] as const) {
-    if (actual.toString('hex').toLowerCase() !== manifest.measurements[name].toLowerCase()) {
-      throw new Error(`attestation ${name} differs from reviewed release.json`);
+    if (actual.toString('hex').toLowerCase() !== hostRelease.measurements[name].toLowerCase()) {
+      throw new Error(`attestation ${name} differs from reviewed host release`);
     }
   }
   const timestamp = Number(parsed.timestamp);

@@ -3,16 +3,16 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { describe, expect, it } from '@jest/globals';
 
 import type { RunConfig } from '../cli/config.js';
-import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
+import type { ResolvedDeployment } from '../config/deployment_receipts.js';
 import { type EpochProofsDeps, startEpochProofs } from './index.js';
 
 const config = { modes: ['epoch-proofs'], proverNodeUrl: 'https://prover.example' } as unknown as RunConfig;
 
-const deploymentWithProverSubsidy = (proverSubsidy: EthAddress): ResolvedManifestDeployment =>
+const deploymentWithProverSubsidy = (proverSubsidy: EthAddress): ResolvedDeployment =>
   ({
     label: 'v1',
     publicConfig: { portal: EthAddress.random(), proverSubsidy },
-  }) as unknown as ResolvedManifestDeployment;
+  }) as unknown as ResolvedDeployment;
 
 describe('startEpochProofs', () => {
   it('refuses to start when the pinned entry publishes the zero address for proverSubsidy', async () => {

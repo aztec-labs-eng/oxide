@@ -1,12 +1,22 @@
 # Resolver AWS infrastructure
 
-The two independent Terraform roots implement the dev stack in [the resolver plan](../../docs/resolver-terraform-plan.md). `foundation` owns the dedicated VPC, isolated data services, ECR, secret containers, logs, and temporary database bootstrap host. `runtime` reads only foundation state and owns the proxy, gateway, edge, watcher, and alarms. Neither root reads TEE state. This workspace has not applied either root.
+The two independent Terraform roots implement the dev stack in [the resolver plan](../../docs/resolver-terraform-plan.md). `foundation` owns the dedicated VPC, isolated data services, ECR, secret containers, logs, and temporary database bootstrap host. `runtime` reads only foundation state and owns the proxy, gateway, edge, watcher, and alarms. Neither root reads TEE state. The staged [name-stack workflow](../../docs/name-stack-deployment.md) selects and applies both roots.
 
 ## State and inputs
 
 Use a versioned, encrypted S3 bucket with access limited to the resolver infrastructure operators. Both roots use S3 lockfiles and separate keys: `resolver/<environment>/<namestack_id>/foundation/terraform.tfstate` and `resolver/<environment>/<namestack_id>/runtime/terraform.tfstate`. Copy `backend.hcl.example` to the ignored `infra/resolver/backend.hcl` and set the real bucket and region. Pass each root's key separately at `terraform init`. The disposable Valkey AUTH token and CloudFront origin credential are in Terraform state. Restrict state versions and saved plan files accordingly.
 
-Each root needs its own private `.tfvars` file and the same `namestack_id`. Foundation requires the region, environment, two AZs, a reviewed non-overlapping VPC CIDR, PostgreSQL engine version/class/storage, and Valkey engine version/node type. Runtime requires the foundation state bucket, distinct public and origin DNS names in `zone_id`, an operator SNS topic, the exact ECR `sha256:` image digest, persistent contract addresses, deposit tokens, sanctions-list URL, DB schema, measured gateway capacity/timeouts/throttles, WAF rate limit, and watcher size/AZ/EBS/polling/scan floor/alarm limits. Terraform checks the digest shape and some input ranges; operators must still verify the chain ID, deployed code, RPC reachability, token list, and that the image manifest is `linux/amd64`.
+The name-stack workflow generates temporary `.tfvars.json` files from the
+selected environment and verified receipts. Foundation takes the region, two
+AZs, reviewed engine versions, and a non-overlapping VPC CIDR; its database
+and cache sizing have Terraform defaults. Runtime takes distinct public and origin DNS names,
+the DNS zone, SNS topic, sanctions-list URL, and a reviewed watcher scan
+floor. The workflow derives the state bucket, exact ECR digest, contract and
+operations addresses, and Portal underlying token. Gateway, watcher, and
+alarm settings have Terraform defaults. Review those defaults and the exact
+plan before applying; Terraform checks the digest shape and some ranges, but
+operators must still verify the chain, deployed code, RPC reachability,
+token set, and that the image manifest is `linux/amd64`.
 
 ## Runtime image build sequence
 
@@ -22,7 +32,7 @@ Initialize each root with `terraform init -reconfigure -backend-config=../backen
 
 Foundation creates the containers listed in [`env.json`](env.json). Terraform writes only `valkey-url`. The shared [`seed_env_secrets.sh`](../../tools/deploy/bash/shared/seed_env_secrets.sh) writes operator-supplied runtime values after foundation apply; the proxy URL is derived by `configure_resolver_db_url` after runtime apply. `db-app` must be a JSON string with `username` and `password` keys for RDS Proxy. The other supplied values are plain strings: circuit scalar, HTTPS RPC URL, Aztec node URL/API key, and funded L2 account secret/salt. Set `aztec_api_key_enabled=true` only when that secret has a value. Never place these values in tfvars, plans, user data, or ordinary outputs.
 
-The first foundation plan can set `bootstrap_enabled=true` to create a private SSM host. Export `terraform output -json` from the foundation root to a restricted file, set `RESOLVER_DB_APP_FILE` to the JSON credential file, then run `bash tools/deploy/bash/shared/seed_env_secrets.sh infra/resolver/env.json FOUNDATION_OUTPUT_JSON --require RESOLVER_DB_APP` from the repository root. Use the host and RDS-managed master secret to create the dedicated app role and schema and grant only the resolver schema privileges. Review the SQL before running it. Set `bootstrap_enabled=false` in the next foundation plan to retire the host and remove its direct DB ingress. The database master credential must never become the gateway or watcher DB URL. After the runtime proxy exists, run `corepack yarn deploy configure_resolver_db_url FOUNDATION_OUTPUT_JSON RUNTIME_OUTPUT_JSON` to derive and seed the proxy URL. The app must own or have DDL rights on the resolver schema because it migrates tables on startup.
+The `bootstrap` stage creates the private SSM host, copies the `db-app` source secret, runs the initial application role and five-table schema migration, verifies the schema, then applies `bootstrap_enabled=false` to retire the host and its direct DB ingress. The database master credential never becomes the gateway or watcher DB URL. After runtime creates RDS Proxy, the provision stage seeds the proxy URL outside Terraform state. The app owns the resolver schema and can run later idempotent migrations on startup.
 
 ## Runtime gate
 

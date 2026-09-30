@@ -64,8 +64,8 @@ while [[ $# -gt 0 ]]; do
 done
 plan="$spec_dir/.etherplan/$workspace/plan.json"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
-etherplan="$repo_root/node_modules/.bin/etherplan"
-[[ -x $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
+etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
+[[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
 backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" "$(basename "$spec_dir")" "$workspace")
@@ -81,7 +81,7 @@ fi
 cd "$spec_dir"
 
 run_init() {
-  "$etherplan" init --workspace "$workspace" "${backend_args[@]}" "${reconfigure_args[@]}" "${variable_args[@]}"
+  node "$etherplan" init --workspace "$workspace" "${backend_args[@]}" "${reconfigure_args[@]}" "${variable_args[@]}"
 }
 
 ensure_backend_initialized() {
@@ -100,9 +100,9 @@ run_plan() {
   fi
   mkdir -p "$(dirname "$plan")"
   rm -f "$plan"
-  "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
+  node "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
   ensure_backend_initialized
-  "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
+  node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
     "${owner_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
     "${backend_args[@]}" "${variable_args[@]}"
@@ -117,14 +117,14 @@ run_apply() {
     [[ -f $signer_module ]] || { echo "Missing Etherplan signer module: $signer_module" >&2; exit 2; }
     signer_args=(--signer-module "$(realpath "$signer_module")")
   fi
-  "$etherplan" apply --workspace "$workspace" --plan "$plan" \
+  node "$etherplan" apply --workspace "$workspace" --plan "$plan" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
     "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}"
 }
 
 run_verify() {
   ensure_backend_initialized
-  "$etherplan" verify --workspace "$workspace" "${backend_args[@]}" "${variable_args[@]}"
+  node "$etherplan" verify --workspace "$workspace" "${backend_args[@]}" "${variable_args[@]}"
 }
 
 case "$phase" in
@@ -132,6 +132,6 @@ case "$phase" in
   plan) run_plan ;;
   apply) run_apply ;;
   verify) run_verify ;;
-  status) "$etherplan" status --plan "$plan" "${backend_args[@]}" ;;
+  status) node "$etherplan" status --plan "$plan" "${backend_args[@]}" ;;
   all) run_plan; run_apply; run_verify ;;
 esac

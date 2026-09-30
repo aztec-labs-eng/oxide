@@ -3,13 +3,13 @@
 set -euo pipefail
 
 usage() {
-  echo 'usage: apply_tee.sh platform|services|releases RECEIPT_REFERENCE_JSON_OR_FILE OUT_DIR [all|plan|apply-plan|outputs] [registrar-count: 0|1]' >&2
+  echo 'usage: apply_tee.sh platform|services|releases FLEET_ID OUT_DIR [all|plan|apply-plan|outputs] [registrar-count: 0|1]' >&2
   exit 2
 }
 
 [[ $# -ge 3 && $# -le 5 ]] || usage
 stage=$1
-reference=$2
+fleet_id=$2
 output_dir=$3
 phase=${4:-all}
 registrar_count=${5:-0}
@@ -25,9 +25,10 @@ mkdir -p "$output_dir"
 output_dir=$(cd "$output_dir" && pwd -P)
 umask 077
 
-# The helper owns receipt verification and Terraform variable generation.
+# The helper resolves the selected catalog records and writes temporary inputs.
+if [[ $phase == outputs ]]; then export TEE_OUTPUTS_ONLY=1; fi
 bash "$root/tools/deploy/bash/tee/prepare_tee_tfvars.sh" \
-  "$stage" "$reference" "$output_dir" "$registrar_count"
+  "$stage" "$fleet_id" "$output_dir" "$registrar_count"
 
 name=$stage
 if [[ $stage == services ]]; then name="services-$registrar_count"; fi
@@ -66,13 +67,6 @@ else
     echo 'Saved plan does not match the prepared inputs' >&2
     exit 1
   }
-fi
-
-if [[ $stage == services && $registrar_count == 1 ]]; then
-  terraform -chdir="$project" output -json > "$output_dir/services-outputs.json"
-  bash "$root/tools/deploy/bash/shared/seed_env_secrets.sh" \
-    "$root/infra/tee/env.json" "$output_dir/services-outputs.json" \
-    --require TEE_REGISTRAR_FUNDED_KEYS
 fi
 
 if [[ $stage == releases ]]; then

@@ -9,8 +9,8 @@ chmod 0600 /etc/oxide/tee-release.json
 staging_dir=$(mktemp -d /var/lib/oxide/bootstrap.XXXXXX)
 trap 'rm -rf "$staging_dir"' EXIT
 
-# Use only software already in the stable AMI. Both versioned S3 downloads
-# must hash correctly before any file from either bundle is installed or run.
+# Use only software already in the stable AMI. Verify the host record and both
+# bundles before installing or running any published code.
 node - "$staging_dir" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,8 +23,8 @@ const staging = process.argv[2];
 function fetchAndVerify(label, object, filename) {
   const output = path.join(staging, filename);
   const result = spawnSync('aws', [
-    's3api', 'get-object', '--bucket', object.bucket, '--key', object.key,
-    '--version-id', object.versionId, '--region', descriptor.awsRegion,
+    's3api', 'get-object', '--bucket', descriptor.catalogBucket, '--key', object.path,
+    '--region', descriptor.awsRegion,
     '--no-cli-pager', output,
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (result.error || result.status !== 0) {
@@ -47,10 +47,16 @@ function fetchAndVerify(label, object, filename) {
   }
 }
 
-fetchAndVerify('host runtime', descriptor.hostRuntimeBundle, 'host-runtime.tar.gz');
-fetchAndVerify('proxy', descriptor.proxyBundle, 'proxy.bundle');
+fetchAndVerify('host release', descriptor.hostRelease, 'host-release.json');
+const host = JSON.parse(fs.readFileSync(path.join(staging, 'host-release.json'), 'utf8'));
+if (host.schemaVersion !== 1 || host.hostReleaseId !== descriptor.releaseId) {
+  throw new Error('host release identity mismatch');
+}
+fetchAndVerify('host runtime', host.hostRuntimeBundle, 'host-runtime.tar.gz');
+fetchAndVerify('proxy', host.proxyBundle, 'proxy.bundle');
 NODE
 
+install -m 0600 "$staging_dir/host-release.json" /etc/oxide/host-release.json
 install -d -m 0700 "$staging_dir/runtime"
 install -d -m 0755 /opt/oxide/bin
 tar --no-same-owner --no-same-permissions -xzf "$staging_dir/host-runtime.tar.gz" -C "$staging_dir/runtime"
@@ -68,6 +74,6 @@ done
 install -m 0600 "$staging_dir/proxy.bundle" /var/lib/oxide/artifacts/proxy.bundle
 
 systemctl daemon-reload
-# Every service start reruns boot-tee's manifest, EIF, and proxy verification.
+# Every service start reruns boot-tee's host, EIF, and proxy verification.
 # Enable only after both bundle hashes and the runtime layout verify.
 systemctl enable --now oxide-tee-host.service

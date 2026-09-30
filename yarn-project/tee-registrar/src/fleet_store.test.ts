@@ -60,7 +60,7 @@ test('registrar journal write is atomically guarded by the live worker claim', a
   const store = new FleetStore(db as unknown as DynamoDBClient, 'claims', 'jobs', () => 1_000_000);
   await store.jobStore(state).save({
     schemaVersion: 1, instanceId: state.instanceId, releaseId: 'release-one',
-    manifestSha256: 'a'.repeat(64), teeAddress: state.teeAddress!,
+    hostReleaseSha256: 'a'.repeat(64), teeAddress: state.teeAddress!,
     phase: 'verified', updatedAt: '2026-09-26T00:00:00Z',
   });
   const actions = commands[0].input.TransactItems;

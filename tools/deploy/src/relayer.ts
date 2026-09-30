@@ -1,18 +1,24 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
+  writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
+import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
+import { parseHostRelease, requireHostCore } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 
 type Json = Record<string, unknown>;
+type Receipts = { core: CatalogRef; operations: CatalogRef; fleet: CatalogRef };
 type Config = Json & {
   environment: string;
   relayer_id: string;
   aws_region: string;
   state_bucket: string;
+  catalog_bucket: string;
   portal_address: string;
-  deployment_env_manifest_url: string;
-  secret_sources: Json;
+  receipts: Receipts;
+  deployment_env_manifest_url?: string;
 };
 type Context = { config: Config; configFile: string; out: string };
 
@@ -36,28 +42,45 @@ function configAt(file: string): Config {
   const relayer_id = field(data.relayer_id, 'relayer ID', /^[a-z][a-z0-9-]{1,19}$/);
   const aws_region = field(data.aws_region, 'AWS region', /^[a-z]{2}-[a-z]+-[0-9]$/);
   const state_bucket = field(data.state_bucket, 'state bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
+  const catalog_bucket = field(data.catalog_bucket, 'catalog bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
   const portal_address = field(data.portal_address, 'Portal', address).toLowerCase();
-  const deployment_env_manifest_url = field(data.deployment_env_manifest_url, 'manifest URL');
-  const url = new URL(deployment_env_manifest_url);
-  requireValue(url.protocol === 'https:' && !url.username && !url.password && !deployment_env_manifest_url.includes('@'),
-    'manifest URL must be credential-free HTTPS');
+  const receipts = parseReceipts(data.receipts, environment);
+  const deployment_env_manifest_url = data.deployment_env_manifest_url === undefined ? undefined :
+    manifestUrl(data.deployment_env_manifest_url);
   field(data.vpc_cidr, 'VPC CIDR');
   requireValue(Array.isArray(data.availability_zones) && data.availability_zones.length === 2,
     'two availability zones are required');
   field(data.ami_id, 'AMI ID', /^ami-[a-f0-9]+$/);
-  const secret_sources = record(data.secret_sources ?? {}, 'secret_sources');
-  for (const [name, value] of Object.entries(secret_sources)) {
-    requireValue(name in secretEnvironment, 'unknown secret source: ' + name);
-    field(value, 'secret source ' + name);
-  }
   requireValue(!process.env.TARGET_ENVIRONMENT || process.env.TARGET_ENVIRONMENT === environment,
     'workflow environment differs from config');
   requireValue(!process.env.RELAYER_ID || process.env.RELAYER_ID === relayer_id,
     'workflow relayer ID differs from config');
   requireValue(!process.env.AWS_REGION || process.env.AWS_REGION === aws_region,
     'AWS region differs from config');
-  return { ...data, environment, relayer_id, aws_region, state_bucket, portal_address,
-    deployment_env_manifest_url, secret_sources };
+  return { ...data, environment, relayer_id, aws_region, state_bucket, catalog_bucket, portal_address, receipts,
+    ...(deployment_env_manifest_url ? { deployment_env_manifest_url } : {}) };
+}
+
+function manifestUrl(value: unknown): string {
+  const text = field(value, 'manifest URL');
+  const url = new URL(text);
+  requireValue(url.protocol === 'https:' && !url.username && !url.password && !text.includes('@'),
+    'manifest URL must be credential-free HTTPS');
+  return text;
+}
+
+function parseReceipts(value: unknown, environment: string): Receipts {
+  const refs = record(value, 'receipt references');
+  return {
+    core: parseCatalogRef(refs.core, environment, 'deployments/bridge/'),
+    operations: parseCatalogRef(refs.operations, environment, 'deployments/operations/'),
+    fleet: parseCatalogRef(refs.fleet, environment, 'deployments/fleet/'),
+  };
+}
+
+function sameReceipts(a: Receipts, b: Receipts): boolean {
+  return (['core', 'operations', 'fleet'] as const).every(name =>
+    a[name].path === b[name].path && a[name].sha256 === b[name].sha256);
 }
 
 function context(args: string[], usage: string, extra = 0): Context {
@@ -91,20 +114,13 @@ function outputValue(data: Json, name: string): unknown {
   return record(data[name], name + ' output').value;
 }
 
-function secretValue(config: Config, name: string): string {
+function secretValue(name: string): string {
   const environment = secretEnvironment[name]!;
   const supplied = process.env[environment];
   const file = process.env[environment + '_FILE'];
   requireValue(!supplied || !file, 'set only ' + environment + ' or ' + environment + '_FILE');
   if (supplied) return supplied;
   if (file) return field(readFileSync(path.resolve(file), 'utf8'), environment + '_FILE value');
-
-  const source = config.secret_sources[name];
-  if (source !== undefined) {
-    const result = aws(config, ['secretsmanager', 'get-secret-value', '--secret-id',
-      field(source, 'secret source ' + name)]);
-    return field(result.SecretString, name + ' source value');
-  }
   return '';
 }
 
@@ -188,13 +204,100 @@ function metric(config: Config, instance: string, name: string, statistic: 'Mini
   return typeof value === 'number' ? value : undefined;
 }
 
-export function writeRelayerConfig(args: string[]): void {
-  requireValue(args.length === 1, 'usage: relayer_write_config OUTPUT_JSON');
-  const raw = field(process.env.RELAYER_DEPLOYMENT_CONFIG, 'RELAYER_DEPLOYMENT_CONFIG');
-  const file = path.resolve(args[0]!);
+type Resolved = { core: CoreReceipt; operations: Json; fleet: Json };
+
+// Fetches the three receipts by hash and requires that they describe one target, core, and fleet.
+function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
+  const core = parseCoreReceipt(fetchCatalogJson(bucket, refs.core));
+  requireValue(core.schemaVersion === 3 && core.target && core.environment === environment &&
+    refs.core.path === catalogPath(environment, `deployments/bridge/${core.bridgeId}/${refs.core.sha256}.json`),
+  'relayer core receipt is invalid');
+  const target = record(fetchCatalogJson(bucket, core.target), 'remote target');
+  requireValue(core.target.sha256 === core.targetSha256 &&
+    target.environment === environment && `brg-${environment}-${target.id}` === core.bridgeId &&
+    target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
+    target.rollupVersion === core.rollupVersion &&
+    String(target.rollup).toLowerCase() === core.rollup.toLowerCase(),
+  'relayer target differs from core receipt');
+  const fleet = record(fetchCatalogJson(bucket, refs.fleet), 'fleet receipt');
+  requireValue(fleet.schemaVersion === 1 && fleet.environment === environment &&
+    fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true &&
+    JSON.stringify(fleet.core) === JSON.stringify(refs.core), 'relayer fleet differs from core');
+  const hostRef = parseCatalogRef(fleet.host, environment, 'deployments/host/');
+  const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
+  requireHostCore(host, core as unknown as Record<string, unknown>, refs.core);
+  const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet services');
+  field(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
+  const operations = record(fetchCatalogJson(bucket, refs.operations), 'operations receipt');
+  requireValue(operations.stage === 'verified' && operations.environment === environment &&
+    operations.bridgeId === core.bridgeId &&
+    JSON.stringify(operations.target) === JSON.stringify(core.target),
+  'relayer operations differ from core target');
+  return { core, operations, fleet };
+}
+
+type Current = CatalogPointer & { receipt: Json };
+
+function readRelayerCurrent(bucket: string, environment: string, id: string): Current | undefined {
+  const pointer = readCatalogPointer(bucket, environment, `deployments/relayer/${id}/current.json`,
+    `deployments/relayer/${id}/`);
+  if (!pointer) return undefined;
+  const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'relayer receipt');
+  requireValue(receipt.schemaVersion === 1 && receipt.environment === environment && receipt.relayerId === id &&
+    ['deployed', 'verified'].includes(String(receipt.stage)), 'current pointer does not name a relayer receipt');
+  return { ...pointer, receipt };
+}
+
+function requireSameCore(current: Current | undefined, refs: Receipts): void {
+  requireValue(!current || JSON.stringify(current.receipt.core) === JSON.stringify(refs.core),
+    'relayer ID is bound to another core receipt');
+}
+
+export function prepareRelayer(args: string[]): void {
+  const [configFile, out, coreFile, operationsFile, fleetFile, ...extra] = args;
+  requireValue(configFile && out && coreFile && operationsFile && fleetFile && extra.length === 0,
+    'usage: relayer_prepare CONFIG_JSON OUT_DIR CORE_REF OPERATIONS_REF FLEET_REF');
+  const environment = field(process.env.TARGET_ENVIRONMENT, 'TARGET_ENVIRONMENT');
+  const relayerId = field(process.env.RELAYER_ID, 'RELAYER_ID');
+  const bucket = field(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
+  const readRef = (file: string) => parseJson(readFileSync(file), file);
+  const refs = parseReceipts({ core: readRef(coreFile), operations: readRef(operationsFile),
+    fleet: readRef(fleetFile) }, environment);
+  const { core } = resolveReceipts(bucket, environment, refs);
+  requireSameCore(readRelayerCurrent(bucket, environment, relayerId), refs);
+  const zones = parseJson(field(process.env.RELAYER_AVAILABILITY_ZONES, 'RELAYER_AVAILABILITY_ZONES'),
+    'availability zones');
+  const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
+  requireValue(apiKey === 'true' || apiKey === 'false', 'RELAYER_AZTEC_API_KEY_ENABLED must be true or false');
+  const alarmTopic = process.env.RELAYER_ALARM_TOPIC_ARN;
+  const manifest = process.env.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL;
+  const file = path.resolve(configFile);
   mkdirSync(path.dirname(file), { recursive: true });
-  save(file, parseJson(raw, 'RELAYER_DEPLOYMENT_CONFIG'));
+  mkdirSync(path.resolve(out), { recursive: true, mode: 0o700 });
+  save(file, {
+    environment, relayer_id: relayerId, aws_region: field(process.env.AWS_REGION, 'AWS_REGION'),
+    state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
+    catalog_bucket: bucket, portal_address: core.portal.toLowerCase(), receipts: refs,
+    vpc_cidr: field(process.env.RELAYER_VPC_CIDR, 'RELAYER_VPC_CIDR'), availability_zones: zones,
+    ami_id: field(process.env.RELAYER_AMI_ID, 'RELAYER_AMI_ID'), aztec_api_key_enabled: apiKey === 'true',
+    ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),
+    ...(manifest ? { deployment_env_manifest_url: manifestUrl(manifest) } : {}),
+  });
   configAt(file);
+}
+
+export function writeRelayerCurrentRefs(args: string[]): void {
+  const [bucket, environment, id, out, ...extra] = args;
+  requireValue(bucket && environment && id && out && extra.length === 0,
+    'usage: relayer_current_refs BUCKET ENVIRONMENT RELAYER_ID OUT_DIR');
+  const current = readRelayerCurrent(bucket, environment, id);
+  requireValue(current, 'relayer has no current receipt');
+  const refs = parseReceipts(current.receipt, environment);
+  mkdirSync(path.resolve(out), { recursive: true, mode: 0o700 });
+  for (const name of ['core', 'operations', 'fleet'] as const) {
+    save(path.join(out, name + '-ref.json'), refs[name]);
+  }
+  save(path.join(out, 'current-ref.json'), current.ref);
 }
 
 export async function checkRelayerInputs(args: string[]): Promise<void> {
@@ -206,49 +309,30 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   const rules = record(encryption.ServerSideEncryptionConfiguration, 'bucket encryption').Rules;
   requireValue(Array.isArray(rules) && rules.length > 0,
     'relayer state bucket must have default encryption');
-  const response = await fetch(config.deployment_env_manifest_url, { signal: AbortSignal.timeout(20_000) });
-  requireValue(response.ok, 'manifest fetch failed: HTTP ' + response.status);
-  const manifest = record(parseJson(await response.text(), 'deployment manifest'), 'deployment manifest');
-  save(path.join(out, 'deployment-manifest.json'), manifest);
-  requireValue(manifest.schemaVersion === '4' && Array.isArray(manifest.deployments),
-    'deployment manifest must use schema version 4');
-  const entries = (manifest.deployments as unknown[]).map(item => record(item, 'deployment entry'))
-    .filter(item => typeof item.portal === 'string' && item.portal.toLowerCase() === config.portal_address);
-  requireValue(entries.length === 1, 'manifest must contain exactly one entry for the Portal');
-  const entry = entries[0]!;
-  for (const [key, pattern] of [
-    ['l2Token', bytes32], ['rollupVersion', /^[0-9]+$/], ['l2Broadcaster', bytes32],
-    ['operationExecutor', address], ['plainWithdrawalExecutor', address],
-    ['withdrawalSubsidy', address], ['proverSubsidy', address],
-  ] as const) field(entry[key], 'manifest ' + key, pattern);
-  for (const key of ['enclaveUrl', 'fpcFunder']) {
-    requireValue(field(entry[key], 'manifest ' + key).length > 0, 'manifest field is empty: ' + key);
-  }
-  save(path.join(out, 'manifest-entry.json'), entry);
-  const rpc = secretValue(config, 'l1-rpc-url');
-  requireValue(rpc.length > 0, 'L1 RPC secret source or RELAYER_L1_RPC_URL is required');
+  const { core, operations } = resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  requireValue(core.portal.toLowerCase() === config.portal_address, 'config Portal differs from core receipt');
+  const executor = field(record(operations.executor, 'executor').address, 'executor', address);
+  const withdrawalExecutor = field(core.plainWithdrawalExecutor, 'withdrawal executor', address);
+  const rpc = secretValue('l1-rpc-url');
+  requireValue(rpc.length > 0, 'RELAYER_L1_RPC_URL or RELAYER_L1_RPC_URL_FILE is required');
   const env = { ...process.env, ETH_RPC_URL: rpc };
   const cast = (castArgs: string[]): string => {
     const result = spawnSync('cast', castArgs, { cwd: root, env, encoding: 'utf8' });
     requireValue(!result.error && result.status === 0, 'cast ' + castArgs[0] + ' failed: ' + String(result.stderr));
     return result.stdout.trim();
   };
-  if (entry.chainId !== undefined) {
-    requireValue(cast(['chain-id']) === String(entry.chainId), 'L1 RPC chain ID differs from manifest');
-  }
-  for (const target of [config.portal_address, field(entry.operationExecutor, 'executor'),
-    field(entry.plainWithdrawalExecutor, 'withdrawal executor')]) {
+  requireValue(cast(['chain-id']) === String(core.l1ChainId), 'L1 RPC chain ID differs from core receipt');
+  for (const target of [config.portal_address, executor, withdrawalExecutor,
+    field(core.fpcFunder, 'FPC funder', address)]) {
     requireValue(!['', '0x', '0x0'].includes(cast(['code', target])), 'missing L1 code at ' + target);
   }
   const portalToken = field(cast(['call', config.portal_address, 'UNDERLYING()(address)']), 'Portal token', address);
-  const zeroAddress = '0x0000000000000000000000000000000000000000';
-  const subsidies: Array<[string, string, string]> = [
-    ['prover', field(entry.proverSubsidy, 'prover subsidy', address), config.portal_address],
-    ['withdrawal', field(entry.withdrawalSubsidy, 'withdrawal subsidy', address),
-      field(entry.plainWithdrawalExecutor, 'withdrawal executor', address)],
+  const subsidies: Array<[string, string | null, string]> = [
+    ['prover', core.proverSubsidy, config.portal_address],
+    ['withdrawal', core.withdrawalSubsidy, withdrawalExecutor],
   ];
   for (const [kind, subsidy, caller] of subsidies) {
-    if (subsidy.toLowerCase() === zeroAddress) continue;
+    if (subsidy === null) continue;
     requireValue(!['', '0x', '0x0'].includes(cast(['code', subsidy])), `missing ${kind} subsidy code at ${subsidy}`);
     const getter = kind === 'prover' ? 'PORTAL()(address)' : 'EXECUTOR()(address)';
     requireValue(cast(['call', subsidy, getter]).toLowerCase() === caller.toLowerCase(),
@@ -261,13 +345,21 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
         `missing withdrawal price feed code at ${feed}`);
     }
   }
+  if (config.deployment_env_manifest_url) {
+    const response = await fetch(config.deployment_env_manifest_url, { signal: AbortSignal.timeout(20_000) });
+    requireValue(response.ok, 'manifest fetch failed: HTTP ' + response.status);
+    const manifest = record(parseJson(await response.text(), 'deployment manifest'), 'deployment manifest');
+    requireValue(manifest.schemaVersion === '4' && Array.isArray(manifest.deployments),
+      'deployment manifest must use schema version 4');
+  }
   state(ctx, 'check');
   save(path.join(out, 'relayer-preflight.json'), {
     environment: config.environment, relayerId: config.relayer_id, portal: config.portal_address,
+    receipts: config.receipts, deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null,
     foundationStateKey: 'relayer/' + config.environment + '/' + config.relayer_id + '/foundation/terraform.tfstate',
     runtimeStateKey: 'relayer/' + config.environment + '/' + config.relayer_id + '/runtime/terraform.tfstate',
   });
-  console.log('Checked relayer ' + config.relayer_id + ' inputs and existing state binding');
+  console.log('Checked relayer ' + config.relayer_id + ' receipts, L1 contracts, and existing state binding');
 }
 
 export function checkRelayerSecrets(args: string[]): void {
@@ -408,7 +500,7 @@ export async function checkRelayer(args: string[]): Promise<void> {
   const operation = process.env.RELAYER_EXPECTED_OPERATION_ID;
   if (operation) {
     field(operation, 'operation ID', bytes32);
-    const rpc = secretValue(ctx.config, 'l1-rpc-url');
+    const rpc = secretValue('l1-rpc-url');
     requireValue(rpc, 'L1 RPC is required to verify operation receipt');
     const startMs = field(readFileSync(path.join(ctx.out, 'submission-start-ms'), 'utf8').trim(),
       'submission start time', /^[0-9]{13}$/);
@@ -441,4 +533,68 @@ export async function checkRelayer(args: string[]): Promise<void> {
   }
   console.log('Relayer ' + ctx.config.relayer_id + ' passed ' + mode +
     ' readiness checks (cursor age ' + age + 's)');
+}
+
+function outputValues(data: Json): Json {
+  return Object.fromEntries(Object.keys(data).map(name => [name, outputValue(data, name)]));
+}
+
+function publishRelayerReceipt(ctx: Context, receipt: Json, previous: Current | undefined): void {
+  const { config, out } = ctx;
+  const ref = publishCatalogJson(config.catalog_bucket, config.environment,
+    `deployments/relayer/${config.relayer_id}`, receipt);
+  writeCatalogPointer(config.catalog_bucket, config.environment,
+    `deployments/relayer/${config.relayer_id}/current.json`, ref, previous);
+  save(path.join(out, 'relayer-output.json'), receipt);
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+export async function publishDeployedRelayer(args: string[]): Promise<void> {
+  const ctx = context(args, 'relayer_publish_deployed CONFIG_JSON OUT_DIR');
+  const { config, out } = ctx;
+  resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  const previous = readRelayerCurrent(config.catalog_bucket, config.environment, config.relayer_id);
+  requireSameCore(previous, config.receipts);
+  await checkRelayer([ctx.configFile, out, 'sync']);
+  const foundation = outputValues(outputs(ctx, 'foundation'));
+  const runtime = outputValues(outputs(ctx, 'runtime'));
+  const image = record(parseJson(readFileSync(path.join(out, 'relayer-image.json')), 'relayer image'),
+    'relayer image');
+  const sourceCommit = cleanCommit();
+  requireValue(image.sourceCommit === sourceCommit, 'relayer image source differs from checkout');
+  requireValue(runtime.image_uri === image.image &&
+    sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
+    runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
+  'relayer runtime differs from published image, receipts, or manifest URL');
+  publishRelayerReceipt(ctx, { schemaVersion: 1, stage: 'deployed', environment: config.environment,
+    relayerId: config.relayer_id, ...config.receipts,
+    deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit, image, foundation, runtime,
+    submissionEnabled: runtime.submission_enabled === true, checkedAt: new Date().toISOString() }, previous);
+}
+
+export async function publishVerifiedRelayer(args: string[]): Promise<void> {
+  const ctx = context(args, 'relayer_publish_verified CONFIG_JSON OUT_DIR');
+  const { config, out } = ctx;
+  const current = readRelayerCurrent(config.catalog_bucket, config.environment, config.relayer_id);
+  requireValue(current, 'relayer activation requires a deployed relayer receipt');
+  const deployedRef = current.receipt.stage === 'deployed' ? current.ref :
+    parseCatalogRef(current.receipt.deployed, config.environment, `deployments/relayer/${config.relayer_id}/`);
+  const deployed = current.receipt.stage === 'deployed' ? current.receipt :
+    record(fetchCatalogJson(config.catalog_bucket, deployedRef), 'deployed relayer receipt');
+  requireValue(deployed.stage === 'deployed' && deployed.relayerId === config.relayer_id &&
+    sameReceipts(parseReceipts(deployed, config.environment), config.receipts),
+  'activation receipts differ from the deployed relayer');
+  resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  await checkRelayer([ctx.configFile, out, 'submission']);
+  const foundation = outputValues(outputs(ctx, 'foundation'));
+  const runtime = outputValues(outputs(ctx, 'runtime'));
+  const image = record(deployed.image, 'deployed relayer image');
+  requireValue(runtime.submission_enabled === true && runtime.image_uri === image.image &&
+    sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
+    runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
+  'relayer runtime differs from deployed image, receipts, manifest URL, or mode');
+  publishRelayerReceipt(ctx, { schemaVersion: 1, stage: 'verified', environment: config.environment,
+    relayerId: config.relayer_id, deployed: deployedRef, ...config.receipts,
+    deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit: cleanCommit(),
+    image, foundation, runtime, readiness: { submission: true, checkedAt: new Date().toISOString() } }, current);
 }

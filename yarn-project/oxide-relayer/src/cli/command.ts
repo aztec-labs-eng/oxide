@@ -1,5 +1,4 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
-import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { Command } from 'commander';
 
@@ -77,9 +76,12 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
-    deploymentEnvManifestUrl:
-      opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    portal: opts.portal ? EthAddress.fromString(opts.portal) : missing('--portal or OXIDE_PORTAL'),
+    receipts: {
+      core: opts.coreReceipt ?? missing('--core-receipt or OXIDE_CORE_RECEIPT'),
+      operations: opts.operationsReceipt ?? missing('--operations-receipt or OXIDE_OPERATIONS_RECEIPT'),
+      fleet: opts.fleetReceipt ?? missing('--fleet-receipt or OXIDE_FLEET_RECEIPT'),
+    },
+    deploymentEnvManifestUrl: opts.deploymentEnvManifest,
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,

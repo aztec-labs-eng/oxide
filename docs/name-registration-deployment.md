@@ -78,7 +78,8 @@ the old explicit-salt pins matched the previous local overlay before replacement
 The [v0.0.4-beta stress test](etherplan-004-live-stress.md) applied
 and verified the full release with a recorded `pinned-runtime` creation proof.
 Recompute both runtime pins whenever the build, constructor inputs, CREATE2
-factory, or `namestack_id` changes. Pass the same values for
+factory, or `namestack_id` changes. The staged name-stack workflow computes
+them during provision; only manual runs need hand-set values. Pass the same values for
 `namestack_id`, `accountFactoryCodeHash`, and
 `accountImplementationCodeHash` to plan, apply, and verify; a saved plan with
 different inputs is rejected. A deployment signed before these pins were in
@@ -96,8 +97,8 @@ corepack yarn deploy:build
 corepack yarn deploy setup_l1_dependencies
 corepack yarn deploy build_l1_stealth_deposit_contracts
 corepack yarn deploy build_l1_name_registration_contracts
-(cd etherplan/name-registration && ../../node_modules/.bin/etherplan validate --workspace local)
-(cd etherplan/name-registration && ../../node_modules/.bin/etherplan graph --workspace local)
+(cd etherplan/name-registration && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
+(cd etherplan/name-registration && node ../../node_modules/etherplan/dist/cli.js graph --workspace local)
 ```
 
 The registration build writes to `dist/l1_name_registration/artifacts/`. The

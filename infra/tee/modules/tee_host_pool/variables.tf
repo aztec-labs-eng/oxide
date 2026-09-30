@@ -20,73 +20,20 @@ variable "security_group_id" {
 
 variable "release" {
   type = object({
-    id                  = string
-    manifest_bucket     = string
-    manifest_key        = string
-    manifest_version_id = string
-    manifest_sha256     = string
-    eif_object_key      = string
-    eif_sha256          = string
-    pcr0                = string
-    pcr1                = string
-    pcr2                = string
-    source_commit       = string
-    ami_id              = string
-    host_runtime_bundle = object({
-      bucket     = string
-      key        = string
-      version_id = string
-      sha256     = string
-    })
-    proxy_bundle = object({
-      bucket     = string
-      key        = string
-      version_id = string
-      sha256     = string
-    })
-    bridge_context = object({
-      portal_address   = string
-      l1_chain_id      = string
-      l2_token_address = string
-      rollup_version   = string
-    })
+    id       = string
+    bucket   = string
+    host_ref = object({ path = string, sha256 = string })
+    host     = any
+    ami_id   = string
   })
   validation {
-    condition = alltrue([
-      can(regex("^[a-z0-9][a-z0-9-]{2,30}$", var.release.id)),
-      can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.manifest_bucket)),
-      length(trimspace(var.release.manifest_version_id)) > 0,
-      var.release.manifest_version_id != "null",
-      can(regex("^[a-f0-9]{64}$", var.release.manifest_sha256)),
-      can(regex("^[a-f0-9]{64}$", var.release.eif_sha256)),
-      can(regex("^[a-fA-F0-9]{96}$", var.release.pcr0)),
-      can(regex("^[a-fA-F0-9]{96}$", var.release.pcr1)),
-      can(regex("^[a-fA-F0-9]{96}$", var.release.pcr2)),
-      can(regex("^[a-f0-9]{40}$", var.release.source_commit)),
-      can(regex("^ami-[a-fA-F0-9]+$", var.release.ami_id)),
-      can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.host_runtime_bundle.bucket)),
-      length(trimspace(var.release.host_runtime_bundle.key)) > 0,
-      length(trimspace(var.release.host_runtime_bundle.version_id)) > 0,
-      var.release.host_runtime_bundle.version_id != "null",
-      can(regex("^[a-f0-9]{64}$", var.release.host_runtime_bundle.sha256)),
-      can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.proxy_bundle.bucket)),
-      length(trimspace(var.release.proxy_bundle.key)) > 0,
-      length(trimspace(var.release.proxy_bundle.version_id)) > 0,
-      var.release.proxy_bundle.version_id != "null",
-      can(regex("^[a-f0-9]{64}$", var.release.proxy_bundle.sha256)),
-      can(regex("^0x[a-fA-F0-9]{40}$", var.release.bridge_context.portal_address)),
-      can(regex("^[1-9][0-9]*$", var.release.bridge_context.l1_chain_id)),
-      can(regex("^0x[a-fA-F0-9]{64}$", var.release.bridge_context.l2_token_address)),
-      can(regex("^(0|[1-9][0-9]*)$", var.release.bridge_context.rollup_version)),
-      var.release.manifest_key == "artifacts/enclave/${var.release.source_commit}/${var.release.eif_sha256}/release.json",
-      var.release.eif_object_key == "artifacts/enclave/${var.release.source_commit}/${var.release.eif_sha256}/oxide.eif",
-      "${var.release.host_runtime_bundle.bucket}/${var.release.host_runtime_bundle.key}" != "${var.release.manifest_bucket}/${var.release.manifest_key}",
-      "${var.release.host_runtime_bundle.bucket}/${var.release.host_runtime_bundle.key}" != "${var.release.manifest_bucket}/${var.release.eif_object_key}",
-      "${var.release.proxy_bundle.bucket}/${var.release.proxy_bundle.key}" != "${var.release.manifest_bucket}/${var.release.manifest_key}",
-      "${var.release.proxy_bundle.bucket}/${var.release.proxy_bundle.key}" != "${var.release.manifest_bucket}/${var.release.eif_object_key}",
-      "${var.release.host_runtime_bundle.bucket}/${var.release.host_runtime_bundle.key}" != "${var.release.proxy_bundle.bucket}/${var.release.proxy_bundle.key}",
-    ])
-    error_message = "Release descriptor fields must match the published release path and pinned hashes."
+    condition = (
+      can(regex("^enc-[a-z0-9-]{1,27}$", var.release.id)) &&
+      can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.bucket)) &&
+      can(regex("^ami-[a-f0-9]{8,17}$", var.release.ami_id)) &&
+      var.release.host_ref.path == "oxide-poc/dev/deployments/host/${var.release.id}/${var.release.host_ref.sha256}.json"
+    )
+    error_message = "Invalid host release selection."
   }
 }
 

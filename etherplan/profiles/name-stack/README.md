@@ -1,0 +1,24 @@
+# Name-stack Etherplan profiles
+
+Use one checked-in profile at `<environment>/<namestack_id>.ethpvars` for each
+name stack. The name-stack workflow reads the exact file from its checkout,
+validates its seven quoted string assignments, and records the file SHA-256
+and parsed choices in the provisioned receipt. It fails before any apply if
+the file is absent or invalid. The profile contains only owners and fees.
+Portal, token, Registry, OperationExecutor, and Broadcaster data come from
+verified receipts, and bytecode comes from the contract builds. The
+AccountFactory creation-proof pins are computed during provision, so a new
+`namestack_id` needs only owners and fees.
+
+`local/ns-local-001.ethpvars` mirrors the local rehearsal inputs.
+The dev profiles (`dev/ns-dev-005.ethpvars`, `dev/ns-dev-006.ethpvars`) use
+the dev owner key `0x8fBe…701A` as owner, domain owner, and initial
+beneficiary, and borrow the fees of the live staging v12 deployment on
+Sepolia. The domain owner signs name-claim authorizations, so the dev smoke
+registration needs its key.
+
+Profile values use Etherplan's `name = "value"` assignment form, one per
+line. Comments and blank lines are allowed; unknown fields, duplicates,
+missing fields, and unquoted values are rejected. The deployment signer and
+owner key remain in the GitHub environment and must correspond to the
+profile's owner address.

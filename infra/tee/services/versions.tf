@@ -47,8 +47,14 @@ resource "terraform_data" "namespace" {
       error_message = "Services fleet_id must match the selected platform state."
     }
     precondition {
-      condition     = alltrue([for release in var.releases : release.asg_name == "${local.name}-${release.id}"])
-      error_message = "Every release ASG name must belong to this fleet_id."
+      condition = alltrue([for release in var.releases :
+        release.asg_name == "${local.name}-${release.id}" &&
+        try(local.hosts[release.id].hostReleaseId == release.id &&
+          local.hosts[release.id].core == release.core &&
+          local.cores[release.id].schemaVersion == 2 &&
+        local.cores[release.id].environment == "dev", false)
+      ])
+      error_message = "Host, core, and ASG identities must agree."
     }
     precondition {
       condition     = var.registrar_desired_count == 0 || length(data.terraform_remote_state.platform.outputs.registrar_rpc_cidrs) > 0

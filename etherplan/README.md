@@ -58,8 +58,8 @@ with a new mixer or on a fresh chain.
 Build the required artifacts before validation. For example:
 
 ```sh
-(cd etherplan/core && ../../node_modules/.bin/etherplan validate --workspace local)
-(cd etherplan/core && ../../node_modules/.bin/etherplan compile --workspace local)
+(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
+(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js compile --workspace local)
 ```
 
 For another environment, add a `main.<workspace>.ethpvars` beside the same
@@ -92,9 +92,15 @@ corepack yarn deploy run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
   --var "bridge_id=$BRIDGE_ID"
 ```
 
-Pass those same arguments to `run_etherplan apply` and `verify`. For the
-account factory, a `namestack_id` or build change also requires reviewed values for
-`accountFactoryCodeHash` and `accountImplementationCodeHash`.
+Pass those same arguments to `run_etherplan apply` and `verify`. For a manual
+name-registration run, a `namestack_id` or build change also requires new
+values for `accountFactoryCodeHash` and `accountImplementationCodeHash`.
+
+The staged name-stack workflow reads owner and fee values
+from a checked-in [Etherplan profile](profiles/name-stack/README.md) at
+`profiles/name-stack/<environment>/<namestack_id>.ethpvars`. It generates
+separate temporary variables for the three Etherplan projects while deriving
+bridge and operations addresses from verified receipts.
 
 For multiple deployers, set `ETHERPLAN_DEPLOYERS` to an ordered comma-separated
 address list and supply the matching ordered `DEPLOYER_PRIVATE_KEYS` for apply.
@@ -107,7 +113,12 @@ The name-registration spec declares `creation_proof_mode = "pinned_runtime"`
 only for `OxideAccountFactory`. Its local overlay pins the parent and
 constructor-created `OxideAccount` runtime hashes from the current build.
 Recompute both pins from the exact build, salt, CREATE2 factory, and constructor
-inputs before planning another build or environment. The pin must be committed
+inputs before planning another build or environment. The staged workflow does
+this in `name_stack_inputs registration`: it deploys the job's built factory
+through the same CREATE2 factory and `namestack_id` salt on a local Anvil chain
+with the target chain ID and reads both runtime hashes. Plan review then
+requires the saved plan to place and pin the factory exactly as computed
+before anything is signed. The pin must be committed
 before signing; a previously signed deployment cannot gain this creation
 proof retroactively. See the [name-registration runbook](../docs/name-registration-deployment.md).
 

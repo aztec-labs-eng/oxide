@@ -1,0 +1,99 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { catalogPath, fetchCatalogJson, fileSha256, parseCatalogRef, publishCatalogJson, type CatalogRef } from './catalog.js';
+import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from './lib/commands.js';
+import { bucketPattern, parseBridgeContext, parseMeasurements, type BridgeContext, type Measurements } from './release_schema.js';
+
+export type HostRelease = {
+  schemaVersion: 1;
+  environment: string;
+  hostReleaseId: string;
+  core: CatalogRef;
+  sourceCommit: string;
+  builder: Record<string, unknown>;
+  dockerImageId: string;
+  eif: CatalogRef;
+  measurements: Measurements;
+  bridgeContext: BridgeContext;
+  hostRuntimeBundle: CatalogRef;
+  proxyBundle: CatalogRef;
+};
+
+export function parseHostRelease(value: unknown, environment: string): HostRelease {
+  const r = record(value, 'host release');
+  requireValue(r.schemaVersion === 1 && r.environment === environment, 'invalid host release schema or environment');
+  const hostReleaseId = stringField(r.hostReleaseId, 'hostReleaseId', /^enc-[a-z0-9-]{1,27}$/);
+  const core = parseCatalogRef(r.core, environment, 'deployments/bridge/');
+  const eif = parseCatalogRef(r.eif, environment, 'artifacts/host/eif/');
+  const hostRuntimeBundle = parseCatalogRef(r.hostRuntimeBundle, environment, 'artifacts/host/runtime/');
+  const proxyBundle = parseCatalogRef(r.proxyBundle, environment, 'artifacts/host/proxy/');
+  requireValue(eif.path === catalogPath(environment, `artifacts/host/eif/${eif.sha256}/oxide.eif`), 'invalid EIF path');
+  requireValue(hostRuntimeBundle.path === catalogPath(environment,
+    `artifacts/host/runtime/${hostRuntimeBundle.sha256}/host-runtime.tar.gz`), 'invalid runtime path');
+  requireValue(proxyBundle.path === catalogPath(environment,
+    `artifacts/host/proxy/${proxyBundle.sha256}/proxy.bundle`), 'invalid proxy path');
+  return {
+    schemaVersion: 1, environment, hostReleaseId, core,
+    sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
+    builder: record(r.builder, 'builder'),
+    dockerImageId: stringField(r.dockerImageId, 'dockerImageId', /^sha256:[a-f0-9]{64}$/),
+    eif, measurements: parseMeasurements(r.measurements),
+    bridgeContext: parseBridgeContext(r.bridgeContext), hostRuntimeBundle, proxyBundle,
+  };
+}
+
+export function requireHostCore(host: HostRelease, core: Record<string, unknown>, coreRef: CatalogRef): void {
+  requireValue(host.core.path === coreRef.path && host.core.sha256 === coreRef.sha256,
+    'host release names a different core receipt');
+  requireValue(host.hostReleaseId.startsWith(`enc-${String(core.bridgeId).slice(4)}-`),
+    'host release ID differs from core bridge');
+  requireValue(host.bridgeContext.PORTAL_ADDRESS.toLowerCase() === core.portal?.toString().toLowerCase(),
+    'host Portal differs from core receipt');
+  requireValue(host.bridgeContext.L1_CHAIN_ID === String(core.l1ChainId), 'host L1 chain differs from core receipt');
+  requireValue(host.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() === core.token?.toString().toLowerCase(),
+    'host L2 token differs from core receipt');
+  requireValue(host.bridgeContext.ROLLUP_VERSION === String(core.rollupVersion),
+    'host rollup version differs from core receipt');
+}
+
+export function publishHostRelease(args: string[]): void {
+  const [directory, bucket, ...extra] = args;
+  requireValue(directory && bucket && extra.length === 0, 'usage: publish_host_release RELEASE_DIR BUCKET');
+  requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
+  const read = (name: string): unknown => parseJson(readFileSync(path.join(directory, name)), name);
+  const environment = 'dev';
+  const coreRef = parseCatalogRef(read('core-ref.json'), environment, 'deployments/bridge/');
+  const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
+  const eif = parseCatalogRef(read('eif-ref.json'), environment, 'artifacts/host/eif/');
+  const bundles = record(read('bundle-receipt.json'), 'host bundle receipt');
+  const sourceCommit = cleanCommit();
+  requireValue(readFileSync(path.join(directory, '../enclave-release/first/source.commit'), 'utf8').trim() === sourceCommit,
+    'EIF source differs from checkout');
+  requireValue(bundles.sourceCommit === sourceCommit, 'bundles source differs from checkout');
+  const host: HostRelease = parseHostRelease({
+    schemaVersion: 1, environment,
+    hostReleaseId: readFileSync(path.join(directory, 'enclave-id'), 'utf8').trim(),
+    core: coreRef, sourceCommit,
+    builder: read('../enclave-release/first/builder.json'),
+    dockerImageId: readFileSync(path.join(directory, '../enclave-release/first/image.id'), 'utf8').trim(),
+    eif, measurements: read('../enclave-release/first/measurements.json'),
+    bridgeContext: read('../enclave-release/first/context.json'),
+    hostRuntimeBundle: bundles.hostRuntimeBundle, proxyBundle: bundles.proxyBundle,
+  }, environment);
+  requireHostCore(host, core, coreRef);
+  const built = path.join(directory, '../enclave-release/first/oxide.eif');
+  requireValue(fileSha256(built) === host.eif.sha256, 'EIF reference differs from built bytes');
+  requireValue(fileSha256(path.join(directory, 'host-runtime.tar.gz')) === host.hostRuntimeBundle.sha256,
+    'host runtime reference differs from built bytes');
+  requireValue(fileSha256(path.join(directory, 'proxy.bundle')) === host.proxyBundle.sha256,
+    'proxy reference differs from built bytes');
+  const output = path.join(directory, 'host-release.json');
+  const bytes = Buffer.from(`${JSON.stringify(host, null, 2)}\n`);
+  if (existsSync(output)) {
+    requireValue(readFileSync(output).equals(bytes), 'existing host release candidate differs from inputs');
+  } else {
+    writeFileSync(output, bytes, { flag: 'wx' });
+  }
+  const ref = publishCatalogJson(bucket, environment, `deployments/host/${host.hostReleaseId}`, host);
+  console.log(JSON.stringify(ref, null, 2));
+}

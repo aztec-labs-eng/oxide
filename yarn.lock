@@ -2382,9 +2382,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"etherplan@github:randyquaye/etherplan#v0.0.8-beta":
-  version: 0.0.8-beta
-  resolution: "etherplan@https://github.com/randyquaye/etherplan.git#commit=79119d501174d1a39674570bd348c4a304b6bf24"
+"etherplan@github:randyquaye/etherplan#v0.0.10-beta":
+  version: 0.0.10-beta
+  resolution: "etherplan@https://github.com/randyquaye/etherplan.git#commit=6d404ecab7920f4d83b7f400973227d94ab4d576"
   dependencies:
     "@aws-sdk/client-dynamodb": "npm:^3.1140.0"
     "@aws-sdk/client-kms": "npm:^3.1140.0"
@@ -2393,7 +2393,7 @@ __metadata:
     viem: "npm:2.56.8"
   bin:
     etherplan: dist/cli.js
-  checksum: 10c0/6a43793830d633ac200a6a3eefa0af8d31388252b76c9b95628276faa627fadd3a3df99b9b93c569410a18fad93c2d2ca2607b4bb13e784c41a4493202f7aa12
+  checksum: 10c0/7390294d70c94cba284b64c9123fabc5c80f48419c141ba731cb612027aa3038a4b61cb671bb4accaf1a5383a3bc1eb8159b6f67ca44a356ac4a67f946f0dc56
   languageName: node
   linkType: hard
 
@@ -3530,7 +3530,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "oxide-poc@workspace:."
   dependencies:
-    etherplan: "github:randyquaye/etherplan#v0.0.8-beta"
+    etherplan: "github:randyquaye/etherplan#v0.0.10-beta"
   languageName: unknown
   linkType: soft
 

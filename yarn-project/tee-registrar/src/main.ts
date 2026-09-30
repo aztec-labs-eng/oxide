@@ -9,7 +9,7 @@ import { PortalAdapter } from './portal.js';
 import { registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
-import { checkedNitroRoot, parseReleaseManifest, verifyHostAttestation } from './verification.js';
+import { checkedNitroRoot, parseHostRelease, verifyHostAttestation } from './verification.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -19,8 +19,8 @@ function requiredEnv(name: string): string {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
-    'manifest': { type: 'string' },
-    'manifest-sha256': { type: 'string' },
+    'host-release': { type: 'string' },
+    'host-release-sha256': { type: 'string' },
     'release-id': { type: 'string' },
     'instance-id': { type: 'string' },
     'host-url': { type: 'string' },
@@ -35,8 +35,8 @@ async function main(): Promise<void> {
     if (!value) throw new Error(`--${name} is required`);
     return value;
   };
-  const manifestSha256 = required('manifest-sha256');
-  const manifest = parseReleaseManifest(readFileSync(required('manifest')), manifestSha256);
+  const hostReleaseSha256 = required('host-release-sha256');
+  const hostRelease = parseHostRelease(readFileSync(required('host-release')), hostReleaseSha256);
   const releaseId = required('release-id');
   if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId)) throw new Error('invalid release ID');
   const instanceId = required('instance-id');
@@ -53,25 +53,25 @@ async function main(): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(l2ArtifactSha256)) throw new Error('invalid reviewed L2 artifact SHA256');
   const portal = new PortalAdapter(
     requiredEnv('L1_RPC_URL'), requiredEnv('L1_PRIVATE_KEY') as Hex,
-    manifest.bridgeContext.PORTAL_ADDRESS as Address, BigInt(required('portal-deployment-block')),
+    hostRelease.bridgeContext.PORTAL_ADDRESS as Address, BigInt(required('portal-deployment-block')),
     portalCodeHash as Hex,
   );
   const token = await TokenAdapter.create({
-    nodeUrl: requiredEnv('AZTEC_NODE_URL'), tokenAddress: manifest.bridgeContext.L2_TOKEN_ADDRESS,
+    nodeUrl: requiredEnv('AZTEC_NODE_URL'), tokenAddress: hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
     artifactPath: required('l2-artifact'),
     artifactSha256: l2ArtifactSha256,
     operatorSecret: requiredEnv('AZTEC_OPERATOR_SECRET'), operatorSalt: requiredEnv('AZTEC_OPERATOR_SALT'),
   });
   try {
     const decision = await registerHost(
-      { instanceId, releaseId, manifestSha256, manifest },
+      { instanceId, releaseId, hostReleaseSha256, hostRelease },
       {
         host: {
           fetchAttestation: () => fetchBootAttestation(hostUrl.toString()),
           probeSealed: attestation => probeSealedAttestation(hostUrl.toString(), attestation),
         },
         portal, token, store: new FileJobStore(required('jobs-dir')),
-        verify: attestation => verifyHostAttestation(attestation, manifest, trustedRoot),
+        verify: attestation => verifyHostAttestation(attestation, hostRelease, trustedRoot),
       },
     );
     console.log(JSON.stringify({

@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { TokenPort } from './registrar.js';
-import type { ReleaseManifest } from './verification.js';
+import type { HostRelease } from './verification.js';
 
 function aztecNode(url: string) {
   const apiKey = process.env.AZTEC_NODE_API_KEY?.trim();
@@ -85,8 +85,8 @@ export class TokenAdapter implements TokenPort {
 
   async close(): Promise<void> { await this.wallet.stop(); }
 
-  async assertTopology(manifest: ReleaseManifest): Promise<void> {
-    if (this.address.toString().toLowerCase() !== manifest.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase()) {
+  async assertTopology(hostRelease: HostRelease): Promise<void> {
+    if (this.address.toString().toLowerCase() !== hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase()) {
       throw new Error('L2 token address differs from reviewed release');
     }
     const metadata = await this.wallet.getContractMetadata(this.address);

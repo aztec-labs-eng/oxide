@@ -38,12 +38,16 @@ if (args[1] === 'list-objects-v2') {
   console.log(JSON.stringify({ VersionId: 'original-v1' }));
 } else if (args[1] === 'head-object') {
   if (!existsSync(object) || key !== storedKey) process.exit(4);
-  console.log(JSON.stringify({ VersionId: 'original-v1',
-    ChecksumSHA256: createHash('sha256').update(readFileSync(object)).digest('base64') }));
+  console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(readFileSync(object)).digest('base64') }));
 } else if (args[1] === 'get-object') {
-  if (!existsSync(object) || key !== storedKey || value('--version-id') !== 'original-v1') process.exit(5);
-  writeFileSync(args[index('--version-id') + 2], readFileSync(object));
-  console.log(JSON.stringify({ VersionId: 'original-v1' }));
+  if (key === process.env.FAKE_TARGET_KEY) {
+    writeFileSync(args[index('--key') + 2], readFileSync(process.env.FAKE_TARGET_OBJECT));
+    console.log('{}');
+    process.exit(0);
+  }
+  if (!existsSync(object) || key !== storedKey) process.exit(5);
+  writeFileSync(args[index('--key') + 2], readFileSync(object));
+  console.log('{}');
 } else process.exit(6);
 `;
 
@@ -59,41 +63,50 @@ test('core receipt publication reuses the original pinned object across clean re
   const object = path.join(fake, 'object.json');
   const keyFile = path.join(fake, 'key.txt');
   const firstCommit = 'a'.repeat(40);
+  const targetFile = path.join(root, 'deployments/targets/brg-dev-cust-005.json');
+  const targetBytes = readFileSync(targetFile);
+  const targetSha = createHash('sha256').update(targetBytes).digest('hex');
+  const targetRef = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-005/${targetSha}.json`,
+    sha256: targetSha };
   const receipt = {
-    schemaVersion: 2, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-003',
-    workspace: 'dev__brg-dev-cust-003', sourceCommit: firstCommit,
-    targetSha256: 'b'.repeat(64), l1ChainId: 11155111,
-    l1GenesisHash: `0x${'c'.repeat(64)}`, rollupVersion: '1821665230',
-    rollup: `0x${'1'.repeat(40)}`, portal: `0x${'2'.repeat(40)}`,
+    schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
+    workspace: 'dev__brg-dev-cust-005', sourceCommit: firstCommit,
+    targetSha256: targetSha, target: targetRef, l1ChainId: 11155111,
+    l1GenesisHash: '0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9',
+    rollupVersion: '1821665230',
+    rollup: '0xD73A91bdcF6891C7642F3e460036e1ef2CC23178', portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`, proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null, withdrawalPriceFeed: null,
+    plainWithdrawalExecutor: `0x${'e'.repeat(40)}`, fpcFunder: `0x${'f'.repeat(40)}`,
     l2Deployment: { action: 'deployed', address: `0x${'3'.repeat(64)}`,
       portal: `0x${'2'.repeat(40)}`, txHash: `0x${'5'.repeat(64)}`,
       classId: `0x${'a'.repeat(64)}`, verifiedAt: 'checkpointed' },
     initialization: { action: 'initialized', txHash: `0x${'6'.repeat(64)}` },
     portalDeployment: { blockNumber: '11796733', transactionHash: `0x${'b'.repeat(64)}`,
       blockHash: `0x${'c'.repeat(64)}`, codeHash: `0x${'d'.repeat(64)}` },
-    l2Artifact: { bucket: 'oxidepoc-releases-dev-test',
-      key: `artifacts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
-      versionId: 'artifact-v1', sha256: 'e'.repeat(64), classId: `0x${'a'.repeat(64)}` },
+    l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
+      sha256: 'e'.repeat(64), classId: `0x${'a'.repeat(64)}` },
     claimFpc: { beneficiary: `0x${'7'.repeat(64)}`,
       classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` },
   };
   const candidate = path.join(output, 'core.json');
   const refFile = path.join(output, 'core-ref.json');
-  const invoke = (command: string, args: string[], commit: string, dirty = false) =>
+  const invoke = (command: string, args: string[], commit: string, dirty = false,
+    remoteTarget = targetFile) =>
     spawnSync(process.execPath, [cli, command, ...args], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
         FAKE_COMMIT: commit, FAKE_DIRTY: dirty ? '1' : '0',
-        FAKE_S3_OBJECT: object, FAKE_S3_KEY: keyFile, AWS_REGION: 'eu-west-2' },
+        FAKE_S3_OBJECT: object, FAKE_S3_KEY: keyFile,
+        FAKE_TARGET_KEY: targetRef.path, FAKE_TARGET_OBJECT: remoteTarget,
+        AWS_REGION: 'eu-west-2' },
     });
   const firstBytes = Buffer.from(`${JSON.stringify(receipt)}\n`);
   writeFileSync(candidate, firstBytes);
   const initial = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], firstCommit);
   assert.equal(initial.status, 0, initial.stderr);
   const ref = JSON.parse(initial.stdout);
-  assert.equal(ref.key, `deployments/dev/bridge/brg-dev-cust-003/${createHash('sha256').update(firstBytes).digest('hex')}.json`);
+  assert.equal(ref.path, `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${createHash('sha256').update(firstBytes).digest('hex')}.json`);
   writeFileSync(refFile, initial.stdout);
 
   const secondCommit = 'd'.repeat(40);
@@ -105,18 +118,32 @@ test('core receipt publication reuses the original pinned object across clean re
   assert.equal(retry.status, 0, retry.stderr);
   assert.deepEqual(JSON.parse(retry.stdout), ref);
 
+  const { plainWithdrawalExecutor: _executor, ...withoutExecutor } = receipt;
+  writeFileSync(candidate, JSON.stringify(withoutExecutor));
+  const missing = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /plainWithdrawalExecutor/);
+
   const fetched = path.join(output, 'fetched.json');
   const download = invoke('fetch_core_receipt', [refFile, fetched, 'oxidepoc-releases-dev-test'], secondCommit);
   assert.equal(download.status, 0, download.stderr);
   assert.deepEqual(readFileSync(fetched), firstBytes);
   assert.equal(JSON.parse(readFileSync(fetched, 'utf8')).initialization.txHash, receipt.initialization.txHash);
 
+  const corruptedTarget = path.join(fake, 'corrupted-target.json');
+  writeFileSync(corruptedTarget, Buffer.concat([targetBytes, Buffer.from(' ')]));
+  const targetMismatch = invoke('fetch_core_receipt', [refFile,
+    path.join(output, 'corrupted-target-core.json'), 'oxidepoc-releases-dev-test'],
+  secondCommit, false, corruptedTarget);
+  assert.notEqual(targetMismatch.status, 0);
+  assert.match(targetMismatch.stderr, /catalog SHA256 mismatch/);
+
   const badRef = path.join(output, 'bad-ref.json');
   writeFileSync(badRef, JSON.stringify({ ...ref, sha256: '0'.repeat(64) }));
   const tampered = invoke('fetch_core_receipt', [badRef, path.join(output, 'bad.json'),
     'oxidepoc-releases-dev-test'], secondCommit);
   assert.notEqual(tampered.status, 0);
-  assert.match(tampered.stderr, /SHA256/);
+  assert.match(tampered.stderr, /content addressed|SHA256/);
 
   const changed = { ...reused, portal: `0x${'e'.repeat(40)}`,
     l2Deployment: { ...reused.l2Deployment, portal: `0x${'e'.repeat(40)}` } };

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Require running services, an admitted host, and a healthy public router.
+set -euo pipefail
+
+[[ $# == 2 ]] || { echo 'usage: verify_tee_fleet.sh FLEET_ID OUT_DIR' >&2; exit 2; }
+fleet_id=$1
+output_dir=$2
+rm -f -- "$output_dir/readiness.json"
+host_id=$(jq -er '.host_id.value' "$output_dir/releases-outputs.json")
+cluster="oxide-tee-$fleet_id-fleet"
+
+services=$(aws ecs describe-services --cluster "$cluster" \
+  --services "oxide-tee-$fleet_id-router" "oxide-tee-$fleet_id-registrar" --output json)
+printf '%s\n' "$services" | jq -e '.failures == [] and (.services | length == 2) and
+  all(.services[]; .status == "ACTIVE" and .desiredCount > 0 and
+    .runningCount == .desiredCount and .pendingCount == 0)' \
+  >/dev/null || { echo 'TEE services are not running at desired count' >&2; exit 1; }
+
+for name in registrar router; do
+  service_name="oxide-tee-$fleet_id-$name"
+  expected_arn=$(jq -er ".${name}_task_definition_arn.value" "$output_dir/services-outputs.json")
+  expected_image=$(jq -er ".${name}_image.value" "$output_dir/services-outputs.json")
+  printf '%s\n' "$services" | jq -e --arg name "$service_name" --arg arn "$expected_arn" \
+    'any(.services[]; .serviceName == $name and .taskDefinition == $arn and
+      (.deployments | length) == 1 and .deployments[0].status == "PRIMARY" and
+      .deployments[0].rolloutState == "COMPLETED" and
+      .deployments[0].taskDefinition == $arn)' >/dev/null || {
+    echo "$name deployment has not completed on the selected task definition" >&2; exit 1;
+  }
+  definition=$(aws ecs describe-task-definition --task-definition "$expected_arn" --output json)
+  printf '%s\n' "$definition" | jq -e --arg image "$expected_image" \
+    '.taskDefinition.containerDefinitions | length == 1 and .[0].image == $image' \
+    >/dev/null || { echo "$name task definition has the wrong image" >&2; exit 1; }
+  task_list=$(aws ecs list-tasks --cluster "$cluster" --service-name "$service_name" \
+    --desired-status RUNNING --output json)
+  task_arns=()
+  while IFS= read -r task_arn; do task_arns+=("$task_arn"); done < <(printf '%s\n' "$task_list" | jq -r '.taskArns[]')
+  [[ ${#task_arns[@]} -gt 0 ]] || { echo "$name has no running tasks" >&2; exit 1; }
+  tasks=$(aws ecs describe-tasks --cluster "$cluster" --tasks "${task_arns[@]}" --output json)
+  desired=$(printf '%s\n' "$services" | jq -er --arg name "$service_name" '.services[] | select(.serviceName == $name) | .desiredCount')
+  printf '%s\n' "$tasks" | jq -e --arg arn "$expected_arn" --argjson desired "$desired" \
+    '.failures == [] and (.tasks | length) == $desired and
+      all(.tasks[]; .taskDefinitionArn == $arn and .lastStatus == "RUNNING" and .desiredStatus == "RUNNING")' \
+    >/dev/null || { echo "$name running tasks use a different revision" >&2; exit 1; }
+done
+
+pool=$(aws autoscaling describe-auto-scaling-groups \
+  --auto-scaling-group-names "oxide-tee-$fleet_id-$host_id" --output json)
+printf '%s\n' "$pool" | jq -e '.AutoScalingGroups | length == 1 and
+  .[0].DesiredCapacity > 0 and any(.[0].Instances[]; .LifecycleState == "InService" and .HealthStatus == "Healthy")' \
+  >/dev/null || { echo 'Host pool has no healthy InService instance' >&2; exit 1; }
+
+leases=$(aws dynamodb scan --table-name "oxide-tee-$fleet_id-identity-registry" --consistent-read --output json)
+now_ms=$(node -p 'Date.now()')
+ready_count=$(printf '%s\n' "$leases" | jq --arg id "$host_id" --argjson now "$now_ms" \
+  '[.Items[] | select(.Status.S == "READY" and .ReleaseId.S == $id and
+    (.LeaseExpiresAt.N | tonumber) > $now)] | length')
+[[ $ready_count -gt 0 ]] || { echo 'No live READY host lease for selected release' >&2; exit 1; }
+
+router_url=$(jq -er '.router_url.value' "$output_dir/services-outputs.json")
+curl --fail --silent --show-error --max-time 20 "$router_url/health" >/dev/null
+probe=$(node "$(dirname "$0")/../../../../yarn-project/tee-registrar/dest/probe_public.js" "$router_url/rpc")
+tee_address=$(printf '%s\n' "$probe" | jq -er '.teeAddress | select(test("^0x[0-9a-fA-F]{40}$"))')
+printf '%s\n' "$probe" | jq -e '.sealedResponse == true' >/dev/null
+now_ms=$(node -p 'Date.now()')
+printf '%s\n' "$leases" | jq -e --arg id "$host_id" --arg address "${tee_address,,}" --argjson now "$now_ms" \
+  'any(.Items[]; .Status.S == "READY" and .ReleaseId.S == $id and
+    (.TeeAddress.S | ascii_downcase) == $address and (.LeaseExpiresAt.N | tonumber) > $now)' \
+  >/dev/null || { echo 'Public sealed probe did not reach a READY host' >&2; exit 1; }
+
+jq -n --arg id "$host_id" --arg url "$router_url" --arg tee "$tee_address" \
+  --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --argjson leases "$ready_count" \
+  --arg registrar "$(jq -er '.registrar_task_definition_arn.value' "$output_dir/services-outputs.json")" \
+  --arg router "$(jq -er '.router_task_definition_arn.value' "$output_dir/services-outputs.json")" \
+  '{ready: true, hostReleaseId: $id, routerUrl: $url, teeAddress: $tee,
+    sealedResponse: true, readyLeases: $leases, verifiedAt: $at,
+    runningTaskDefinitions: {registrar: $registrar, router: $router}}' \
+  > "$output_dir/readiness.json"

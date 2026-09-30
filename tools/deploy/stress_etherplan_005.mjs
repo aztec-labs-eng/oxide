@@ -9,7 +9,7 @@ mkdirSync(evidence, { recursive: true });
 const signer = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const key = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const rpc = 'http://127.0.0.1:8545';
-const bin = join(root, 'node_modules/.bin/etherplan');
+const bin = join(root, 'node_modules/etherplan/dist/cli.js');
 const env = { ...process.env, ETH_RPC_URL: rpc, ETHERPLAN_DEPLOYERS: signer, ETHERPLAN_OWNER: signer, ETHERPLAN_MAX_SPEND_WEI: '10000000000000000000', DEPLOYER_PRIVATE_KEY: key, OWNER_PRIVATE_KEY: key };
 const results = [];
 function run(label, exe, args, cwd = root, ok = true) {
@@ -25,7 +25,7 @@ function helper(label, phase, release, workspace = 'local', vars = [], more = []
   return run(label, 'corepack', ['yarn', 'deploy', 'run_etherplan', phase, `etherplan/${release}`, workspace, ...args(vars), ...more]);
 }
 function cli(label, command, release, vars = [], more = [], workspace = 'local', ok = true) {
-  return run(label, bin, [command, '--workspace', workspace, ...args(vars), ...more], project(release), ok);
+  return run(label, process.execPath, [bin, command, '--workspace', workspace, ...args(vars), ...more], project(release), ok);
 }
 function output(release, id, workspace = 'local') {
   const label = `${release}-${workspace}-${id}-output`;

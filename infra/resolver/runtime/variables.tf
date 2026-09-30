@@ -53,43 +53,77 @@ variable "aztec_api_key_enabled" {
   default = false
 }
 variable "db_schema" {
-  type = string
+  type    = string
+  default = "resolver"
   validation {
     condition     = can(regex("^[a-z][a-z0-9_]{0,62}$", var.db_schema))
     error_message = "db_schema must be a lowercase SQL identifier."
   }
 }
-variable "gateway_memory_mb" { type = number }
+variable "gateway_memory_mb" {
+  type    = number
+  default = 4096
+}
 variable "gateway_timeout_seconds" {
-  type = number
+  type    = number
+  default = 29
   validation {
     condition     = var.gateway_timeout_seconds >= 1 && var.gateway_timeout_seconds <= 29
     error_message = "Gateway timeout must fit inside the HTTP API deadline."
   }
 }
-variable "gateway_reserved_concurrency" { type = number }
-variable "gateway_prover_threads" { type = number }
+variable "gateway_reserved_concurrency" {
+  type    = number
+  default = 2
+}
+variable "gateway_prover_threads" {
+  type    = number
+  default = 2
+}
 variable "api_integration_timeout_ms" {
-  type = number
+  type    = number
+  default = 29000
   validation {
     condition     = var.api_integration_timeout_ms >= 50 && var.api_integration_timeout_ms <= 30000
     error_message = "HTTP API integration timeout must be 50-30000 ms."
   }
 }
-variable "api_burst_limit" { type = number }
-variable "api_rate_limit" { type = number }
-variable "waf_ip_rate_limit" { type = number }
-variable "requests_per_hour" { type = number }
-variable "watcher_instance_type" { type = string }
+variable "api_burst_limit" {
+  type    = number
+  default = 50
+}
+variable "api_rate_limit" {
+  type    = number
+  default = 25
+}
+variable "waf_ip_rate_limit" {
+  type    = number
+  default = 1000
+}
+variable "requests_per_hour" {
+  type    = number
+  default = 100
+}
+variable "watcher_instance_type" {
+  type    = string
+  default = "t3.small"
+}
 variable "watcher_az_index" {
-  type = number
+  type    = number
+  default = 0
   validation {
     condition     = contains([0, 1], var.watcher_az_index)
     error_message = "watcher_az_index must be 0 or 1."
   }
 }
-variable "watcher_volume_size_gb" { type = number }
-variable "watcher_log_scan_window" { type = number }
+variable "watcher_volume_size_gb" {
+  type    = number
+  default = 30
+}
+variable "watcher_log_scan_window" {
+  type    = number
+  default = 1000
+}
 variable "watcher_scan_floor_block" {
   type = number
   validation {
@@ -97,7 +131,19 @@ variable "watcher_scan_floor_block" {
     error_message = "watcher_scan_floor_block must be a nonnegative integer."
   }
 }
-variable "watcher_poll_interval_ms" { type = number }
-variable "watcher_age_alarm_seconds" { type = number }
-variable "watcher_scan_lag_alarm_blocks" { type = number }
-variable "db_connection_alarm_threshold" { type = number }
+variable "watcher_poll_interval_ms" {
+  type    = number
+  default = 10000
+}
+variable "watcher_age_alarm_seconds" {
+  type    = number
+  default = 300
+}
+variable "watcher_scan_lag_alarm_blocks" {
+  type    = number
+  default = 1000
+}
+variable "db_connection_alarm_threshold" {
+  type    = number
+  default = 50
+}

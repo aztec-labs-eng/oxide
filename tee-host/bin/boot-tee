@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { spawnSync, spawn } = require('node:child_process');
 
 const descriptorPath = process.env.OXIDE_TEE_DESCRIPTOR ?? '/etc/oxide/tee-release.json';
+const hostReleasePath = process.env.OXIDE_TEE_HOST_RELEASE ?? '/etc/oxide/host-release.json';
 const proxyBundlePath = process.env.OXIDE_TEE_PROXY_BUNDLE ?? '/var/lib/oxide/artifacts/proxy.bundle';
 const stateDir = process.env.OXIDE_TEE_STATE_DIR ?? '/var/lib/oxide';
 const runDir = process.env.OXIDE_TEE_RUN_DIR ?? '/run/oxide';
@@ -20,34 +21,50 @@ function matches(value, pattern, name) {
   if (typeof value !== 'string' || !pattern.test(value)) fail(`invalid ${name}`);
 }
 function loadDescriptor() {
-  const d = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'));
-  if (d.schemaVersion !== 2) fail('unsupported release descriptor schema');
-  matches(d.awsRegion, /^[a-z]{2}-[a-z]+-[0-9]$/, 'awsRegion');
-  matches(d.releaseId, /^[a-z0-9][a-z0-9-]{2,30}$/, 'releaseId');
-  for (const name of ['manifest', 'eif', 'hostRuntimeBundle', 'proxyBundle']) {
-    const object = d[name];
-    if (!object || typeof object !== 'object') fail(`missing ${name}`);
-    matches(object.bucket, /^[a-z0-9][a-z0-9.-]+$/, `${name}.bucket`);
-    matches(object.key, /^[A-Za-z0-9!_.*'()/+-]+$/, `${name}.key`);
-    matches(object.sha256, /^[a-f0-9]{64}$/, `${name}.sha256`);
+  const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'));
+  if (descriptor.schemaVersion !== 3) fail('unsupported release descriptor schema');
+  matches(descriptor.awsRegion, /^[a-z]{2}-[a-z]+-[0-9]$/, 'awsRegion');
+  matches(descriptor.catalogBucket, /^[a-z0-9][a-z0-9.-]+$/, 'catalogBucket');
+  matches(descriptor.releaseId, /^enc-[a-z0-9-]{1,27}$/, 'releaseId');
+  checkRef(descriptor.hostRelease, 'deployments/host/');
+  if (sha256(hostReleasePath) !== descriptor.hostRelease.sha256) fail('host release SHA256 mismatch');
+  const host = JSON.parse(fs.readFileSync(hostReleasePath, 'utf8'));
+  if (host.schemaVersion !== 1 || host.environment !== 'dev' ||
+      host.hostReleaseId !== descriptor.releaseId ||
+      descriptor.hostRelease.path !== `oxide-poc/dev/deployments/host/${descriptor.releaseId}/${descriptor.hostRelease.sha256}.json`) {
+    fail('invalid host release identity');
   }
-  for (const name of ['manifest', 'hostRuntimeBundle', 'proxyBundle']) {
-    matches(d[name].versionId, /^\S+$/, `${name}.versionId`);
+  matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
+  checkRef(host.core, 'deployments/bridge/');
+  for (const [name, prefix, filename] of [
+    ['eif', 'artifacts/host/eif/', 'oxide.eif'],
+    ['hostRuntimeBundle', 'artifacts/host/runtime/', 'host-runtime.tar.gz'],
+    ['proxyBundle', 'artifacts/host/proxy/', 'proxy.bundle'],
+  ]) {
+    checkRef(host[name], prefix);
+    if (!host[name].path.endsWith(`/${host[name].sha256}/${filename}`)) fail(`invalid ${name} path`);
   }
-  matches(d.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
   for (const pcr of ['PCR0', 'PCR1', 'PCR2']) {
-    matches(d.measurements?.[pcr], /^[A-Fa-f0-9]{96}$/, `measurements.${pcr}`);
+    matches(host.measurements?.[pcr], /^[A-Fa-f0-9]{96}$/, `measurements.${pcr}`);
   }
-  matches(d.bridgeContext?.PORTAL_ADDRESS, /^0x[a-fA-F0-9]{40}$/, 'PORTAL_ADDRESS');
-  matches(d.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1_CHAIN_ID');
-  matches(d.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[a-fA-F0-9]{64}$/, 'L2_TOKEN_ADDRESS');
-  matches(d.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'ROLLUP_VERSION');
+  matches(host.bridgeContext?.PORTAL_ADDRESS, /^0x[a-fA-F0-9]{40}$/, 'PORTAL_ADDRESS');
+  matches(host.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1_CHAIN_ID');
+  matches(host.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[a-fA-F0-9]{64}$/, 'L2_TOKEN_ADDRESS');
+  matches(host.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'ROLLUP_VERSION');
   for (const name of ['hostProxyPort', 'enclaveCpuCount', 'enclaveMemoryMiB']) {
-    if (!Number.isSafeInteger(d[name])) fail(`invalid ${name}`);
+    if (!Number.isSafeInteger(descriptor[name])) fail(`invalid ${name}`);
   }
-  if (d.hostProxyPort < 1024 || d.hostProxyPort > 65535) fail('invalid hostProxyPort');
-  if (d.enclaveCpuCount < 2 || d.enclaveMemoryMiB < 512) fail('invalid enclave allocation');
-  return d;
+  if (descriptor.hostProxyPort < 1024 || descriptor.hostProxyPort > 65535) fail('invalid hostProxyPort');
+  if (descriptor.enclaveCpuCount < 2 || descriptor.enclaveMemoryMiB < 512) fail('invalid enclave allocation');
+  return { ...descriptor, ...host };
+}
+function checkRef(ref, prefix) {
+  if (!ref || typeof ref !== 'object') fail('missing catalog reference');
+  matches(ref.path, /^[A-Za-z0-9/._-]+$/, 'catalog path');
+  matches(ref.sha256, /^[a-f0-9]{64}$/, 'catalog SHA256');
+  if (!ref.path.startsWith(`oxide-poc/dev/${prefix}`) || ref.path.includes('..')) {
+    fail('catalog reference has wrong path');
+  }
 }
 function sha256(file) {
   const hash = crypto.createHash('sha256');
@@ -79,10 +96,8 @@ function commandJson(command, args) {
 }
 function getObject(d, name, destination) {
   const object = d[name];
-  const args = ['s3api', 'get-object', '--bucket', object.bucket, '--key', object.key];
-  if (object.versionId) args.push('--version-id', object.versionId);
-  args.push('--region', d.awsRegion, '--no-cli-pager', destination);
-  run('aws', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  run('aws', ['s3api', 'get-object', '--bucket', d.catalogBucket, '--key', object.path,
+    '--region', d.awsRegion, '--no-cli-pager', destination], { stdio: ['ignore', 'ignore', 'pipe'] });
   if (sha256(destination) !== object.sha256) fail(`${name} SHA256 mismatch`);
 }
 function compareMeasurements(actual, expected, label) {
@@ -92,20 +107,7 @@ function compareMeasurements(actual, expected, label) {
     }
   }
 }
-function checkManifest(manifest, d) {
-  if (manifest.schemaVersion !== 1) fail('unsupported release manifest schema');
-  if (manifest.sourceCommit !== d.sourceCommit) fail('manifest source commit mismatch');
-  if (manifest.eifObjectKey !== d.eif.key || manifest.eifSha256 !== d.eif.sha256) {
-    fail('manifest EIF mismatch');
-  }
-  if (d.manifest.bucket !== d.eif.bucket) fail('manifest and EIF buckets differ');
-  compareMeasurements(manifest.measurements, d.measurements, 'manifest');
-  for (const key of Object.keys(d.bridgeContext)) {
-    const actual = String(manifest.bridgeContext?.[key] ?? '');
-    const expected = d.bridgeContext[key];
-    if (actual.toLowerCase() !== expected.toLowerCase()) fail(`manifest ${key} mismatch`);
-  }
-}
+
 function decodeProxyBundle(d, staging) {
   if (sha256(proxyBundlePath) !== d.proxyBundle.sha256) fail('proxy bundle SHA256 mismatch');
   const bundle = JSON.parse(fs.readFileSync(proxyBundlePath, 'utf8'));
@@ -141,10 +143,7 @@ function prepare() {
   fs.rmSync(enclavePath, { force: true });
   const staging = fs.mkdtempSync(path.join(stateDir, 'staging-'));
   try {
-    const manifestPath = path.join(staging, 'release.json');
     const stagedEif = path.join(staging, 'oxide.eif');
-    getObject(d, 'manifest', manifestPath);
-    checkManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8')), d);
     getObject(d, 'eif', stagedEif);
     const description = commandJson('nitro-cli', ['describe-eif', '--eif-path', stagedEif]);
     compareMeasurements(description.Measurements, d.measurements, 'EIF');

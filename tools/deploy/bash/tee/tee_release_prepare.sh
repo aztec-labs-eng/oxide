@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the core receipt, check its Portal, and pin the current host AMI.
+# Fetch the core receipt and check its Portal before building the host.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../.."
@@ -15,8 +15,7 @@ require_env() {
 }
 
 for name in CORE_RECEIPT_REFERENCE ENCLAVE_RELEASE_BUCKET L1_RPC_URL \
-  EXPECTED_BUILDX_VERSION EXPECTED_NITRO_BLOBS_SHA256 \
-  TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY; do
+  EXPECTED_BUILDX_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
   require_env "$name"
 done
 
@@ -39,6 +38,7 @@ nproc
 free -h
 df -h .
 
+rm -rf -- "$output_dir" dist/enclave-release
 mkdir -p "$output_dir"
 printf '%s\n' "$CORE_RECEIPT_REFERENCE" > "$output_dir/core-ref.json"
 
@@ -84,6 +84,4 @@ actual_token=$(cast call "$portal" "\$l2Portal()(bytes32)" --rpc-url "$L1_RPC_UR
 [[ ${actual_token,,} == "${token,,}" ]] ||
   fail 'Portal token differs from the core receipt'
 
-node infra/tee/resolve_host_ami.mjs > "$output_dir/ami-id"
-
-printf 'Prepared fleet %s with AMI %s\n' "$fleet_id" "$(cat "$output_dir/ami-id")"
+printf 'Prepared host build for %s\n' "$bridge_id"

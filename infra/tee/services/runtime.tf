@@ -1,23 +1,39 @@
+data "aws_s3_object" "host" {
+  for_each      = { for release in var.releases : release.id => release }
+  bucket        = var.catalog_bucket
+  key           = each.value.host_release.path
+  download_body = true
+  lifecycle {
+    postcondition {
+      condition     = sha256(base64decode(self.body_base64)) == each.value.host_release.sha256
+      error_message = "Selected host release bytes differ from SHA256."
+    }
+  }
+}
+
+data "aws_s3_object" "core" {
+  for_each      = { for release in var.releases : release.id => release }
+  bucket        = var.catalog_bucket
+  key           = each.value.core.path
+  download_body = true
+  lifecycle {
+    postcondition {
+      condition     = sha256(base64decode(self.body_base64)) == each.value.core.sha256
+      error_message = "Selected core receipt bytes differ from SHA256."
+    }
+  }
+}
+
 locals {
   platform    = data.terraform_remote_state.platform.outputs
   domain_name = "${var.fleet_id}.oxide.dev.zk.money"
+  cores       = { for id, object in data.aws_s3_object.core : id => jsondecode(base64decode(object.body_base64)) }
+  hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   releases_json = jsonencode([for release in var.releases : {
-    id      = release.id
-    asgName = release.asg_name
-    manifest = {
-      bucket    = release.manifest.bucket
-      key       = release.manifest.key
-      versionId = release.manifest.version_id
-      sha256    = release.manifest.sha256
-    }
-    portalDeploymentBlock = release.portal_deployment_block
-    portalCodeHash        = release.portal_code_hash
-    l2Artifact = {
-      bucket    = release.l2_artifact.bucket
-      key       = release.l2_artifact.key
-      versionId = release.l2_artifact.version_id
-      sha256    = release.l2_artifact.sha256
-    }
+    id          = release.id
+    asgName     = release.asg_name
+    hostRelease = release.host_release
+    core        = release.core
   }])
   registrar_secret_keys = jsondecode(file("${path.module}/../env.json")).secrets.TEE_REGISTRAR_FUNDED_KEYS.fields
 }
@@ -171,6 +187,7 @@ resource "aws_ecs_task_definition" "registrar" {
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
       { name = "OXIDE_FLEET_RELEASES_JSON", value = local.releases_json },
+      { name = "OXIDE_CATALOG_BUCKET", value = var.catalog_bucket },
       { name = "OXIDE_FLEET_CLAIM_TABLE", value = aws_dynamodb_table.claims.name },
       { name = "OXIDE_FLEET_JOB_TABLE", value = aws_dynamodb_table.jobs.name },
       { name = "OXIDE_FLEET_REGISTRY_TABLE", value = local.platform.identity_registry_table },
@@ -224,8 +241,8 @@ resource "aws_ecs_service" "registrar" {
   task_definition                    = aws_ecs_task_definition.registrar.arn
   desired_count                      = var.registrar_desired_count
   launch_type                        = "FARGATE"
-  deployment_minimum_healthy_percent = 0
-  deployment_maximum_percent         = 100
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
   network_configuration {
     subnets          = local.platform.service_subnet_ids
     security_groups  = [local.platform.registrar_security_group_id]

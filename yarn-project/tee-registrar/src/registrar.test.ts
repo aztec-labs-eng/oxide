@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { registerHost, type JobRecord, type RegistrarPorts } from './registrar.js';
-import type { ReleaseManifest } from './verification.js';
+import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
@@ -13,10 +13,10 @@ const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), e
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
 const teeAddress = `0x${'ab'.repeat(20)}`;
-const manifest = { schemaVersion: 1, measurements: {
+const hostRelease = { schemaVersion: 1, measurements: {
   PCR0: '0'.repeat(96), PCR1: '0'.repeat(96), PCR2: '0'.repeat(96),
-} } as ReleaseManifest;
-const input = { instanceId: 'i-abc123', releaseId: 'release-one', manifestSha256: 'a'.repeat(64), manifest };
+} } as HostRelease;
+const input = { instanceId: 'i-abc123', releaseId: 'release-one', hostReleaseSha256: 'a'.repeat(64), hostRelease };
 
 function fixture() {
   let clock = now;

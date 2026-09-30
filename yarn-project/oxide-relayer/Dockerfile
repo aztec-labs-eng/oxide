@@ -3,7 +3,7 @@
 # PREREQUISITE: run tools/deploy/bash/relayer/prepare-relayer-image.sh (the refund circuit targets are
 # compile-time JSON imports of @oxide/refund-proof).
 #
-# Public operator image: `docker run <image> run --deployment-env-manifest ... --read-l1-rpc ...` (see
+# Public operator image: `docker run <image> run --core-receipt ... --read-l1-rpc ...` (see
 # yarn-project/oxide-relayer/README.md). Relayer state defaults to /data/oxide-relayer-{portal}.sqlite3;
 # operators mount /data to persist it.
 

@@ -122,9 +122,12 @@ describe('createCliProgram', () => {
     const redacted = redactRunConfig(config);
     expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
     expect(redacted.readL1RpcUrl).toBe('https://eth.example');
-    expect(redacted.deploymentEnvManifestUrl).toBe('https://manifest.example');
+    expect(redacted.receipts).toEqual({
+      core: '/receipts/core.json',
+      operations: '/receipts/operations.json',
+      fleet: '/receipts/fleet.json',
+    });
     expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
-    expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
     expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
   });
 
@@ -135,29 +138,42 @@ describe('createCliProgram', () => {
     expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/flag-{portal}.sqlite3' });
   });
 
-  it('requires --portal or OXIDE_PORTAL', async () => {
+  it('leaves the deployment env manifest unset unless supplied, and logs only its origin', async () => {
+    expect((await parseRunConfig(REQUIRED_ARGS, {})).deploymentEnvManifestUrl).toBeUndefined();
+
+    const config = await parseRunConfig(REQUIRED_ARGS, {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
+    });
+
+    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.v4.json');
+    expect(redactRunConfig(config).deploymentEnvManifestUrl).toBe('https://manifest.example');
+  });
+
+  it('requires --fleet-receipt or OXIDE_FLEET_RECEIPT', async () => {
     await expect(
       parseRunConfig([], {
-        OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
+        OXIDE_CORE_RECEIPT: '/receipts/core.json',
+        OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
         READ_L1_RPC_URL: 'https://rpc.example',
         AZTEC_NODE_URL: 'https://aztec.example',
         DISABLE_SUBMISSION: '1',
       }),
-    ).rejects.toThrow(/--portal or OXIDE_PORTAL/);
+    ).rejects.toThrow(/--fleet-receipt or OXIDE_FLEET_RECEIPT/);
   });
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
-    expect(config.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
+    expect(config.receipts.core).toBe('/receipts/core.json');
+    expect(config.receipts.fleet).toBe('/receipts/fleet.json');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.signer.backend).toBe('env');
@@ -172,8 +188,9 @@ describe('createCliProgram', () => {
 
   it('reads the Aztec node API key from the environment', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       AZTEC_NODE_API_KEY: 'a-key-value',
@@ -185,8 +202,9 @@ describe('createCliProgram', () => {
 
   it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_AZTEC_NODE_API_KEY: 'a-fallback-key',
@@ -198,8 +216,9 @@ describe('createCliProgram', () => {
 
   it('leaves the Aztec node API key unset when the environment holds none', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -210,8 +229,9 @@ describe('createCliProgram', () => {
 
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -222,8 +242,9 @@ describe('createCliProgram', () => {
 
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
+      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -262,7 +283,7 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('rejects the subsidy manager flags: the manifest entry is the only source', async () => {
+  it('rejects the subsidy manager flags: the core receipt is the only source', async () => {
     const address = '0x2222222222222222222222222222222222222222';
     await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-subsidy-manager', address], {})).rejects.toThrow(
       /unknown option '--deposit-subsidy-manager'/,

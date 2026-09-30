@@ -5,7 +5,7 @@ import type { TeeTarget } from '@oxide/tee-router/registry-writer';
 
 import type { FleetState, FleetStore } from './fleet_store.js';
 import type { HostPort, JobRecord, JobStore } from './registrar.js';
-import { RegistrationWindowExpired, registrationDeadline, type ReleaseManifest, type VerifiedHost } from './verification.js';
+import { RegistrationWindowExpired, registrationDeadline, type HostRelease, type VerifiedHost } from './verification.js';
 
 export type Lifecycle = 'Pending:Wait' | 'Pending:Proceed' | 'InService' | 'Terminating:Wait' | 'Terminating:Proceed' | 'Terminated';
 
@@ -28,8 +28,8 @@ export interface FleetCloud {
 export interface ReviewedRelease {
   id: string;
   asgName: string;
-  manifest: ReleaseManifest;
-  manifestSha256: string;
+  hostRelease: HostRelease;
+  hostReleaseSha256: string;
 }
 
 export interface FleetRegistry {
@@ -91,6 +91,7 @@ export class FleetCoordinator {
     catch (error) { this.log('registry scan failed; lease expiry remains the safety bound', { error: String(error) }); }
     const byId = new Map(rows.map(row => [row.instanceId, row]));
     for (const lease of leases) {
+      if (!this.ports.releases.has(lease.releaseId)) continue;
       const current = byId.get(lease.instanceId);
       if (!current || current.bootGeneration !== lease.bootGeneration ||
           current.teeAddress !== lease.teeAddress) {
@@ -100,7 +101,8 @@ export class FleetCoordinator {
       }
     }
     const ids = new Set([...instances.map(instance => instance.instanceId),
-      ...rows.filter(row => row.phase !== 'DONE').map(row => row.instanceId)]);
+      ...rows.filter(row => row.phase !== 'DONE' && row.releaseId && this.ports.releases.has(row.releaseId))
+        .map(row => row.instanceId)]);
     for (const id of ids) {
       void this.process(id).catch(error => {
         this.log('reconciliation failed', { instanceId: id, error: String(error) });
@@ -117,13 +119,17 @@ export class FleetCoordinator {
     let state: FleetState | undefined;
     let heartbeatError: unknown;
     try {
+      const instance = await this.ports.cloud.describe(instanceId);
+      if (!instance) {
+        const previous = await this.ports.store.get(instanceId);
+        if (!previous?.releaseId || !this.ports.releases.has(previous.releaseId)) return true;
+      }
       state = await this.ports.store.acquire(instanceId, this.ports.owner, 90_000);
       if (!state) return true; // Another worker owns it; reconciliation is still authoritative.
       const initial = state;
       claimTimer = setInterval(() => {
         void this.ports.store.heartbeat(initial, 90_000).catch(error => { heartbeatError = error; });
       }, 20_000);
-      const instance = await this.ports.cloud.describe(instanceId);
       if (!instance || instance.lifecycle === 'Terminated') {
         await this.remove(state);
         return true;

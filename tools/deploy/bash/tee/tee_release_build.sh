@@ -7,7 +7,7 @@ output_dir=dist/tee-release
 enclave_dir=dist/enclave-release
 
 core_receipt="$output_dir/core.json"
-[[ -f $core_receipt && -f $output_dir/ami-id ]] || {
+[[ -f $core_receipt && -f $output_dir/core-ref.json ]] || {
   echo 'Run tee_release_prepare.sh first' >&2
   exit 2
 }
@@ -29,12 +29,9 @@ wait_for_builds() {
   return "$failed"
 }
 
-# First wave: EIF and registrar each use Docker; host bundles build alongside.
+# Build the host artifacts; service images have their own release path.
 corepack yarn deploy build_enclave "$enclave_dir/first" &
 first_enclave_pid=$!
-
-corepack yarn deploy build_tee_service_image registrar "$output_dir/registrar-build.json" &
-registrar_pid=$!
 
 (
   corepack yarn deploy build_tee_host_bundle "$output_dir/host-runtime.tar.gz"
@@ -42,16 +39,10 @@ registrar_pid=$!
 ) &
 bundles_pid=$!
 
-wait_for_builds "$first_enclave_pid" "$registrar_pid" "$bundles_pid"
+wait_for_builds "$first_enclave_pid" "$bundles_pid"
 
-# Second wave: rebuild the EIF independently and build the router image.
-corepack yarn deploy build_enclave "$enclave_dir/second" &
-second_enclave_pid=$!
-
-corepack yarn deploy build_tee_service_image router "$output_dir/router-build.json" &
-router_pid=$!
-
-wait_for_builds "$second_enclave_pid" "$router_pid"
+# Rebuild the EIF independently to compare measurements and build identity.
+corepack yarn deploy build_enclave "$enclave_dir/second"
 
 for file in source.commit context.json builder.json image.id measurements.json; do
   cmp "$enclave_dir/first/$file" "$enclave_dir/second/$file"
@@ -63,26 +54,20 @@ source_commit=$(git rev-parse HEAD)
   exit 2
 }
 
-# The release ID changes when any deployed artifact or pinned input changes.
+# The enclave ID changes only when a host artifact or host input changes.
 fleet_id=$(cat "$output_dir/fleet-id")
 core_sha=$(jq -er .sha256 "$output_dir/core-ref.json")
-ami_id=$(cat "$output_dir/ami-id")
 eif_sha=$(sha256sum "$enclave_dir/first/oxide.eif" | cut -d' ' -f1)
 host_sha=$(sha256sum "$output_dir/host-runtime.tar.gz" | cut -d' ' -f1)
 proxy_sha=$(sha256sum "$output_dir/proxy.bundle" | cut -d' ' -f1)
-registrar_image_id=$(jq -er .imageId "$output_dir/registrar-build.json")
-router_image_id=$(jq -er .imageId "$output_dir/router-build.json")
 
 release_inputs=(
   "$fleet_id"
   "$source_commit"
   "$core_sha"
-  "$ami_id"
   "$eif_sha"
   "$host_sha"
   "$proxy_sha"
-  "$registrar_image_id"
-  "$router_image_id"
 )
 
 suffix=$(printf '%s\0' "${release_inputs[@]}" | sha256sum | cut -c1-12)
