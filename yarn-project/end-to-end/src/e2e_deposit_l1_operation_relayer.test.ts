@@ -20,6 +20,7 @@ import {
   deployNameRegistryStack,
   deployOperationExecutor,
   deployOxidePortal,
+  deployPlainWithdrawalExecutor,
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
@@ -96,6 +97,7 @@ interface DeployedDepositL1 {
   resolverOperator: Address;
   depositSubsidy: Address;
   operationExecutor: Address;
+  plainWithdrawalExecutor: Address;
 }
 
 // TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
@@ -158,6 +160,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         sipaFactory: l1.sipaFactory,
         broadcaster: broadcaster.address.toString(),
         depositSubsidy: l1.depositSubsidy,
+        plainWithdrawalExecutor: l1.plainWithdrawalExecutor,
         operationExecutor: l1.operationExecutor,
       }),
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
@@ -419,6 +422,10 @@ async function deployDepositL1(
     }),
   );
   const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
+  // The relayer reads its payout token off the withdrawal executor's asset, which is the portal's underlying.
+  const plainWithdrawalExecutor = (
+    await deployPlainWithdrawalExecutor(l1Client, EthAddress.fromString(portalAddress))
+  ).toString() as Address;
 
   return {
     token,
@@ -431,5 +438,6 @@ async function deployDepositL1(
     resolverOperator: l1Client.account.address,
     depositSubsidy,
     operationExecutor,
+    plainWithdrawalExecutor,
   };
 }
