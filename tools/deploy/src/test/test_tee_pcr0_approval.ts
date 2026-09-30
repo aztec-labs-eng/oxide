@@ -17,13 +17,13 @@ const txHash = `0x${'6'.repeat(64)}`;
 const rollup = `0x${'8'.repeat(40)}`;
 
 const fakeNode = `#!/bin/sh
-if [ "$2" = check_proven_l2_token ]; then
-  printf '%s %s %s %s\\n' "$3" "$4" "$5" "$6" >> "$FAKE_PROVEN_LOG"
-  if [ "$FAKE_PROVEN_FAIL" = true ]; then
-    echo 'L2 token is absent at the proven tip' >&2
+if [ "$2" = check_checkpointed_l2_token ]; then
+  printf '%s %s %s %s\\n' "$3" "$4" "$5" "$6" >> "$FAKE_CHECKPOINTED_LOG"
+  if [ "$FAKE_CHECKPOINTED_FAIL" = true ]; then
+    echo 'L2 token is absent at the checkpointed tip' >&2
     exit 1
   fi
-  echo '{"provenBlock":123}'
+  echo '{"checkpointedBlock":123}'
   exit 0
 fi
 exec '${process.execPath}' "$@"
@@ -104,7 +104,7 @@ function fixture(t: TestContext) {
   const reference = path.join(directory, 'reference.json');
   const state = path.join(directory, 'approved');
   const sendLog = path.join(directory, 'sends');
-  const provenLog = path.join(directory, 'proven-checks');
+  const checkpointedLog = path.join(directory, 'checkpointed-checks');
   const hashFile = path.join(directory, 'transaction-hash.txt');
   writeFileSync(reference, JSON.stringify({ path: `oxide-poc/dev/deployments/host/enc-dev-test-001/${hostSha}.json`, sha256: hostSha }));
   writeFileSync(state, 'false');
@@ -119,12 +119,12 @@ function fixture(t: TestContext) {
       APPROVAL_TX_HASH_FILE: hashFile,
       FAKE_HOST: host.toString('base64'), FAKE_CORE: core.toString('base64'), FAKE_STATE: state,
       FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
-      FAKE_ROLLUP: rollup, FAKE_PROVEN_LOG: provenLog,
+      FAKE_ROLLUP: rollup, FAKE_CHECKPOINTED_LOG: checkpointedLog,
       FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,
       FAKE_L2_PORTAL: `0x${'7'.repeat(64)}`,
       FAKE_EVENT_TOPIC: eventTopic, FAKE_TX_HASH: txHash, ...overrides,
     } });
-  return { reference, sendLog, provenLog, hashFile, invoke };
+  return { reference, sendLog, checkpointedLog, hashFile, invoke };
 }
 
 test('simulation verifies the pinned host release and does not send', t => {
@@ -136,7 +136,7 @@ test('simulation verifies the pinned host release and does not send', t => {
   assert.equal(record.pcr0Hash, pcrHash);
   assert.equal(record.transactionSent, false);
   assert.equal(existsSync(f.sendLog), false);
-  assert.equal(existsSync(f.provenLog), false);
+  assert.equal(existsSync(f.checkpointedLog), false);
 });
 
 test('approval checks the signer, receipt, calldata, event, and readback', t => {
@@ -147,8 +147,8 @@ test('approval checks the signer, receipt, calldata, event, and readback', t => 
   assert.equal(record.status, 'approved');
   assert.equal(record.transactionHash, txHash);
   assert.equal(record.transactionSent, true);
-  assert.equal(record.provenToken.provenBlock, 123);
-  assert.equal(readFileSync(f.provenLog, 'utf8'), `0x${'7'.repeat(64)} ${portal} 1 ${rollup}\n`);
+  assert.equal(record.checkpointedToken.checkpointedBlock, 123);
+  assert.equal(readFileSync(f.checkpointedLog, 'utf8'), `0x${'7'.repeat(64)} ${portal} 1 ${rollup}\n`);
   assert.equal(readFileSync(f.hashFile, 'utf8').trim(), txHash);
   assert.equal(readFileSync(f.sendLog, 'utf8'), 'send\n');
 
@@ -185,9 +185,9 @@ test('rejects mismatched host bytes and an incorrect keystore signer', t => {
   assert.match(signer.stderr, /keystore signer differs/);
   assert.equal(existsSync(correct.sendLog), false);
 
-  const unproven = fixture(t);
-  const gate = unproven.invoke('approve', [], { FAKE_PROVEN_FAIL: 'true' });
+  const uncheckpointed = fixture(t);
+  const gate = uncheckpointed.invoke('approve', [], { FAKE_CHECKPOINTED_FAIL: 'true' });
   assert.notEqual(gate.status, 0);
-  assert.match(gate.stderr, /L2 token is absent at the proven tip/);
-  assert.equal(existsSync(unproven.sendLog), false);
+  assert.match(gate.stderr, /L2 token is absent at the checkpointed tip/);
+  assert.equal(existsSync(uncheckpointed.sendLog), false);
 });

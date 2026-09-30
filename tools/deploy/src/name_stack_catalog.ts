@@ -3,7 +3,7 @@ import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
   sha256, type CatalogRef } from './catalog.js';
-import { verifyProvenL2Token } from './check_proven_l2_token.js';
+import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
 import { parseHostRelease, requireHostCore, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
@@ -213,9 +213,9 @@ export async function liveNamePreflight(resolved: ResolvedNameStack,
   equalHex(run('cast', ['codehash', String(executor.address), '--rpc-url', rpc]).stdout.trim(),
     executor.codeHash, 'OperationExecutor code hash');
   const node = deploymentAztecNode(aztecUrl);
-  await verifyProvenL2Token(node, core.token, portal, String(core.l1ChainId), core.rollup);
+  await verifyCheckpointedL2Token(node, core.token, portal, String(core.l1ChainId), core.rollup);
   const broadcaster = record(operations.broadcaster, 'broadcaster');
-  const l2 = await node.getContract(AztecAddress.fromStringUnsafe(String(broadcaster.address)), 'proven');
+  const l2 = await node.getContract(AztecAddress.fromStringUnsafe(String(broadcaster.address)), 'checkpointed');
   requireValue(l2 && l2.address.toString().toLowerCase() === String(broadcaster.address).toLowerCase() &&
     l2.currentContractClassId.toString().toLowerCase() === String(broadcaster.classId).toLowerCase(),
   'Broadcaster differs from intended Aztec network');

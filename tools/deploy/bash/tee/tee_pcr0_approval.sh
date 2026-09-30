@@ -87,7 +87,7 @@ inspect_portal() {
 status=ready
 transaction_sent=false
 receipt_block=
-printf 'null\n' > "$stage/proven-token.json"
+printf 'null\n' > "$stage/checkpointed-token.json"
 confirmations=${TEE_APPROVAL_CONFIRMATIONS:-12}
 [[ $confirmations =~ ^[1-9][0-9]*$ ]] || fail 'TEE_APPROVAL_CONFIRMATIONS must be positive'
 
@@ -148,7 +148,7 @@ verify_transaction() {
 
 write_record() {
   jq -n -S --arg mode "$mode" --arg status "$status" --arg sourceCommit "$source_commit" \
-    --slurpfile manifest "$stage/reference.json" --slurpfile provenToken "$stage/proven-token.json" --arg portal "$portal" \
+    --slurpfile manifest "$stage/reference.json" --slurpfile checkpointedToken "$stage/checkpointed-token.json" --arg portal "$portal" \
     --arg portalCodeHash "$code_hash" --arg owner "$owner" --arg chainId "$chain_id" \
     --arg manifestSha256 "$expected_sha" --arg block "$block" \
     --arg rollupVersion "$rollup_version" --arg l2Portal "$l2_portal" \
@@ -159,7 +159,7 @@ write_record() {
       hostRelease: $manifest[0], hostReleaseSha256: $manifestSha256,
       chainId: $chainId, block: $block, portal: $portal,
       portalCodeHash: $portalCodeHash, owner: $owner, rollupVersion: $rollupVersion,
-      l2Portal: $l2Portal, provenToken: $provenToken[0], pcr0Hash: $pcr0Hash, transactionData: $transactionData,
+      l2Portal: $l2Portal, checkpointedToken: $checkpointedToken[0], pcr0Hash: $pcr0Hash, transactionData: $transactionData,
       transactionHash: (if $transactionHash == "" then null else $transactionHash end),
       blockNumber: (if $blockNumber == "" then null else $blockNumber end),
       confirmations: $confirmations, transactionSent: $transactionSent}'
@@ -177,8 +177,8 @@ elif [[ $mode == approve ]]; then
   if [[ -z $transaction_hash ]]; then
     if [[ $approved == false ]]; then
       : "${AZTEC_NODE_URL:?AZTEC_NODE_URL is required for approval}"
-      node "$(dirname "$0")/../../dist/cli.js" check_proven_l2_token \
-        "$l2_token" "$portal" "$chain_id" "$rollup" > "$stage/proven-token.json"
+      node "$(dirname "$0")/../../dist/cli.js" check_checkpointed_l2_token \
+        "$l2_token" "$portal" "$chain_id" "$rollup" > "$stage/checkpointed-token.json"
     fi
     submit_approval
   fi

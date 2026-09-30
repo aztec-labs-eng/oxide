@@ -8,7 +8,8 @@ type Node = ReturnType<typeof deploymentAztecNode>;
 // OxideToken.portal_address is storage slot 1 in the released contract.
 const portalSlot = new Fr(1);
 
-export async function verifyProvenL2Token(
+// Checkpointed, not proven: upstream's approve-pcr0 also depends only on L2 deploys it reads at the latest tip.
+export async function verifyCheckpointedL2Token(
   node: Node, tokenText: string, portalText: string, chainIdText: string, rollupText: string,
 ) {
   requireValue(bytes32.test(tokenText), 'invalid L2 token address');
@@ -23,22 +24,22 @@ export async function verifyProvenL2Token(
     'Aztec node Rollup differs from Portal Rollup');
 
   const token = AztecAddress.fromStringUnsafe(tokenText);
-  const instance = await node.getContract(token, 'proven');
-  requireValue(instance, 'L2 token is absent at the proven tip');
+  const instance = await node.getContract(token, 'checkpointed');
+  requireValue(instance, 'L2 token is absent at the checkpointed tip');
   requireValue(instance.address.equals(token), 'Aztec node returned a different token address');
-  const storedPortal = await node.getPublicStorageAt('proven', token, portalSlot);
+  const storedPortal = await node.getPublicStorageAt('checkpointed', token, portalSlot);
   requireValue(storedPortal.equals(EthAddress.fromString(portalText).toField()),
-    'proven L2 token has a different Portal binding');
+    'checkpointed L2 token has a different Portal binding');
 
-  const provenBlock = await node.getBlockNumber('proven');
+  const checkpointedBlock = await node.getBlockNumber('checkpointed');
   return { token: tokenText, portal: portalText, rollup: rollupText,
-    provenBlock, classId: instance.currentContractClassId.toString() };
+    checkpointedBlock, classId: instance.currentContractClassId.toString() };
 }
 
-export async function checkProvenL2Token(args: string[]): Promise<void> {
-  requireValue(args.length === 4, 'usage: check_proven_l2_token TOKEN PORTAL CHAIN_ID ROLLUP');
+export async function checkCheckpointedL2Token(args: string[]): Promise<void> {
+  requireValue(args.length === 4, 'usage: check_checkpointed_l2_token TOKEN PORTAL CHAIN_ID ROLLUP');
   const url = process.env.AZTEC_NODE_URL;
   requireValue(url, 'AZTEC_NODE_URL is required');
-  console.log(JSON.stringify(await verifyProvenL2Token(deploymentAztecNode(url),
+  console.log(JSON.stringify(await verifyCheckpointedL2Token(deploymentAztecNode(url),
     args[0]!, args[1]!, args[2]!, args[3]!)));
 }

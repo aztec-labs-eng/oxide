@@ -11,10 +11,11 @@ The script hashes the host record's PCR0 as
 `keccak256(hex-decode(measurements.PCR0))` and rejects Nitro debug mode. It
 checks the L1 chain, Portal code and owner, rollup version, initialized state,
 and L2 recipient. Before a new approval it also checks the L2 token at the
-Aztec proven tip. It simulates the owner call, signs only with the Portal
-owner keystore, waits for confirmations, verifies the transaction and event,
-and reads the approval mapping back. An already approved PCR0 causes no new
-transaction.
+Aztec checkpointed tip. It does not wait for the token to be proven, and
+neither does upstream's `approve-pcr0`. It simulates the owner call, signs
+only with the Portal owner keystore, waits for confirmations, verifies the
+transaction and event, and reads the approval mapping back. An already
+approved PCR0 causes no new transaction.
 
 ```sh
 export ENCLAVE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684

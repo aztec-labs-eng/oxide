@@ -39,7 +39,7 @@ also be run directly with its interpreter.
 
 `tee_pcr0_approval {simulate|approve} HOST_REFERENCE_JSON [TRANSACTION_HASH]`
 verifies a catalog host release and checks Portal state. Approval mode requires
-the token to be present at the Aztec node's proven tip and the owner keystore;
+the token to be present at the Aztec node's checkpointed tip and the owner keystore;
 it submits once, or verifies the supplied transaction hash after an
 interruption. See the
 [approval guide](../../docs/tee-release-approval.md).
