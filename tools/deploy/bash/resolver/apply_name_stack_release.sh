@@ -41,9 +41,14 @@ if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
 fi
 (
   cd "$root/etherplan/$release"
+  # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
+  owner_args=()
+  if jq -e '.signers.owner != null' ".etherplan/$workspace/plan.json" > /dev/null; then
+    owner_args=(--owner "$ETHERPLAN_OWNER")
+  fi
   node "$root/node_modules/etherplan/dist/cli.js" schedule --workspace "$workspace" \
     --plan ".etherplan/$workspace/plan.json" \
-    --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" \
+    --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
     "${variables[@]}"
 )
 corepack yarn deploy run_etherplan apply "etherplan/$release" "$workspace" "${variables[@]}"
