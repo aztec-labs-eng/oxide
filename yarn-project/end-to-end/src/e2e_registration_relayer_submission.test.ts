@@ -389,15 +389,7 @@ describe('e2e_registration_relayer_submission', () => {
       broadcastL1Operation(broadcaster, fixture.operation),
     ]).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
-    const discovered = await retryUntil(
-      async () => {
-        relayer.assertHealthy();
-        return await relayer.store.getPendingL1Operation(operationId);
-      },
-      'registration L1 operation discovery from the L2 broadcast',
-      120,
-      1,
-    );
+    const discovered = await relayer.waitForOperation(operationId);
     expect(discovered.target.toString().toLowerCase()).toBe(depositSubsidy.toString().toLowerCase());
     return discovered;
   };
@@ -550,15 +542,9 @@ describe('e2e_registration_relayer_submission', () => {
           args: [portal.token.address, l1Client.account.address, fixture.intentData, fixture.proofs],
         }),
       ).rejects.toThrow(/RegistrationController__FeeMismatch/);
-      await retryUntil(
-        async () => {
-          relayer.assertHealthy();
-          const row = await relayer.store.getPendingL1Operation(discovered.operationId);
-          return row?.lastReason === 'simulation_reverted' || row?.status === 'dropped' ? true : undefined;
-        },
-        'relayer evaluated the registration under the re-priced controller',
-        120,
-        1,
+      await relayer.waitForOperation(
+        discovered.operationId,
+        row => row.lastReason === 'simulation_reverted' || row.status === 'dropped',
       );
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);

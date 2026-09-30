@@ -1,9 +1,17 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { retryUntil } from '@aztec/foundation/retry';
 
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
-import { type RunConfig, type SqliteStateStore, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import {
+  type PendingL1Operation,
+  type RunConfig,
+  type SqliteStateStore,
+  openSqliteStateStore,
+  runRelayer,
+} from '@oxide/oxide-relayer';
 
+import { expect } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
@@ -39,6 +47,7 @@ export interface RelayerHarnessStartArgs {
   rollupSetup: RollupSetup;
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
+  /** The deployment that the relayer is pinned to. `store` reads its state. */
   deployment: RelayerHarnessDeployment;
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
@@ -148,6 +157,39 @@ export class RelayerHarness {
     }
   }
 
+  /**
+   * Waits for the relayer to store the operation in a state that `predicate` accepts, and returns that row. The
+   * relayer can discover, quote and execute an operation before the sender's receipt poll resolves, so the row can
+   * be past `pending` at the first check. `store` is the pinned deployment's state unless the caller gives a
+   * historical one.
+   */
+  async waitForOperation(
+    operationId: Hex,
+    predicate: (row: PendingL1Operation) => boolean = () => true,
+    store: SqliteStateStore = this.store,
+  ): Promise<PendingL1Operation> {
+    return await retryUntil(
+      async () => {
+        this.assertHealthy();
+        const row = await store.getPendingL1Operation(operationId);
+        return row && predicate(row) ? row : undefined;
+      },
+      `L1 operation ${operationId}`,
+      180,
+      1,
+    );
+  }
+
+  /**
+   * Expects that the relayer never stores `operationId`. The sentinel is an operation from a later L2 block that the
+   * relayer executes. The relayer reads L2 blocks in order, so after it executes the sentinel, the absent row is a
+   * decision and not a race with discovery.
+   */
+  async expectNeverStored(operationId: Hex, sentinelId: Hex, store: SqliteStateStore = this.store): Promise<void> {
+    await this.waitForOperation(sentinelId, row => row.status === 'executed', store);
+    expect(await store.getPendingL1Operation(operationId)).toBeUndefined();
+  }
+
   async stop(): Promise<void> {
     if (this.stopped) {
       return;
@@ -189,6 +231,25 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
 };
 
 /**
+ * Build the deployment entry for a portal that the suite deploys without `PortalFactory`. The caller names the
+ * addresses that the suite exercises. An address that stays unnamed keeps the zero-address filler.
+ */
+export function relayerDeploymentAt(
+  portal: string,
+  rollupSetup: RollupSetup,
+  overrides: Partial<RelayerHarnessDeployment> = {},
+): RelayerHarnessDeployment {
+  const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
+  return {
+    ...RELAYER_MANIFEST_FILLER,
+    chainId: BigInt(l1Client.chain.id),
+    portal,
+    rollupVersion: BigInt(rollupVersion),
+    ...overrides,
+  };
+}
+
+/**
  * Build the deployment entry for a portal under test. The portal and the rollup setup give every address that
  * the suite does not deploy itself, so a caller names only its own contracts, such as the broadcaster or the
  * operation executor. An address that stays unnamed keeps the zero-address filler, which stops the relayer from
@@ -199,13 +260,8 @@ export function relayerDeploymentFor(
   rollupSetup: RollupSetup,
   overrides: Partial<RelayerHarnessDeployment> = {},
 ): RelayerHarnessDeployment {
-  const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
-  return {
-    ...RELAYER_MANIFEST_FILLER,
-    chainId: BigInt(l1Client.chain.id),
-    portal: portal.portal.address.toString(),
+  return relayerDeploymentAt(portal.portal.address.toString(), rollupSetup, {
     l2Token: portal.contract.address.toString(),
-    rollupVersion: BigInt(rollupVersion),
     nameRegistry: rollupSetup.nameRegistry.toString(),
     sipaFactory: rollupSetup.sipaFactory.toString(),
     withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
@@ -213,11 +269,11 @@ export function relayerDeploymentFor(
     plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
     fpcFunder: portal.fpcFunderAddress.toString(),
     ...overrides,
-  };
+  });
 }
 
 /** Write a v4 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment. */
-export async function writeRelayerDeploymentEnvManifest(
+async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
   entry: RelayerManifestInput,
   historical: RelayerManifestInput[] = [],
@@ -283,13 +339,13 @@ async function cleanupRelayerHarness(args: {
   await rm(args.dir, { recursive: true, force: true });
 }
 
-export async function startSdnFixtureServer(): Promise<Server> {
+async function startSdnFixtureServer(): Promise<Server> {
   const server = createServer((_, res) => res.end(SDN_FIXTURE));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return server;
 }
 
-export function sdnFixtureUrl(server: Server): string {
+function sdnFixtureUrl(server: Server): string {
   const { port } = server.address() as { port: number };
   return `http://127.0.0.1:${port}/SDN.XML`;
 }

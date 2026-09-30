@@ -28,22 +28,11 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import {
-  DEFAULT_FLASHBOTS_BLOCK_RANGE,
-  type PendingL1Operation,
-  type RunConfig,
-  type SqliteStateStore,
-  openSqliteStateStore,
-  runRelayer,
-} from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm } from 'node:fs/promises';
-import type { Server } from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import {
   type Address,
   type Hex,
@@ -59,11 +48,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import {
-  type AztecNodeRpcServer,
-  startAztecNodeRpcServer,
-  stopAztecNodeRpcServer,
-} from './test_utils/aztec_node_rpc.js';
-import {
   deploy,
   expectContractCode,
   expectNoContractCode,
@@ -72,11 +56,7 @@ import {
   waitForL1,
 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
-import {
-  sdnFixtureUrl,
-  startSdnFixtureServer,
-  writeRelayerDeploymentEnvManifest,
-} from './test_utils/relayer_harness.js';
+import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -124,8 +104,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
-  const shutdownRelayer = new AbortController();
-  const previousRelayerPrivateKey = process.env[RELAYER_PRIVATE_KEY_ENV_VAR];
 
   let rollupSetup: RollupSetup;
   let l1Client: ExtendedViemWalletClient;
@@ -138,12 +116,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   let rollupVersion: bigint;
   let l1PublicClient: PublicClient;
   let token: ReturnType<typeof depositToken>;
-  let store: SqliteStateStore;
-  let dir: string;
-  let nodeHttpServer: AztecNodeRpcServer | undefined;
-  let sdnServer: Server | undefined;
-  let relayerPromise: Promise<void> | undefined;
-  let relayerError: unknown;
+  let relayer: RelayerHarness;
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
@@ -174,51 +147,18 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     token = depositToken(l1Client, l1.token);
     implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
-    dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-l1-op-e2e-'));
-    const statePath = path.join(dir, 'state.sqlite');
-    const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
-    store = await openSqliteStateStore(statePath, {
-      chainId: BigInt(l1Client.chain.id),
-      portal: l1.portal,
-      l2Token: AztecAddress.ZERO.toString(),
-      rollupVersion,
-      broadcaster: broadcaster.address.toString(),
-    });
-
-    nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
-    sdnServer = await startSdnFixtureServer();
-    process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
-    await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-      portal: l1.portal,
-      rollupVersion,
-      nameRegistry: l1.nameRegistry,
-      accountMetadataRegistry: l1.accountMetadataRegistry,
-      sipaFactory: l1.sipaFactory,
-      broadcaster: broadcaster.address.toString(),
-      depositSubsidy: l1.depositSubsidy,
-      operationExecutor: l1.operationExecutor,
-    });
-
-    const relayerConfig: RunConfig = {
-      deploymentEnvManifestUrl: deploymentEnvManifestPath,
-      portal: EthAddress.fromString(l1.portal),
-      readL1RpcUrl,
-      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-      aztecNodeUrl: nodeHttpServer.url,
-      modes: ['l1-operations'],
-      signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-      state: { backend: 'sqlite', sqlitePath: statePath },
-      sdnUrl: sdnFixtureUrl(sdnServer),
-      disableSubmission: false,
-      // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions
-      // below read back, not the relayer's own floor.
-      allowUnprofitable: true,
-      l1OperationsPollIntervalMs: 2_000,
-      l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
-    };
-
-    relayerPromise = runRelayer(relayerConfig, {
-      shutdownSignal: shutdownRelayer.signal,
+    relayer = await RelayerHarness.start({
+      rollupSetup,
+      tempDirPrefix: 'oxide-relayer-deposit-l1-op-e2e-',
+      relayerPrivateKey,
+      deployment: relayerDeploymentAt(l1.portal, rollupSetup, {
+        nameRegistry: l1.nameRegistry,
+        accountMetadataRegistry: l1.accountMetadataRegistry,
+        sipaFactory: l1.sipaFactory,
+        broadcaster: broadcaster.address.toString(),
+        depositSubsidy: l1.depositSubsidy,
+        operationExecutor: l1.operationExecutor,
+      }),
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
       teeSigner: LocalTeeSigner.random({
         l1Portal: EthAddress.fromString(l1.portal),
@@ -226,27 +166,23 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         l2Portal: AztecAddress.ZERO,
         rollupVersion,
       }),
-    }).catch(err => {
-      relayerError = err;
+      config: {
+        readL1RpcUrl,
+        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+        modes: ['l1-operations'],
+        signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
+        disableSubmission: false,
+        // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions
+        // below read back, not the relayer's own floor.
+        allowUnprofitable: true,
+        l1OperationsPollIntervalMs: 2_000,
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
+      },
     });
   }, TIMEOUT);
 
   afterAll(async () => {
-    shutdownRelayer.abort();
-    await relayerPromise;
-    if (previousRelayerPrivateKey === undefined) {
-      delete process.env[RELAYER_PRIVATE_KEY_ENV_VAR];
-    } else {
-      process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = previousRelayerPrivateKey;
-    }
-    if (nodeHttpServer) {
-      await stopAztecNodeRpcServer(nodeHttpServer);
-    }
-    sdnServer?.close();
-    await store?.close();
-    if (dir) {
-      await rm(dir, { recursive: true, force: true });
-    }
+    await relayer?.stop();
     await rollupSetup?.teardown();
   });
 
@@ -280,37 +216,9 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
-  const waitForDiscovery = (operationId: Hex): Promise<PendingL1Operation> =>
-    retryUntil(
-      async () => {
-        assertRelayerHealthy(relayerError);
-        return await store.getPendingL1Operation(operationId);
-      },
-      'L1 operation discovery from the SIPA broadcast',
-      120,
-      1,
-    );
-
-  /**
-   * Waits for the relayer to settle the operation with `status`. The relayer discovers from the pending (unproven)
-   * chain and can run the full discover -> quote -> execute loop before the sender's own receipt poll resolves, so
-   * the row may already be past `pending` by the first check.
-   */
-  const waitForStatus = (operationId: Hex, status: PendingL1Operation['status']): Promise<PendingL1Operation> =>
-    retryUntil(
-      async () => {
-        assertRelayerHealthy(relayerError);
-        const current = await store.getPendingL1Operation(operationId);
-        return current?.status === status ? current : undefined;
-      },
-      `L1 operation ${operationId} reaching status ${status}`,
-      180,
-      1,
-    );
-
   /** The receipt of the executor transaction that swept `sipa`: the tx behind a token Transfer out of the SIPA. */
   const findSweepReceipt = async (sipa: Address) => {
-    assertRelayerHealthy(relayerError);
+    relayer.assertHealthy();
     const transfers = await l1Client.getContractEvents({
       address: l1.token,
       abi: TestERC20Abi,
@@ -349,10 +257,10 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       });
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
-      const discovered = await waitForDiscovery(computeL1OperationId(operation));
+      const discovered = await relayer.waitForOperation(computeL1OperationId(operation));
       expect(discovered.target.toString().toLowerCase()).toBe(l1.depositSubsidy.toLowerCase());
       expect(discovered.payoutToken.toString().toLowerCase()).toBe(l1.token.toLowerCase());
-      await waitForStatus(discovered.operationId, 'executed');
+      await relayer.waitForOperation(discovered.operationId, row => row.status === 'executed');
 
       const [receipt] = await findSweepReceipt(sipa);
       expect(receipt).toBeDefined();
@@ -393,8 +301,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
       await retryUntil(
         async () => {
-          assertRelayerHealthy(relayerError);
-          return (await store.listPendingL1Operations()).length === 0 ? true : undefined;
+          relayer.assertHealthy();
+          return (await relayer.store.listPendingL1Operations()).length === 0 ? true : undefined;
         },
         'pending L1 operation cleanup',
         120,
@@ -407,15 +315,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
 function depositToken(l1Client: ExtendedViemWalletClient, address: Address) {
   return getContract({ address, abi: TestERC20Abi, client: l1Client });
-}
-
-function assertRelayerHealthy(error: unknown): void {
-  if (error instanceof Error) {
-    throw error;
-  }
-  if (error) {
-    throw new Error('Relayer failed with a non-Error rejection');
-  }
 }
 
 async function deployDepositL1(

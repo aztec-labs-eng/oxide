@@ -504,7 +504,7 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with an empty batch; every other condition
+   * A `MessageInOutbox` broadcast carries `OxidePortal.withdraw` with zeroed arguments; every other condition
    * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
    */
   private async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
