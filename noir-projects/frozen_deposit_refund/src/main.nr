@@ -149,7 +149,9 @@ mod tests {
         traits::{Empty, FromField, Hash},
     };
     use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-    use refund_lib::test_fixtures::{frozen_tip_with, unread_authorization, unread_instance};
+    use refund_lib::test_fixtures::{
+        frozen_tip_with, FrozenTip, older_block_with, unread_authorization, unread_instance,
+    };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul};
 
     global CHAIN_ID: Field = 1;
@@ -234,14 +236,32 @@ mod tests {
         low_leaf: NullifierLeafPreimage,
         next_leaf: Field,
     ) {
+        refund_at(
+            frozen_tip_with(frozen_state(inbox_leaf, frozen_nullifier_root)),
+            low_leaf,
+            next_leaf,
+        );
+    }
+
+    /// A state whose L1-to-L2 tree holds `inbox_leaf` at the message index and whose nullifier tree has the root
+    /// `nullifier_root`.
+    fn frozen_state(inbox_leaf: Field, nullifier_root: Field) -> StateReference {
+        let mut state = StateReference::empty();
+        state.l1_to_l2_message_tree.root = root_from_sibling_path(
+            inbox_leaf,
+            MESSAGE_LEAF_INDEX,
+            [0; L1_TO_L2_MSG_TREE_HEIGHT],
+        );
+        state.partial.nullifier_tree.root = nullifier_root;
+        state
+    }
+
+    /// Runs the circuit against `frozen`. The claim supplies `low_leaf` at index 0 of a tree that holds `next_leaf`
+    /// at index 1.
+    fn refund_at(frozen: FrozenTip, low_leaf: NullifierLeafPreimage, next_leaf: Field) {
         let message_path = [0; L1_TO_L2_MSG_TREE_HEIGHT];
         let mut nullifier_path = [0; NULLIFIER_TREE_HEIGHT];
         nullifier_path[0] = next_leaf;
-
-        let mut state = StateReference::empty();
-        state.l1_to_l2_message_tree.root = root_from_sibling_path(inbox_leaf, MESSAGE_LEAF_INDEX, message_path);
-        state.partial.nullifier_tree.root = frozen_nullifier_root;
-        let frozen = frozen_tip_with(state);
 
         let _ = main(
             CHAIN_ID,
@@ -300,6 +320,39 @@ mod tests {
             message_hash(),
             spent_root,
             NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: 0, next_index: 0 },
+            0,
+        );
+    }
+
+    #[test(should_fail_with = "frozen tip is not in the archive")]
+    fn rejects_a_frozen_tip_outside_the_frozen_archive() {
+        // The header claims a state without the deposit nullifier, but the frozen archive ends at a block that
+        // holds it.
+        let nullifier = deposit_nullifier();
+        let unspent_low_leaf = NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: 0, next_index: 0 };
+        let spent_root = nullifier_tree_root(
+            NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: nullifier, next_index: 1 },
+            NullifierLeafPreimage { nullifier, next_nullifier: 0, next_index: 0 }.hash(),
+        );
+        let mut forged = frozen_tip_with(
+            frozen_state(message_hash(), nullifier_tree_root(unspent_low_leaf, 0)),
+        );
+        forged.archive_root = frozen_tip_with(frozen_state(message_hash(), spent_root)).archive_root;
+        refund_at(forged, unspent_low_leaf, 0);
+    }
+
+    #[test(should_fail_with = "frozen tip is not the latest block in the frozen archive")]
+    fn rejects_a_block_from_before_the_spend_as_the_frozen_tip() {
+        // The deposit was spent in a later block of the frozen archive, so this block does not hold its nullifier yet.
+        let nullifier = deposit_nullifier();
+        let unspent_low_leaf = NullifierLeafPreimage { nullifier: nullifier - 1, next_nullifier: 0, next_index: 0 };
+        let spend_block = 0xb10c;
+        refund_at(
+            older_block_with(
+                frozen_state(message_hash(), nullifier_tree_root(unspent_low_leaf, 0)),
+                spend_block,
+            ),
+            unspent_low_leaf,
             0,
         );
     }

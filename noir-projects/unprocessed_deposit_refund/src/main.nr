@@ -124,12 +124,14 @@ mod tests {
         public_keys::{IvpkM, PublicKeys},
         traits::{Empty, FromField},
     };
-    use refund_lib::test_fixtures::{frozen_tip_with, unread_authorization, unread_instance};
+    use refund_lib::test_fixtures::{
+        frozen_tip_with, FrozenTip, older_block_with, unread_authorization, unread_instance,
+    };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
     global MESSAGE_LEAF_INDEX: Field = 5;
 
-    // The checks this test targets run before the recipient's keys and authorization are read, so those are zero.
+    // The checks these tests target run before the recipient's keys and authorization are read, so those are zero.
     fn unread_public_keys() -> PublicKeys {
         PublicKeys {
             npk_m_hash: 0,
@@ -141,13 +143,34 @@ mod tests {
         }
     }
 
-    #[test(should_fail_with = "attempting to spend a processed message via the unprocessed deposit refund")]
-    fn rejects_a_message_the_frozen_tip_already_absorbed() {
-        // The frozen tip's L1-to-L2 tree holds leaves up to the message.
+    /// A state whose L1-to-L2 tree holds leaves up to the message.
+    fn processed_state() -> StateReference {
         let mut state = StateReference::empty();
         state.l1_to_l2_message_tree.next_available_leaf_index = MESSAGE_LEAF_INDEX + 1;
-        let frozen = frozen_tip_with(state);
+        state
+    }
 
+    #[test(should_fail_with = "attempting to spend a processed message via the unprocessed deposit refund")]
+    fn rejects_a_message_the_frozen_tip_already_absorbed() {
+        refund_at(frozen_tip_with(processed_state()));
+    }
+
+    #[test(should_fail_with = "frozen tip is not in the archive")]
+    fn rejects_a_frozen_tip_outside_the_frozen_archive() {
+        // The header claims that no message is absorbed, but the frozen archive ends at a block that absorbed it.
+        let mut forged = frozen_tip_with(StateReference::empty());
+        forged.archive_root = frozen_tip_with(processed_state()).archive_root;
+        refund_at(forged);
+    }
+
+    #[test(should_fail_with = "frozen tip is not the latest block in the frozen archive")]
+    fn rejects_a_block_from_before_the_message_was_absorbed_as_the_frozen_tip() {
+        // A later block of the frozen archive absorbed the message.
+        let absorbing_block = 0xb10c;
+        refund_at(older_block_with(StateReference::empty(), absorbing_block));
+    }
+
+    fn refund_at(frozen: FrozenTip) {
         let _ = main(
             1,
             1,

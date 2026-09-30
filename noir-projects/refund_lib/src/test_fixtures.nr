@@ -24,10 +24,21 @@ pub struct FrozenTip {
 /// Block 0 of a one-block frozen archive, with `state` as its state. It is the latest block, so the same all-zero
 /// sibling path proves both archive checks of `assert_is_frozen_tip`.
 pub fn frozen_tip_with(state: StateReference) -> FrozenTip {
-    let archive_path = [0; ARCHIVE_HEIGHT];
+    block_zero_with(state, 0)
+}
+
+/// Block 0 of a frozen archive that holds `later_block` at index 1, with `state` as its state. It is in the archive
+/// but it is not the latest block.
+pub fn older_block_with(state: StateReference, later_block: Field) -> FrozenTip {
+    block_zero_with(state, later_block)
+}
+
+fn block_zero_with(state: StateReference, later_block: Field) -> FrozenTip {
+    let mut archive_path = [0; ARCHIVE_HEIGHT];
     let mut header = BlockHeader::empty();
     header.last_archive.root = root_from_sibling_path(0, 0, archive_path);
     header.state = state;
+    archive_path[0] = later_block;
     FrozenTip { header, archive_root: root_from_sibling_path(header.hash(), 0, archive_path), archive_path }
 }
 
