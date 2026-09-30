@@ -2,6 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
+import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
 
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -90,6 +91,8 @@ describe('e2e_epoch_proofs_relayer', () => {
     'proves a tipped withdrawal early, and claims only the prover tip that pays for its gas',
     async () => {
       const provenBefore = await rollupSetup.rollup.getProvenCheckpointNumber();
+      // The prover node refuses a call without its API key, so the early proof below shows that the relayer sends it.
+      await expect(createProverNodeAdminClient(relayer.proverNodeUrl!).getJobs()).rejects.toThrow(/Error 401/);
 
       // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
       logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
@@ -108,9 +111,7 @@ describe('e2e_epoch_proofs_relayer', () => {
         300,
         2,
       );
-      // The prover node proves an epoch only after it ends, so a proof of the current epoch is the starter's. The
-      // starter's request reached the prover node through its API key check, because the harness serves the prover
-      // node behind one.
+      // The prover node proves an epoch only after it ends, so a proof of the current epoch is the starter's.
       expect(await rollupSetup.rollup.getEpochNumberForCheckpoint(provenAfter)).toBe(
         await rollupSetup.rollup.getCurrentEpochNumber(),
       );

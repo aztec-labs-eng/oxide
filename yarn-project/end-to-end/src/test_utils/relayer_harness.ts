@@ -170,6 +170,11 @@ export class RelayerHarness {
     }
   }
 
+  /** The admin server of the prover node, if {@link RelayerHarnessStartArgs.serveProverNode} started one. */
+  get proverNodeUrl(): string | undefined {
+    return this.proverNodeHttpServer?.url;
+  }
+
   assertHealthy(): void {
     if (this.errorState.error instanceof Error) {
       throw this.errorState.error;
