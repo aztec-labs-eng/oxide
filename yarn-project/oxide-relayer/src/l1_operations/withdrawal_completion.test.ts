@@ -3,13 +3,14 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
+import type { buildWithdrawalPortalCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { PublishedWithdrawal } from '@oxide/oxide-client/published_withdrawal.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -22,6 +23,13 @@ jest.unstable_mockModule('@oxide/oxide-client/published_withdrawal.js', () => ({
   ...publishedWithdrawalModule,
   fetchPublishedWithdrawals,
 }));
+const buildWithdrawalPortalCalldata = jest.fn<typeof buildCalldata>(() => Promise.resolve('0x'));
+jest.unstable_mockModule('@oxide/oxide-client/atlatl/process_withdrawal_request.js', () => ({
+  buildWithdrawalPortalCalldata,
+}));
+jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
+  resolveBurnCheckpointArchive: () => Promise.resolve(Fr.random()),
+}));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
 const PORTAL = EthAddress.random();
@@ -29,6 +37,8 @@ const CHAIN_ID = 31337n;
 const ROLLUP_VERSION = 1n;
 const L2_TOKEN = AztecAddress.fromBigIntUnsafe(1n);
 const PLAIN_EXECUTOR = EthAddress.random();
+const OPERATION_EXECUTOR = EthAddress.random();
+const WITHDRAWAL_SUBSIDY = EthAddress.random();
 const RECIPIENT = EthAddress.random();
 const RELAYER_TIP = 5n;
 const TX_HASH = TxHash.random().toString();
@@ -64,8 +74,8 @@ function buildCompletion(witness?: object) {
     L2_TOKEN,
     {} as TeeSigner,
     PLAIN_EXECUTOR,
-    EthAddress.random(),
-    EthAddress.ZERO,
+    OPERATION_EXECUTOR,
+    WITHDRAWAL_SUBSIDY,
   );
   return { completion, getL2ToL1MembershipWitness };
 }
@@ -87,6 +97,7 @@ const OPERATION: PendingL1Operation = {
 describe('WithdrawalCompletion', () => {
   beforeEach(() => {
     fetchPublishedWithdrawals.mockReset();
+    buildWithdrawalPortalCalldata.mockClear();
   });
 
   it('marks a burn tx that published no withdrawal unrecoverable', async () => {
@@ -148,5 +159,21 @@ describe('WithdrawalCompletion', () => {
     const { completion } = buildCompletion({});
 
     await expect(completion.outboxStatus(TX_HASH)).resolves.toBe('waiting');
+  });
+
+  it('settles through the operation executor and claims the configured withdrawal subsidy', async () => {
+    fetchPublishedWithdrawals.mockResolvedValue({ withdrawals: [publishedWithdrawal()] });
+    const { completion } = buildCompletion({});
+
+    await completion.resolveCalldata(OPERATION);
+    expect(buildWithdrawalPortalCalldata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        relayerPayload: encodePlainRelayerPayload({
+          tipRecipient: OPERATION_EXECUTOR,
+          withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+        }),
+      }),
+    );
   });
 });
