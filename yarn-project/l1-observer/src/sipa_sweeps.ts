@@ -1,4 +1,5 @@
 import { BlockNumber } from '@aztec/foundation/branded-types';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec/stdlib/logs';
@@ -6,6 +7,7 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
+import { MAINNET_USDC, MAINNET_USDT, depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
@@ -21,7 +23,7 @@ import {
   l1OperationLogTag,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type PublicClient, erc20Abi, zeroAddress } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress, zeroAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
@@ -52,6 +54,8 @@ interface EntryRef {
   portal: Address;
   depositSubsidy: Address;
   rollupVersion: bigint;
+  chainId: bigint;
+  token: Address;
 }
 
 interface BroadcastTarget {
@@ -108,6 +112,7 @@ export async function updateSipaSweeps(args: {
     }
   }
   pruneProcessedTxs(state);
+  watchEveryDepositToken(state, targets);
   const settlement = await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds });
   failures.push(...settlement.failures);
   await args.store.save(state);
@@ -142,6 +147,8 @@ function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): Br
       portal: deployment.portal,
       depositSubsidy: deployment.depositSubsidy,
       rollupVersion: BigInt(deployment.rollupVersion),
+      chainId: BigInt(deployment.chainId),
+      token: deployment.token,
     };
     const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
     if (target === undefined) {
@@ -234,6 +241,22 @@ async function recordOperation(
     depositFee: depositFee.toString(),
     ...(unfunded ? { unfunded } : {}),
   });
+}
+
+function watchEveryDepositToken(state: SipaSweepState, targets: BroadcastTarget[]): void {
+  const entries = targets.flatMap(target => target.entries);
+  for (const row of [...state.rows]) {
+    const entry = entries.find(candidate => candidate.label === row.label);
+    if (entry === undefined) {
+      continue;
+    }
+    for (const token of depositTokensFor(entry.chainId, EthAddress.fromString(entry.token))) {
+      const address = getAddress(token.toString());
+      if (!state.rows.some(existing => existing.sipa === row.sipa && sameAddress(existing.token, address))) {
+        state.rows.push({ ...row, token: address, unfunded: true });
+      }
+    }
+  }
 }
 
 async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Promise<SipaSweepTarget | undefined> {
@@ -383,11 +406,17 @@ function keepRow(row: SipaSweepRow, balance: PromiseSettledResult<bigint>, conte
     delete row.unfunded;
     row.firstSeen = context.nowSeconds;
   }
-  if (balance.value <= BigInt(row.depositFee ?? 0)) {
+  if (balance.value <= depositFeeIn(row)) {
     context.settlement.dust.add(rowKey(row));
     return !expired(row, context);
   }
   return true;
+}
+
+function depositFeeIn(row: SipaSweepRow): bigint {
+  const fee = BigInt(row.depositFee ?? 0);
+  const swapped = [MAINNET_USDC, MAINNET_USDT].some(token => sameAddress(token.toString(), row.token));
+  return swapped ? fee / 10n ** 12n : fee;
 }
 
 function expired(row: SipaSweepRow, context: SettleContext): boolean {

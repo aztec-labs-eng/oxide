@@ -94,6 +94,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     submission.txUtilsConfig,
     submission.protectTxStatusUrl,
     config.disableSubmission,
+    config.l1MaxFeePerGasGwei === undefined ? undefined : BigInt(Math.trunc(config.l1MaxFeePerGasGwei * 1e9)),
   );
   const l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
     l1TxUtils,
@@ -133,6 +134,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `state=${currentStatePath}`,
         `signer=${signer.backend}:${signer.address}`,
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
+        `l1MaxFeePerGasGwei=${config.l1MaxFeePerGasGwei ?? '(none)'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
         `sdn=${config.modes.includes('l1-operations') ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
         `l1OperationScreening=${config.modes.includes('l1-operations') ? 'enabled' : 'disabled'}`,

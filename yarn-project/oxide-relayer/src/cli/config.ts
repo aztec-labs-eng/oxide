@@ -48,6 +48,8 @@ export interface RunConfig extends ProverRunConfig {
   /** Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia. */
   flashbotsBlockRange: number;
   l1MinPriorityFeeGwei?: number;
+  /** Cap on the `maxFeePerGas` of every relayer tx. Unset means no relayer cap. */
+  l1MaxFeePerGasGwei?: number;
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
   modes: RelayerMode[];
@@ -125,6 +127,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   l1MinPriorityFeeGwei?: number;
+  l1MaxFeePerGasGwei?: number;
   aztecNode?: string;
   modes?: string;
   signer?: SignerBackend;

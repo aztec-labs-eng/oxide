@@ -40,6 +40,8 @@ export interface RelayerL1TxUtilsOptions {
   protectTxStatusUrl?: string;
   /** Skip each send instead of signing and broadcasting it, and report it as mined. */
   disableSubmission?: boolean;
+  /** Operator cap on `maxFeePerGas`, in wei. */
+  maxFeePerGasCap?: bigint;
 }
 
 /**
@@ -53,11 +55,17 @@ export class RelayerL1TxUtils extends L1TxUtils {
   private gasPriceOverride: GasPrice | undefined;
   private readonly protectTxStatusUrl: string | undefined;
   private readonly disableSubmission: boolean;
+  /**
+   * Operator cap on `maxFeePerGas`, in wei. Each flow defers when the fee ceiling of its quote is above the cap.
+   * The Aztec `maxGwei` is not used for this, because it clamps the fee ceiling below the market and sends anyway.
+   */
+  readonly maxFeePerGasCap: bigint | undefined;
 
   constructor(options: RelayerL1TxUtilsOptions) {
     super(options.client, options.address, options.signer, undefined, undefined, options.config, false);
     this.protectTxStatusUrl = options.protectTxStatusUrl;
     this.disableSubmission = options.disableSubmission ?? false;
+    this.maxFeePerGasCap = options.maxFeePerGasCap;
   }
 
   isSubmissionDisabled(): boolean {
@@ -199,6 +207,7 @@ export function createRelayerL1TxUtils(
   config?: Partial<L1TxUtilsConfig>,
   protectTxStatusUrl?: string,
   disableSubmission?: boolean,
+  maxFeePerGasCap?: bigint,
 ): RelayerL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
   return new RelayerL1TxUtils({
@@ -208,5 +217,11 @@ export function createRelayerL1TxUtils(
     config: { ...config, cancelTxOnTimeout: false },
     protectTxStatusUrl,
     disableSubmission,
+    maxFeePerGasCap,
   });
+}
+
+/** True when `maxFeePerGas` is above the operator cap of `l1TxUtils`. Always false when no cap is set. */
+export function isAboveMaxFeePerGas(l1TxUtils: Pick<RelayerL1TxUtils, 'maxFeePerGasCap'>, maxFeePerGas: bigint) {
+  return l1TxUtils.maxFeePerGasCap !== undefined && maxFeePerGas > l1TxUtils.maxFeePerGasCap;
 }
