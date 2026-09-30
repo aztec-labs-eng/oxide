@@ -102,6 +102,7 @@ import {
 } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from '../l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
@@ -477,10 +478,13 @@ export class MetadataMigrationHarness {
     ];
   }
 
-  startRelayer(fixture: MigrationFixture): Promise<RelayerHarness> {
+  async startRelayer(fixture: MigrationFixture): Promise<RelayerHarness> {
     const { source, sourceRollup, sourceBroadcaster, destination, destinationRegistry, depositSubsidy, executor } =
       fixture;
-    return RelayerHarness.start({
+    // Both rollups share one Anvil and so one feed. At this price the source tip and the production metadata sweep fee
+    // clear the relayer's floor.
+    await setEthUsdPrice(this.setup, FLOOR_CLEARING_ETH_USD);
+    return await RelayerHarness.start({
       rollupSetup: this.setup,
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
@@ -512,7 +516,8 @@ export class MetadataMigrationHarness {
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
         l1OperationsPollIntervalMs: 1000,
         disableSubmission: false,
-        allowUnprofitable: true,
+        // The production profit policy: the source tip and the metadata sweep fee have to cover the relayer's gas.
+        allowUnprofitable: false,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
