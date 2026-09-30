@@ -354,35 +354,6 @@ describe('createCliProgram', () => {
     );
   });
 
-  it('defaults the L1 priority fee floor and accepts CLI/env overrides', async () => {
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.l1MinPriorityFeeGwei).toBe(0.1);
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '2.5'], {});
-    expect(fromFlag.l1MinPriorityFeeGwei).toBe(2.5);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.25' });
-    expect(fromEnv.l1MinPriorityFeeGwei).toBe(0.25);
-  });
-
-  it('rejects a non-positive or non-numeric L1 priority fee floor', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0'], {})).rejects.toThrow(
-      /positive decimal gwei/,
-    );
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', 'fast'], {})).rejects.toThrow(
-      /positive decimal gwei/,
-    );
-  });
-
-  it('rejects an L1 priority fee floor that rounds down to no tip at all', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0.0000000001'], {})).rejects.toThrow(
-      /at least one wei/,
-    );
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.0000000001' }),
-    ).rejects.toThrow(/at least one wei/);
-  });
-
   it('leaves the L1 max fee per gas unset by default and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(defaults.l1MaxFeePerGasGwei).toBeUndefined();
