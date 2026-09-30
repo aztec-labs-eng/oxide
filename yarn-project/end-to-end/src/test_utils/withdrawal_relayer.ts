@@ -8,6 +8,7 @@ import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
+import { expect } from '@jest/globals';
 import type { Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -80,6 +81,21 @@ export async function startWithdrawalRelayer(
     waitForOperation: (operationId, predicate) => harness.waitForOperation(operationId, predicate, store),
     stop: () => harness.stop(),
   };
+}
+
+/**
+ * Expects the relayer to defer `operationId` because its payout does not cover the gas: pending, short of the floor,
+ * and no attempt charged. It then waits for the next quote and expects the same result, so the relayer keeps the
+ * operation for a later, cheaper block. A failed evaluation also defers without an attempt, so each check reads the
+ * reason too.
+ */
+export async function expectDeferred(relayer: WithdrawalRelayer, operationId: Hex): Promise<void> {
+  const isDeferred = (row: PendingL1Operation) =>
+    row.status === 'pending' && row.lastReason === 'unprofitable' && row.attempts === 0;
+  const deferred = await relayer.waitForOperation(operationId, isDeferred);
+  const quotedAt = deferred.lastCheckedAt!.getTime();
+  const requoted = await relayer.waitForOperation(operationId, row => (row.lastCheckedAt?.getTime() ?? 0) > quotedAt);
+  expect(requoted).toMatchObject({ status: 'pending', lastReason: 'unprofitable', attempts: 0 });
 }
 
 /** The first account deposits `amount` into `portal` and stores the note on L2. */
