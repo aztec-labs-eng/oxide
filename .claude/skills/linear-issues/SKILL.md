@@ -10,7 +10,7 @@ The oxide repo's work is tracked under one specific Linear project. Use these de
 ## Defaults
 
 - **Workspace**: `aztec-labs`
-- **Team**: `Gurkhas` (key `GK`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue IDs are `GK-<n>`.
+- **Team**: `Oxide` (key `OX`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue IDs are `OX-<n>`.
 - **Project**: `Oxide Portal and Infra` (id `923366d6-d223-4c3c-9981-604faf0141ac`, slug `oxide-portal-and-infra-0898769ef0f1`). Live at https://linear.app/aztec-labs/project/oxide-portal-and-infra-0898769ef0f1. This is the catch-all for oxide core + infra. Launch automation work (stealth deposits, tipped withdrawals, name resolution, relayers) goes to `Portal Automation` (id `9bda2bf4-650a-491d-b172-42491afa89fa`, slug `portal-automation-9cbaf74fcaea`), both under the `zk.money Launch` initiative (id `03701a20-fdc2-4210-b00c-0e5ad68b89d3`).
 - **Default label**: `Infrastructure` for anything touching `terraform/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for `l1-contracts/`, `noir-projects/`, or protocol-level work. Don't invent new labels — list with `mcp__linear-server__list_issue_labels` first if uncertain.
 - **Assignee**: ask, or use the active user's own Linear identity. There is no repo-wide default assignee.
@@ -49,7 +49,7 @@ Avoid generic boilerplate. If the work is genuinely a one-line task ("flip flag 
 
 # Implementing Linear issues
 
-When implementing an issue on its own branch or in a worktree, use the branch name Linear prescribes for that issue — the `gitBranchName` field returned by `save_issue`/`get_issue` (e.g. `mitch/gk-697-…`). Don't invent a name; the prescribed one is what Linear autolinks to the issue and the eventual PR.
+When implementing an issue on its own branch or in a worktree, use the branch name Linear prescribes for that issue — the `gitBranchName` field returned by `save_issue`/`get_issue` (e.g. `mitch/ox-697-…`). Don't invent a name; the prescribed one is what Linear autolinks to the issue and the eventual PR.
 
 When asked to implement a Linear issue, keep the issue updated with high value, concise comments as you work.
 
