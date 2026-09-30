@@ -17,6 +17,24 @@ for name in db-url circuit-key l1-rpc-url aztec-node-url l2-account-secret l2-ac
     --query VersionId --output text --no-cli-pager >/dev/null
 done
 
+# The watcher opens its store through the RDS proxy at startup and exits if the proxy cannot reach the database yet,
+# which lasts a few minutes after the proxy is created. systemd would restart it, but the start would look healthy.
+proxy=$(jq -er '.db_proxy_endpoint.value' "$runtime_file")
+proxy=${proxy%%.*}
+proxy_ready=false
+for _ in $(seq 1 60); do
+  if aws rds describe-db-proxy-targets --db-proxy-name "$proxy" --output json --no-cli-pager |
+    jq -e '(.Targets | length) > 0 and all(.Targets[]; .TargetHealth.State == "AVAILABLE")' >/dev/null; then
+    proxy_ready=true
+    break
+  fi
+  sleep 10
+done
+[[ $proxy_ready == true ]] || {
+  echo "RDS proxy $proxy has no available database target" >&2
+  exit 1
+}
+
 aws ec2 wait instance-status-ok --instance-ids "$instance"
 
 ping_status=Offline
@@ -38,18 +56,27 @@ parameters=$(jq -nc '{commands: [
   "mountpoint -q /var/lib/oxide-resolver",
   "test -f /etc/oxide/resolver.env",
   "systemctl enable --now oxide-resolver-watcher.service",
-  "systemctl is-active --quiet oxide-resolver-watcher.service"
+  "for attempt in $(seq 1 36); do curl -fsS http://127.0.0.1:8081/health >/dev/null && exit 0; sleep 5; done",
+  "journalctl -u oxide-resolver-watcher.service -n 20 --no-pager >&2",
+  "exit 1"
 ]}')
 command_id=$(aws ssm send-command --instance-ids "$instance" \
   --document-name AWS-RunShellScript --parameters "$parameters" \
   --query 'Command.CommandId' --output text --no-cli-pager)
 
-aws ssm wait command-executed --command-id "$command_id" --instance-id "$instance"
-status=$(aws ssm get-command-invocation --command-id "$command_id" \
-  --instance-id "$instance" --query Status --output text --no-cli-pager)
+# `aws ssm wait command-executed` gives up after about 100 seconds; the health wait can take longer.
+status=Pending
+for _ in $(seq 1 60); do
+  status=$(aws ssm get-command-invocation --command-id "$command_id" \
+    --instance-id "$instance" --query Status --output text --no-cli-pager 2>/dev/null || echo Pending)
+  case $status in Success|Failed|Cancelled|TimedOut|Undeliverable|Terminated) break ;; esac
+  sleep 5
+done
 [[ $status == Success ]] || {
-  echo "Watcher start command failed with status $status" >&2
+  echo "Watcher did not become healthy (SSM status $status)" >&2
+  aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
+    --query StandardErrorContent --output text --no-cli-pager >&2 || true
   exit 1
 }
 
-echo "Watcher service is active on $instance"
+echo "Watcher service is healthy on $instance"
