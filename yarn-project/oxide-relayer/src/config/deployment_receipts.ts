@@ -76,7 +76,8 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
         portal: ethAddress(core, 'core', 'portal'),
         l2Token: aztecAddress(core, 'core', 'token'),
         rollupVersion: rollupVersionOf(text(core, 'core', 'rollupVersion')),
-        enclaveUrl: text(services, 'fleet services', 'router_url'),
+        // The fleet stores the router origin; enclave requests go to its /rpc route.
+        enclaveUrl: new URL('/rpc', text(services, 'fleet services', 'router_url')).href,
         broadcaster: aztecAddress(object(operations, 'operations', 'broadcaster'), 'operations broadcaster', 'address'),
         withdrawalSubsidy,
         proverSubsidy: ethAddress(core, 'core', 'proverSubsidy'),

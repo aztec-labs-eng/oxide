@@ -75,7 +75,7 @@ describe('readDeploymentReceipts', () => {
     expect(config.portal.toString()).toBe(core.portal);
     expect(config.l2Token.toString()).toBe(core.token);
     expect(config.rollupVersion).toBe(1821665230n);
-    expect(config.enclaveUrl).toBe('https://router.dev.example');
+    expect(config.enclaveUrl).toBe('https://router.dev.example/rpc');
     expect(config.broadcaster.toString()).toBe(operations.broadcaster.address);
     expect(config.operationExecutor.toString()).toBe(operations.executor.address);
     expect(config.plainWithdrawalExecutor.toString()).toBe(core.plainWithdrawalExecutor);
