@@ -411,12 +411,33 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('does not read a balance for a reverting operation without a Balance condition', async () => {
-    await withStore(async store => {
-      const { submitter, readContract } = buildSubmitter(store, { quote: REVERT });
+  describe('operations of an older version', () => {
+    it('continues the revert backoff from the attempts that an older relayer stored', async () => {
+      await withStore(
+        async store => {
+          const { submitter } = buildSubmitter(store, { quote: REVERT, config: { retryBackoffMs: 30_000 } });
 
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
-      expect(readContract).not.toHaveBeenCalled();
+          await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+          const row = await store.getPendingL1Operation(OPERATION_ID);
+          expect(row).toMatchObject({ status: 'pending', attempts: 6 });
+          // The sixth revert waits 30 s x 2^5.
+          expect(row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime()).toBe(960_000);
+        },
+        { ...OPERATION, attempts: 5 },
+      );
+    });
+
+    it('retries an Immediate sweep from an older resolver without a balance read', async () => {
+      await withStore(async store => {
+        const { submitter, readContract } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.resolve(0n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+        expect(readContract).not.toHaveBeenCalled();
+      });
     });
   });
 

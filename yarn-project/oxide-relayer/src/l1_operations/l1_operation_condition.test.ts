@@ -147,6 +147,24 @@ describe('BalanceWatcher', () => {
       });
     });
 
+    it('drops a waiting Balance operation that an older relayer already read and left', async () => {
+      await withStore(async store => {
+        const left = operation(BALANCE_CONDITION, {
+          createdAt: new Date(Date.now() - MAX_AGE_MS - 1_000),
+          lastBalanceCheckAt: new Date(Date.now() - MAX_AGE_MS),
+        });
+        await store.upsertPendingL1Operation(left);
+        await store.upsertL1Cursor({ ...CURSOR_KEY, blockNumber: CHAIN_TIP, blockHash: CHAIN_TIP_HASH });
+        const client = fakePublicClient();
+
+        await ageWatcher(store, client).runOnce();
+
+        await expect(store.getPendingL1Operation(left.operationId)).resolves.toMatchObject({ status: 'dropped' });
+        expect(calls(client, 'getLogs')).toHaveLength(0);
+        await expect(store.getL1Cursor(CURSOR_KEY)).resolves.toBeUndefined();
+      });
+    });
+
     it('does not drop a waiting operation of another condition kind', async () => {
       await withStore(async store => {
         const withdrawal = operation(L1OperationCondition.messageInOutbox(), {
