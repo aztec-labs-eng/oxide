@@ -93,6 +93,16 @@ The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The sc
 
 See [Relayer](../../engineering-design-docs/relayer.md).
 
+### Priority fee
+
+The relayer sets the L1 priority fee with the fee strategy of `L1TxUtils` from `@aztec/ethereum`. The strategy uses the highest of these values:
+
+- the `eth_maxPriorityFeePerGas` estimate of the read RPC,
+- the 75th percentile of the priority fees in the pending block,
+- the median of the 75th percentile priority fee of each of the last 5 blocks.
+
+The relayer adds 20% to this value. It does not increase the priority fee after it sends the transaction.
+
 ### Max fee per gas
 
 Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to limit the gas price the relayer pays. When the `maxFeePerGas` of a quote is more than the cap, the relayer does not send the transaction. L1 operations, FPC funding, and prover claim batches stay pending and the relayer quotes them again on the next poll. The max pending age still applies, and a prover claim can expire while the fee stays above the cap.
