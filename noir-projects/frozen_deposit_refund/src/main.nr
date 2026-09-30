@@ -264,7 +264,17 @@ mod tests {
 
     /// Runs the circuit against `frozen`. The claim supplies the low leaf at index 0 of `witness_nullifier_leaves`.
     fn refund_at(frozen: FrozenTip, witness_nullifier_leaves: [NullifierLeafPreimage; 4]) {
-        let low_leaf_path = nullifier_tree(witness_nullifier_leaves).get_sibling_path(0);
+        refund_with_low_leaf_at(frozen, witness_nullifier_leaves, 0);
+    }
+
+    /// Runs the circuit against `frozen`. The claim supplies the low leaf at `low_leaf_index` of
+    /// `witness_nullifier_leaves`.
+    fn refund_with_low_leaf_at(
+        frozen: FrozenTip,
+        witness_nullifier_leaves: [NullifierLeafPreimage; 4],
+        low_leaf_index: u32,
+    ) {
+        let low_leaf_path = nullifier_tree(witness_nullifier_leaves).get_sibling_path(low_leaf_index as Field);
 
         let _ = main(
             CHAIN_ID,
@@ -284,8 +294,8 @@ mod tests {
             nhk_m(),
             MESSAGE_LEAF_INDEX,
             [0; L1_TO_L2_MSG_TREE_HEIGHT],
-            witness_nullifier_leaves[0],
-            MembershipWitness { leaf_index: 0, sibling_path: low_leaf_path },
+            witness_nullifier_leaves[low_leaf_index],
+            MembershipWitness { leaf_index: low_leaf_index as Field, sibling_path: low_leaf_path },
             unread_authorization(),
         );
     }
@@ -326,6 +336,17 @@ mod tests {
             message_hash(),
             spent_nullifier_leaves(),
             unspent_nullifier_leaves(),
+        );
+    }
+
+    #[test(should_fail_with = "low nullifier preimage is empty")]
+    fn rejects_an_empty_leaf_as_the_low_leaf() {
+        // The empty leaf at the unused index 3 is in the tree and skips over every key, so it would hide the spent
+        // deposit nullifier.
+        refund_with_low_leaf_at(
+            frozen_tip_with(frozen_state(message_hash(), spent_nullifier_leaves())),
+            spent_nullifier_leaves(),
+            3,
         );
     }
 

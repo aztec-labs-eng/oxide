@@ -124,14 +124,32 @@ mod tests {
         public_keys::{IvpkM, PublicKeys},
         traits::{Empty, FromField},
     };
+    use oxide_token_lib::deposit_message_hashing::compute_deposit_message_hash;
     use refund_lib::test_fixtures::{
         frozen_tip_with, FrozenTip, older_block_with, unread_authorization, unread_instance,
     };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
+    global CHAIN_ID: Field = 1;
+    global ROLLUP_VERSION: Field = 1;
+    global AMOUNT: u128 = 10;
+    global SHARED_SECRET_SALT: Field = 42;
     global MESSAGE_LEAF_INDEX: Field = 5;
 
-    // The checks these tests target run before the recipient's keys and authorization are read, so those are zero.
+    fn l1_portal() -> EthAddress {
+        EthAddress::from_field(0xa)
+    }
+
+    fn l2_token() -> AztecAddress {
+        AztecAddress::from_field(1)
+    }
+
+    fn l2_recipient() -> AztecAddress {
+        AztecAddress::from_field(2)
+    }
+
+    // The recipient's keys, instance and authorization are zero, so the circuit refuses the authorization of every
+    // claim that gets that far.
     fn unread_public_keys() -> PublicKeys {
         PublicKeys {
             npk_m_hash: 0,
@@ -143,23 +161,31 @@ mod tests {
         }
     }
 
-    /// A state whose L1-to-L2 tree holds leaves up to the message.
-    fn processed_state() -> StateReference {
+    /// A state whose L1-to-L2 tree holds the leaves at indices below `next_available_leaf_index`.
+    fn state_absorbing_up_to(next_available_leaf_index: Field) -> StateReference {
         let mut state = StateReference::empty();
-        state.l1_to_l2_message_tree.next_available_leaf_index = MESSAGE_LEAF_INDEX + 1;
+        state.l1_to_l2_message_tree.next_available_leaf_index = next_available_leaf_index;
         state
+    }
+
+    // The message is the first one the frozen tip did not absorb, so only the unread authorization refuses it.
+    #[test(should_fail_with = "refund authorization does not match owner address")]
+    fn accepts_the_first_message_the_frozen_tip_did_not_absorb() {
+        refund_at(frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX)));
     }
 
     #[test(should_fail_with = "attempting to spend a processed message via the unprocessed deposit refund")]
     fn rejects_a_message_the_frozen_tip_already_absorbed() {
-        refund_at(frozen_tip_with(processed_state()));
+        refund_at(
+            frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX + 1)),
+        );
     }
 
     #[test(should_fail_with = "frozen tip is not in the archive")]
     fn rejects_a_frozen_tip_outside_the_frozen_archive() {
         // The header claims that no message is absorbed, but the frozen archive ends at a block that absorbed it.
         let mut forged = frozen_tip_with(StateReference::empty());
-        forged.archive_root = frozen_tip_with(processed_state()).archive_root;
+        forged.archive_root = frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX + 1)).archive_root;
         refund_at(forged);
     }
 
@@ -171,21 +197,31 @@ mod tests {
     }
 
     fn refund_at(frozen: FrozenTip) {
+        let message_hash = compute_deposit_message_hash(
+            l1_portal(),
+            CHAIN_ID,
+            l2_token(),
+            ROLLUP_VERSION,
+            SHARED_SECRET_SALT,
+            l2_recipient(),
+            AMOUNT,
+            MESSAGE_LEAF_INDEX,
+        );
         let _ = main(
-            1,
-            1,
-            EthAddress::from_field(0xa),
+            CHAIN_ID,
+            ROLLUP_VERSION,
+            l1_portal(),
             frozen.archive_root,
-            10,
+            AMOUNT,
             EthAddress::from_field(0xbeef),
             1,
-            0,
+            message_hash,
             MESSAGE_LEAF_INDEX,
-            AztecAddress::from_field(1),
+            l2_token(),
             frozen.header,
             frozen.archive_path,
-            42,
-            AztecAddress::from_field(2),
+            SHARED_SECRET_SALT,
+            l2_recipient(),
             unread_public_keys(),
             unread_instance(),
             EmbeddedCurveScalar::new(0, 0),
