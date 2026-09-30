@@ -402,7 +402,7 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
   ] as [string, unknown, string][]) requireEqual(call(rpc, portal, signature), expected, name);
   await verifyCheckpointedL2Token(node, core.token, portal, String(core.l1ChainId), core.rollup);
 
-  const pcr0Hash = cast(rpc, ['keccak', `0x${host.measurements.PCR0}`]);
+  const pcr0Hash = run('cast', ['keccak', `0x${host.measurements.PCR0}`]).stdout.trim();
   requireValue(bytes32.test(pcr0Hash) && !equalHex(pcr0Hash, debugPcr0Hash), 'host PCR0 is the debug PCR0');
   requireValue(call(rpc, portal, '$approvedTeePcr0(bytes32)(bool)', [pcr0Hash]) === 'true',
     'host PCR0 is not approved on the Portal');
