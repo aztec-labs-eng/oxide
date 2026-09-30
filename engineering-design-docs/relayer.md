@@ -69,6 +69,7 @@ We simulate the operation with `eth_simulateV1` and read the logs that the simul
 - the contract that emitted each log,
 - the `from` and `to` of each ERC-20 `Transfer` event,
 - the mint recipient of each CCTP `DepositForBurn` event, and the HyperCore recipient when the burn forwards to HyperCore. A CCTP burn mints USDC on another chain, so no `Transfer` event names its recipient.
+- the recipient of each Across `FundsDeposited` event. An Across relayer fills the deposit on another chain, so no `Transfer` event names its recipient.
 
 These addresses are screened against the OFAC SDN list, and then against Predicate when configured.
 

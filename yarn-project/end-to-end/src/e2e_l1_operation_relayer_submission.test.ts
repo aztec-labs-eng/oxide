@@ -7,6 +7,8 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  MockAcrossSpokePoolAbi,
+  MockAcrossSpokePoolBytecode,
   MockOperationAbi,
   MockOperationBytecode,
   MockPortalAbi,
@@ -72,6 +74,7 @@ const HYPERCORE_SPOT_DEX = '0xffffffff';
 const HYPEREVM_DOMAIN = 19;
 /** CCTP's finality threshold for a fast transfer. */
 const FAST_TRANSFER_FINALITY = 1000;
+const ARBITRUM_CHAIN_ID = 42_161n;
 
 describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
@@ -479,6 +482,41 @@ describe('e2e_l1_operation_relayer_submission', () => {
       const burnCount = getContract({ address: tokenMessenger, abi: MockTokenMessengerV2Abi, client: l1Client }).read
         .burnCount;
       expect(await burnCount()).toBe(0n);
+      expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'blocks an Across deposit to a listed recipient',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      const spokePool = await deploy(l1Client, MockAcrossSpokePoolAbi, MockAcrossSpokePoolBytecode);
+      const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
+      const depositCalldata = encodeFunctionData({
+        abi: MockAcrossSpokePoolAbi,
+        functionName: 'depositV3Now',
+        args: [
+          spokePool,
+          SDN_LISTED_ADDRESS,
+          token,
+          token,
+          0n, // inputAmount
+          0n, // outputAmount
+          ARBITRUM_CHAIN_ID,
+          pad('0x', { size: 20 }), // exclusiveRelayer
+          0, // fillDeadlineOffset
+          0, // exclusivityParameter
+          '0x', // message
+        ],
+      });
+      const operationId = await broadcast(spokePool, Buffer.from(depositCalldata.slice(2), 'hex'));
+
+      await waitForStatus(operationId, 'blocked');
+
+      const depositCount = getContract({ address: spokePool, abi: MockAcrossSpokePoolAbi, client: l1Client }).read
+        .depositCount;
+      expect(await depositCount()).toBe(0n);
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
     },
     TIMEOUT,

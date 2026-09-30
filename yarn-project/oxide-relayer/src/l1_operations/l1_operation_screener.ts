@@ -20,10 +20,10 @@ import type { PredicateScreener } from './predicate_screener.js';
 
 /**
  * The screen an L1 operation passes after it is simulated and before it is submitted. It checks `target`,
- * `payoutToken`, every log emitter, both parties of each ERC-20 `Transfer` log (the ETH pseudo-token included), and the
- * recipients of each CCTP burn against the SDN list first, which is in memory and free, then the Predicate policy where
- * one is configured, one API call per address. A Predicate error, or a CCTP burn that cannot be screened, propagates;
- * the submitter defers the operation instead of executing it unscreened.
+ * `payoutToken`, every log emitter, and the parties that each known event names (`EVENT_PARTIES`) against the SDN list
+ * first, which is in memory and free, then the Predicate policy where one is configured, one API call per address. A
+ * Predicate error, or an event whose parties cannot be screened, propagates; the submitter defers the operation
+ * instead of executing it unscreened.
  */
 export class L1OperationScreener {
   constructor(
@@ -71,9 +71,16 @@ const DEPOSIT_FOR_BURN_EVENT = parseAbiItem(
 );
 const DEPOSIT_FOR_BURN_SELECTOR = toEventSelector(DEPOSIT_FOR_BURN_EVENT);
 
+/** Across SpokePool deposit. A relayer fills it on another chain, so no `Transfer` names its recipient. */
+const FUNDS_DEPOSITED_EVENT = parseAbiItem(
+  'event FundsDeposited(bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 indexed destinationChainId, uint256 indexed depositId, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes32 indexed depositor, bytes32 recipient, bytes32 exclusiveRelayer, bytes message)',
+);
+const FUNDS_DEPOSITED_SELECTOR = toEventSelector(FUNDS_DEPOSITED_EVENT);
+
 const EVENT_PARTIES = new Map<Hex, (log: Log) => EthAddress[]>([
   [TRANSFER_SELECTOR, transferParties],
   [DEPOSIT_FOR_BURN_SELECTOR, burnParties],
+  [FUNDS_DEPOSITED_SELECTOR, acrossDepositParties],
 ]);
 
 function transferParties(log: Log): EthAddress[] {
@@ -96,8 +103,7 @@ function burnParties(log: Log): EthAddress[] {
     data: log.data,
     topics: log.topics,
   }).args;
-  // A non-EVM recipient fills all 32 bytes.
-  if (BigInt(mintRecipient) >> 160n !== 0n) {
+  if (!isEvmAddress(mintRecipient)) {
     throw new Error(`CCTP burn mints to non-EVM recipient ${mintRecipient}, which cannot be screened`);
   }
   const parties = [bytes32ToAddress(mintRecipient)];
@@ -118,6 +124,31 @@ function burnParties(log: Log): EthAddress[] {
     parties.push(EthAddress.fromString(slice(hookData, FORWARD_HOOK_HEADER_SIZE, FORWARD_HOOK_HEADER_SIZE + 20)));
   }
   return parties;
+}
+
+function acrossDepositParties(log: Log): EthAddress[] {
+  const { depositor, recipient, message } = decodeEventLog({
+    abi: [FUNDS_DEPOSITED_EVENT],
+    data: log.data,
+    topics: log.topics,
+  }).args;
+  // Across refunds an unfilled deposit to the depositor.
+  if (!isEvmAddress(depositor)) {
+    throw new Error(`Across deposit refunds to non-EVM depositor ${depositor}, which cannot be screened`);
+  }
+  if (!isEvmAddress(recipient)) {
+    throw new Error(`Across deposit fills to non-EVM recipient ${recipient}, which cannot be screened`);
+  }
+  // With a message, the fill calls the recipient, which can send the funds to any address.
+  if (message !== '0x') {
+    throw new Error(`Across deposit carries a message that cannot be screened: ${message}`);
+  }
+  return [bytes32ToAddress(depositor), bytes32ToAddress(recipient)];
+}
+
+/** A non-EVM address fills all 32 bytes. */
+function isEvmAddress(value: Hex): boolean {
+  return BigInt(value) >> 160n === 0n;
 }
 
 function bytes32ToAddress(value: Hex): EthAddress {

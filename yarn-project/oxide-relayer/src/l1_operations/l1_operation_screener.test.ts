@@ -23,6 +23,7 @@ const PAYOUT_TOKEN = EthAddress.random();
 const FROM = EthAddress.random();
 const TO = EthAddress.random();
 const EMITTER = EthAddress.random();
+const DEPOSITOR = EthAddress.random();
 /** The pseudo-token `eth_simulateV1` emits synthetic ETH `Transfer` logs from, as the RPC spells it. */
 const ETH_PSEUDO_TOKEN = `0x${'ee'.repeat(20)}` as Hex;
 
@@ -30,6 +31,9 @@ const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 const APPROVAL = toEventSelector('Approval(address,address,uint256)');
 const DEPOSIT_FOR_BURN = toEventSelector(
   'DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)',
+);
+const FUNDS_DEPOSITED = toEventSelector(
+  'FundsDeposited(bytes32,bytes32,uint256,uint256,uint256,uint256,uint32,uint32,uint32,bytes32,bytes32,bytes32,bytes)',
 );
 const FORWARD_MAGIC = stringToHex('cctp-forward', { size: 24 });
 const FORWARD_HOOK_VERSION = '0x00000000';
@@ -74,6 +78,26 @@ function burnLog(mintRecipient: Hex, hookData: Hex): Log {
     [1_000_000n, mintRecipient, 6, pad('0x01'), pad('0x'), 1_000n, hookData],
   );
   const topics = [DEPOSIT_FOR_BURN, topic(PAYOUT_TOKEN), topic(TARGET), pad('0x03e8')];
+  return { ...log(EMITTER, topics), data } as Log;
+}
+
+function acrossDepositLog(recipient: Hex, message: Hex, depositor: Hex = topic(DEPOSITOR)): Log {
+  const data = encodeAbiParameters(
+    [
+      { type: 'bytes32' },
+      { type: 'bytes32' },
+      { type: 'uint256' },
+      { type: 'uint256' },
+      { type: 'uint32' },
+      { type: 'uint32' },
+      { type: 'uint32' },
+      { type: 'bytes32' },
+      { type: 'bytes32' },
+      { type: 'bytes' },
+    ],
+    [topic(PAYOUT_TOKEN), topic(PAYOUT_TOKEN), 1_000_000n, 990_000n, 1, 2, 0, recipient, pad('0x'), message],
+  );
+  const topics = [FUNDS_DEPOSITED, pad('0xa4b1'), pad('0x07'), depositor];
   return { ...log(EMITTER, topics), data } as Log;
 }
 
@@ -171,6 +195,33 @@ describe('L1OperationScreener.screen collects', () => {
     const mintRecipient: Hex = `0x${'11'.repeat(32)}`;
     await expect(collectScreenedAddresses(OPERATION, [burnLog(mintRecipient, '0x')])).rejects.toThrow(
       `CCTP burn mints to non-EVM recipient ${mintRecipient}, which cannot be screened`,
+    );
+  });
+
+  it('collects the depositor and the recipient of an Across deposit', async () => {
+    const logs = [acrossDepositLog(topic(TO), '0x')];
+    expect(keys(await collectScreenedAddresses(OPERATION, logs))).toEqual(
+      keys([TARGET, PAYOUT_TOKEN, EMITTER, DEPOSITOR, TO]),
+    );
+  });
+
+  it('rejects an Across deposit from a depositor that is not an Ethereum address', async () => {
+    const depositor: Hex = `0x${'11'.repeat(32)}`;
+    await expect(collectScreenedAddresses(OPERATION, [acrossDepositLog(topic(TO), '0x', depositor)])).rejects.toThrow(
+      `Across deposit refunds to non-EVM depositor ${depositor}, which cannot be screened`,
+    );
+  });
+
+  it('rejects an Across deposit to a recipient that is not an Ethereum address', async () => {
+    const recipient: Hex = `0x${'11'.repeat(32)}`;
+    await expect(collectScreenedAddresses(OPERATION, [acrossDepositLog(recipient, '0x')])).rejects.toThrow(
+      `Across deposit fills to non-EVM recipient ${recipient}, which cannot be screened`,
+    );
+  });
+
+  it('rejects an Across deposit with a message', async () => {
+    await expect(collectScreenedAddresses(OPERATION, [acrossDepositLog(topic(TO), '0x1234')])).rejects.toThrow(
+      'Across deposit carries a message that cannot be screened: 0x1234',
     );
   });
 
