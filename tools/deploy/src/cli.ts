@@ -20,6 +20,7 @@ import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { writeResolverDbUrl } from './configure_resolver_db_url.js';
 import { root } from './lib/commands.js';
 import { nameStackInputs } from './name_stack_inputs.js';
+import { nameStackSmoke } from './name_stack_smoke.js';
 import { publishResolverImage } from './publish_resolver_image.js';
 import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, prepareRelayer, publishDeployedRelayer, publishRelayerImage, publishVerifiedRelayer, restartRelayer, startRelayer, writeRelayerCurrentRefs } from './relayer.js';
 import { publishHostBundles } from './publish_tee_host_bundles.js';
@@ -60,6 +61,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   derive_claim_fpc_address: async args => (await import('./derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
   fetch_core_receipt: fetchCoreReceipt,
   name_stack_inputs: nameStackInputs,
+  name_stack_smoke: nameStackSmoke,
   publish_tee_host_bundles: publishHostBundles,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_target: publishTarget,

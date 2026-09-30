@@ -133,10 +133,11 @@ jobs:
           corepack yarn deploy setup_l1_dependencies
           bash tools/deploy/bash/resolver/prepare-resolver-image.sh
       - name: Build pinned contract artifacts
-        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' || inputs.stage == 'activate' }}
         run: |
           corepack yarn install --immutable
           corepack yarn deploy:build
+          corepack yarn deploy setup_l1_dependencies
           corepack yarn deploy build_l1_stealth_deposit_contracts
           corepack yarn deploy build_l1_name_registration_contracts
           corepack yarn deploy build_l1_resolver_contracts
@@ -237,22 +238,29 @@ jobs:
         if: ${{ inputs.stage == 'verify' }}
         run: corepack yarn deploy verify_name_stack_current \
           "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID"
-      - name: Activate after external smoke test
+      - name: Smoke test and activate
         if: ${{ inputs.stage == 'activate' }}
         env:
           RELAYER_PATH: ${{ inputs.relayer_path }}
           RELAYER_SHA256: ${{ inputs.relayer_sha256 }}
           SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
+          NAME_STACK_OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
           OWNER_KEYSTORE_JSON: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_JSON }}
           OWNER_KEYSTORE_PASSWORD: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          : "${RELAYER_PATH:?}" "${RELAYER_SHA256:?}" "${SMOKE_EVIDENCE:?}"
+          : "${RELAYER_PATH:?}" "${RELAYER_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack"
           umask 077
           jq -n --arg path "$RELAYER_PATH" --arg sha256 "$RELAYER_SHA256" \
             '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/relayer-ref.json"
-          printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/name-stack/smoke.json"
+          if [[ -n $SMOKE_EVIDENCE ]]; then
+            printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/name-stack/smoke.json"
+          else
+            corepack yarn deploy name_stack_smoke "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" \
+              "$RUNNER_TEMP/name-stack/relayer-ref.json" "$RUNNER_TEMP/name-stack/smoke"
+            cp "$RUNNER_TEMP/name-stack/smoke/smoke-evidence.json" "$RUNNER_TEMP/name-stack/smoke.json"
+          fi
           printf '%s' "$OWNER_KEYSTORE_JSON" > "$RUNNER_TEMP/name-stack/owner.json"
           printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/name-stack/owner-password"
           export NAME_STACK_OWNER_KEYSTORE="$RUNNER_TEMP/name-stack/owner.json"
@@ -266,6 +274,7 @@ jobs:
           name: name-stack-${{ inputs.namestack_id }}-${{ inputs.stage }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/name-stack/name-stack-output.json
+            ${{ runner.temp }}/name-stack/smoke.json
             ${{ runner.temp }}/name-stack/*-ref.json
             ${{ runner.temp }}/name-stack/plans/*-ref.json
           if-no-files-found: ignore

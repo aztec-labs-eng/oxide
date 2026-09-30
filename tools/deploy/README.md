@@ -20,7 +20,7 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
-`publish_host_release`, `prepare_fleet`, `publish_fleet`, and `compose_deployment`
+`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, and `compose_deployment`
 ([deployment composer](../../docs/deployment-composition.md)).
 
 Relayer deployment uses TypeScript commands `relayer_prepare`,

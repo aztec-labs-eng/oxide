@@ -138,8 +138,16 @@ and records the resolver update transaction. Both stages advance
 
 ## Activation evidence
 
-The activation dispatch takes the verified relayer `path` and `sha256` and
-a JSON `smoke_evidence` value. `relayer-activate.yml` writes that reference as
+The activation dispatch takes the verified relayer `path` and `sha256`, and
+optionally a JSON `smoke_evidence` value. Without one, the job runs
+`name_stack_smoke`, which produces the evidence against the provisioned stack:
+it registers a resolver operator and a test name, resolves the name through the
+public gateway, funds the resolved SIPA, then waits for the watcher's L2
+broadcast and the relayer's L1 sweep. It finds the broadcast from the
+Broadcaster's `L1Operation` events while the node still holds the tx, so the
+evidence needs no log lookups. The owner key (`NAME_STACK_OWNER_PRIVATE_KEY`)
+funds the smoke, and each step is recorded in `smoke/smoke-state.json` so an
+interrupted smoke resumes. `relayer-activate.yml` writes the relayer reference as
 `verified-ref.json` in its artifact; the relayer's `current.json` names the
 same receipt. The relayer must serve the same core and operations receipts
 as the provisioned name stack, and its fleet must serve the same core. The evidence must contain `schemaVersion: 1`, the exact

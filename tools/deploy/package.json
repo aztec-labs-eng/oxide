@@ -22,6 +22,7 @@
     "@aztec/noir-contracts.js": "5.2.0",
     "@aztec/stdlib": "5.2.0",
     "@aztec/wallets": "5.2.0",
-    "tar": "7.5.22"
+    "tar": "7.5.22",
+    "viem": "npm:@aztec/viem@2.38.2"
   }
 }
