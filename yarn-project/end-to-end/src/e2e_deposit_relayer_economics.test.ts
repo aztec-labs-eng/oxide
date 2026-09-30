@@ -6,7 +6,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  DepositSubsidyAbi,
+  DEPOSIT_SWEEP_FEE,
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -24,7 +24,7 @@ import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -34,6 +34,7 @@ import {
   depositToken,
   findSweepReceipts,
   prepareSipa,
+  setDepositSubsidyConfig,
 } from './test_utils/deposit/deposit_l1.js';
 import {
   GAS_LADDER,
@@ -42,6 +43,7 @@ import {
   closeGate,
   decideAtRung,
   expectProfitableSettlement,
+  expectSettledOnTheSubsidy,
 } from './test_utils/gas_ladder.js';
 import { expectContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
@@ -65,6 +67,15 @@ const SUBSIDY = {
 const SUBSIDY_POT = 10_000n * TOKEN;
 /** More than any one rung's subsidy. Each rung checks the pot still holds it. */
 const RUNG_SUBSIDY_BOUND = 100n * TOKEN;
+/** The subsidy case's condition. At 5 gwei the relayer's floor for a first sweep is about 5.5 to 7 tokens. */
+const SUBSIDY_CASE_RUNG: GasRung = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
+/**
+ * A subsidy that covers the relayer's floor at {@link SUBSIDY_CASE_RUNG}, so the 0.25 fee alone is far below the floor
+ * and the fee with the subsidy is above it. The subsidy prices the metered sweep, about 210k gas for a first sweep, at
+ * the base fee only. The overhead gas is priced with it and covers what the relayer's floor adds: the gas outside the
+ * meter, the tip and the fee ceiling's headroom. The payout is then about 11 tokens.
+ */
+const SUBSIDY_COVERING_THE_FLOOR = { ...SUBSIDY, overheadGas: 600_000n };
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 /**
@@ -122,19 +133,12 @@ describe('e2e_deposit_relayer_economics', () => {
         registry: deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
         rollupVersion,
       },
-      mintAmount: BigInt(RUNGS.length) * DEPOSIT_AMOUNT,
+      // One deposit for each rung and one for the subsidy case.
+      mintAmount: BigInt(RUNGS.length + 1) * DEPOSIT_AMOUNT,
       subsidy: SUBSIDY,
       subsidyBudget: SUBSIDY_POT,
     });
     token = depositToken(l1Client, l1.token);
-    const subsidy = getContract({ address: l1.depositSubsidy, abi: DepositSubsidyAbi, client: l1Client });
-    expect(await subsidy.read.$depositConfig()).toEqual([
-      SUBSIDY.approximateMinProfit,
-      SUBSIDY.max,
-      SUBSIDY.minFee,
-      SUBSIDY.minCreditedAmount,
-      SUBSIDY.overheadGas,
-    ]);
     expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_POT);
 
     await closeGate(rollupSetup);
@@ -246,6 +250,22 @@ describe('e2e_deposit_relayer_economics', () => {
       rung,
     });
   };
+
+  // A fee below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the subsidy
+  // in the payout it quotes.
+  it(
+    `deploy-and-sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
+    async () => {
+      await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY_COVERING_THE_FLOOR);
+      try {
+        const settlement = await sweepAtRung('deploy-and-sweep', SUBSIDY_CASE_RUNG);
+        expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
+      } finally {
+        await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY);
+      }
+    },
+    TIMEOUT,
+  );
 
   it.each(RUNGS)(
     '$flow at $rung.name: a profitable relayer sweeps the deposit',

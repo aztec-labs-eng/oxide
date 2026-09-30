@@ -20,6 +20,7 @@ import {
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
+import { expect } from '@jest/globals';
 import {
   type Address,
   type GetContractReturnType,
@@ -63,6 +64,32 @@ export interface DepositSubsidyConfig {
   minFee: bigint;
   minCreditedAmount: bigint;
   overheadGas: bigint;
+}
+
+/** Sets the config of the deposit subsidy at `depositSubsidy`, as its owner, and checks that it reads back. */
+export async function setDepositSubsidyConfig(
+  l1Client: ExtendedViemWalletClient,
+  depositSubsidy: Address,
+  config: DepositSubsidyConfig,
+): Promise<void> {
+  const subsidy = getContract({ address: depositSubsidy, abi: DepositSubsidyAbi, client: l1Client });
+  await waitForL1(
+    l1Client,
+    await subsidy.write.setDepositConfig([
+      config.approximateMinProfit,
+      config.max,
+      config.minFee,
+      config.minCreditedAmount,
+      config.overheadGas,
+    ]),
+  );
+  expect(await subsidy.read.$depositConfig()).toEqual([
+    config.approximateMinProfit,
+    config.max,
+    config.minFee,
+    config.minCreditedAmount,
+    config.overheadGas,
+  ]);
 }
 
 export function depositToken(
@@ -154,21 +181,7 @@ export async function deployDepositL1(
       EthAddress.fromString(sipaFactory),
     )
   ).toString() as Address;
-  await waitForL1(
-    l1Client,
-    await l1Client.writeContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: 'setDepositConfig',
-      args: [
-        args.subsidy.approximateMinProfit,
-        args.subsidy.max,
-        args.subsidy.minFee,
-        args.subsidy.minCreditedAmount,
-        args.subsidy.overheadGas,
-      ],
-    }),
-  );
+  await setDepositSubsidyConfig(l1Client, depositSubsidy, args.subsidy);
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidy, args.subsidyBudget]));
   await waitForL1(
     l1Client,
