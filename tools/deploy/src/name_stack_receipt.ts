@@ -80,7 +80,7 @@ function bootstrapRef(bucket: string, environment: string, id: string,
     receipt.namestackId === id && receipt.migrationVerified === true &&
     receipt.stateKey === `resolver/${environment}/${id}/foundation/terraform.tfstate` &&
     receipt.dbIdentifier === foundation.db_identifier && receipt.dbAppSecretArn === secretArn &&
-    receipt.dbAppSecretVersion === version && foundation.bootstrap_instance_id === null);
+    receipt.dbAppSecretVersion === version && bootstrapRetired(foundation));
   requireValue(selected.length === 1,
     'name stack has no unique bootstrap receipt for the current DB credential version');
   return selected[0]!.ref;
@@ -104,7 +104,7 @@ export function publishNameStackBootstrap(args: string[]): void {
     'invalid migration SSM evidence');
   const foundation = output(foundationFile);
   requireValue(foundation.environment === environment && foundation.namestack_id === id &&
-    foundation.bootstrap_instance_id === null, 'bootstrap host is not retired');
+    bootstrapRetired(foundation), 'bootstrap host is not retired');
   const invocation = record(parseJson(run('aws', ['ssm', 'get-command-invocation',
     '--command-id', commandId, '--instance-id', instanceId,
     '--output', 'json', '--no-cli-pager']).stdout, 'migration SSM command'), 'migration SSM command');
@@ -134,6 +134,11 @@ function output(file: string): Record<string, unknown> {
   const raw = record(parseJson(readFileSync(file), file), file);
   return Object.fromEntries(Object.entries(raw).map(([key, value]) =>
     [key, record(value, `${key} output`).value]));
+}
+
+// `terraform output -json` omits null outputs, so a retired bootstrap host has no entry at all.
+function bootstrapRetired(foundation: Record<string, unknown>): boolean {
+  return (foundation.bootstrap_instance_id ?? null) === null;
 }
 
 export async function publishProvisionedNameStack(args: string[]): Promise<void> {
@@ -169,7 +174,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const foundation = output(path.join(directory, 'resolver-foundation.json'));
   const runtime = output(path.join(directory, 'resolver-runtime.json'));
   requireValue(foundation.environment === environment && foundation.namestack_id === id &&
-    foundation.bootstrap_instance_id === null && runtime.namestack_id === id,
+    bootstrapRetired(foundation) && runtime.namestack_id === id,
   'resolver Terraform outputs disagree with name stack namespace');
   const bootstrap = bootstrapRef(bucket, environment, id, foundation);
   const image = record(parseJson(readFileSync(path.join(directory, 'resolver-image.json')),
