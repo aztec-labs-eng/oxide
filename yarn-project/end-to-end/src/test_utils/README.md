@@ -31,6 +31,8 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 
 ## Gas scenarios
 
+Every relayer suite runs at the production profit floor. `allowUnprofitable` is tested only by the relayer's unit tests. A functional suite keeps the production fees and sets the ETH/USD feed to `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`) before the relayer quotes. At that price every production payout clears the floor by a wide margin, at the base fees that the suites' deploys leave. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+
 `e2e_withdrawal_relayer_economics` runs the production relayer under different L1 conditions. Each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, holds it, or holds it and then settles it when the condition comes back down.
 
 - To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
