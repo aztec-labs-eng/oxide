@@ -65,8 +65,9 @@ variable "gateway_memory_mb" {
   default = 4096
 }
 variable "gateway_timeout_seconds" {
-  type    = number
-  default = 29
+  type = number
+  # Must finish before the HTTP API integration timeout (api_integration_timeout_ms, default 29000).
+  default = 28
   validation {
     condition     = var.gateway_timeout_seconds >= 1 && var.gateway_timeout_seconds <= 29
     error_message = "Gateway timeout must fit inside the HTTP API deadline."
