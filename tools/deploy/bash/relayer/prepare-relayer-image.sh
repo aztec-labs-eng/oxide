@@ -10,7 +10,7 @@ corepack yarn deploy setup_l1_dependencies
 corepack yarn deploy build_resolver_l1_abis
 
 cd "$repo_root/yarn-project"
-YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+corepack yarn install --immutable
 
 cd "$repo_root/noir-projects/broadcaster_contract"
 aztec compile --silence-warnings --inliner-aggressiveness 0 --package broadcaster_contract
