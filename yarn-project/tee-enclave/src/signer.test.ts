@@ -568,10 +568,13 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     ).rejects.toThrow(/Master nullifier hiding key does not hash/);
   });
 
-  // A frozen tip whose L1-to-L2 tree holds leaves up to index 5, so the message there is processed.
-  const processedFrozenTip = () =>
+  /** A frozen tip whose L1-to-L2 tree holds the leaves at indices below `nextAvailableLeafIndex`. */
+  const frozenTipAbsorbingUpTo = (nextAvailableLeafIndex: number) =>
     frozenTipFixture({
-      state: new StateReference(new AppendOnlyTreeSnapshot(Fr.random(), 6), PartialStateReference.empty()),
+      state: new StateReference(
+        new AppendOnlyTreeSnapshot(Fr.random(), nextAvailableLeafIndex),
+        PartialStateReference.empty(),
+      ),
     });
 
   it('rejects a message the frozen tip already absorbed', async () => {
@@ -579,14 +582,29 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const { input } = await refundInput(account);
 
     await expect(
-      signer.signUnprocessedDepositRefundFinalization({ ...input, ...(await processedFrozenTip()) }),
+      signer.signUnprocessedDepositRefundFinalization({
+        ...input,
+        ...(await frozenTipAbsorbingUpTo(Number(messageLeafIndex.toBigInt()) + 1)),
+      }),
     ).rejects.toThrow(/attempting to spend a processed message/);
+  });
+
+  it('signs a refund of the first message the frozen tip did not absorb', async () => {
+    const account = await makePasskeyAccount();
+    const { input, messageHash } = await refundInput(account);
+
+    const output = await signer.signUnprocessedDepositRefundFinalization({
+      ...input,
+      ...(await frozenTipAbsorbingUpTo(Number(messageLeafIndex.toBigInt()))),
+    });
+
+    expect(output.messageHash).toEqual(messageHash);
   });
 
   it('rejects a frozen tip that is not in the frozen archive', async () => {
     const account = await makePasskeyAccount();
     const { input } = await refundInput(account);
-    const { frozenArchiveRoot } = await processedFrozenTip();
+    const { frozenArchiveRoot } = await frozenTipAbsorbingUpTo(Number(messageLeafIndex.toBigInt()) + 1);
 
     // The header claims that no message is absorbed, but the frozen archive ends at a block that absorbed it.
     await expect(signer.signUnprocessedDepositRefundFinalization({ ...input, frozenArchiveRoot })).rejects.toThrow(
