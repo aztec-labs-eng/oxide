@@ -89,8 +89,6 @@ export async function deployDepositL1(
     };
     /** What the deployer is minted. */
     mintAmount: bigint;
-    /** The fee of the deposit SIPA implementation. Defaults to the production `DEPOSIT_FEE`. */
-    depositFee?: bigint;
     subsidy: DepositSubsidyConfig;
     subsidyBudget: bigint;
   },
@@ -146,7 +144,6 @@ export async function deployDepositL1(
     sipaFactory,
     portal: portalAddress,
     nameRegistry,
-    depositFee: args.depositFee,
   });
   const depositSubsidy = (
     await deployDepositSubsidy(
