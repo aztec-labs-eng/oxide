@@ -7,16 +7,17 @@ workflow. [Decisions](#decisions) records the choices made for the first
 version.
 
 The composer turns unit receipts into one **deployment entry**. Its input is a
-deployment type and one receipt reference for each part that type requires.
+deployment ID, a deployment type, and one receipt reference for each part
+that type requires.
 It validates that the receipts form one working deployment, and then it
 publishes the entry. Unit workflows publish receipts, but they never decide
 that a deployment is live
 ([workflow contracts](deployment-workflow-contracts.md)); the composer is the
 stage that makes that decision.
 
-An entry describes one Portal and the parts that make it usable. It has the
-same flat shape as a v4 manifest entry, with two additions:
-`deploymentType` and `warnings`.
+An entry describes one Portal and the parts that make it usable. It is keyed
+by its deployment ID, not by its bridge, so several entries can share a
+bridge: for example, one per fleet, or a bridge-only entry next to a full one.
 
 ## Deployment types
 
@@ -143,13 +144,14 @@ type's full list of fields. It reads receipts and live state only, never
 Etherplan state or Terraform outputs directly. Every field therefore comes
 from a receipt, the request, a live read or a constant.
 
-An `oxide-full` entry looks like this. Every type has the fields from `label`
-through `enclaveUrl`. `oxide-relayed` adds the fields from
+An `oxide-full` entry looks like this. Every type has the fields from
+`deploymentId` through `enclaveUrl`. `oxide-relayed` adds the fields from
 `operationExecutor` through `relayerAddress`, and `oxide-full` adds the rest.
 
 ```json
 {
-  "label": "…",
+  "deploymentId": "dep-dev-…",
+  "bridgeId": "brg-dev-…",
   "deploymentType": "oxide-full",
   "warnings": [],
   "gitSha": "…",
@@ -189,7 +191,6 @@ through `enclaveUrl`. `oxide-relayed` adds the fields from
   "depositSIPAImplementation": "0x…",
   "registrationSIPAImplementation": "0x…",
   "sipaResolver": "0x…",
-  "sipaRecoveryProtocol": "account",
   "resolverProofVerifier": "0x…",
   "zkTranscriptLib": "0x…",
   "accountFactory": "0x…",
@@ -206,7 +207,8 @@ through `enclaveUrl`. `oxide-relayed` adds the fields from
 
 | Field | Source |
 | --- | --- |
-| `label` | The core's bridge ID; see decision 1 |
+| `deploymentId` | Request; see decision 1 |
+| `bridgeId` | Core `bridgeId` |
 | `deploymentType` | Request |
 | `warnings` | Checks |
 | `gitSha` | The composer's source commit; see decision 5 |
@@ -249,17 +251,16 @@ through `enclaveUrl`. `oxide-relayed` adds the fields from
 | `depositSIPAImplementation` | Provisioned `contracts.depositSIPAAddress` |
 | `registrationSIPAImplementation` | Provisioned `contracts.registrationSIPAAddress` |
 | `sipaResolver` | Provisioned `contracts.resolverAddress`, which `NameRegistry.resolver()` points to |
-| `sipaRecoveryProtocol` | The constant `account`, as upstream writes it |
 | `resolverProofVerifier` | Provisioned `contracts.resolverVerifierAddress` |
 | `zkTranscriptLib` | Provisioned `contracts.resolverTranscriptAddress` (added) |
 | `accountFactory` | Provisioned `accountFactoryPins.factory` |
 | `entryPoint` | Provisioned `contracts.entryPointAddress` (added) |
-| `paymaster` | Zero address; not deployed (upstream skips it too) |
-| `resolverGatewayUrl` | Provisioned `runtime.public_url`, in upstream's `<url>/{sender}/{data}.json` form |
+| `paymaster` | Zero address; not deployed |
+| `resolverGatewayUrl` | Provisioned `runtime.public_url` plus `/{sender}/{data}.json` |
 | `ensDomain`, `ensNode` | Empty until ENS convergence |
 | `accountServiceUrl` | Empty; the account service is deferred |
 
-We omit these optional v4 fields until the contracts are deployed:
+Entries have no fields for these contracts until we deploy them:
 `depositSubsidy`, `firstProverProofSubmitter`,
 `updateMetadataSIPAImplementation`, `swapEscrowFactory`,
 `environmentGeneration`.
@@ -276,7 +277,7 @@ deployments are torn down.
 | --- | --- | --- | --- |
 | Core | `certManager`, `nitroValidator` | `deploy_bridge.sh` | Etherplan output `contract:certManager` and `contract:nitroValidator`. The script already reads the Portal's address from the same output |
 | Core | `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | `deploy_bridge.sh` | Etherplan output `contract:frozenNotesVerifier`, `contract:frozenDepositVerifier` and `contract:unprocessedDepositVerifier` |
-| Core | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | `deploy_bridge.sh` | SHA-256 of `dist/refund_verifiers/keys/<circuit>/vk`. `build_refund_verifiers` writes this file earlier in the same run and checks the verifier it generates against the checked-in one. Upstream hashes the same file |
+| Core | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | `deploy_bridge.sh` | SHA-256 of `dist/refund_verifiers/keys/<circuit>/vk`. `build_refund_verifiers` writes this file earlier in the same run and checks the verifier it generates against the checked-in one |
 | Relayer (`verified`) | `signerAddress` | `relayer_publish_verified` | Derived from the `l1-private-key` secret. Activation already reads that secret to check it's seeded (`relayer_check_secrets … require-signer`) |
 | Name stack (`provisioned`) | `contracts.namePortalAddress` | `name_stack_inputs runtime` | Name-registration output `contract:namePortal` |
 | Name stack (`provisioned`) | `contracts.resolverTranscriptAddress` | `name_stack_inputs runtime` | Resolver output `contract:resolverTranscript`, the `ZKTranscriptLib` that the resolver verifier links |
@@ -291,13 +292,14 @@ against the new name-stack fields when the stack is provisioned.
 
 ## Revisions
 
-An entry belongs to one Portal. A new revision of the entry is composed when:
+A deployment ID stays on the core it was first composed with. A new revision
+of the entry is composed when:
 - a part publishes a new revision, such as a fleet update or a new relayer
   image;
 - the type is raised, from bridge to relayed to full;
 - the warnings change.
 
-A new core is a new Portal, and therefore a new entry. Composing a revision
+A new core is a new Portal, and therefore needs a new deployment ID. Composing a revision
 repeats every check, and `deployedAt` carries over from the first revision.
 The composer publishes nothing when a revision would be identical to the
 current one apart from `gitSha`, `deployedAt` and `updatedAt`. The entry
@@ -308,7 +310,7 @@ the checks and publishes nothing.
 ## Running it
 
 ```sh
-corepack yarn deploy compose_deployment plan|publish TYPE OUT_DIR BUCKET \
+corepack yarn deploy compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET \
   CORE_REF FLEET_REF [RELAYER_REF [NAME_STACK_REF]]
 ```
 
@@ -327,18 +329,16 @@ These are the choices made for the first version. Each one can change
 without touching the unit workflows.
 
 1. **Paths and namespacing.**
-   - An entry is keyed by its bridge ID, and `label` is the bridge ID.
+   - An entry is keyed by a deployment ID from the request, such as
+     `dep-dev-007`. Several deployment IDs can name the same bridge.
    - Each revision is published at
-     `deployments/entry/<bridgeId>/<sha256>.json`, and `current.json` points
-     to the current one.
+     `deployments/entry/<deploymentId>/<sha256>.json`, and `current.json`
+     points to the current one.
    - Each revision's request (its receipt references, `gitSha` and time) is
-     published at `deployments/entry/<bridgeId>/requests/<sha256>.json`.
-   - Entries are private to the catalog. The relayer's
-     `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` and the l1-observer are unchanged.
-     A public aggregated `<env>.v4.json` view is still open.
-2. **Upstream schema.** The deployment type decides which fields an entry
-   has. `oxide-bridge` and `oxide-relayed` entries don't validate against
-   upstream's v4 schema, which requires the name-stack fields.
+     published at `deployments/entry/<deploymentId>/requests/<sha256>.json`.
+   - Entries are private to the catalog. No reader consumes them yet.
+2. **Fields per type.** The deployment type decides which fields an entry
+   has.
 3. **A frozen Portal.** A first entry for a frozen Portal is an error. For a
    revision, `portal-frozen` is a warning.
 4. **Lowering the type.** The composer refuses it.

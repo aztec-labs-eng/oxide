@@ -27,7 +27,8 @@ const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41
 const defaultMinRelayerBalanceWei = 50_000_000_000_000_000n;
 
 export type BridgeEntry = {
-  label: string;
+  deploymentId: string;
+  bridgeId: string;
   deploymentType: DeploymentType;
   warnings: string[];
   gitSha: string;
@@ -73,7 +74,6 @@ export type FullEntry = RelayedEntry & {
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
   sipaResolver: string;
-  sipaRecoveryProtocol: 'account';
   resolverProofVerifier: string;
   zkTranscriptLib: string;
   accountFactory: string;
@@ -88,6 +88,7 @@ export type FullEntry = RelayedEntry & {
 export type Entry = BridgeEntry | RelayedEntry | FullEntry;
 
 export type ComposeRequest = {
+  deploymentId: string;
   deploymentType: DeploymentType;
   core: CatalogRef;
   fleet: CatalogRef;
@@ -141,13 +142,17 @@ function unitId(ref: CatalogRef, environment: string, component: string): string
   return id;
 }
 
-export function parseRequest(type: string, refs: unknown[], environment: string): ComposeRequest {
+export function parseRequest(deploymentId: string, type: string, refs: unknown[],
+  environment: string): ComposeRequest {
+  requireValue(/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(deploymentId) && deploymentId.startsWith(`dep-${environment}-`),
+    `deployment ID must look like dep-${environment}-<name>`);
   requireValue((deploymentTypes as readonly string[]).includes(type), `unknown deployment type: ${type}`);
   const deploymentType = type as DeploymentType;
   const count = rank(deploymentType) + 2;
   requireValue(refs.length === count, `${deploymentType} takes exactly ${count} receipt references`);
   const [core, fleet, relayer, nameStack] = refs;
   return {
+    deploymentId,
     deploymentType,
     core: parseCatalogRef(core, environment, 'deployments/bridge/'),
     fleet: parseCatalogRef(fleet, environment, 'deployments/fleet/'),
@@ -254,7 +259,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   const { core, target, fleet, host } = records;
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet service outputs');
   const bridge: BridgeEntry = {
-    label: core.bridgeId,
+    deploymentId: records.request.deploymentId,
+    bridgeId: core.bridgeId,
     deploymentType: records.request.deploymentType,
     warnings: [...live.warnings].sort(),
     gitSha: meta.gitSha,
@@ -308,7 +314,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     depositSIPAImplementation: contract('depositSIPAAddress'),
     registrationSIPAImplementation: contract('registrationSIPAAddress'),
     sipaResolver: contract('resolverAddress'),
-    sipaRecoveryProtocol: 'account',
     resolverProofVerifier: contract('resolverVerifierAddress'),
     zkTranscriptLib: contract('resolverTranscriptAddress'),
     accountFactory: stringField(record(records.provisioned.accountFactoryPins, 'account factory pins').factory,
@@ -326,7 +331,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
 function parseStoredEntry(value: unknown): Entry {
   const entry = record(value, 'current entry');
   requireValue((deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
-    typeof entry.label === 'string' && typeof entry.deployedAt === 'string' && Array.isArray(entry.warnings),
+    typeof entry.deploymentId === 'string' && typeof entry.bridgeId === 'string' &&
+    typeof entry.deployedAt === 'string' && Array.isArray(entry.warnings),
   'current entry is not a composed deployment entry');
   stringField(entry.portal, 'current entry Portal', address);
   return entry as Entry;
@@ -345,8 +351,10 @@ export function nextRevision(current: Entry | undefined, candidate: Entry): Entr
       'the Portal is frozen; a new deployment that can only refund is not published');
     return candidate;
   }
-  requireValue(current.label === candidate.label && equalHex(current.portal, candidate.portal),
-    'current entry describes another Portal');
+  requireValue(current.deploymentId === candidate.deploymentId, 'current entry is another deployment');
+  // A deployment ID stays on the core it was first composed with; a new core needs a new deployment ID.
+  requireValue(current.bridgeId === candidate.bridgeId && equalHex(current.portal, candidate.portal),
+    `deployment ${current.deploymentId} is bound to ${current.bridgeId}`);
   requireValue(rank(candidate.deploymentType) >= rank(current.deploymentType),
     `lowering ${current.deploymentType} to ${candidate.deploymentType} would strand names and SIPA addresses`);
   if (contents(current) === contents(candidate)) return undefined;
@@ -495,15 +503,17 @@ function writeJson(file: string, value: unknown): void {
 }
 
 export async function composeDeployment(args: string[]): Promise<void> {
-  const [mode, type, directory, bucket, ...refFiles] = args;
-  requireValue((mode === 'plan' || mode === 'publish') && type && directory && bucket,
-    'usage: compose_deployment plan|publish TYPE OUT_DIR BUCKET CORE_REF FLEET_REF [RELAYER_REF [NAME_STACK_REF]]');
+  const [mode, deploymentId, type, directory, bucket, ...refFiles] = args;
+  requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket,
+    'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET CORE_REF FLEET_REF ' +
+    '[RELAYER_REF [NAME_STACK_REF]]');
   const environment = process.env.TARGET_ENVIRONMENT ?? 'dev';
-  const request = parseRequest(type, refFiles.map(file => parseJson(readFileSync(file), file)), environment);
+  const request = parseRequest(deploymentId, type, refFiles.map(file => parseJson(readFileSync(file), file)),
+    environment);
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const catalog = s3Catalog(bucket);
   const records = resolveRecords(request, environment, catalog);
-  const entryPrefix = catalogPath(environment, `deployments/entry/${records.core.bridgeId}/`);
+  const entryPrefix = catalogPath(environment, `deployments/entry/${deploymentId}/`);
   const pointer = catalog.pointer(entryPrefix);
   if (pointer) {
     requireValue(pointer.ref.path === `${entryPrefix}${pointer.ref.sha256}.json`, 'entry pointer names a non-entry');
@@ -517,16 +527,16 @@ export async function composeDeployment(args: string[]): Promise<void> {
   writeJson(path.join(directory, 'request.json'), request);
   writeJson(path.join(directory, 'entry.json'), revision ?? current);
   if (!revision) {
-    console.log(`Entry ${records.core.bridgeId} is unchanged; nothing to publish`);
+    console.log(`Deployment ${deploymentId} is unchanged; nothing to publish`);
     return;
   }
   if (mode === 'plan') {
-    console.log(`Entry ${records.core.bridgeId} would publish a ${current ? 'new revision' : 'first entry'}` +
+    console.log(`Deployment ${deploymentId} would publish a ${current ? 'new revision' : 'first entry'}` +
       ` (${revision.deploymentType}, warnings: ${revision.warnings.join(', ') || 'none'})`);
     return;
   }
   // The composer is the only writer of these paths; the pointer write fails if another run moved it meanwhile.
-  const suffix = `deployments/entry/${records.core.bridgeId}`;
+  const suffix = `deployments/entry/${deploymentId}`;
   const entryRef = publishCatalogJson(bucket, environment, suffix, revision);
   const requestRef = publishCatalogJson(bucket, environment, `${suffix}/requests`, {
     schemaVersion: 1, environment, bridgeId: records.core.bridgeId, entry: entryRef, ...request,

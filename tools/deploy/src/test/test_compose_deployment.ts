@@ -101,25 +101,28 @@ function fixture() {
     environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
     core: coreRef, operations: operationsRef });
   current('deployments/name-stack/ns-dev-007', nameStackRef);
-  const request: ComposeRequest = { deploymentType: 'oxide-full', core: coreRef, fleet: fleetRef,
-    relayer: relayerRef, nameStack: nameStackRef };
+  const request: ComposeRequest = { deploymentId: 'dep-dev-007', deploymentType: 'oxide-full', core: coreRef,
+    fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
   return { objects, catalog, add, current, request, relayer, fleetRecord, coreRef, fleetRef, relayerRef };
 }
 
 const live = { portalOwner: hex('9', 40), warnings: [] };
 const meta = { gitSha: 'a'.repeat(40), deployedAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z' };
 
-test('the request must name exactly the receipts its type requires', () => {
+test('the request must name a deployment ID and exactly the receipts its type requires', () => {
   const ref = (component: string) => ({ path: `oxide-poc/dev/deployments/${component}/x/${'a'.repeat(64)}.json`,
     sha256: 'a'.repeat(64) });
-  assert.equal(parseRequest('oxide-bridge', [ref('bridge'), ref('fleet')], 'dev').deploymentType, 'oxide-bridge');
-  assert.throws(() => parseRequest('oxide-bridge', [ref('bridge'), ref('fleet'), ref('relayer')], 'dev'),
+  const parse = (type: string, refs: unknown[], id = 'dep-dev-007') => parseRequest(id, type, refs, 'dev');
+  assert.equal(parse('oxide-bridge', [ref('bridge'), ref('fleet')]).deploymentId, 'dep-dev-007');
+  assert.throws(() => parse('oxide-bridge', [ref('bridge'), ref('fleet'), ref('relayer')]),
     /takes exactly 2 receipt references/);
-  assert.throws(() => parseRequest('oxide-full', [ref('bridge'), ref('fleet'), ref('relayer')], 'dev'),
+  assert.throws(() => parse('oxide-full', [ref('bridge'), ref('fleet'), ref('relayer')]),
     /takes exactly 4 receipt references/);
-  assert.throws(() => parseRequest('oxide-relayed', [ref('bridge'), ref('relayer'), ref('fleet')], 'dev'),
-    /wrong component/);
-  assert.throws(() => parseRequest('oxide-max', [], 'dev'), /unknown deployment type/);
+  assert.throws(() => parse('oxide-relayed', [ref('bridge'), ref('relayer'), ref('fleet')]), /wrong component/);
+  assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
+  assert.throws(() => parse('oxide-bridge', [ref('bridge'), ref('fleet')], 'brg-dev-cust-007'),
+    /deployment ID must look like dep-dev-<name>/);
+  assert.throws(() => parse('oxide-bridge', [ref('bridge'), ref('fleet')], 'dep-prod-007'), /dep-dev-<name>/);
 });
 
 test('a full entry is the flat field list of the design example, in order', () => {
@@ -129,7 +132,8 @@ test('a full entry is the flat field list of the design example, in order', () =
   const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(doc)![1]!) as Json;
   assert.deepEqual(Object.keys(entry), Object.keys(example));
   assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
-  assert.equal(entry.label, 'brg-dev-cust-007');
+  assert.equal(entry.deploymentId, 'dep-dev-007');
+  assert.equal(entry.bridgeId, 'brg-dev-cust-007');
   assert.equal(entry.token, hex('5', 40));
   assert.equal(entry.withdrawalSubsidy, hex('0', 40));
   assert.equal(entry.pcr0, 'ab'.repeat(48));
@@ -141,8 +145,8 @@ test('a full entry is the flat field list of the design example, in order', () =
 
 test('lower types stop at their own fields', () => {
   const { catalog, request } = fixture();
-  const bridge = buildEntry(resolveRecords({ deploymentType: 'oxide-bridge', core: request.core,
-    fleet: request.fleet }, 'dev', catalog), live, meta) as Json;
+  const bridge = buildEntry(resolveRecords({ deploymentId: 'dep-dev-007-bridge', deploymentType: 'oxide-bridge',
+    core: request.core, fleet: request.fleet }, 'dev', catalog), live, meta) as Json;
   assert.equal(Object.keys(bridge).at(-1), 'enclaveUrl');
   assert.equal(bridge.operationExecutor, undefined);
   const relayed = buildEntry(resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined },
@@ -193,11 +197,23 @@ test('a revision is published only when a field other than provenance changes', 
   const warned = nextRevision(first, buildEntry(records, { ...live, warnings: ['relayer-signer-low-balance'] }, later));
   assert.equal(warned?.deployedAt, meta.deployedAt);
   assert.equal(warned?.updatedAt, later.updatedAt);
-  const bridge = buildEntry(resolveRecords({ deploymentType: 'oxide-bridge', core: request.core,
-    fleet: request.fleet }, 'dev', catalog), live, later);
+  const bridge = buildEntry(resolveRecords({ ...request, deploymentType: 'oxide-bridge', relayer: undefined,
+    nameStack: undefined }, 'dev', catalog), live, later);
   assert.throws(() => nextRevision(first, bridge), /lowering oxide-full to oxide-bridge/);
   assert.equal((nextRevision(bridge, first) as Entry).deploymentType, 'oxide-full');
   assert.throws(() => nextRevision(undefined, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, meta)),
     /Portal is frozen/);
   assert.ok(nextRevision(first, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)));
+});
+
+test('a deployment ID stays on its bridge, and several IDs can share one bridge', () => {
+  const { catalog, request } = fixture();
+  const full = buildEntry(resolveRecords(request, 'dev', catalog), live, meta);
+  const second = buildEntry(resolveRecords({ deploymentId: 'dep-dev-007-bridge', deploymentType: 'oxide-bridge',
+    core: request.core, fleet: request.fleet }, 'dev', catalog), live, meta);
+  assert.equal(second.bridgeId, full.bridgeId);
+  assert.equal(nextRevision(undefined, second), second);
+  assert.throws(() => nextRevision(full, second), /another deployment/);
+  const moved = { ...full, bridgeId: 'brg-dev-cust-008', portal: hex('f', 40) };
+  assert.throws(() => nextRevision(full, moved), /dep-dev-007 is bound to brg-dev-cust-007/);
 });

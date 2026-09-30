@@ -12,6 +12,10 @@ on:
         required: true
         type: choice
         options: [plan, publish]
+      deployment_id:
+        description: Deployment ID (dep-<environment>-<name>); it keys the entry, and several IDs can share a bridge
+        required: true
+        type: string
       deployment_type:
         description: Deployment type; it decides which receipt references are required
         required: true
@@ -39,7 +43,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: deployment-compose-${{ inputs.environment }}
+  group: deployment-compose-${{ inputs.environment }}-${{ inputs.deployment_id }}
   cancel-in-progress: false
 
 jobs:
@@ -52,6 +56,7 @@ jobs:
       AWS_REGION: eu-west-2
       AWS_DEFAULT_REGION: eu-west-2
       RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
       MODE: ${{ inputs.mode }}
       CORE_REFERENCE: ${{ inputs.core_reference }}
@@ -105,10 +110,10 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
-          corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+          corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}"
           if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
-            echo "### Deployment entry ($MODE)"
+            echo "### Deployment $DEPLOYMENT_ID ($MODE)"
             echo '```json'
             cat "$RUNNER_TEMP/compose/out/entry.json"
             echo '```'
