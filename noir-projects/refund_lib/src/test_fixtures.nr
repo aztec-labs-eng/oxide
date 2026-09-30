@@ -6,7 +6,7 @@ use aztec::protocol::{
     address::AztecAddress,
     constants::ARCHIVE_HEIGHT,
     contract_class_id::ContractClassId,
-    merkle_tree::root::root_from_sibling_path,
+    merkle_tree::test_utils::SingleSubtreeMerkleTree,
     traits::{Empty, FromField, Hash},
 };
 use oxide_lib::account_address::{AccountInstancePreimage, PasskeyPublicKey};
@@ -21,25 +21,44 @@ pub struct FrozenTip {
     pub archive_path: [Field; ARCHIVE_HEIGHT],
 }
 
-/// Block 0 of a one-block frozen archive, with `state` as its state. It is the latest block, so the same all-zero
-/// sibling path proves both archive checks of `assert_is_frozen_tip`.
+/// The block number of the frozen tip. Earlier blocks come before it, so its sibling path has left siblings.
+global TIP_BLOCK_NUMBER: u32 = 7;
+
+type ArchiveTree = SingleSubtreeMerkleTree<16, 4, ARCHIVE_HEIGHT>;
+
+/// Block 7 of a frozen archive, with `state` as its state. It is the latest block, so the same sibling path proves
+/// both archive checks of `assert_is_frozen_tip`.
 pub fn frozen_tip_with(state: StateReference) -> FrozenTip {
-    block_zero_with(state, 0)
+    block_seven_with(state, 0)
 }
 
-/// Block 0 of a frozen archive that holds `later_block` at index 1, with `state` as its state. It is in the archive
+/// Block 7 of a frozen archive that holds `later_block` at index 8, with `state` as its state. It is in the archive
 /// but it is not the latest block.
 pub fn older_block_with(state: StateReference, later_block: Field) -> FrozenTip {
-    block_zero_with(state, later_block)
+    block_seven_with(state, later_block)
 }
 
-fn block_zero_with(state: StateReference, later_block: Field) -> FrozenTip {
-    let mut archive_path = [0; ARCHIVE_HEIGHT];
+fn block_seven_with(state: StateReference, later_block: Field) -> FrozenTip {
+    let mut blocks = [0; 16];
+    for i in 0..TIP_BLOCK_NUMBER {
+        blocks[i] = 0xb10c00 + i as Field;
+    }
+    let last_archive: ArchiveTree = SingleSubtreeMerkleTree::new(blocks);
+
     let mut header = BlockHeader::empty();
-    header.last_archive.root = root_from_sibling_path(0, 0, archive_path);
+    header.global_variables.block_number = TIP_BLOCK_NUMBER;
+    header.last_archive.root = last_archive.get_root();
+    header.last_archive.next_available_leaf_index = TIP_BLOCK_NUMBER as Field;
     header.state = state;
-    archive_path[0] = later_block;
-    FrozenTip { header, archive_root: root_from_sibling_path(header.hash(), 0, archive_path), archive_path }
+
+    blocks[TIP_BLOCK_NUMBER] = header.hash();
+    blocks[TIP_BLOCK_NUMBER + 1] = later_block;
+    let archive: ArchiveTree = SingleSubtreeMerkleTree::new(blocks);
+    FrozenTip {
+        header,
+        archive_root: archive.get_root(),
+        archive_path: archive.get_sibling_path(TIP_BLOCK_NUMBER as Field),
+    }
 }
 
 /// A zero authorization, for a test whose target check runs before the circuit reads the authorization.
