@@ -20,10 +20,10 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** Backoff before re-checking a deferred operation. */
+  /** Backoff before re-checking a deferred operation. After a reverting simulation it doubles on each revert. */
   retryBackoffMs: number;
-  /** Failed executor simulations before an operation is dropped. */
-  maxRetries: number;
+  /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
+  maxPendingAgeMs: number;
   /**
    * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
    * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
@@ -141,7 +141,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
-  l1OperationsMaxRetries?: number;
+  l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsMaxFeeHeadroomPercent?: number;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;

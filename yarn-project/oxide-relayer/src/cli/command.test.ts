@@ -40,12 +40,29 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each(['--worker-id', '--lease-ttl-ms', '--sqlite-path', '--predicate-base-url', '--predicate-timeout-ms'])(
-    'rejects removed option %s',
-    async flag => {
-      await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
-    },
-  );
+  it.each([
+    '--worker-id',
+    '--lease-ttl-ms',
+    '--sqlite-path',
+    '--predicate-base-url',
+    '--predicate-timeout-ms',
+    '--l1-operations-max-retries',
+  ])('rejects removed option %s', async flag => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+  });
+
+  it('starts with the removed max retries env var of an older configuration, and uses the max pending age', async () => {
+    const config = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES: '10' });
+
+    expect(config.l1OperationsSubmission).toEqual(expect.objectContaining({ maxPendingAgeMs: 72 * 60 * 60_000 }));
+    expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
+  });
+
+  it('reads the max pending age in seconds', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-pending-age-seconds', '3600'], {});
+
+    expect(config.l1OperationsSubmission?.maxPendingAgeMs).toBe(3_600_000);
+  });
 
   it('accepts the SQLite backend and rejects unsupported backends', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});

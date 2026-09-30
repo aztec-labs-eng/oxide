@@ -182,6 +182,7 @@ export class L1OperationSyncer {
         condition: operation.condition,
         status,
         attempts: 0,
+        createdAt: new Date(),
       });
     }
     await this.deps.store.upsertPendingL1Operation(...pending);

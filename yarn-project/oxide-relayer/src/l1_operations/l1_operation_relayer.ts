@@ -82,6 +82,8 @@ export class L1OperationRelayer {
         store: config.store,
         tokens: config.supportedTokens,
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
+        maxAgeMs: config.l1OperationsSubmission.maxPendingAgeMs,
+        telemetry: config.telemetry,
         logger: log.createChild('l1-operation-balance-watcher'),
       }),
       outboxWatcher: new OutboxWatcher({

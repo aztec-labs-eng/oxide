@@ -144,7 +144,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
             // The production profit policy: the processor tip has to cover the relayer's own gas.
             allowUnprofitable: false,
             l1OperationsPollIntervalMs: 5_000,
-            l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+            l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
           };
           // Only the portal under test submits a withdrawal; the other worker stays idle.
           relayerPromise = runRelayer(relayerConfig, {
