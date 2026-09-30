@@ -278,6 +278,8 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     sdn_url: stringField(process.env.RESOLVER_SDN_URL, 'RESOLVER_SDN_URL'),
     deposit_token_addresses: [String(resolved.target.underlyingAddress)],
     watcher_scan_floor_block: scanFloor,
+    // bootstrap_resolver_db.sh migrates this schema; keep it equal to the runtime root's default.
+    db_schema: 'resolver',
   };
   const sourceCommit = cleanCommit();
   const anchorsSha256 = immutableAnchors(hostRef, operationsRef, sourceCommit, choices);
