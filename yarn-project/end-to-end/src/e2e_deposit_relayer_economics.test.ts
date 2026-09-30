@@ -4,7 +4,6 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 
 import {
   DepositSubsidyAbi,
@@ -25,7 +24,7 @@ import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http, parseEventLogs } from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -39,6 +38,7 @@ import {
 import {
   GAS_LADDER,
   type GasRung,
+  type LadderSettlement,
   closeGate,
   decideAtRung,
   expectProfitableSettlement,
@@ -176,7 +176,8 @@ describe('e2e_deposit_relayer_economics', () => {
     await rollupSetup?.teardown();
   });
 
-  // A rung that fails must not let the relayer settle its sweep at the next rung's condition.
+  // The gate holds every operation between rungs. A failed rung's sweep stays pending, and a later rung can settle it
+  // too, so each rung finds its settlement by its own SIPA.
   afterEach(() => closeGate(rollupSetup));
 
   /** A funded SIPA and the operation that sweeps it by `flow`. A `sweep` SIPA is deployed here, not by the relayer. */
@@ -221,35 +222,35 @@ describe('e2e_deposit_relayer_economics', () => {
     return { sipa, operation };
   };
 
+  /** Sweeps a new deposit by `flow` at `rung`, and expects a profitable settlement with a subsidy. */
+  const sweepAtRung = async (flow: SweepFlow, rung: GasRung): Promise<LadderSettlement> => {
+    const { sipa, operation } = await prepareSweep(flow);
+    const operationId = computeL1OperationId(operation);
+    await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
+    // The gate holds the sweep once the relayer stores it.
+    await relayer.waitForOperation(operationId);
+    expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
+
+    const { decision, baseFeeWei } = await decideAtRung(rollupSetup, relayer, operationId, rung);
+    logger.info(`${flow} at ${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
+    expect(decision).toBe('executed');
+
+    const [settlement] = await findSweepReceipts(l1Client, l1.token, sipa);
+    // The executor forwards the fee and the subsidy to the relayer in the sweep tx.
+    return await expectProfitableSettlement(l1Client, {
+      hash: settlement.transactionHash,
+      token: l1.token,
+      executor: l1.operationExecutor,
+      subsidy: l1.depositSubsidy,
+      relayer: relayerAddress,
+      rung,
+    });
+  };
+
   it.each(RUNGS)(
     '$flow at $rung.name: a profitable relayer sweeps the deposit',
     async ({ flow, rung }) => {
-      const { sipa, operation } = await prepareSweep(flow);
-      const operationId = computeL1OperationId(operation);
-      await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
-      // The gate holds the sweep once the relayer stores it.
-      await relayer.waitForOperation(operationId);
-      expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
-
-      const { decision, baseFeeWei } = await decideAtRung(rollupSetup, relayer, operationId, rung);
-      logger.info(`${flow} at ${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
-      expect(decision).toBe('executed');
-
-      const [settlement] = await findSweepReceipts(l1Client, l1.token, sipa);
-      // The executor forwards the fee and the subsidy to the relayer in the sweep tx.
-      const payout = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: settlement.logs })
-        .filter(
-          ({ args }) =>
-            args.from.toLowerCase() === l1.operationExecutor.toLowerCase() &&
-            args.to.toLowerCase() === relayerAddress.toString().toLowerCase(),
-        )
-        .reduce((sum, { args }) => sum + args.value, 0n);
-      await expectProfitableSettlement(l1Client, {
-        hash: settlement.transactionHash,
-        relayer: relayerAddress,
-        payout,
-        rung,
-      });
+      await sweepAtRung(flow, rung);
     },
     TIMEOUT,
   );
