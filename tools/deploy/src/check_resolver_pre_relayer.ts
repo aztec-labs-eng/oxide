@@ -45,7 +45,7 @@ function watcherHealth(instance: string): void {
     '--document-name', 'AWS-RunShellScript', '--parameters', parameters,
     '--query', 'Command.CommandId', '--output', 'text', '--no-cli-pager']).stdout.trim();
   run('aws', ['ssm', 'wait', 'command-executed', '--command-id', commandId,
-    '--instance-id', instance], { inherit: true });
+    '--instance-id', instance], { toStderr: true });
   const invocation = record(parseJson(run('aws', ['ssm', 'get-command-invocation',
     '--command-id', commandId, '--instance-id', instance,
     '--output', 'json', '--no-cli-pager']).stdout, 'watcher check'), 'watcher check');
@@ -98,7 +98,7 @@ export async function checkResolverPreRelayer(args: string[]): Promise<Record<st
       stringField(contracts.registryResolverPointerBefore, 'prior resolver pointer', address),
     'NameRegistry resolver pointer');
   }
-  console.log(`Contract links verified. Registry resolver pointer: ${resolverPointer}`);
+  console.error(`Contract links verified. Registry resolver pointer: ${resolverPointer}`);
 
   const observed = { resolverPointer, registry, resolver, factory,
     publicUrl: stringField(terraformValue(runtime, 'public_url'), 'public gateway URL'),
@@ -108,6 +108,6 @@ export async function checkResolverPreRelayer(args: string[]): Promise<Record<st
 
   await publicHealth(stringField(terraformValue(runtime, 'public_url'), 'public gateway URL'));
   watcherHealth(stringField(terraformValue(runtime, 'watcher_instance_id'), 'watcher instance ID'));
-  console.log('Gateway health and watcher probe passed. Funded sweep remains for the relayer stage.');
+  console.error('Gateway health and watcher probe passed. Funded sweep remains for the relayer stage.');
   return observed;
 }

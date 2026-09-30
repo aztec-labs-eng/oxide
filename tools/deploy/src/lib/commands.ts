@@ -13,11 +13,12 @@ export function requireValue(condition: unknown, message: string): asserts condi
   if (!condition) throw new Error(message);
 }
 
-export function run(command: string, args: string[], options: { cwd?: string; inherit?: boolean; allowFailure?: boolean; maxBuffer?: number } = {}): SpawnSyncReturns<string> {
+// `toStderr` shows the child's output without mixing it into this command's stdout, which callers may capture.
+export function run(command: string, args: string[], options: { cwd?: string; inherit?: boolean; toStderr?: boolean; allowFailure?: boolean; maxBuffer?: number } = {}): SpawnSyncReturns<string> {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
     encoding: 'utf8',
-    stdio: options.inherit ? 'inherit' : 'pipe',
+    stdio: options.toStderr ? ['inherit', 2, 2] : options.inherit ? 'inherit' : 'pipe',
     maxBuffer: options.maxBuffer ?? 1024 * 1024,
   });
   if (!options.allowFailure && (result.error || result.status !== 0)) {

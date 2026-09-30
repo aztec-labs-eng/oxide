@@ -105,7 +105,7 @@ function aws(config: { aws_region: string }, args: string[]): Json {
 }
 
 function state(ctx: Context, mode: 'check' | 'foundation' | 'runtime' | 'both'): void {
-  run('bash', [stateScript, ctx.configFile, ctx.out, mode], { inherit: true });
+  run('bash', [stateScript, ctx.configFile, ctx.out, mode], { toStderr: true });
 }
 
 function outputs(ctx: Context, kind: 'foundation' | 'runtime'): Json {
@@ -157,7 +157,7 @@ function sleep(ms: number): Promise<void> {
 async function waitHost(config: { aws_region: string }, instance: string): Promise<void> {
   requireValue(instancePattern.test(instance), 'invalid relayer instance ID');
   run('aws', ['ec2', 'wait', 'instance-status-ok', '--instance-ids', instance, '--region', config.aws_region],
-    { inherit: true });
+    { toStderr: true });
   for (let attempt = 0; attempt < 36; attempt++) {
     const data = aws(config, ['ssm', 'describe-instance-information', '--filters',
       'Key=InstanceIds,Values=' + instance]);
@@ -547,9 +547,9 @@ export async function checkRelayer(args: string[]): Promise<void> {
       await sleep(10_000);
     }
     requireValue(verifiedTx, 'no successful L1 receipt found for operation ' + operation);
-    console.log('Verified operation ' + operation + ' in L1 transaction ' + verifiedTx);
+    console.error('Verified operation ' + operation + ' in L1 transaction ' + verifiedTx);
   }
-  console.log('Relayer ' + ctx.config.relayer_id + ' passed ' + mode +
+  console.error('Relayer ' + ctx.config.relayer_id + ' passed ' + mode +
     ' readiness checks (cursor age ' + age + 's)');
 }
 
