@@ -1,11 +1,12 @@
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
+import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import type { SqliteStateStore } from '@oxide/oxide-relayer';
 import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-relayer/l1_operations/submitter.js';
 
 import { expect } from '@jest/globals';
-import { type Hex, parseGwei } from 'viem';
+import { type Address, type Hex, decodeFunctionData, parseEventLogs, parseGwei } from 'viem';
 
 import { type L1BaseFeeStep, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
 import { FEED_DECIMALS } from './l1/price_feed_stub.js';
@@ -78,22 +79,41 @@ export async function decideAtRung(
   }
 }
 
+/** What a settlement paid the relayer and what the relayer required of it, in token units pegged 1:1 to USD. */
+export interface LadderSettlement {
+  /** What the executor forwarded to the relayer: the user's fee or tip, and the subsidy. */
+  payout: bigint;
+  /** What the subsidy paid into the executor in the settlement. */
+  subsidyPaid: bigint;
+  /** The `minPayout` the relayer sent to the executor: its floor, priced from its quote before it settled. */
+  minPayout: bigint;
+}
+
 /**
- * Expects the settlement `hash` to have paid the relayer `payout` (in token units pegged 1:1 to USD) at least what its
- * gas cost at {@link LADDER_ETH_USD}. For a `rise` or `fall` rung, it first checks that the base fee moved between the
- * block the relayer quoted and the block the settlement landed in.
+ * Expects the settlement `hash` of a rung to pay the relayer through the executor, with a share from `subsidy`, and to
+ * pay at least what its gas cost at {@link LADDER_ETH_USD}. The executor only enforces the `minPayout` the relayer
+ * sends, so the cost check is what shows that the relayer priced that minimum from its real gas. For a `rise` or
+ * `fall` rung, it first checks that the base fee moved between the block the relayer quoted and the block the
+ * settlement landed in.
  */
 export async function expectProfitableSettlement(
   l1Client: ExtendedViemWalletClient,
-  { hash, relayer, payout, rung }: { hash: Hex; relayer: EthAddress; payout: bigint; rung: GasRung },
-): Promise<void> {
+  {
+    hash,
+    token,
+    executor,
+    subsidy,
+    relayer,
+    rung,
+  }: { hash: Hex; token: Address; executor: Address; subsidy: Address; relayer: EthAddress; rung: GasRung },
+): Promise<LadderSettlement> {
   const receipt = await l1Client.getTransactionReceipt({ hash });
   expect(receipt.status).toBe('success');
   expect(receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
+  const tx = await l1Client.getTransaction({ hash });
 
   if (rung.step !== 'hold') {
     // The fee ceiling is the quoted base fee plus the priority fee, plus the headroom, and the tx carries both.
-    const tx = await l1Client.getTransaction({ hash });
     const quotedBaseFee = (tx.maxFeePerGas! * 10_000n) / (10_000n + MAX_FEE_HEADROOM_BPS) - tx.maxPriorityFeePerGas!;
     const { baseFeePerGas: includedBaseFee } = await l1Client.getBlock({ blockNumber: receipt.blockNumber });
     const moved = rung.step === 'rise' ? includedBaseFee! > quotedBaseFee : includedBaseFee! < quotedBaseFee;
@@ -105,7 +125,38 @@ export async function expectProfitableSettlement(
     }
   }
 
+  const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input });
+  expect(functionName).toBe('execute');
+  const minPayout = args[3];
+
+  const transfers = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs }).filter(
+    log => log.address.toLowerCase() === token.toLowerCase(),
+  );
+  const sum = (from: Address, to: string) =>
+    transfers
+      .filter(
+        ({ args }) => args.from.toLowerCase() === from.toLowerCase() && args.to.toLowerCase() === to.toLowerCase(),
+      )
+      .reduce((total, { args }) => total + args.value, 0n);
+  const settlement = {
+    payout: sum(executor, relayer.toString()),
+    subsidyPaid: sum(subsidy, executor),
+    minPayout,
+  };
+  expect(settlement.subsidyPaid).toBeGreaterThan(0n);
+
   // Wei times USD per ETH is the cost in the 18-decimal, USD-pegged token's base units.
   const cost = receipt.gasUsed * receipt.effectiveGasPrice * LADDER_ETH_USD;
-  expect(payout).toBeGreaterThanOrEqual(cost);
+  expect(settlement.payout).toBeGreaterThanOrEqual(cost);
+  return settlement;
+}
+
+/**
+ * Expects a settlement that only the subsidy made profitable: the user's `share` (a fee or a tip) is below the floor
+ * the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
+ */
+export function expectSettledOnTheSubsidy(settlement: LadderSettlement, share: bigint): void {
+  expect(share).toBeLessThan(settlement.minPayout);
+  expect(settlement.payout).toBe(share + settlement.subsidyPaid);
+  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.minPayout);
 }

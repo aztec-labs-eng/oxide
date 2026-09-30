@@ -5,14 +5,16 @@ import { TestERC20Abi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, getContract, parseEventLogs, parseGwei } from 'viem';
+import { type Address, getContract, parseGwei } from 'viem';
 
 import {
   GAS_LADDER,
   type GasRung,
+  type LadderSettlement,
   closeGate,
   decideAtRung,
   expectProfitableSettlement,
+  expectSettledOnTheSubsidy,
 } from './test_utils/gas_ladder.js';
 import { setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
@@ -39,8 +41,13 @@ const PROCESSOR_TIP = 100n * TOKEN;
 
 /** The wallet's withdrawal tip. It covers the gas below the subsidy's start price: about 250k gas x 0.13 gwei. */
 const WALLET_TIP = TOKEN / 10n;
-/** Below the relayer's floor at 5 gwei, and above it with the subsidy on top. */
-const SUBSIDY_DECIDES_TIP = (36n * TOKEN) / 10n;
+/** The subsidy case's condition. At 50 gwei the subsidy is a large share of the relayer's floor. */
+const SUBSIDY_CASE_RUNG: GasRung = { name: '50 gwei', baseFeeWei: parseGwei('50'), step: 'hold' };
+/**
+ * Below the relayer's floor at {@link SUBSIDY_CASE_RUNG}, about 32 tokens, and above it with the subsidy, about 17
+ * tokens, on top. The subsidy's transfer adds gas, so the floor with it is about 38 tokens.
+ */
+const SUBSIDY_DECIDES_TIP = 26n * TOKEN;
 /** The withdrawal subsidy's start price in production. */
 const LADDER_START_PRICE_WEI = parseGwei('0.13');
 /** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
@@ -188,11 +195,12 @@ describe('e2e_withdrawal_subsidy', () => {
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
     });
 
-    // A rung that fails must not let the relayer settle its operation at the next rung's condition.
+    // The gate holds every operation between rungs. A failed rung's withdrawal stays pending, and a later rung can
+    // settle it too, so each rung finds its settlement by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
-    /** Withdraws with a tip of `tip`, runs `rung` for it, and expects a profitable settlement. */
-    const settleAtRung = async (rung: GasRung, tip: bigint) => {
+    /** Withdraws with a tip of `tip`, runs `rung` for it, and expects a profitable settlement with a subsidy. */
+    const settleAtRung = async (rung: GasRung, tip: bigint): Promise<LadderSettlement> => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const { harness, store, executor } = relayer;
       const recipient = EthAddress.random();
@@ -222,34 +230,33 @@ describe('e2e_withdrawal_subsidy', () => {
         fromBlock: 0n,
       });
       expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
-      const settlement = await l1Client.getTransactionReceipt({ hash: paid.transactionHash });
       // The executor forwards the tip and the subsidy to the relayer in the settlement tx.
-      const payout = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: settlement.logs })
-        .filter(
-          ({ args }) =>
-            args.from.toLowerCase() === executor.toString().toLowerCase() &&
-            args.to.toLowerCase() === relayer.relayer.toString().toLowerCase(),
-        )
-        .reduce((sum, { args }) => sum + args.value, 0n);
-      await expectProfitableSettlement(l1Client, {
+      return await expectProfitableSettlement(l1Client, {
         hash: paid.transactionHash,
+        token: portal.token.address,
+        executor: executor.toString() as Address,
+        subsidy: portal.withdrawalSubsidyAddress.toString() as Address,
         relayer: relayer.relayer,
-        payout,
         rung,
       });
     };
 
-    // A tip below the floor that the subsidy lifts over it: at 5 gwei the floor is about 4.3 to 4.8 tokens and the
-    // subsidy about 1.7. It settles only if the relayer counts the subsidy in the payout it quotes.
+    // A tip below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the
+    // subsidy in the payout it quotes.
     it(
-      '5 gwei: the relayer counts the subsidy toward its floor',
-      () => settleAtRung(GAS_LADDER.find(({ name }) => name === '5 gwei')!, SUBSIDY_DECIDES_TIP),
+      `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
+      async () => {
+        const settlement = await settleAtRung(SUBSIDY_CASE_RUNG, SUBSIDY_DECIDES_TIP);
+        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
+      },
       TIMEOUT,
     );
 
     it.each(GAS_LADDER)(
       '$name: a profitable relayer settles the withdrawal',
-      rung => settleAtRung(rung, WALLET_TIP),
+      async rung => {
+        await settleAtRung(rung, WALLET_TIP);
+      },
       TIMEOUT,
     );
   });
