@@ -1,14 +1,17 @@
 /**
  * The relayer's L1 client against two fake JSON-RPC endpoints: which methods reach the submission relay, and
- * which reach the normal read RPC. Plus the chain-driven wiring of client and tx config around them.
+ * which reach the normal read RPC. Plus the chain-driven wiring of client and tx config around them, and the
+ * priority fee that the relayer signs with that config.
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { parseGwei, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry, mainnet, sepolia } from 'viem/chains';
 
 import { PUBLIC_MEMPOOL_TIMEOUTS } from './l1_submission_rpc.js';
+import { createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 import { createRelayerL1Client, createRelayerSubmission } from './relayer_submission.js';
 
 const ACCOUNT = privateKeyToAccount(`0x${'11'.repeat(32)}`);
@@ -21,6 +24,8 @@ class FakeRpc {
   url = '';
 
   private readonly server = http.createServer((req, res) => void this.handle(req, res));
+
+  constructor(private readonly answers: Record<string, (params: unknown[]) => unknown> = {}) {}
 
   async start(): Promise<this> {
     await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
@@ -37,9 +42,10 @@ class FakeRpc {
     for await (const chunk of req) {
       chunks.push(chunk as Buffer);
     }
-    const { id, method } = JSON.parse(Buffer.concat(chunks).toString());
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
     this.methods.push(method);
-    const result = method === 'eth_sendRawTransaction' ? TX_HASH : '0x7a69';
+    const answer = this.answers[method];
+    const result = answer ? answer(params) : method === 'eth_sendRawTransaction' ? TX_HASH : '0x7a69';
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   }
@@ -129,5 +135,54 @@ describe('createRelayerSubmission', () => {
     expect(submission.submissionHost).toBeUndefined();
     expect(submission.protectTxStatusUrl).toBeUndefined();
     expect(submission.txUtilsConfig).toMatchObject({ txTimeoutMs: 108_000, stallTimeMs: 108_000 });
+  });
+});
+
+describe('relayer L1 priority fee', () => {
+  const LOW_TIP = parseGwei('0.01');
+  const HIGH_TIP = parseGwei('0.03');
+  let rpc: FakeRpc | undefined;
+
+  afterEach(async () => {
+    await rpc?.stop();
+  });
+
+  /** A chain whose three priority fee sources each price the tip at a different value. */
+  function chainRpc(tips: { estimate: bigint; pendingBlock: bigint; feeHistory: bigint }): FakeRpc {
+    const baseFeePerGas = toHex(parseGwei('1'));
+    return new FakeRpc({
+      ['eth_maxPriorityFeePerGas']: () => toHex(tips.estimate),
+      ['eth_getBlockByNumber']: ([blockTag]) => ({
+        number: '0x1',
+        baseFeePerGas,
+        transactions: blockTag === 'pending' ? [{ maxPriorityFeePerGas: toHex(tips.pendingBlock) }] : [],
+      }),
+      ['eth_feeHistory']: () => ({
+        oldestBlock: '0x1',
+        baseFeePerGas: [baseFeePerGas, baseFeePerGas],
+        gasUsedRatio: [0],
+        reward: [[toHex(tips.feeHistory)]],
+      }),
+    });
+  }
+
+  it.each([
+    ['the RPC estimate', { estimate: HIGH_TIP, pendingBlock: LOW_TIP, feeHistory: LOW_TIP }],
+    ['the pending block', { estimate: LOW_TIP, pendingBlock: HIGH_TIP, feeHistory: LOW_TIP }],
+    ['the fee history', { estimate: LOW_TIP, pendingBlock: LOW_TIP, feeHistory: HIGH_TIP }],
+  ])('signs the highest market priority fee as it is, when it comes from %s', async (_source, tips) => {
+    rpc = await chainRpc(tips).start();
+    const submission = createRelayerSubmission({
+      chainId: 1,
+      flashbotsBlockRange: 5,
+      readL1RpcUrl: rpc.url,
+      account: ACCOUNT,
+      chain: mainnet,
+    });
+    const l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig);
+
+    const { maxPriorityFeePerGas } = await l1TxUtils.getGasPrice();
+
+    expect(maxPriorityFeePerGas).toBe(HIGH_TIP);
   });
 });
