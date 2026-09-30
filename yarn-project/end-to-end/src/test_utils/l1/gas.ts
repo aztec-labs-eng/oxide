@@ -6,6 +6,7 @@ import type { Address } from 'viem';
 
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { waitForL1 } from './l1.js';
+import { FEED_DECIMALS } from './price_feed_stub.js';
 
 /**
  * Sets the base fee of the next L1 block. Later blocks derive their base fee from it: under EIP-1559 each block below
@@ -45,3 +46,11 @@ export async function setEthUsdPrice(rollupSetup: RollupSetup, answer: bigint): 
   });
   await waitForL1(l1Client, hash);
 }
+
+/**
+ * The ETH/USD answer, scaled by `10**FEED_DECIMALS`, that a functional relayer suite sets before the relayer quotes:
+ * a tenth of a cent per ETH. Only the relayer and the Oxide subsidies read the feed. At this price the relayer's floor
+ * for 1M gas at a 200 gwei fee ceiling is 0.0002 tokens, so each production payout of these suites clears it by at
+ * least 100 times. The smallest payout is an FPC funding bounty that has not ramped: 1 bps of 200 tokens, 0.02 tokens.
+ */
+export const FLOOR_CLEARING_ETH_USD = 10n ** BigInt(FEED_DECIMALS - 3);
