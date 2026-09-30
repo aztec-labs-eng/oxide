@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { deployment, field } from '../../lib/deployment_env_manifest.fixtures.js';
-import { adoptedEntry, checkedFile } from './adopted_label.js';
+import { adoptedEntry, adoptedPortalToken, checkedFile } from './adopted_label.js';
 import { AdoptedLabelSchema } from './spec.js';
 
 const directories: string[] = [];
@@ -85,4 +85,12 @@ test('snapshot bytes must match the reviewed checksum', () => {
   expect(() => adoptedEntry(directory, 'v9', config)).toThrow('changed');
   writeFileSync(path.join(directory, 'artifact.json'), '{}');
   expect(() => checkedFile(directory, 'artifact.json', 'b'.repeat(64))).toThrow('changed');
+});
+
+test('an adopted portal holds the environment token unless its checks name another underlying', () => {
+  const { entry, config } = fixture();
+  expect(adoptedPortalToken(entry, config)).toBe(entry.token);
+  const underlying = '0x' + '33'.repeat(20);
+  config.l1.portal.checks = { UNDERLYING: underlying };
+  expect(adoptedPortalToken(entry, config)).toBe(underlying);
 });

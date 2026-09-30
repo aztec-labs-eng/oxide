@@ -85,6 +85,8 @@
     "typescript": "^5.3.3"
   },
   "exports": {
-    "./deploy/desired/l2_tuple.js": "./dest/deploy/desired/l2_tuple.js"
+    "./deploy/desired/l2_tuple.js": "./dest/deploy/desired/l2_tuple.js",
+    "./deploy/desired/l1_resources.js": "./dest/deploy/desired/l1_resources.js",
+    "./deploy/desired/l1_tuple.js": "./dest/deploy/desired/l1_tuple.js"
   }
 }
