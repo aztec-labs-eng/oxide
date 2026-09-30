@@ -93,14 +93,6 @@ The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The sc
 
 See [Relayer](../../engineering-design-docs/relayer.md).
 
-### Priority fee floor
-
-A quiet chain prices the priority fee near zero, and no builder includes a transaction that tips that little. The relayer therefore applies a floor to the tip it computes. A market tip above the floor still wins. Set the floor with `--l1-min-priority-fee-gwei` (`OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI`).
-
-The default floor is 0.1 gwei, which suits mainnet: mainnet blocks include a small tip, and a larger floor raises the payout every action must return for no gain in inclusion. Sepolia submits to its public mempool, where local builders order by tip, so a deploy to a Sepolia chain sets the floor to 1 gwei unless the environment already gives a value. A relayer you start by hand against Sepolia gets the 0.1 gwei default, so set the variable yourself.
-
-The floor raises `maxFeePerGas` by the same amount, and every mode prices its payout floor against `maxFeePerGas`, so a larger floor also raises the payout each action must return before the relayer submits it.
-
 ### Max fee per gas
 
 Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to limit the gas price the relayer pays. When the `maxFeePerGas` of a quote is more than the cap, the relayer does not send the transaction. L1 operations, FPC funding, and prover claim batches stay pending and the relayer quotes them again on the next poll. The max pending age still applies, and a prover claim can expire while the fee stays above the cap.

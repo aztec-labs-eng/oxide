@@ -1,7 +1,5 @@
 import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 
-export const DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = 0.1;
-
 /**
  * On mainnet submission is through a revert-protecting private relay, so a tx that stops being profitable is not
  * included and costs nothing. On Sepolia submission is through the public mempool, and a revert is mined and paid.
@@ -24,5 +22,4 @@ export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
   cancelTxOnTimeout: false,
   priorityFeeRetryBumpPercentage: 0,
   gasLimitBufferPercentage: 0,
-  minimumPriorityFeePerGas: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
 };

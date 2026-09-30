@@ -12,7 +12,6 @@ import {
 } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '../l1_operations/submitter.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
-import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
@@ -27,7 +26,6 @@ export const RELAYER_ENV_VARS = [
   'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
-  'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
@@ -93,13 +91,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
-  },
-  {
-    flags: '--l1-min-priority-fee-gwei <gwei>',
-    description: 'floor for the L1 priority fee; a market tip above it still wins',
-    env: 'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
-    defaultValue: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
-    parseVal: value => parsePositiveGwei(value, 'L1 priority fee'),
   },
   {
     flags: '--l1-max-fee-per-gas-gwei <gwei>',

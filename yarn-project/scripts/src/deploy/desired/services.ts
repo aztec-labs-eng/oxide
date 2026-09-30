@@ -293,9 +293,6 @@ async function addRelayerService(
   if (relayer.proverNodeUrl) {
     relayerValues.OXIDE_RELAYER_PROVER_NODE_URL = relayer.proverNodeUrl;
   }
-  if (spec.l1.priorityFeeGwei) {
-    relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
-  }
   if (relayer.disableSubmission) {
     relayerValues.DISABLE_SUBMISSION = 'true';
   }

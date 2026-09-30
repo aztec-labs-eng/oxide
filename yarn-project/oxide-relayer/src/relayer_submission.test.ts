@@ -9,7 +9,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry, mainnet, sepolia } from 'viem/chains';
 
 import { PUBLIC_MEMPOOL_TIMEOUTS } from './l1_submission_rpc.js';
-import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from './l1_tx_utils_config.js';
 import { createRelayerL1Client, createRelayerSubmission } from './relayer_submission.js';
 
 const ACCOUNT = privateKeyToAccount(`0x${'11'.repeat(32)}`);
@@ -104,33 +103,6 @@ describe('createRelayerSubmission', () => {
       maxSpeedUpAttempts: 0,
       cancelTxOnTimeout: false,
     });
-  });
-
-  it('carries the default priority fee floor when the operator sets none', () => {
-    const submission = createRelayerSubmission({
-      chainId: 1,
-      flashbotsBlockRange: 5,
-      readL1RpcUrl: READ_RPC,
-      account: ACCOUNT,
-      chain: mainnet,
-    });
-
-    expect(submission.txUtilsConfig).toMatchObject({
-      minimumPriorityFeePerGas: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
-    });
-  });
-
-  it('lets the operator floor override the policy default', () => {
-    const submission = createRelayerSubmission({
-      chainId: 1,
-      flashbotsBlockRange: 5,
-      l1MinPriorityFeeGwei: 3.5,
-      readL1RpcUrl: READ_RPC,
-      account: ACCOUNT,
-      chain: mainnet,
-    });
-
-    expect(submission.txUtilsConfig).toMatchObject({ minimumPriorityFeePerGas: 3.5 });
   });
 
   it('reports no submission host on a chain with no Protect endpoint, so the log shows there is no split', () => {
