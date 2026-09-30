@@ -361,17 +361,23 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const proof = record(evidence.ccip, 'external CCIP proof');
   const url = stringField(proof.url, 'external CCIP URL');
   requireValue(url.startsWith(`${publicUrl}/`), 'CCIP proof did not use selected public gateway');
+  const extraData = stringField(proof.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/);
+  const resolver = stringField(contracts.resolverAddress, 'Resolver address', /^0x[a-fA-F0-9]{40}$/);
+  const resolveWithProof = (proofBytes: string) => run('cast', ['call', resolver,
+    'resolveWithProof(bytes,bytes)(bytes)', proofBytes, extraData, '--rpc-url', rpc]).stdout.trim().toLowerCase();
+  // The gateway allocates a fresh nonce, and so a fresh SIPA, on every request, so a live fetch cannot
+  // reproduce the external client's answer. Verify the client's captured response on-chain, then check
+  // that the gateway still serves a proof the Resolver accepts.
+  const captured = stringField(proof.response, 'captured CCIP gateway response', /^0x[a-fA-F0-9]+$/);
+  requireValue(resolveWithProof(captured) === stringField(proof.expectedResult,
+    'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
+  'on-chain resolver proof result differs from external client expectation');
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   requireValue(response.ok, 'external CCIP gateway request failed');
   const body = record(await response.json(), 'CCIP gateway response');
   const proofBytes = stringField(body.data, 'CCIP proof bytes', /^0x[a-fA-F0-9]+$/);
-  const extraData = stringField(proof.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/);
-  const resolver = stringField(contracts.resolverAddress, 'Resolver address', /^0x[a-fA-F0-9]{40}$/);
-  const verified = run('cast', ['call', resolver, 'resolveWithProof(bytes,bytes)(bytes)',
-    proofBytes, extraData, '--rpc-url', rpc]).stdout.trim();
-  requireValue(verified.toLowerCase() === stringField(proof.expectedResult,
-    'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
-  'on-chain resolver proof result differs from external client expectation');
+  requireValue(/^0x0{24}[a-f0-9]{40}$/.test(resolveWithProof(proofBytes)),
+    'live gateway proof did not resolve to an address');
   const operator = record(evidence.operator, 'operator record');
   const metadata = stringField(contracts.accountMetadataRegistryAddress,
     'metadata registry', /^0x[a-fA-F0-9]{40}$/);
@@ -390,23 +396,32 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
   requireValue(amount > 0n, 'funded deposit amount must be positive');
   const sipa = stringField(deposit.sipa, 'test SIPA', /^0x[a-fA-F0-9]{40}$/);
-  const sweep = l1Receipt(rpc, stringField(deposit.sipaSweepTxHash,
-    'SIPA sweep transaction', /^0x[a-fA-F0-9]{64}$/), sipa);
   const portal = stringField(contracts.portalAddress, 'Portal', /^0x[a-fA-F0-9]{40}$/);
-  const depositEvent = run('cast', ['sig-event', 'Deposit(bytes32,uint256,bytes32,uint256)']).stdout.trim();
-  requireValue(Array.isArray(sweep.logs) && sweep.logs.some(value => {
-    const log = record(value, 'SIPA sweep log');
-    return String(log.address).toLowerCase() === portal.toLowerCase() &&
-      Array.isArray(log.topics) && String(log.topics[0]).toLowerCase() === depositEvent.toLowerCase();
-  }), 'test SIPA sweep emitted no Portal deposit');
   const operations = record(fetchCatalogJson(bucket, parseCatalogRef(
     provisioned.operations, environment, 'deployments/operations/')), 'operations');
   const executor = stringField(record(operations.executor, 'executor').address,
     'OperationExecutor address', /^0x[a-fA-F0-9]{40}$/);
-  const relayerSweep = l1Receipt(rpc, stringField(deposit.relayerTxHash,
-    'relayer sweep transaction', /^0x[a-fA-F0-9]{64}$/), executor);
-  requireValue(BigInt(String(sweep.blockNumber)) < BigInt(String(relayerSweep.blockNumber)),
-    'relayer sweep did not follow the funded SIPA deposit');
+  const sweepHash = stringField(deposit.sipaSweepTxHash, 'SIPA sweep transaction', /^0x[a-fA-F0-9]{64}$/);
+  const relayerHash = stringField(deposit.relayerTxHash, 'relayer sweep transaction', /^0x[a-fA-F0-9]{64}$/);
+  // The watcher broadcasts a deploy-and-sweep operation, so normally the relayer's OperationExecutor
+  // transaction is itself the sweep. A separate direct sweep must precede the relayer transaction.
+  const relayerSweeps = sweepHash.toLowerCase() === relayerHash.toLowerCase();
+  const relayerSweep = l1Receipt(rpc, relayerHash, executor);
+  const sweep = relayerSweeps ? relayerSweep : l1Receipt(rpc, sweepHash, sipa);
+  const logs = Array.isArray(sweep.logs) ? sweep.logs.map(value => record(value, 'SIPA sweep log')) : [];
+  const emitted = (address: string, signature: string) => {
+    const topic = run('cast', ['sig-event', signature]).stdout.trim().toLowerCase();
+    return logs.some(log => String(log.address).toLowerCase() === address.toLowerCase() &&
+      Array.isArray(log.topics) && String(log.topics[0]).toLowerCase() === topic);
+  };
+  requireValue(emitted(portal, 'Deposit(bytes32,uint256,bytes32,uint256)'),
+    'test SIPA sweep emitted no Portal deposit');
+  if (relayerSweeps) {
+    requireValue(emitted(sipa, 'Sweep(uint256,uint256)'), 'relayer transaction did not sweep the test SIPA');
+  } else {
+    requireValue(BigInt(String(sweep.blockNumber)) < BigInt(String(relayerSweep.blockNumber)),
+      'relayer sweep did not follow the funded SIPA deposit');
+  }
   const balances = deposit.balances;
   requireValue(Array.isArray(balances) && balances.length >= 2, 'missing funded-deposit token balance evidence');
   const token = stringField(deposit.token, 'deposit token', /^0x[a-fA-F0-9]{40}$/);

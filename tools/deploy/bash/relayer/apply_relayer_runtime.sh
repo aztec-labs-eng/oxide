@@ -37,7 +37,7 @@ if [[ $phase != apply-plan ]]; then
   jq --arg bucket "$relayer_bucket" --arg key "$relayer_foundation_key" --arg digest "$digest" \
     --argjson enabled "$enabled" '
       {aws_region,environment,relayer_id,ami_id,instance_type,host_az_index,volume_size_gb,
-       root_volume_size_gb,aztec_api_key_enabled,alarm_topic_arn,cursor_age_alarm_seconds,
+       root_volume_size_gb,aztec_api_key_enabled,allow_unprofitable,alarm_topic_arn,cursor_age_alarm_seconds,
        disk_free_alarm_gb,portal_address,catalog_bucket,receipts,deployment_env_manifest_url} |
       with_entries(select(.value != null)) +
       {foundation_state_bucket:$bucket,foundation_state_key:$key,image_digest:$digest,submission_enabled:$enabled}

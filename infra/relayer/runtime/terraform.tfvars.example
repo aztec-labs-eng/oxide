@@ -18,6 +18,7 @@ host_az_index               = 0
 volume_size_gb              = 100
 root_volume_size_gb         = 40
 aztec_api_key_enabled       = false
+allow_unprofitable          = false # Dev only: execute below-cost operations.
 submission_enabled          = false
 alarm_topic_arn             = null # Set to an operator SNS topic before production cutover.
 cursor_age_alarm_seconds    = 600

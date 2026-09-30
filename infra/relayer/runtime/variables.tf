@@ -102,6 +102,11 @@ variable "aztec_api_key_enabled" {
   type    = bool
   default = false
 }
+variable "allow_unprofitable" {
+  description = "Dev only: execute L1 operations whose payout is below gas cost."
+  type        = bool
+  default     = false
+}
 variable "submission_enabled" {
   type    = bool
   default = false

@@ -13,6 +13,7 @@ resource "aws_ssm_parameter" "release" {
     portal_address        = var.portal_address
     submission_enabled    = var.submission_enabled
     aztec_api_key_enabled = var.aztec_api_key_enabled
+    allow_unprofitable    = var.allow_unprofitable
   })
   description = "Nonsecret relayer release settings; never put credentials in this parameter"
 }

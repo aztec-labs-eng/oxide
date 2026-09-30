@@ -107,6 +107,7 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   assert.deepEqual(config.receipts, { core: coreRef, operations: operationsRef, fleet: fleetRef });
   assert.deepEqual(config.availability_zones, ['eu-west-2a', 'eu-west-2b']);
   assert.equal(config.aztec_api_key_enabled, true);
+  assert.equal(config.allow_unprofitable, false);
   assert.equal('alarm_topic_arn' in config, false);
   assert.equal('deployment_env_manifest_url' in config, false);
 
@@ -115,6 +116,11 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   assert.equal(watching.status, 0, watching.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).deployment_env_manifest_url,
     'https://manifest.dev.example/dev.v4.json');
+
+  const belowCost = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef },
+    { RELAYER_ALLOW_UNPROFITABLE: 'true' });
+  assert.equal(belowCost.status, 0, belowCost.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
   const otherOperations = publish('deployments/operations/ops-dev-005', { ...operations, bridgeId: 'brg-dev-cust-005' });
   const crossBridge = prepare({ core: coreRef, operations: otherOperations, fleet: fleetRef });

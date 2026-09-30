@@ -269,6 +269,10 @@ export function prepareRelayer(args: string[]): void {
     'availability zones');
   const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
   requireValue(apiKey === 'true' || apiKey === 'false', 'RELAYER_AZTEC_API_KEY_ENABLED must be true or false');
+  // Lets dev relayers execute operations whose fixed payout is below Sepolia gas cost.
+  const unprofitable = process.env.RELAYER_ALLOW_UNPROFITABLE || 'false';
+  requireValue(unprofitable === 'true' || unprofitable === 'false', 'RELAYER_ALLOW_UNPROFITABLE must be true or false');
+  requireValue(unprofitable === 'false' || environment === 'dev', 'RELAYER_ALLOW_UNPROFITABLE is only allowed in dev');
   const alarmTopic = process.env.RELAYER_ALARM_TOPIC_ARN;
   const manifest = process.env.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL;
   const file = path.resolve(configFile);
@@ -280,6 +284,7 @@ export function prepareRelayer(args: string[]): void {
     catalog_bucket: bucket, portal_address: core.portal.toLowerCase(), receipts: refs,
     vpc_cidr: field(process.env.RELAYER_VPC_CIDR, 'RELAYER_VPC_CIDR'), availability_zones: zones,
     ami_id: field(process.env.RELAYER_AMI_ID, 'RELAYER_AMI_ID'), aztec_api_key_enabled: apiKey === 'true',
+    allow_unprofitable: unprofitable === 'true',
     ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),
     ...(manifest ? { deployment_env_manifest_url: manifestUrl(manifest) } : {}),
   });
