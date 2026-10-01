@@ -23,6 +23,13 @@ export interface VerifiedHost {
   attestationTimeMs: number;
 }
 
+// Admission checks the certificate chain at wall-clock time, because L1
+// registration needs an unexpired leaf. The enclave serves its boot attestation
+// for life, and that leaf expires about 3 hours after boot, so an admitted host
+// is checked at the attestation's own timestamp. Its liveness rests on the
+// identity fingerprint and the sealed probe.
+export type CertificateCheck = 'admission' | 'admitted';
+
 // AWS Nitro Enclaves Root G1, commercial partition. The PEM is vendored beside
 // this package; this fingerprint is published by AWS independently of the host.
 export const NITRO_ROOT_SHA256 = '641a0321a3e244efe456463195d606317ed7cdcc3c1756e09893f3c68f79bb5b';
@@ -102,6 +109,7 @@ export function verifyHostAttestation(
   attestation: AttestationData,
   hostRelease: HostRelease,
   trustedRoot: Buffer,
+  check: CertificateCheck = 'admission',
   nowMs = Date.now(),
 ): VerifiedHost {
   checkedNitroRoot(trustedRoot);
@@ -109,7 +117,8 @@ export function verifyHostAttestation(
     attestationDocument: attestation.attestation,
     trustedRootCertificates: [trustedRoot],
     userData: attestation.userData,
-    now: new Date(nowMs),
+    // Without `now`, the chain is validated at the attestation timestamp.
+    now: check === 'admission' ? new Date(nowMs) : undefined,
   });
   for (const [name, actual] of [
     ['PCR0', parsed.pcr0], ['PCR1', parsed.pcr1], ['PCR2', parsed.pcr2],

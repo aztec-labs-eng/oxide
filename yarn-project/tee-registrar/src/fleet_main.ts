@@ -125,7 +125,7 @@ async function main(): Promise<void> {
       fetchAttestation: () => fetchBootAttestation(url),
       probeSealed: attestation => probeSealedAttestation(url, attestation),
     }),
-    verify: (attestation, release) => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
+    verify: (attestation, release, check) => verifyHostAttestation(attestation, release.hostRelease, trustedRoot, check),
     canResumeL1: async (release, instance, verified, jobs) => {
       const config = releases.get(release.id)!;
       const portal = new PortalAdapter(

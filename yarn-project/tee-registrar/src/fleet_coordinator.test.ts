@@ -8,7 +8,7 @@ import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_d
 import { FleetCoordinator, type FleetCloud, type FleetRegistry, type ObservedInstance, type ReviewedRelease } from './fleet_coordinator.js';
 import type { FleetState, FleetStore } from './fleet_store.js';
 import type { JobRecord } from './registrar.js';
-import { RegistrationWindowExpired, type VerifiedHost } from './verification.js';
+import { RegistrationWindowExpired, type CertificateCheck, type VerifiedHost } from './verification.js';
 
 const teeAddress = `0x${'a'.repeat(40)}`;
 const generation = '11111111-1111-4111-8111-111111111111';
@@ -19,9 +19,13 @@ const fingerprint = createHash('sha256').update(Buffer.concat([
   keys.publicKeyX.toBuffer(), keys.publicKeyY.toBuffer(), keys.encPubKeyX.toBuffer(), keys.encPubKeyY.toBuffer(),
 ])).digest('hex');
 const release = { id: 'release-one', asgName: 'oxide-tee-release-one', hostRelease: {}, hostReleaseSha256: 'a'.repeat(64) } as ReviewedRelease;
+// A Nitro leaf certificate expires about 3 hours after the boot attestation.
+const leafLifetimeMs = 3 * 60 * 60_000;
 
 function fixture(lifecycle: ObservedInstance['lifecycle']) {
   let now = 1_000_000;
+  const attestedAt = now - 1_000;
+  const checks: CertificateCheck[] = [];
   let probeFails = false;
   let changedEncryption = false;
   let recoverDrain = false;
@@ -84,7 +88,13 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
       ...attestation, userData: { ...keys, encPubKeyX: new Buffer32(Buffer.alloc(32, 9)) },
     } : attestation,
       probeSealed: async () => { calls.push('probe'); if (probeFails) throw new Error('probe failed'); } }),
-    verify: doc => ({ teeAddress, attestation: doc, attestationTimeMs: now - 1_000 }) as VerifiedHost,
+    verify: (doc, _release, check) => {
+      checks.push(check);
+      if (check === 'admission' && now > attestedAt + leafLifetimeMs) {
+        throw new Error('Nitro leaf certificate is not valid');
+      }
+      return { teeAddress, attestation: doc, attestationTimeMs: attestedAt } as VerifiedHost;
+    },
     canResumeL1: async () => !!job?.pendingL1RegistrationHash || job?.phase === 'l1-registered' || job?.phase === 'admitted',
     register: async () => {
       calls.push('register');
@@ -93,7 +103,8 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
       return job;
     },
   });
-  return { coordinator, calls, state: () => state, setNow: (value: number) => { now = value; },
+  return { coordinator, calls, checks, state: () => state, setNow: (value: number) => { now = value; },
+    setLifecycle: (value: ObservedInstance['lifecycle']) => { instance = { ...instance, lifecycle: value }; },
     failProbe: () => { probeFails = true; }, changeEncryptionKey: () => { changedEncryption = true; },
     recoverExistingDrain: () => { recoverDrain = true; },
     setReleaseTag: (releaseId: string) => { instance = { ...instance, releaseId }; },
@@ -174,6 +185,34 @@ test('a changed encryption key cannot retain an old READY generation at the same
   assert.ok(f.calls.includes('revoke'));
   assert.ok(f.calls.includes('replace'));
   assert.equal(f.calls.includes('renewReady'), false);
+});
+
+test('an admitted host serves and drains after its boot leaf certificate expires', async () => {
+  const f = fixture('Pending:Wait');
+  await f.coordinator.process('i-123abc');
+  await f.coordinator.process('i-123abc');
+  assert.equal(f.state().phase, 'READY');
+  f.calls.length = 0;
+  f.checks.length = 0;
+  f.setNow(1_000_000 + leafLifetimeMs + 60 * 60_000);
+  await f.coordinator.process('i-123abc');
+  assert.equal(f.state().phase, 'READY');
+  assert.ok(f.calls.includes('probe'));
+  assert.equal(f.calls.includes('replace'), false);
+  f.setLifecycle('Terminating:Wait');
+  await f.coordinator.process('i-123abc');
+  assert.equal(f.state().phase, 'DRAINING');
+  assert.ok(f.calls.includes('renewDraining'));
+  assert.equal(f.calls.includes('revoke'), false);
+  assert.ok(f.checks.length > 0 && f.checks.every(check => check === 'admitted'));
+});
+
+test('admission still rejects a boot attestation whose leaf certificate has expired', async () => {
+  const f = fixture('Pending:Wait');
+  f.setNow(1_000_000 + leafLifetimeMs);
+  await assert.rejects(f.coordinator.process('i-123abc'), /leaf certificate is not valid/);
+  assert.equal(f.calls.includes('register'), false);
+  assert.deepEqual(f.checks, ['admission']);
 });
 
 test('termination drains first and completes only after drain plus router view bound', async () => {

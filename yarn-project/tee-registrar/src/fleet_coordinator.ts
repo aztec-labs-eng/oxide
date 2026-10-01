@@ -5,7 +5,7 @@ import type { TeeTarget } from '@oxide/tee-router/registry-writer';
 
 import type { FleetState, FleetStore } from './fleet_store.js';
 import type { HostPort, JobRecord, JobStore } from './registrar.js';
-import { RegistrationWindowExpired, registrationDeadline, type HostRelease, type VerifiedHost } from './verification.js';
+import { RegistrationWindowExpired, registrationDeadline, type CertificateCheck, type HostRelease, type VerifiedHost } from './verification.js';
 
 export type Lifecycle = 'Pending:Wait' | 'Pending:Proceed' | 'InService' | 'Terminating:Wait' | 'Terminating:Proceed' | 'Terminated';
 
@@ -48,7 +48,7 @@ export interface FleetPorts {
   store: FleetStore;
   registry: FleetRegistry;
   host(url: string): HostPort;
-  verify(attestation: AttestationData, release: ReviewedRelease): VerifiedHost;
+  verify(attestation: AttestationData, release: ReviewedRelease, check: CertificateCheck): VerifiedHost;
   register(release: ReviewedRelease, instance: ObservedInstance, host: HostPort, jobs: JobStore): Promise<JobRecord>;
   canResumeL1(release: ReviewedRelease, instance: ObservedInstance, verified: VerifiedHost, jobs: JobStore): Promise<boolean>;
   releases: ReadonlyMap<string, ReviewedRelease>;
@@ -190,9 +190,10 @@ export class FleetCoordinator {
     return this.ports.host(`http://${instance.privateIp}:${this.ports.proxyPort}/rpc`);
   }
 
-  private async checkedHost(instance: ObservedInstance, release: ReviewedRelease): Promise<{ host: HostPort; verified: VerifiedHost }> {
+  private async checkedHost(instance: ObservedInstance, release: ReviewedRelease,
+    check: CertificateCheck): Promise<{ host: HostPort; verified: VerifiedHost }> {
     const host = this.host(instance);
-    const verified = this.ports.verify(await host.fetchAttestation(), release);
+    const verified = this.ports.verify(await host.fetchAttestation(), release, check);
     return { host, verified };
   }
 
@@ -203,7 +204,8 @@ export class FleetCoordinator {
         current.releaseId !== release.id || current.privateIp !== instance.privateIp) {
       throw new Error('AWS instance changed during admission');
     }
-    const { host, verified } = await this.checkedHost(current, release);
+    const { host, verified } = await this.checkedHost(current, release,
+      expectedLifecycle === 'Pending:Wait' ? 'admission' : 'admitted');
     if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
         this.fingerprint(verified.attestation) !== state.identityFingerprint) {
       throw new Error('host changed attested identity');
@@ -279,7 +281,7 @@ export class FleetCoordinator {
   }
 
   private async launch(state: FleetState, instance: ObservedInstance, release: ReviewedRelease): Promise<void> {
-    const { host, verified } = await this.checkedHost(instance, release);
+    const { host, verified } = await this.checkedHost(instance, release, 'admission');
     const fingerprint = this.fingerprint(verified.attestation);
     if (state.teeAddress && (state.teeAddress !== verified.teeAddress.toLowerCase() ||
         state.identityFingerprint !== fingerprint || state.releaseId !== release.id)) await this.tryRevoke(state);
@@ -338,7 +340,7 @@ export class FleetCoordinator {
       const probeStartedAt = this.now();
       host = await this.assertCurrent(state, instance, release, 'InService');
       attestation = await host.fetchAttestation();
-      const verified = this.ports.verify(attestation, release);
+      const verified = this.ports.verify(attestation, release, 'admitted');
       if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
           this.fingerprint(attestation) !== state.identityFingerprint) throw new Error('serving identity changed');
       await host.probeSealed(attestation);
@@ -400,7 +402,7 @@ export class FleetCoordinator {
       try {
         const release = this.ports.releases.get(instance.releaseId);
         if (!release) throw new Error('draining release is no longer reviewed');
-        const { host, verified } = await this.checkedHost(instance, release);
+        const { host, verified } = await this.checkedHost(instance, release, 'admitted');
         if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
             this.fingerprint(verified.attestation) !== state.identityFingerprint) {
           throw new Error('draining identity changed');
