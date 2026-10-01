@@ -2,6 +2,7 @@
 import {
   type Address,
   type Hex,
+  type PublicClient,
   concatHex,
   encodeAbiParameters,
   encodeFunctionData,
@@ -9,12 +10,15 @@ import {
   getCreate2Address,
   keccak256,
   pad,
+  parseAbiItem,
   parseAbiParameters,
   size,
   toHex,
 } from 'viem';
 
 import { EscrowBaseAbi } from './artifacts.js';
+
+const ESCROW_EXECUTED = parseAbiItem('event EscrowExecuted(address indexed escrow, address tipRecipient)');
 
 /** A zero commitment opens to no account, so the funds the escrow cannot deliver would be stuck. */
 export function assertRecoveryCommitment(recoveryCommitment: Hex): void {
@@ -36,6 +40,24 @@ export function predictEscrowAddressLocally(factory: Address, encodedArgs: Hex):
     encodedArgs,
   ]);
   return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
+}
+
+/** The transaction that executed `escrow`. `toBlock` defaults to the latest block. */
+export async function findEscrowExecutionTx(
+  publicClient: PublicClient,
+  factory: Address,
+  escrow: Address,
+  fromBlock: bigint,
+  toBlock?: bigint,
+): Promise<Hex | undefined> {
+  const [log] = await publicClient.getLogs({
+    address: factory,
+    event: ESCROW_EXECUTED,
+    args: { escrow },
+    fromBlock,
+    toBlock,
+  });
+  return log?.transactionHash;
 }
 
 interface EscrowRecoveryArgs {
