@@ -123,8 +123,7 @@ export function provisionedAnchors(receipt: Record<string, unknown>, environment
 // Checks that a provisioned receipt's stored `anchorsSha256` matches its recorded inputs, and that `core`, the
 // revision its `core` reference names, belongs to the bridge it records.
 export function requireStoredAnchors(receipt: Record<string, unknown>, environment: string, core: CoreReceipt): void {
-  requireValue(receipt.schemaVersion === 3 && receipt.stage === 'provisioned',
-    'anchors are recorded on the provisioned receipt');
+  requireValue(receipt.stage === 'provisioned', 'anchors are recorded on the provisioned receipt');
   requireValue(receipt.anchorsSha256 === provisionedAnchors(receipt, environment),
     'name stack receipt anchors differ from its recorded inputs');
   requireValue(JSON.stringify(parseBridgeAnchor(receipt.bridge)) === JSON.stringify(bridgeAnchor(core)),
@@ -180,7 +179,6 @@ export function resolveNameStack(coreRef: CatalogRef, operationsRef: CatalogRef,
   requireValue(unitId.test(id) && environment.length + id.length <= 17,
     'invalid name stack namespace');
   const core = parseCoreReceipt(fetch(coreRef));
-  requireValue(core.schemaVersion === 4 && core.target, 'name stack requires a core receipt with target reference');
   requireValue(coreRef.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${coreRef.sha256}.json`), 'invalid core receipt path');
   const target = record(fetch(core.target), 'remote target');
@@ -193,7 +191,7 @@ export function resolveNameStack(coreRef: CatalogRef, operationsRef: CatalogRef,
     target.rollupVersion === core.rollupVersion && String(target.rollup).toLowerCase() === core.rollup.toLowerCase(),
   'target identity differs from core receipt');
   const operations = record(fetch(operationsRef), 'operations receipt');
-  requireValue(operations.schemaVersion === 1 && operations.stage === 'verified' &&
+  requireValue(operations.stage === 'verified' &&
     operations.environment === environment && operations.bridgeId === core.bridgeId &&
     operations.l1ChainId === core.l1ChainId &&
     String(operations.l1GenesisHash).toLowerCase() === core.l1GenesisHash.toLowerCase() &&

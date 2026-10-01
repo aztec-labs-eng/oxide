@@ -36,7 +36,7 @@ load_host() {
   cp "$reference_file" "$stage/reference.json"
   corepack yarn deploy fetch_catalog_object "$stage/reference.json" \
     "$stage/host-release.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
-  jq -e --arg env "$TARGET_ENVIRONMENT" '.schemaVersion == 1 and .environment == $env and
+  jq -e --arg env "$TARGET_ENVIRONMENT" '.environment == $env and
     (.hostReleaseId | test("^enc-[a-z0-9-]{1,27}$")) and
     (.eif.path == ("oxide-poc/" + $env + "/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif"))' \
     "$stage/host-release.json" >/dev/null || fail 'invalid host release'
@@ -70,7 +70,7 @@ load_fleet() {
     "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
   jq -e --arg env "$TARGET_ENVIRONMENT" --slurpfile host "$stage/reference.json" --slurpfile core "$stage/core-ref.json" \
     --slurpfile manifest "$manifest" '
-    .schemaVersion == 1 and .environment == $env and
+    .environment == $env and
     .host == $host[0] and .core == $core[0] and .readiness.ready == true and
     .readiness.hostReleaseId == $manifest[0].hostReleaseId
   ' "$stage/fleet.json" >/dev/null || fail 'fleet is not ready on this host release'
@@ -187,7 +187,7 @@ write_record() {
     --arg pcr0Hash "$pcr0_hash" --arg transactionData "$calldata" \
     --arg transactionHash "$transaction_hash" --arg blockNumber "$receipt_block" \
     --argjson confirmations "$confirmations" --argjson transactionSent "$transaction_sent" \
-    '{schemaVersion: 1, mode: $mode, status: $status, sourceCommit: $sourceCommit,
+    '{mode: $mode, status: $status, sourceCommit: $sourceCommit,
       hostRelease: $manifest[0], hostReleaseSha256: $manifestSha256, fleet: $fleet[0],
       chainId: $chainId, block: $block, portal: $portal,
       portalCodeHash: $portalCodeHash, owner: $owner, rollupVersion: $rollupVersion,

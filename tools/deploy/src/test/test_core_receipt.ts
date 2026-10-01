@@ -80,7 +80,7 @@ function fixture(t: { after(fn: () => void): void }) {
     return invoke('publish_core_receipt', [candidate, bucket], commit, dirty);
   };
   const receipt = {
-    schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
+    stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
     workspace: 'dev__brg-dev-cust-005', sourceCommit: 'a'.repeat(40),
     targetSha256: targetSha, target: targetRef, l1ChainId: 11155111,
     l1GenesisHash: '0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9',

@@ -24,7 +24,7 @@ export async function publishOperations(args: string[]): Promise<void> {
   const environment = deployEnvironment().name;
   const ref = parseCatalogRef(parseJson(readFileSync(coreRefFile), 'core ref'), environment, 'deployments/bridge/');
   const core = parseCoreReceipt(fetchCatalogJson(bucket, ref));
-  requireValue(core.schemaVersion === 4 && core.target && core.environment === environment,
+  requireValue(core.target && core.environment === environment,
     `operations require a ${environment} core receipt with target reference`);
   requireValue(ref.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${ref.sha256}.json`), 'invalid core path');
@@ -96,7 +96,7 @@ export async function publishOperations(args: string[]): Promise<void> {
     artifactFile,
     digest => `${digest}/Broadcaster.json`);
   const receipt = {
-    schemaVersion: 1, stage: 'verified', environment, operationsId: id,
+    stage: 'verified', environment, operationsId: id,
     bridgeId: core.bridgeId, target: core.target, l1ChainId: core.l1ChainId,
     l1GenesisHash: core.l1GenesisHash, rollup: core.rollup,
     sourceCommit: cleanCommit(),

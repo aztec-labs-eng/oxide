@@ -7,7 +7,6 @@ import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_d
 import { createHash, X509Certificate } from 'node:crypto';
 
 export interface HostRelease {
-  schemaVersion: 1;
   environment: string;
   hostReleaseId: string;
   core: { path: string; sha256: string };
@@ -59,8 +58,8 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
     throw new Error('host release differs from the reviewed SHA256');
   }
   const hostRelease: HostRelease = JSON.parse(raw.toString('utf8'));
-  if (hostRelease.schemaVersion !== 1 || hostRelease.environment !== environment) {
-    throw new Error('unsupported host release schema or environment');
+  if (hostRelease.environment !== environment) {
+    throw new Error('host release belongs to another environment');
   }
   requireMatch(hostRelease.hostReleaseId, /^enc-[a-z0-9-]{1,27}$/, 'host release ID');
   requireMatch(hostRelease.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');

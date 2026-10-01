@@ -51,7 +51,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
   writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
   const commit = 'a'.repeat(40);
-  const coreBytes = Buffer.from(JSON.stringify({ schemaVersion: 2, stage: 'core', environment: 'dev',
+  const coreBytes = Buffer.from(JSON.stringify({ stage: 'core', environment: 'dev',
     bridgeId: 'brg-dev-test', portal: `0x${'1'.repeat(40)}`, token: `0x${'2'.repeat(64)}`,
     l1ChainId: 1, rollupVersion: '0' }));
   const coreSha = hash(coreBytes);

@@ -406,7 +406,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
       afterBlock: sweepBlock.toString(), after: (await at(sweepBlock)).toString() };
   };
   const evidence = {
-    schemaVersion: 1, provisioned: current.ref, relayer: relayerRef, operator: state.operator,
+    provisioned: current.ref, relayer: relayerRef, operator: state.operator,
     ccip: { url: state.ccip.url, extraData: state.ccip.extraData, response: state.ccip.response,
       expectedResult: state.ccip.expectedResult },
     fundedDeposit: { sipa: deposit.sipa, token: a.token, amount: deposit.amount, sipaSweepTxHash: deposit.relayerTx,

@@ -35,7 +35,6 @@ resource "terraform_data" "release_gate" {
     }
     precondition {
       condition = try(
-        local.hosts[each.key].schemaVersion == 1 &&
         local.hosts[each.key].environment == var.environment &&
         local.hosts[each.key].hostReleaseId == each.key &&
         startswith(each.key, "enc-${substr(var.fleet_id, 4, length(var.fleet_id) - 4)}-") &&

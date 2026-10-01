@@ -39,7 +39,7 @@ function fixture() {
   const bundle = Buffer.from(JSON.stringify({ schemaVersion: 1, files }));
   writeFileSync(bundlePath, bundle);
   const host = {
-    schemaVersion: 1, environment: 'dev', hostReleaseId: releaseId, sourceCommit,
+    environment: 'dev', hostReleaseId: releaseId, sourceCommit,
     core: { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${coreSha}.json`, sha256: coreSha },
     eif: { path: `oxide-poc/dev/artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
     hostRuntimeBundle: { path: `oxide-poc/dev/artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },

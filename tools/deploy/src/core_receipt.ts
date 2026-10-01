@@ -21,7 +21,6 @@ export type RetiredExecutor = { plainWithdrawalExecutor: string; withdrawalSubsi
 
 // The facts one core run verifies. A published revision adds the revision fields below.
 export type CoreFacts = {
-  schemaVersion: 4;
   stage: 'core';
   environment: string;
   bridgeId: string;
@@ -92,7 +91,7 @@ function deploymentProof(value: unknown, name: string): DeploymentProof {
 
 export function parseCoreFacts(value: unknown): CoreFacts {
   const r = record(value, 'core receipt');
-  requireValue(r.schemaVersion === 4 && r.stage === 'core', 'unsupported core receipt schema or stage');
+  requireValue(r.stage === 'core', 'not a core receipt');
   const environment = stringField(r.environment, 'environment', label);
   const bridgeId = stringField(r.bridgeId, 'bridgeId', label);
   requireValue(bridgeId.startsWith(`brg-${environment}-`), 'bridgeId differs from environment');
@@ -128,7 +127,6 @@ export function parseCoreFacts(value: unknown): CoreFacts {
   requireValue((periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
     'withdrawal subsidy deployment proof differs from withdrawalSubsidy');
   return {
-    schemaVersion: 4,
     stage: 'core',
     environment,
     bridgeId,

@@ -52,7 +52,7 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     rollupVersion: '1821665230', rollup: `0x${'5'.repeat(40)}` };
   const targetRef = publish('deployments/targets/brg-dev-cust-006', target);
   const facts = {
-    schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
+    stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
     workspace: 'dev__brg-dev-cust-006', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
     target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
     rollupVersion: target.rollupVersion, rollup: target.rollup, portal, token,
@@ -77,7 +77,7 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   const hostRef = publish('deployments/host/enc-dev-cust-006-abc', {
-    schemaVersion: 1, environment: 'dev', hostReleaseId: 'enc-dev-cust-006-abc', core: coreRef,
+    environment: 'dev', hostReleaseId: 'enc-dev-cust-006-abc', core: coreRef,
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
@@ -85,11 +85,11 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
       ROLLUP_VERSION: target.rollupVersion },
   });
-  const fleet = { schemaVersion: 1, environment: 'dev', fleetId: 'flt-dev-cust-006', core: coreRef,
+  const fleet = { environment: 'dev', fleetId: 'flt-dev-cust-006', core: coreRef,
     host: hostRef, readiness: { ready: true },
     outputs: { services: { router_url: 'https://router.dev.example' } } };
   const fleetRef = publish('deployments/fleet/flt-dev-cust-006', fleet);
-  const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev', operationsId: 'ops-dev-006',
+  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-006',
     bridgeId: 'brg-dev-cust-006', target: targetRef, executor: { address: `0x${'9'.repeat(40)}` },
     broadcaster: { address: zero64('2') } };
   const operationsRef = publish('deployments/operations/ops-dev-006', operations);

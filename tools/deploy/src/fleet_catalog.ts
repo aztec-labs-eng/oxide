@@ -9,7 +9,6 @@ import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
 
 type Selection = {
-  schemaVersion: 1;
   environment: string;
   fleetId: string;
   core: CatalogRef;
@@ -43,7 +42,7 @@ function readCurrent(bucket: string, environment: string, id: string):
     const ref = parseCatalogRef(parseJson(readFileSync(file), 'fleet pointer'), environment,
       `deployments/fleet/${id}/`);
     const deployment = record(fetchCatalogJson(bucket, ref), 'fleet deployment');
-    requireValue(deployment.schemaVersion === 1 && deployment.fleetId === id &&
+    requireValue(deployment.fleetId === id &&
       deployment.environment === environment && record(deployment.readiness, 'readiness').ready === true,
       'current pointer does not name a verified fleet deployment');
     return { record: deployment, etag };
@@ -79,7 +78,7 @@ function selected(bucket: string, environment: string, id: string): Selection {
     core: parseCatalogRef(prior.core, environment, 'deployments/bridge/'),
     amiId: stringField(prior.amiId, 'previous AMI', /^ami-[a-f0-9]{8,17}$/),
   } : null;
-  return { schemaVersion: 1, environment, fleetId: id, core, host,
+  return { environment, fleetId: id, core, host,
     services: { registrar, router }, amiId, previousEtag: current?.etag ?? null, previousHost,
     changes: { first: !prior, core: differs(core, prior?.core), host: hostChanged,
       services: differs(registrar, previousServices?.registrar) || differs(router, previousServices?.router) } };
@@ -92,7 +91,7 @@ function validateSelection(bucket: string, selection: Selection): {
   const { fleetId: id, environment, core: coreRef, host: hostRef } = selection;
   const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
   const bridgeId = `brg-${id.slice(4)}`;
-  requireValue(core.schemaVersion === 4 && core.stage === 'core' &&
+  requireValue(core.stage === 'core' &&
     core.environment === environment && core.bridgeId === bridgeId &&
     coreRef.path === catalogPath(environment, `deployments/bridge/${bridgeId}/${coreRef.sha256}.json`),
     'core receipt does not belong to fleet');
@@ -125,7 +124,7 @@ function validateSelection(bucket: string, selection: Selection): {
     const ref = selection.services[name];
     const image = record(fetchCatalogJson(bucket, ref), `${name} image record`);
     requireValue(ref.path === catalogPath(environment, `deployments/service/${name}/${ref.sha256}.json`) &&
-      image.schemaVersion === 1 && image.environment === environment && image.service === name &&
+      image.environment === environment && image.service === name &&
       /^[a-f0-9]{40}$/.test(String(image.sourceCommit)) &&
       /@sha256:[a-f0-9]{64}$/.test(String(image.image)), `invalid ${name} image record`);
     services[name] = image;
@@ -240,7 +239,7 @@ export function publishFleet(args: string[]): void {
     selection.changes.services, 'fleet selection has no changes to publish');
   const amiId = stringField(releases.host_ami_id, 'applied host AMI', /^ami-[a-f0-9]{8,17}$/);
   requireValue(selection.amiId === null || selection.amiId === amiId, 'applied AMI differs from selected AMI');
-  const recordValue = { schemaVersion: 1, environment, fleetId: id,
+  const recordValue = { environment, fleetId: id,
     core: selection.core, host: selection.host, services: selection.services,
     amiId, outputs: { platform, services, releases }, readiness };
   const ref = publishCatalogJson(bucket, environment, `deployments/fleet/${id}`, recordValue);

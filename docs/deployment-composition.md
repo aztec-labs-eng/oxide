@@ -50,7 +50,7 @@ Second, live state changes after a receipt is written.
 **Errors:**
 
 1. **Core receipt:** it is fetched by `{path, sha256}` with a matching hash,
-   and it passes `parseCoreReceipt`. That parser requires schema 4, a
+   and it passes `parseCoreReceipt`. That parser requires stage `core`, a
    checkpointed L2 token, an initialized Portal, every field in
    [Receipt additions](#receipt-additions), and an `anchorSha256` that
    matches the receipt's fixed fields. The target agrees with the core on
@@ -128,7 +128,7 @@ Every `oxide-relayed` check applies, plus the following.
 
 **Errors:**
 
-16. **Name-stack receipt:** it has a matching hash, schema 2, stage `activated`, and is
+16. **Name-stack receipt:** it has a matching hash, stage `activated`, and is
     that name stack's `current.json` revision. The provisioned receipt it
     names has a matching hash, and `contracts.portalAddress` is the Portal.
 17. **Name-stack anchors:** the name stack's operations and target
@@ -278,9 +278,9 @@ Entries have no fields for these contracts until we deploy them:
 
 The fields marked *added* are values that the unit workflows already hold
 but didn't write into their receipts. Each one is a new receipt field plus
-the line that writes it. The parsers require the current schemas (core 4,
-name stack 3) and these fields. Numbered test runs are throwaway, so their
-older receipts are not read.
+the line that writes it. Receipts carry no schema version. The parsers
+require these fields, so receipts from earlier numbered test runs, which are
+throwaway, do not parse.
 
 | Receipt | New field | Written by | Value |
 | --- | --- | --- | --- |

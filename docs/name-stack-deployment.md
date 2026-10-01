@@ -99,7 +99,6 @@ includes:
 
 ```json
 {
-  "schemaVersion": 3,
   "stage": "provisioned",
   "environment": "dev",
   "namestackId": "ns-dev-005",
@@ -134,7 +133,7 @@ includes:
 The actual receipt also carries verified Terraform outputs, state keys,
 plan references, bootstrap evidence, watcher funding observation, secret
 version IDs, and live verification results. It contains no secret values.
-Readers require schema 3; earlier name stacks were throwaway test runs.
+Receipts carry no schema version; readers require the current fields.
 The activated receipt references the exact provisioned and relayer receipts
 and records the resolver update transaction. Both stages advance
 `current.json` only after verification passes.
@@ -152,8 +151,8 @@ evidence needs no log lookups. The owner key, decrypted in the step from the nam
 stack owner keystore, funds the smoke, and each step is recorded in `smoke/smoke-state.json` so an
 interrupted smoke resumes. `relayer-activate.yml` writes the relayer reference as
 `verified-ref.json` in its artifact; the relayer's `current.json` names the
-same receipt. The relayer must serve the same core and operations receipts
-as the provisioned name stack, and its fleet must serve the same core. The evidence must contain `schemaVersion: 1`, the exact
+same receipt. The relayer must serve the same bridge and operations receipt
+as the provisioned name stack, and its fleet must serve the same bridge. The evidence must contain the exact
 `provisioned` and `relayer` references, `operator` with `address` and
 `txHash`, `ccip` with the public gateway `url`, `extraData`, and
 `expectedResult`, and `fundedDeposit` with `sipa`, `token`, positive `amount`,

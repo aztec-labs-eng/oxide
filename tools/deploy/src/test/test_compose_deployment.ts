@@ -40,7 +40,7 @@ function fixture() {
     inbox: hex('7', 40), outbox: hex('8', 40) };
   const targetRef = add('deployments/targets/brg-dev-cust-007', target);
   const artifactSha = 'e'.repeat(64);
-  const facts = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
+  const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
     workspace: 'dev__brg-dev-cust-007', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
     target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
     rollupVersion: target.rollupVersion, rollup, portal, token, proverSubsidy: hex('9', 40),
@@ -68,7 +68,7 @@ function fixture() {
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   const hostRef = add('deployments/host/enc-dev-cust-007-abc', {
-    schemaVersion: 1, environment: 'dev', hostReleaseId: 'enc-dev-cust-007-abc', core: coreRef,
+    environment: 'dev', hostReleaseId: 'enc-dev-cust-007-abc', core: coreRef,
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
@@ -76,21 +76,21 @@ function fixture() {
     bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
       ROLLUP_VERSION: target.rollupVersion } });
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
-  const registrarRef = add('deployments/service/registrar', { schemaVersion: 1, service: 'registrar',
+  const registrarRef = add('deployments/service/registrar', { service: 'registrar',
     image: image('registrar') });
-  const routerRef = add('deployments/service/router', { schemaVersion: 1, service: 'router', image: image('router') });
-  const fleetRecord = (routerUrl: string) => ({ schemaVersion: 1, environment: 'dev', fleetId: 'flt-dev-cust-007',
+  const routerRef = add('deployments/service/router', { service: 'router', image: image('router') });
+  const fleetRecord = (routerUrl: string) => ({ environment: 'dev', fleetId: 'flt-dev-cust-007',
     core: coreRef, host: hostRef, services: { registrar: registrarRef, router: routerRef },
     outputs: { services: { router_url: routerUrl, registrar_image: image('registrar'), router_image: image('router') },
       releases: { host_id: 'enc-dev-cust-007-abc' } },
     readiness: { ready: true } });
   const fleetRef = add('deployments/fleet/flt-dev-cust-007', fleetRecord('https://flt-dev-cust-007.example'));
   current('deployments/fleet/flt-dev-cust-007', fleetRef);
-  const operationsRef = add('deployments/operations/ops-dev-007', { schemaVersion: 1, stage: 'verified',
+  const operationsRef = add('deployments/operations/ops-dev-007', { stage: 'verified',
     environment: 'dev', bridgeId: 'brg-dev-cust-007', target: targetRef,
     executor: { address: hex('B', 40), codeHash: hex('b', 64) },
     broadcaster: { address: hex('c', 64), classId: hex('d', 64) } });
-  const relayer = { schemaVersion: 1, stage: 'verified', environment: 'dev', relayerId: 'rly-dev-cust-007',
+  const relayer = { stage: 'verified', environment: 'dev', relayerId: 'rly-dev-cust-007',
     core: coreRef, operations: operationsRef, fleet: fleetRef, signerAddress: hex('C', 40),
     foundation: { aws_region: 'eu-west-2' }, runtime: { portal_address: portal },
     readiness: { submission: true } };
@@ -102,10 +102,10 @@ function fixture() {
     depositSIPAAddress: hex('0', 39) + '3', registrationSIPAAddress: hex('0', 39) + '4',
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
-  const provisionedRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 3, stage: 'provisioned',
+  const provisionedRef = add('deployments/name-stack/ns-dev-007', { stage: 'provisioned',
     namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, target: targetRef, contracts,
     accountFactoryPins: { factory: hex('0', 39) + '8' }, runtime: { public_url: 'https://ns-dev-007.example/' } });
-  const nameStackRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 3, stage: 'activated',
+  const nameStackRef = add('deployments/name-stack/ns-dev-007', { stage: 'activated',
     environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
     core: coreRef, operations: operationsRef });
   current('deployments/name-stack/ns-dev-007', nameStackRef);
@@ -190,8 +190,8 @@ test('catalog checks reject records that do not form one deployment', () => {
     nameStack: undefined }, 'dev', unsigned.catalog), /relayer signer address/);
 
   const provisioning = fixture();
-  const provisioned = provisioning.add('deployments/name-stack/ns-dev-007', { schemaVersion: 3,
-    stage: 'provisioned', environment: 'dev', namestackId: 'ns-dev-007' });
+  const provisioned = provisioning.add('deployments/name-stack/ns-dev-007',
+    { stage: 'provisioned', environment: 'dev', namestackId: 'ns-dev-007' });
   provisioning.current('deployments/name-stack/ns-dev-007', provisioned);
   assert.throws(() => resolveRecords({ ...provisioning.request, nameStack: provisioned }, 'dev',
     provisioning.catalog), /not an activated name stack/);

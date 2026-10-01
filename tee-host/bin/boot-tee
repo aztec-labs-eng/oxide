@@ -31,7 +31,7 @@ function loadDescriptor() {
   checkRef(prefix, descriptor.hostRelease, 'deployments/host/');
   if (sha256(hostReleasePath) !== descriptor.hostRelease.sha256) fail('host release SHA256 mismatch');
   const host = JSON.parse(fs.readFileSync(hostReleasePath, 'utf8'));
-  if (host.schemaVersion !== 1 || host.environment !== descriptor.environment ||
+  if (host.environment !== descriptor.environment ||
       host.hostReleaseId !== descriptor.releaseId ||
       descriptor.hostRelease.path !== `${prefix}deployments/host/${descriptor.releaseId}/${descriptor.hostRelease.sha256}.json`) {
     fail('invalid host release identity');

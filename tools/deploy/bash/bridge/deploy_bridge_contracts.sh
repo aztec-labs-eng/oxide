@@ -140,7 +140,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and
       .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
-    . + {schemaVersion: 4, stage: "core", environment: $environment,
+    . + {stage: "core", environment: $environment,
       sourceCommit: $sourceCommit, targetSha256: $targetSha256,
       target: $target[0],
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,

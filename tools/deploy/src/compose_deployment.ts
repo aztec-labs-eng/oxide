@@ -175,7 +175,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
 
   const fleetId = unitId(request.fleet, environment, 'fleet');
   const fleet = record(catalog.fetch(request.fleet), 'fleet receipt');
-  requireValue(fleet.schemaVersion === 1 && fleet.environment === environment && fleet.fleetId === fleetId &&
+  requireValue(fleet.environment === environment && fleet.fleetId === fleetId &&
     record(fleet.readiness, 'fleet readiness').ready === true, 'fleet receipt is not a ready fleet');
   // The fleet keeps the core revision its host release was built with; any revision of this bridge serves.
   requireSameBridge(catalog.fetch, parseCatalogRef(fleet.core, environment, 'deployments/bridge/'), request.core,
@@ -200,7 +200,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
 
   const relayerId = unitId(request.relayer, environment, 'relayer');
   const relayer = record(catalog.fetch(request.relayer), 'relayer receipt');
-  requireValue(relayer.schemaVersion === 1 && relayer.stage === 'verified' && relayer.environment === environment &&
+  requireValue(relayer.stage === 'verified' && relayer.environment === environment &&
     relayer.relayerId === relayerId && record(relayer.readiness, 'relayer readiness').submission === true,
   'relayer receipt is not a verified submitting relayer');
   stringField(relayer.signerAddress, 'relayer signer address', address);
@@ -212,7 +212,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     'relayer reference is not the relayer\'s current revision');
   const operationsRef = parseCatalogRef(relayer.operations, environment, 'deployments/operations/');
   const operations = record(catalog.fetch(operationsRef), 'operations receipt');
-  requireValue(operations.schemaVersion === 1 && operations.stage === 'verified' &&
+  requireValue(operations.stage === 'verified' &&
     operations.environment === environment && operations.bridgeId === core.bridgeId &&
     sameRef(operations.target, core.target), 'operations pair belongs to another target');
   stringField(record(operations.executor, 'executor').address, 'executor address', address);
@@ -227,7 +227,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
 
   const nameStackId = unitId(request.nameStack, environment, 'name-stack');
   const nameStack = record(catalog.fetch(request.nameStack), 'name stack receipt');
-  requireValue(nameStack.schemaVersion === 3 && nameStack.stage === 'activated' &&
+  requireValue(nameStack.stage === 'activated' &&
     nameStack.environment === environment && nameStack.namestackId === nameStackId,
   'name stack receipt is not an activated name stack');
   requireValue(sameRef(request.nameStack,
@@ -236,7 +236,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
   const provisionedRef = parseCatalogRef(nameStack.provisioned, environment,
     `deployments/name-stack/${nameStackId}/`);
   const provisioned = record(catalog.fetch(provisionedRef), 'provisioned name stack receipt');
-  requireValue(provisioned.schemaVersion === 3 && provisioned.stage === 'provisioned' &&
+  requireValue(provisioned.stage === 'provisioned' &&
     provisioned.namestackId === nameStackId, 'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
@@ -546,7 +546,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const suffix = `deployments/entry/${deploymentId}`;
   const entryRef = publishCatalogJson(bucket, environment, suffix, revision);
   const requestRef = publishCatalogJson(bucket, environment, `${suffix}/requests`, {
-    schemaVersion: 1, environment, bridgeId: records.core.bridgeId, entry: entryRef, ...request,
+    environment, bridgeId: records.core.bridgeId, entry: entryRef, ...request,
     gitSha, composedAt: now,
   });
   writeCatalogPointer(bucket, environment, `${suffix}/current.json`, entryRef, pointer);

@@ -49,7 +49,7 @@ function fetchAndVerify(label, object, filename) {
 
 fetchAndVerify('host release', descriptor.hostRelease, 'host-release.json');
 const host = JSON.parse(fs.readFileSync(path.join(staging, 'host-release.json'), 'utf8'));
-if (host.schemaVersion !== 1 || host.hostReleaseId !== descriptor.releaseId) {
+if (host.hostReleaseId !== descriptor.releaseId) {
   throw new Error('host release identity mismatch');
 }
 fetchAndVerify('host runtime', host.hostRuntimeBundle, 'host-runtime.tar.gz');

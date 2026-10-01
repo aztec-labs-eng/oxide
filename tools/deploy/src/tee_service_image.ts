@@ -7,7 +7,7 @@ import { deployEnvironment } from './lib/environment.js';
 import { publishCatalogJson } from './catalog.js';
 
 type Service = 'registrar' | 'router';
-type BuildReceipt = { schemaVersion: 1; service: Service; sourceCommit: string; localTag: string; imageId: string };
+type BuildReceipt = { service: Service; sourceCommit: string; localTag: string; imageId: string };
 
 function serviceName(value: unknown): Service {
   requireValue(value === 'registrar' || value === 'router', 'service must be registrar or router');
@@ -16,13 +16,12 @@ function serviceName(value: unknown): Service {
 
 function parseBuildReceipt(value: unknown): BuildReceipt {
   const r = record(value, 'TEE service image build receipt');
-  requireValue(r.schemaVersion === 1, 'unsupported TEE service image build receipt');
   const service = serviceName(r.service);
   const sourceCommit = stringField(r.sourceCommit, 'sourceCommit', hex40);
   const localTag = stringField(r.localTag, 'localTag');
   requireValue(localTag === `oxide-tee-${service}:release-${sourceCommit}`, 'invalid local image tag');
   return {
-    schemaVersion: 1, service, sourceCommit, localTag,
+    service, sourceCommit, localTag,
     imageId: stringField(r.imageId, 'imageId', /^sha256:[a-f0-9]{64}$/),
   };
 }
@@ -54,7 +53,7 @@ export function buildTeeServiceImage(args: string[]): void {
     requireValue(imageId(localTag) === builtId, 'loaded Docker image ID differs from build output');
     requireValue(imageRevision(localTag) === sourceCommit, 'loaded Docker image has wrong source revision');
     mkdirSync(path.dirname(path.resolve(receiptFile)), { recursive: true });
-    writeFileSync(receiptFile, `${JSON.stringify({ schemaVersion: 1, service,
+    writeFileSync(receiptFile, `${JSON.stringify({ service,
       sourceCommit, localTag, imageId: builtId }, null, 2)}\n`, { flag: 'wx' });
     console.error(`Built ${service} image ${localTag} (${builtId})`);
   } finally {
@@ -133,7 +132,7 @@ export function publishTeeServiceImage(args: string[]): void {
   }
   requireValue(remote?.configDigest === receipt.imageId, 'ECR image config digest differs from local image ID');
   requireValue(hex64.test(remote.digest.slice('sha256:'.length)), 'invalid ECR image digest');
-  console.log(JSON.stringify({ schemaVersion: 1, service: receipt.service,
+  console.log(JSON.stringify({ service: receipt.service,
     sourceCommit: receipt.sourceCommit, imageId: receipt.imageId,
     repository: repository.uri, tag, image: `${repository.uri}@${remote.digest}` }, null, 2));
 }
@@ -153,7 +152,7 @@ export function publishServiceRecord(args: string[]): void {
   requireValue(remote && digestImage === `${repository.uri}@${remote.digest}`,
     'ECR digest differs from image receipt');
   const ref = publishCatalogJson(bucket, environment, `deployments/service/${service}`, {
-    schemaVersion: 1, environment, service, sourceCommit, image: digestImage,
+    environment, service, sourceCommit, image: digestImage,
   });
   console.log(JSON.stringify(ref, null, 2));
 }

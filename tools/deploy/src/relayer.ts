@@ -215,7 +215,7 @@ type Resolved = { core: CoreReceipt; operations: Json; fleet: Json };
 // Fetches the three receipts by hash and requires that they describe one target, core, and fleet.
 function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
   const core = parseCoreReceipt(fetchCatalogJson(bucket, refs.core));
-  requireValue(core.schemaVersion === 4 && core.target && core.environment === environment &&
+  requireValue(core.target && core.environment === environment &&
     refs.core.path === catalogPath(environment, `deployments/bridge/${core.bridgeId}/${refs.core.sha256}.json`),
   'relayer core receipt is invalid');
   const target = record(fetchCatalogJson(bucket, core.target), 'remote target');
@@ -226,7 +226,7 @@ function resolveReceipts(bucket: string, environment: string, refs: Receipts): R
     String(target.rollup).toLowerCase() === core.rollup.toLowerCase(),
   'relayer target differs from core receipt');
   const fleet = record(fetchCatalogJson(bucket, refs.fleet), 'fleet receipt');
-  requireValue(fleet.schemaVersion === 1 && fleet.environment === environment &&
+  requireValue(fleet.environment === environment &&
     fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true, 'relayer fleet is not ready');
   // The fleet keeps the core revision its host release was built with; the relayer runs on the current one.
   requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(fleet.core, environment, 'deployments/bridge/'),
@@ -251,7 +251,7 @@ function readRelayerCurrent(bucket: string, environment: string, id: string): Cu
     `deployments/relayer/${id}/`);
   if (!pointer) return undefined;
   const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'relayer receipt');
-  requireValue(receipt.schemaVersion === 1 && receipt.environment === environment && receipt.relayerId === id &&
+  requireValue(receipt.environment === environment && receipt.relayerId === id &&
     ['deployed', 'verified'].includes(String(receipt.stage)), 'current pointer does not name a relayer receipt');
   return { ...pointer, receipt };
 }
@@ -603,7 +603,7 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
     sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
     runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
   'relayer runtime differs from published image, receipts, or manifest URL');
-  publishRelayerReceipt(ctx, { schemaVersion: 1, stage: 'deployed', environment: config.environment,
+  publishRelayerReceipt(ctx, { stage: 'deployed', environment: config.environment,
     relayerId: config.relayer_id, ...config.receipts,
     deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit, image, foundation, runtime,
     submissionEnabled: runtime.submission_enabled === true, checkedAt: new Date().toISOString() }, previous);
@@ -630,7 +630,7 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
     sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
     runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
   'relayer runtime differs from deployed image, receipts, manifest URL, or mode');
-  publishRelayerReceipt(ctx, { schemaVersion: 1, stage: 'verified', environment: config.environment,
+  publishRelayerReceipt(ctx, { stage: 'verified', environment: config.environment,
     relayerId: config.relayer_id, deployed: deployedRef, ...config.receipts,
     deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit: cleanCommit(),
     signerAddress: signerAddress(config, foundation),

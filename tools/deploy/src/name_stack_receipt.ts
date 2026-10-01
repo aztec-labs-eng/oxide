@@ -20,7 +20,7 @@ export function readNameStackCurrent(bucket: string, environment: string, id: st
     `deployments/name-stack/${id}/`);
   if (!pointer) return undefined;
   const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'name stack receipt');
-  requireValue(receipt.schemaVersion === 3 && receipt.environment === environment &&
+  requireValue(receipt.environment === environment &&
     receipt.namestackId === id && ['provisioned', 'activated'].includes(String(receipt.stage)),
   'current pointer does not name a verified name stack receipt');
   return { ...pointer, receipt };
@@ -66,7 +66,7 @@ export function publishNameStackImage(args: string[]): void {
   requireValue(image.sourceCommit === sourceCommit &&
     /^sha256:[a-f0-9]{64}$/.test(String(image.digest)) &&
     String(image.image).endsWith(`@${image.digest}`), 'resolver image differs from checkout or digest');
-  const value = { schemaVersion: 1, environment, namestackId: id,
+  const value = { environment, namestackId: id,
     sourceCommit, image,
     resolverPin: resolverPins(), proofSmoke: 'linux/amd64 passed' };
   const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}/image`, value);
@@ -90,7 +90,7 @@ function bootstrapRef(bucket: string, environment: string, id: string,
   const selected = matches.map(key => {
     const ref = { path: key, sha256: key.slice(prefix.length, -5) };
     return { ref, receipt: record(fetchCatalogJson(bucket, ref), 'bootstrap receipt') };
-  }).filter(({ receipt }) => receipt.schemaVersion === 1 && receipt.environment === environment &&
+  }).filter(({ receipt }) => receipt.environment === environment &&
     receipt.namestackId === id && receipt.migrationVerified === true &&
     receipt.stateKey === `resolver/${environment}/${id}/foundation/terraform.tfstate` &&
     receipt.dbIdentifier === foundation.db_identifier && receipt.dbAppSecretArn === secretArn &&
@@ -135,7 +135,7 @@ export function publishNameStackBootstrap(args: string[]): void {
     typeof credential.password === 'string' && credential.password.length > 0,
   'database application credential is missing');
   const secretVersion = stringField(secretValue.VersionId, 'db-app secret version');
-  const value = { schemaVersion: 1, environment, namestackId: id,
+  const value = { environment, namestackId: id,
     stateKey: `resolver/${environment}/${id}/foundation/terraform.tfstate`,
     dbIdentifier: foundation.db_identifier, dbAppSecretArn: secretArn,
     dbAppSecretVersion: secretVersion, migrationInstanceId: instanceId,
@@ -200,7 +200,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const imageRef = parseCatalogRef(parseJson(readFileSync(path.join(directory, 'image-ref.json')),
     'resolver image reference'), environment, `deployments/name-stack/${id}/image/`);
   const imageRecord = record(fetchCatalogJson(bucket, imageRef), 'resolver image record');
-  requireValue(imageRecord.schemaVersion === 1 && imageRecord.environment === environment &&
+  requireValue(imageRecord.environment === environment &&
     imageRecord.namestackId === id && JSON.stringify(imageRecord.image) === JSON.stringify(image) &&
     JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
   'resolver image record differs from selected image or verifier pins');
@@ -252,7 +252,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     requireValue(current && current !== 'None', `${name} secret has no current version`);
     return [name, current];
   }));
-  const receipt = { schemaVersion: 3, stage: 'provisioned', environment, namestackId: id,
+  const receipt = { stage: 'provisioned', environment, namestackId: id,
     anchorsSha256: selection.anchorsSha256, bridge: bridgeAnchor(resolved.core),
     core: coreRef, target: resolved.core.target, operations: operationsRef,
     sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
@@ -356,7 +356,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(relayerRef.path === catalogPath(environment,
     `deployments/relayer/${relayer.relayerId}/${relayerRef.sha256}.json`),
   'invalid relayer receipt path');
-  requireValue(relayer.schemaVersion === 1 && relayer.stage === 'verified' &&
+  requireValue(relayer.stage === 'verified' &&
     relayer.environment === environment && relayer.readiness &&
     record(relayer.readiness, 'relayer readiness').submission === true &&
     JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
@@ -371,7 +371,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
     'relayer fleet serves another bridge');
   const evidence = record(parseJson(readFileSync(evidenceFile), 'activation smoke evidence'),
     'activation smoke evidence');
-  requireValue(evidence.schemaVersion === 1 && JSON.stringify(evidence.provisioned) ===
+  requireValue(JSON.stringify(evidence.provisioned) ===
     JSON.stringify(current.ref) && JSON.stringify(evidence.relayer) === JSON.stringify(relayerRef),
   'smoke evidence is for another provisioned or relayer revision');
   const contracts = record(provisioned.contracts, 'provisioned contracts');
@@ -508,7 +508,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   l1Receipt(rpc, resolverTxHash, registry);
   requireValue(run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
     resolver.toLowerCase(), 'NameRegistry resolver pointer did not update');
-  const receipt = { schemaVersion: 3, stage: 'activated', environment, namestackId: id,
+  const receipt = { stage: 'activated', environment, namestackId: id,
     anchorsSha256: provisionedAnchors(provisioned, environment), provisioned: current.ref,
     relayer: relayerRef, core: provisioned.core,
     operations: provisioned.operations, smoke: evidence, resolverTxHash,

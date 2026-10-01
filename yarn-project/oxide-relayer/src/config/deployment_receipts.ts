@@ -49,8 +49,8 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
 
   const label = text(core, 'core', 'bridgeId');
   try {
-    if (core.schemaVersion !== 4 || core.stage !== 'core') {
-      throw new Error('core receipt is not a schema 4 core receipt');
+    if (core.stage !== 'core') {
+      throw new Error('core receipt has the wrong stage');
     }
     if (operations.stage !== 'verified' || operations.bridgeId !== label) {
       throw new Error('operations receipt belongs to another bridge');

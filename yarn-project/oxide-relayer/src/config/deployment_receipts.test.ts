@@ -11,7 +11,6 @@ import { type DeploymentReceiptPaths, readDeploymentReceipts } from './deploymen
 const hash = 'a'.repeat(64);
 const target = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-006/${hash}.json`, sha256: hash };
 const core = {
-  schemaVersion: 4,
   stage: 'core',
   bridgeId: 'brg-dev-cust-006',
   target,
@@ -112,10 +111,10 @@ describe('readDeploymentReceipts', () => {
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
   });
 
-  it('rejects a core receipt from before core revisions', async () => {
-    await write({ core: { ...core, schemaVersion: 3 } });
+  it('rejects a receipt that is not a core receipt', async () => {
+    await write({ core: { ...core, stage: 'verified' } });
 
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/not a schema 4 core receipt/);
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/core receipt has the wrong stage/);
   });
 
   it('rejects a core receipt without the plain withdrawal executor', async () => {

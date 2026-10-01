@@ -15,7 +15,7 @@ const rollup = `0x${'3'.repeat(40)}`;
 const target = { id: 'cust-005', environment: 'dev', chainId: 11155111,
   genesisHash: `0x${'4'.repeat(64)}`, rollupVersion: '1', rollup,
   underlyingAddress: `0x${'5'.repeat(40)}`, fpcFundingCut: '1' };
-const facts = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
+const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
   workspace: 'dev__brg-dev-cust-005', sourceCommit: 'b'.repeat(40), targetSha256: hash,
   target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
   rollupVersion: target.rollupVersion, rollup, portal, token,
@@ -36,7 +36,7 @@ const facts = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: '
     sha256: hash, classId: token } };
 const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
 const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev',
+const operations = { stage: 'verified', environment: 'dev',
   operationsId: 'ops-dev-005', bridgeId: 'brg-dev-cust-005', target: targetRef,
   l1ChainId: target.chainId, l1GenesisHash: target.genesisHash, rollup,
   executor: { address: `0x${'7'.repeat(40)}`, codeHash: token },
@@ -48,7 +48,7 @@ const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal
 
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 const provisioned = () => {
-  const receipt: Record<string, unknown> = { schemaVersion: 3, stage: 'provisioned', bridge, core: coreRef,
+  const receipt: Record<string, unknown> = { stage: 'provisioned', bridge, core: coreRef,
     operations: operationsRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
     resolverPin: pin };
   receipt.anchorsSha256 = provisionedAnchors(receipt, 'dev');
@@ -89,8 +89,6 @@ test('stored anchors are checked against the recorded inputs and the bridge of t
   requireStoredAnchors(provisioned(), 'dev', parsedCore);
   assert.throws(() => requireStoredAnchors({ ...provisioned(), operations: ref('deployments/operations/ops-x') },
     'dev', parsedCore), /anchors differ from its recorded inputs/);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), schemaVersion: 2 }, 'dev', parsedCore),
-    /recorded on the provisioned receipt/);
   assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev', parsedCore),
     /recorded on the provisioned receipt/);
   assert.throws(() => requireStoredAnchors(provisioned(), 'dev',

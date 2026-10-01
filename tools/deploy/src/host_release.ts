@@ -7,7 +7,6 @@ import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern, parseBridgeContext, parseMeasurements, type BridgeContext, type Measurements } from './release_schema.js';
 
 export type HostRelease = {
-  schemaVersion: 1;
   environment: string;
   hostReleaseId: string;
   core: CatalogRef;
@@ -23,7 +22,7 @@ export type HostRelease = {
 
 export function parseHostRelease(value: unknown, environment: string): HostRelease {
   const r = record(value, 'host release');
-  requireValue(r.schemaVersion === 1 && r.environment === environment, 'invalid host release schema or environment');
+  requireValue(r.environment === environment, 'host release belongs to another environment');
   const hostReleaseId = stringField(r.hostReleaseId, 'hostReleaseId', /^enc-[a-z0-9-]{1,27}$/);
   const core = parseCatalogRef(r.core, environment, 'deployments/bridge/');
   const eif = parseCatalogRef(r.eif, environment, 'artifacts/host/eif/');
@@ -35,7 +34,7 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   requireValue(proxyBundle.path === catalogPath(environment,
     `artifacts/host/proxy/${proxyBundle.sha256}/proxy.bundle`), 'invalid proxy path');
   return {
-    schemaVersion: 1, environment, hostReleaseId, core,
+    environment, hostReleaseId, core,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     builder: record(r.builder, 'builder'),
     dockerImageId: stringField(r.dockerImageId, 'dockerImageId', /^sha256:[a-f0-9]{64}$/),
@@ -85,7 +84,7 @@ export function publishHostRelease(args: string[]): void {
     'EIF source differs from checkout');
   requireValue(bundles.sourceCommit === sourceCommit, 'bundles source differs from checkout');
   const host: HostRelease = parseHostRelease({
-    schemaVersion: 1, environment,
+    environment,
     hostReleaseId: readFileSync(path.join(directory, 'enclave-id'), 'utf8').trim(),
     core: coreRef, sourceCommit,
     builder: read('../enclave-release/first/builder.json'),

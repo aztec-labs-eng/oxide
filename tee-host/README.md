@@ -11,7 +11,7 @@ The stable AMI needs Node 24, AWS CLI, Nitro CLI, the Nitro allocator service,
 the selected host record and its three artifacts; it has no registration keys
 or identity-registry write access.
 
-`boot-tee prepare` rechecks the host record hash and schema, downloads and
+`boot-tee prepare` rechecks the host record hash and identity, downloads and
 hashes the EIF, compares PCR0/1/2 with `nitro-cli describe-eif`, checks the
 proxy bundle, then writes `/run/oxide/verified.json`. The supervisor starts
 the enclave without debug mode and uses its actual CID and a new boot

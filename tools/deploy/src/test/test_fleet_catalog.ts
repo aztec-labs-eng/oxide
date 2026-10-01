@@ -69,12 +69,12 @@ test('first fleet uses exact records and only advances current after readiness',
     environment: 'dev', id: 'test', chainId: 1, genesisHash: `0x${'3'.repeat(64)}`,
     rollupVersion: '0', rollup: `0x${'4'.repeat(40)}`,
   });
-  const coreFields = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
+  const coreFields = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
     target, targetSha256: target.sha256, l1GenesisHash: `0x${'3'.repeat(64)}`, rollup: `0x${'4'.repeat(40)}`,
     token: `0x${'2'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact };
   const core = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
   const host = add(`deployments/host/${hostId}/$sha.json`, {
-    schemaVersion: 1, environment: 'dev', hostReleaseId: hostId, core,
+    environment: 'dev', hostReleaseId: hostId, core,
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'b'.repeat(64)}`,
     eif: { path: `${prefix}artifacts/host/eif/${'c'.repeat(64)}/oxide.eif`, sha256: 'c'.repeat(64) },
     hostRuntimeBundle: { path: `${prefix}artifacts/host/runtime/${'d'.repeat(64)}/host-runtime.tar.gz`, sha256: 'd'.repeat(64) },
@@ -84,7 +84,7 @@ test('first fleet uses exact records and only advances current after readiness',
       L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: '0' },
   });
   const image = (name: 'registrar' | 'router', digest: string) => add(`deployments/service/${name}/$sha.json`, {
-    schemaVersion: 1, environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
+    environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
     image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
   });
   const registrar = image('registrar', '1'.repeat(64));

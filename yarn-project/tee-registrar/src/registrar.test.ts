@@ -13,7 +13,7 @@ const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), e
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
 const teeAddress = `0x${'ab'.repeat(20)}`;
-const hostRelease = { schemaVersion: 1, measurements: {
+const hostRelease = { measurements: {
   PCR0: '0'.repeat(96), PCR1: '0'.repeat(96), PCR2: '0'.repeat(96),
 } } as HostRelease;
 const input = { instanceId: 'i-abc123', releaseId: 'release-one', hostReleaseSha256: 'a'.repeat(64), hostRelease };

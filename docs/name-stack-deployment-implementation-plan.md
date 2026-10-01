@@ -63,11 +63,9 @@ Secrets Manager containers.
 
 The core receipt's target reference replaces copied target fields in the
 name-stack handoff. The current core target hash is computed from raw file
-bytes, so the remote target's catalog SHA can be compared directly. A new core
-receipt schema and its consumers must accept this reference; old core receipts
-remain immutable. The existing fleet reader currently requires core schema 2,
-so update that validation when publishing a new schema. The first dev run uses
-new records rather than rewriting historical `004` objects.
+bytes, so the remote target's catalog SHA can be compared directly. Core receipt
+consumers must read this reference; old core receipts remain immutable. The
+first dev run uses new records rather than rewriting historical `004` objects.
 
 Use the host release as the name stack's authoritative bridge input. Fetch its
 core reference, then fetch the core's target reference. If an entrypoint also
