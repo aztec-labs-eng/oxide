@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Reader for the three deployment receipts the relayer serves: core, operations, and fleet. The deploy stage fetches
+ * Reader for the three deployment receipts the relayer serves: core, channel, and fleet. The deploy stage fetches
  * each receipt from the private catalog and checks its SHA-256 before startup. The relayer checks that the three
  * belong to one deployment and takes its public config from them.
  */
@@ -31,10 +31,10 @@ export interface ResolvedDeployment {
   publicConfig: DeploymentPublicConfig;
 }
 
-/** Local files holding the deployment's core, operations, and fleet receipts. */
+/** Local files holding the deployment's core, channel, and fleet receipts. */
 export interface DeploymentReceiptPaths {
   core: string;
-  operations: string;
+  channel: string;
   fleet: string;
 }
 
@@ -44,7 +44,7 @@ type Json = Record<string, unknown>;
 export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Promise<ResolvedDeployment> {
   const coreBytes = await readFile(paths.core);
   const core = parse('core', paths.core, coreBytes);
-  const operations = parse('operations', paths.operations, await readFile(paths.operations));
+  const channel = parse('channel', paths.channel, await readFile(paths.channel));
   const fleet = parse('fleet', paths.fleet, await readFile(paths.fleet));
 
   const label = text(core, 'core', 'bridgeId');
@@ -52,12 +52,12 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
     if (core.stage !== 'core') {
       throw new Error('core receipt has the wrong stage');
     }
-    if (operations.stage !== 'verified' || operations.environment !== core.environment) {
-      throw new Error('operations receipt belongs to another environment');
+    if (channel.stage !== 'verified' || channel.environment !== core.environment) {
+      throw new Error('channel receipt belongs to another environment');
     }
-    // An operations pair serves its environment's chain, so any bridge on that chain can use it.
-    if (!sameChain(operations, core)) {
-      throw new Error('operations receipt is on another chain');
+    // A channel serves its environment's chain, so any bridge on that chain can use it.
+    if (!sameChain(channel, core)) {
+      throw new Error('channel receipt is on another chain');
     }
     if (object(fleet, 'fleet', 'readiness').ready !== true) {
       throw new Error('fleet receipt is not ready');
@@ -81,11 +81,11 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
         rollupVersion: rollupVersionOf(text(core, 'core', 'rollupVersion')),
         // The fleet stores the router origin; enclave requests go to its /rpc route.
         enclaveUrl: new URL('/rpc', text(services, 'fleet services', 'router_url')).href,
-        broadcaster: aztecAddress(object(operations, 'operations', 'broadcaster'), 'operations broadcaster', 'address'),
+        broadcaster: aztecAddress(object(channel, 'channel', 'broadcaster'), 'channel broadcaster', 'address'),
         withdrawalSubsidy,
         proverSubsidy: ethAddress(core, 'core', 'proverSubsidy'),
         plainWithdrawalExecutor: ethAddress(core, 'core', 'plainWithdrawalExecutor'),
-        operationExecutor: ethAddress(object(operations, 'operations', 'executor'), 'operations executor', 'address'),
+        operationExecutor: ethAddress(object(channel, 'channel', 'executor'), 'channel executor', 'address'),
         fpcFunder: ethAddress(core, 'core', 'fpcFunder'),
       },
     };

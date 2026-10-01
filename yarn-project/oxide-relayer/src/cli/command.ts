@@ -78,7 +78,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   return {
     receipts: {
       core: opts.coreReceipt ?? missing('--core-receipt or OXIDE_CORE_RECEIPT'),
-      operations: opts.operationsReceipt ?? missing('--operations-receipt or OXIDE_OPERATIONS_RECEIPT'),
+      channel: opts.channelReceipt ?? missing('--channel-receipt or OXIDE_CHANNEL_RECEIPT'),
       fleet: opts.fleetReceipt ?? missing('--fleet-receipt or OXIDE_FLEET_RECEIPT'),
     },
     deploymentEnvManifestUrl: opts.deploymentEnvManifest,

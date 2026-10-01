@@ -12,7 +12,7 @@ AZs, reviewed engine versions, and a non-overlapping VPC CIDR; its database
 and cache sizing have Terraform defaults. Runtime takes distinct public and origin DNS names,
 the DNS zone, SNS topic, sanctions-list URL, and a reviewed watcher scan
 floor. The workflow derives the state bucket, exact ECR digest, contract and
-operations addresses, and Portal underlying token. Gateway, watcher, and
+channel addresses, and Portal underlying token. Gateway, watcher, and
 alarm settings have Terraform defaults. Review those defaults and the exact
 plan before applying; Terraform checks the digest shape and some ranges, but
 operators must still verify the chain, deployed code, RPC reachability,

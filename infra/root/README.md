@@ -151,7 +151,7 @@ needs `ssm:GetParameters` on `/oxide/<environment>/deploy/*` and `kms:Decrypt`
 for the SSM key.
 
 A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
-Workflows set `STACK_ID` to their bridge, fleet, operations, relayer, name-stack,
+Workflows set `STACK_ID` to their bridge, fleet, channel, relayer, name-stack,
 or deployment ID. A name resolves from the stack, then the environment, then the
 same two places for its `default`; for example `RELAYER_L1_RPC_URL` falls back to
 `L1_RPC_URL`. A missing optional name stays unset, and any other missing name

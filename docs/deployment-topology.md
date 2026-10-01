@@ -54,7 +54,7 @@ without a fleet or public endpoint; one can be attached later.
 Portal and underlying token from that bridge's verified receipt, then creates
 the factory, deposit/registration contracts and Portal-specific blessings. Its
 standard profile also creates a resolver and the required runtime. The
-operations pair can be created for it or explicitly reused, according to the
+channel can be created for it or explicitly reused, according to the
 selected profile/request. A name stack with no compatible bridge is rejected
 before any state is allocated. It can be provisioned against a finalized
 bridge without a fleet; activating its funded-deposit/resolver path also needs
@@ -81,7 +81,7 @@ requestId: req-204
 desiredRevision: 1
 created:
   trust: trust-37
-  operations: ops-18
+  channel: chn-18
   bridge: brg-52
   fleet: flt-61
   relayer: rly-43

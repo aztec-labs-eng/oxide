@@ -13,7 +13,7 @@ const hash = 'a'.repeat(64);
 const ref = (part: string) => ({ path: `oxide-poc/dev/${part}/${hash}.json`, sha256: hash });
 const coreRef = ref('deployments/bridge/brg-dev-cust-005');
 const seedRef = ref('deployments/seeds/brg-dev-cust-005');
-const operationsRef = ref('deployments/operations/ops-dev-005');
+const channelRef = ref('deployments/channel/ops-dev-005');
 const portal = `0x${'1'.repeat(40)}`;
 const token = `0x${'2'.repeat(64)}`;
 const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
@@ -40,7 +40,7 @@ const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
     sha256: hash, classId: token } };
 const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
 const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-005', ...onChain,
+const channel = { stage: 'verified', environment: 'dev', channelId: 'ops-dev-005', ...onChain,
   executor: { address: `0x${'7'.repeat(40)}`, codeHash: token },
   broadcaster: { address: token, classId: token, verifiedAt: 'checkpointed',
     artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${hash}/Broadcaster.json`,
@@ -51,41 +51,41 @@ const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 const provisioned = () => {
   const receipt: Record<string, unknown> = { stage: 'provisioned', bridge, core: coreRef,
-    operations: operationsRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
+    channel: channelRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
     resolverPin: pin };
   receipt.anchorsSha256 = provisionedAnchors(receipt, 'dev');
   return receipt;
 };
 
-test('name stack takes its chain from the environment and accepts any operations pair on it', () => {
+test('name stack takes its chain from the environment and accepts any channel on it', () => {
   const objects = new Map<string, unknown>([[coreRef.path, core],
-    [seedRef.path, seed], [operationsRef.path, operations]]);
+    [seedRef.path, seed], [channelRef.path, channel]]);
   const fetch = (reference: { path: string }) => objects.get(reference.path);
-  const resolved = resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch);
+  const resolved = resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch);
   assert.equal(resolved.core.bridgeId, 'brg-dev-cust-005');
   assert.equal(resolved.chain.registryAddress, chain.registryAddress);
   assert.equal(resolved.seed.underlyingAddress, seed.underlyingAddress);
-  objects.set(operationsRef.path, { ...operations, rollup: `0x${'3'.repeat(40)}` });
-  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
-    /operations pair is on another chain/);
-  objects.set(operationsRef.path, { ...operations, environment: 'staging' });
-  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
-    /not a verified operations pair/);
-  objects.set(operationsRef.path, operations);
+  objects.set(channelRef.path, { ...channel, rollup: `0x${'3'.repeat(40)}` });
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
+    /channel is on another chain/);
+  objects.set(channelRef.path, { ...channel, environment: 'staging' });
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
+    /not a verified channel/);
+  objects.set(channelRef.path, channel);
   objects.set(seedRef.path, { ...seed, rollup: chain.rollup });
-  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
     /bridge seed has fields it must not carry: rollup/);
 });
 
-test('anchors pin the bridge, operations pair, contract choices and resolver pins only', () => {
+test('anchors pin the bridge, channel, contract choices and resolver pins only', () => {
   const parsed = parseContractChoices(choices);
-  const anchor = nameStackAnchors(bridge, operationsRef, parsed, pin);
-  assert.equal(anchor, nameStackAnchors(bridge, operationsRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, operationsRef,
+  const anchor = nameStackAnchors(bridge, channelRef, parsed, pin);
+  assert.equal(anchor, nameStackAnchors(bridge, channelRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, channelRef,
     parseContractChoices({ ...choices, registrationFee: '21' }), pin));
-  assert.notEqual(anchor, nameStackAnchors({ ...bridge, anchorSha256: 'f'.repeat(64) }, operationsRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/operations/ops-dev-other'), parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, operationsRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
+  assert.notEqual(anchor, nameStackAnchors({ ...bridge, anchorSha256: 'f'.repeat(64) }, channelRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/channel/ops-dev-other'), parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, channelRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
 });
 
 test('a new host release, source commit or core revision leaves the anchors unchanged', () => {
@@ -98,7 +98,7 @@ test('a new host release, source commit or core revision leaves the anchors unch
 test('stored anchors are checked against the recorded inputs and the bridge of the core revision', () => {
   const parsedCore = parseCoreReceipt(core);
   requireStoredAnchors(provisioned(), 'dev', parsedCore);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), operations: ref('deployments/operations/ops-x') },
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), channel: ref('deployments/channel/ops-x') },
     'dev', parsedCore), /anchors differ from its recorded inputs/);
   assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev', parsedCore),
     /recorded on the provisioned receipt/);

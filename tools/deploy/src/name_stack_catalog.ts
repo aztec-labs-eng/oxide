@@ -98,9 +98,9 @@ function parseBridgeAnchor(value: unknown): BridgeAnchor {
 // A name stack's fixed identity: the inputs that decide which contracts it deploys. The host release, the source
 // commit and the core revision are deliberately absent, so a fleet update, a runtime-only rebuild or a core periphery
 // revision keeps the same name stack.
-export function nameStackAnchors(bridge: BridgeAnchor, operations: CatalogRef, contracts: ContractChoices,
+export function nameStackAnchors(bridge: BridgeAnchor, channel: CatalogRef, contracts: ContractChoices,
   resolverPin: ResolverPin): string {
-  return sha256(Buffer.from(JSON.stringify({ bridge, operations, contracts, resolverPin })));
+  return sha256(Buffer.from(JSON.stringify({ bridge, channel, contracts, resolverPin })));
 }
 
 function parseResolverPin(value: unknown): ResolverPin {
@@ -115,7 +115,7 @@ function parseResolverPin(value: unknown): ResolverPin {
 // The identity of a provisioned receipt, recomputed from its recorded inputs.
 export function provisionedAnchors(receipt: Record<string, unknown>, environment: string): string {
   return nameStackAnchors(parseBridgeAnchor(receipt.bridge),
-    parseRef(receipt.operations, environment, 'deployments/operations/'),
+    parseRef(receipt.channel, environment, 'deployments/channel/'),
     parseContractChoices(receipt.contractChoices), parseResolverPin(receipt.resolverPin));
 }
 
@@ -169,11 +169,11 @@ export function parseContractChoices(value: unknown): ContractChoices {
 }
 
 export type ResolvedNameStack = {
-  operationsRef: CatalogRef; core: CoreReceipt; coreRef: CatalogRef;
-  chain: ChainIdentity; seed: BridgeSeed; operations: Record<string, unknown>;
+  channelRef: CatalogRef; core: CoreReceipt; coreRef: CatalogRef;
+  chain: ChainIdentity; seed: BridgeSeed; channel: Record<string, unknown>;
 };
 
-export function resolveNameStack(coreRef: CatalogRef, operationsRef: CatalogRef, environment: string, id: string,
+export function resolveNameStack(coreRef: CatalogRef, channelRef: CatalogRef, environment: string, id: string,
   fetch: (ref: CatalogRef) => unknown): ResolvedNameStack {
   requireValue(unitId.test(id) && environment.length + id.length <= 17,
     'invalid name stack namespace');
@@ -183,23 +183,23 @@ export function resolveNameStack(coreRef: CatalogRef, operationsRef: CatalogRef,
   const chain = environmentChain(environment);
   requireChain(chain, core, 'core receipt was deployed on another chain than the environment');
   const seed = parseSeed(fetch(core.seed));
-  const operations = record(fetch(operationsRef), 'operations receipt');
-  requireValue(operations.stage === 'verified' && operations.environment === environment,
-    'operations receipt is not a verified operations pair');
-  // An operations pair serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, operations, 'operations pair is on another chain');
-  const operationsId = stringField(operations.operationsId, 'operations ID', label);
-  requireValue(operationsRef.path === catalogPath(environment,
-    `deployments/operations/${operationsId}/${operationsRef.sha256}.json`), 'invalid operations path');
-  const executor = record(operations.executor, 'executor');
-  const broadcaster = record(operations.broadcaster, 'broadcaster');
+  const channel = record(fetch(channelRef), 'channel receipt');
+  requireValue(channel.stage === 'verified' && channel.environment === environment,
+    'channel receipt is not a verified channel');
+  // A channel serves its environment's chain, so any bridge on that chain can use it.
+  requireChain(chain, channel, 'channel is on another chain');
+  const channelId = stringField(channel.channelId, 'channel ID', label);
+  requireValue(channelRef.path === catalogPath(environment,
+    `deployments/channel/${channelId}/${channelRef.sha256}.json`), 'invalid channel path');
+  const executor = record(channel.executor, 'executor');
+  const broadcaster = record(channel.broadcaster, 'broadcaster');
   stringField(executor.address, 'executor address', address);
   stringField(executor.codeHash, 'executor code hash', bytes32);
   stringField(broadcaster.address, 'broadcaster address', bytes32);
   stringField(broadcaster.classId, 'broadcaster class ID', bytes32);
   requireValue(broadcaster.verifiedAt === 'checkpointed', 'Broadcaster is not checkpointed');
   parseRef(broadcaster.artifact, environment, 'artifacts/contracts/l2-broadcaster/');
-  return { operationsRef, core, coreRef, chain, seed, operations };
+  return { channelRef, core, coreRef, chain, seed, channel };
 }
 
 function cast(rpc: string, contract: string, signature: string, args: string[] = []): string {
@@ -219,7 +219,7 @@ const portalNumbers = parseAbi(['function ROLLUP_VERSION() view returns (uint256
 
 export async function liveNamePreflight(resolved: ResolvedNameStack,
   fees: ContractChoices): Promise<Record<string, unknown>> {
-  const { core, chain, seed, operations } = resolved;
+  const { core, chain, seed, channel } = resolved;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
   requireValue(rpc.length > 0 && aztecUrl.length > 0, 'L1 and Aztec RPCs are required');
@@ -255,12 +255,12 @@ export async function liveNamePreflight(resolved: ResolvedNameStack,
   // The name stack does not use the enclave. Activation requires a verified relayer, whose fleet is ready and so
   // runs an approved PCR0; the composer checks that approval against the fleet's host release.
   const portalOwner = stringField(cast(rpc, portal, 'owner()(address)'), 'Portal owner', address);
-  const executor = record(operations.executor, 'executor');
+  const executor = record(channel.executor, 'executor');
   equalHex(run('cast', ['codehash', String(executor.address), '--rpc-url', rpc]).stdout.trim(),
     executor.codeHash, 'OperationExecutor code hash');
   const node = deploymentAztecNode(aztecUrl);
   await verifyCheckpointedL2Token(node, core.token, portal, String(core.l1ChainId), core.rollup);
-  const broadcaster = record(operations.broadcaster, 'broadcaster');
+  const broadcaster = record(channel.broadcaster, 'broadcaster');
   const l2 = await node.getContract(AztecAddress.fromStringUnsafe(String(broadcaster.address)), 'checkpointed');
   requireValue(l2 && l2.address.toString().toLowerCase() === String(broadcaster.address).toLowerCase() &&
     l2.currentContractClassId.toString().toLowerCase() === String(broadcaster.classId).toLowerCase(),
@@ -286,16 +286,16 @@ function vars(value: Record<string, unknown>): string {
 }
 
 export async function prepareNameStack(args: string[]): Promise<void> {
-  const [coreFile, operationsFile, bucket, environment, id, directory, ...extra] = args;
-  requireValue(coreFile && operationsFile && bucket && environment && id && directory &&
+  const [coreFile, channelFile, bucket, environment, id, directory, ...extra] = args;
+  requireValue(coreFile && channelFile && bucket && environment && id && directory &&
     extra.length === 0,
-  'usage: prepare_name_stack CORE_REF OPERATIONS_REF BUCKET ENVIRONMENT NAMESTACK_ID OUTPUT_DIR');
+  'usage: prepare_name_stack CORE_REF CHANNEL_REF BUCKET ENVIRONMENT NAMESTACK_ID OUTPUT_DIR');
   const profile = readContractProfile(environment, id);
   const coreRef = parseCatalogRef(parseJson(readFileSync(coreFile), 'core reference'), environment,
     'deployments/bridge/');
-  const operationsRef = parseCatalogRef(parseJson(readFileSync(operationsFile), 'operations reference'),
-    environment, 'deployments/operations/');
-  const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
+  const channelRef = parseCatalogRef(parseJson(readFileSync(channelFile), 'channel reference'),
+    environment, 'deployments/channel/');
+  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
   const choices = profile.choices;
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
@@ -328,17 +328,17 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     db_schema: 'resolver',
   };
   const sourceCommit = cleanCommit();
-  const anchorsSha256 = nameStackAnchors(bridgeAnchor(resolved.core), operationsRef, choices, resolverPins());
+  const anchorsSha256 = nameStackAnchors(bridgeAnchor(resolved.core), channelRef, choices, resolverPins());
   const { readNameStackCurrent, currentProvisioned } = await import('./name_stack_receipt.js');
   const current = readNameStackCurrent(bucket, environment, id);
   requireValue(!current ||
     provisionedAnchors(currentProvisioned(bucket, environment, id, current), environment) === anchorsSha256,
   'name stack immutable anchors differ from current verified deployment');
-  const broadcaster = record(resolved.operations.broadcaster, 'broadcaster');
+  const broadcaster = record(resolved.channel.broadcaster, 'broadcaster');
   fetchCatalogBytes(bucket, parseCatalogRef(broadcaster.artifact, environment,
     'artifacts/contracts/l2-broadcaster/'));
   const observed = await liveNamePreflight(resolved, choices);
-  const { core, chain, seed, operations } = resolved;
+  const { core, chain, seed, channel } = resolved;
   const c = choices;
   const common = { chainId: core.l1ChainId, underlyingAddress: seed.underlyingAddress,
     underlyingCodeHash: seed.underlyingCodeHash, portalAddress: core.portal,
@@ -347,11 +347,11 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   // `previous` tells the contract applies that an existing name stack must plan reuse only.
   writeJson(path.join(directory, 'selection.json'), {
     core: coreRef, bridge: bridgeAnchor(core),
-    operations: operationsRef, sourceCommit, contractChoices: choices,
+    channel: channelRef, sourceCommit, contractChoices: choices,
     contractProfileSha256: profile.sha256,
     resolverPin: resolverPins(), anchorsSha256, previous: current?.ref ?? null, observed,
   });
-  writeJson(path.join(directory, 'operations.json'), operations);
+  writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'foundation.tfvars.json'), foundation);
   writeJson(path.join(directory, 'runtime.tfvars.json'), runtime);
   writeFileSync(path.join(directory, 'stealth.ethpvars'), vars({ ...common,
@@ -364,6 +364,6 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     registrationDepositFee: c.registrationDepositFee }), { mode: 0o600 });
   writeFileSync(path.join(directory, 'resolver.ethpvars'), vars({ chainId: core.l1ChainId,
     owner: c.owner }), { mode: 0o600 });
-  console.log(JSON.stringify({ core: coreRef, operations: operationsRef,
+  console.log(JSON.stringify({ core: coreRef, channel: channelRef,
     workspace: `${environment}__${id}`, observed }, null, 2));
 }

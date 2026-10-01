@@ -21,7 +21,7 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_CORE_RECEIPT',
-  'OXIDE_OPERATIONS_RECEIPT',
+  'OXIDE_CHANNEL_RECEIPT',
   'OXIDE_FLEET_RECEIPT',
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'READ_L1_RPC_URL',
@@ -75,9 +75,9 @@ export interface CliOptionSpec {
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   { flags: '--core-receipt <path>', description: 'core receipt of the deployment to run', env: 'OXIDE_CORE_RECEIPT' },
   {
-    flags: '--operations-receipt <path>',
-    description: 'operations receipt for the same target',
-    env: 'OXIDE_OPERATIONS_RECEIPT',
+    flags: '--channel-receipt <path>',
+    description: 'channel receipt for the same target',
+    env: 'OXIDE_CHANNEL_RECEIPT',
   },
   { flags: '--fleet-receipt <path>', description: 'fleet receipt for the same core', env: 'OXIDE_FLEET_RECEIPT' },
   {

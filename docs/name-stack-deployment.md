@@ -1,7 +1,7 @@
 # Name stack deployment and output receipt
 
 The name stack consumes two catalog references: a core receipt and a verified
-operations receipt. The core receipt names the bridge seed, and the chain comes
+channel receipt. The core receipt names the bridge seed, and the chain comes
 from the environment's `chain` in `infra/root/env.json`. Each reference is
 `{path, sha256}` and every fetched object is checked against its digest. The
 preflight checks the live Portal, L2 token, and operations contracts before an
@@ -15,11 +15,11 @@ the fleet's host release.
 ## Inputs
 
 1. Run the core deployment for a fresh bridge seed and publish its core receipt.
-2. Use an operations pair on the environment's chain, or run
-   `ensure-operations.yml` to publish a new verified OperationExecutor and
+2. Use a channel on the environment's chain, or run
+   `ensure-channel.yml` to publish a new verified OperationExecutor and
    Broadcaster receipt. One pair can serve every bridge on the chain.
 3. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`,
-   `core_path`, `core_sha256`, `operations_path`, `operations_sha256`, and a
+   `core_path`, `core_sha256`, `channel_path`, `channel_sha256`, and a
    `stage`.
 
 The checked-in [Etherplan profile](../etherplan/profiles/name-stack/README.md)
@@ -71,7 +71,7 @@ Fee Juice before `provision` starts its watcher.
    resolver pointer and publishes an activated receipt.
 
 A name stack's identity is `anchorsSha256`: the SHA-256 of its bridge (the
-bridge ID and the core receipt's `anchorSha256`), its operations reference,
+bridge ID and the core receipt's `anchorSha256`), its channel reference,
 contract choices and resolver pins. A later `plan` or `provision` under the
 same `namestack_id` must produce the same anchors. The host release, the
 source commit and the core revision are not anchors, so a fleet update, a
@@ -107,7 +107,7 @@ includes:
   "anchorsSha256": "<sha256 of bridge, operations, contract choices and resolver pins>",
   "bridge": { "bridgeId": "<bridge ID>", "anchorSha256": "<core anchorSha256>" },
   "core": { "path": "<core revision key>", "sha256": "<sha256>" },
-  "operations": { "path": "<operations receipt key>", "sha256": "<sha256>" },
+  "operations": { "path": "<channel receipt key>", "sha256": "<sha256>" },
   "contractProfileSha256": "<sha256 of checked-in Etherplan profile>",
   "accountFactoryPins": {
     "factory": "<address>",
@@ -152,7 +152,7 @@ evidence needs no log lookups. The owner key, decrypted in the step from the nam
 stack owner keystore, funds the smoke, and each step is recorded in `smoke/smoke-state.json` so an
 interrupted smoke resumes. `relayer-activate.yml` writes the relayer reference as
 `verified-ref.json` in its artifact; the relayer's `current.json` names the
-same receipt. The relayer must serve the same bridge and operations receipt
+same receipt. The relayer must serve the same bridge and channel receipt
 as the provisioned name stack, and its fleet must serve the same bridge. The evidence must contain the exact
 `provisioned` and `relayer` references, `operator` with `address` and
 `txHash`, `ccip` with the public gateway `url`, `extraData`, and

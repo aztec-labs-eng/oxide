@@ -8,8 +8,8 @@ import { RELAYER_ENV_VARS } from './options.js';
 export const REQUIRED_ARGS = [
   '--core-receipt',
   '/receipts/core.json',
-  '--operations-receipt',
-  '/receipts/operations.json',
+  '--channel-receipt',
+  '/receipts/channel.json',
   '--fleet-receipt',
   '/receipts/fleet.json',
   '--read-l1-rpc',

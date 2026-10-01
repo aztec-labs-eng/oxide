@@ -13,16 +13,16 @@ import { deployEnvironment } from './lib/environment.js';
 const checkpointedWaitMs = 10 * 60_000;
 const checkpointedPollMs = 30_000;
 
-// An operations pair serves its environment's chain, not a bridge: neither contract knows about one, so every
+// A channel serves its environment's chain, not a bridge: neither contract knows about one, so every
 // bridge on the chain can use the same pair.
-export async function publishOperations(args: string[]): Promise<void> {
+export async function publishChannel(args: string[]): Promise<void> {
   const [bucket, id, workspace, salt, resultFile, ...extra] = args;
   requireValue(bucket && id && workspace && salt && resultFile && extra.length === 0,
-    'usage: publish_operations BUCKET OPERATIONS_ID WORKSPACE BROADCASTER_SALT BROADCASTER_RESULT');
+    'usage: publish_channel BUCKET CHANNEL_ID WORKSPACE BROADCASTER_SALT BROADCASTER_RESULT');
   requireValue(/^[a-z][a-z0-9-]*[a-z0-9]$/.test(id) && bytes32.test(salt),
-    'invalid operations ID or Broadcaster salt');
+    'invalid channel ID or Broadcaster salt');
   const { name: environment, chain } = deployEnvironment();
-  requireValue(workspace === `${environment}__${id}`, 'operations workspace differs from environment and ID');
+  requireValue(workspace === `${environment}__${id}`, 'channel workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
   requireValue(rpc.length > 0 && aztecUrl.length > 0, 'L1 and Aztec RPCs are required');
@@ -34,17 +34,17 @@ export async function publishOperations(args: string[]): Promise<void> {
   const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
   const project = path.join(root, 'etherplan/l1-operations');
   const output = record(parseJson(run(process.execPath, [etherplan, 'output', '--workspace', workspace,
-    '--backend', backend], { cwd: project }).stdout, 'operations output'), 'operations output');
-  const state = record(output.chain, 'operations chain');
+    '--backend', backend], { cwd: project }).stdout, 'channel output'), 'channel output');
+  const state = record(output.chain, 'channel chain');
   requireValue(Number(state.id) === chain.chainId && String(state.genesisHash).toLowerCase() ===
-    chain.genesisHash.toLowerCase(), 'operations Etherplan state belongs to another chain');
-  const addresses = record(output.addresses, 'operations addresses');
+    chain.genesisHash.toLowerCase(), 'channel Etherplan state belongs to another chain');
+  const addresses = record(output.addresses, 'channel addresses');
   const executorAddress = stringField(addresses['contract:operationExecutor'], 'executor address', address);
   const codeHash = stringField(run('cast', ['codehash', executorAddress, '--rpc-url', rpc]).stdout.trim(),
     'executor code hash', bytes32);
   const plan = record(parseJson(readFileSync(path.join(project, `.etherplan/${workspace}/plan.json`)),
-    'verified operations plan'), 'verified operations plan');
-  requireValue(Array.isArray(plan.resources), 'operations plan has no resources');
+    'verified channel plan'), 'verified channel plan');
+  requireValue(Array.isArray(plan.resources), 'channel plan has no resources');
   const resource = plan.resources.map(r => record(r, 'resource')).find(r =>
     r.id === 'contract:operationExecutor');
   requireValue(resource?.action === 'reuse', 'executor was not verified by repeat plan');
@@ -86,7 +86,7 @@ export async function publishOperations(args: string[]): Promise<void> {
     artifactFile,
     digest => `${digest}/Broadcaster.json`);
   const receipt = {
-    stage: 'verified', environment, operationsId: id,
+    stage: 'verified', environment, channelId: id,
     l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
     rollup: chain.rollup,
     sourceCommit: cleanCommit(),
@@ -94,6 +94,6 @@ export async function publishOperations(args: string[]): Promise<void> {
     broadcaster: { address: broadcasterAddress, classId: instance!.currentContractClassId.toString(),
       salt, artifact, verifiedAt: 'checkpointed', deployment: result },
   };
-  const published = publishCatalogJson(bucket, environment, `deployments/operations/${id}`, receipt);
+  const published = publishCatalogJson(bucket, environment, `deployments/channel/${id}`, receipt);
   console.log(JSON.stringify(published, null, 2));
 }

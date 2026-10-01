@@ -115,8 +115,8 @@ export type Records = {
   fleet: Json;
   host: HostRelease;
   relayer?: Json;
-  operationsRef?: CatalogRef;
-  operations?: Json;
+  channelRef?: CatalogRef;
+  channel?: Json;
   nameStackId?: string;
   nameStack?: Json;
   provisioned?: Json;
@@ -211,20 +211,20 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     'relayer serves another Portal');
   requireValue(sameRef(request.relayer, catalog.current(catalogPath(environment, `deployments/relayer/${relayerId}/`))),
     'relayer reference is not the relayer\'s current revision');
-  const operationsRef = parseCatalogRef(relayer.operations, environment, 'deployments/operations/');
-  const operations = record(catalog.fetch(operationsRef), 'operations receipt');
-  requireValue(operations.stage === 'verified' && operations.environment === environment,
-    'operations receipt is not a verified operations pair');
-  // An operations pair serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, operations, 'operations pair is on another chain');
-  stringField(record(operations.executor, 'executor').address, 'executor address', address);
-  stringField(record(operations.broadcaster, 'broadcaster').address, 'Broadcaster address', bytes32);
+  const channelRef = parseCatalogRef(relayer.channel, environment, 'deployments/channel/');
+  const channel = record(catalog.fetch(channelRef), 'channel receipt');
+  requireValue(channel.stage === 'verified' && channel.environment === environment,
+    'channel receipt is not a verified channel');
+  // A channel serves its environment's chain, so any bridge on that chain can use it.
+  requireChain(chain, channel, 'channel is on another chain');
+  stringField(record(channel.executor, 'executor').address, 'executor address', address);
+  stringField(record(channel.broadcaster, 'broadcaster').address, 'Broadcaster address', bytes32);
   const relayerFleetRef = parseCatalogRef(relayer.fleet, environment, `deployments/fleet/${fleetId}/`);
   const relayerFleet = record(catalog.fetch(relayerFleetRef), 'relayer fleet receipt');
   requireValue(record(record(relayerFleet.outputs, 'relayer fleet outputs').services,
     'relayer fleet services').router_url === services.router_url,
   'relayer takes its enclave URL from another router');
-  Object.assign(records, { relayer, operationsRef, operations });
+  Object.assign(records, { relayer, channelRef, channel });
   if (!request.nameStack) return records;
 
   const nameStackId = unitId(request.nameStack, environment, 'name-stack');
@@ -242,7 +242,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     provisioned.namestackId === nameStackId, 'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
-  requireValue(sameRef(provisioned.operations, operationsRef) && sameRef(nameStack.operations, operationsRef),
+  requireValue(sameRef(provisioned.channel, channelRef) && sameRef(nameStack.channel, channelRef),
     'name stack anchors differ from the entry');
   for (const ref of [provisioned.core, nameStack.core]) {
     requireSameBridge(catalog.fetch, parseCatalogRef(ref, environment, 'deployments/bridge/'), request.core,
@@ -294,11 +294,11 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     // The relayer derives its enclave URL the same way (oxide-relayer config/deployment_receipts.ts).
     enclaveUrl: new URL('/rpc', stringField(services.router_url, 'fleet router URL')).href,
   };
-  if (!records.relayer || !records.operations) return bridge;
+  if (!records.relayer || !records.channel) return bridge;
   const relayed: RelayedEntry = {
     ...bridge,
-    operationExecutor: stringField(record(records.operations.executor, 'executor').address, 'executor', address),
-    l2Broadcaster: stringField(record(records.operations.broadcaster, 'broadcaster').address, 'Broadcaster',
+    operationExecutor: stringField(record(records.channel.executor, 'executor').address, 'executor', address),
+    l2Broadcaster: stringField(record(records.channel.broadcaster, 'broadcaster').address, 'Broadcaster',
       bytes32),
     withdrawalProtocol: 'l1-operation',
     relayerAddress: stringField(records.relayer.signerAddress, 'relayer signer address', address),
@@ -448,11 +448,11 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
 // Checks 14 and 15 and the relayer warning.
 async function liveRelayed(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>,
   warnings: string[]): Promise<void> {
-  const operations = records.operations!;
+  const channel = records.channel!;
   const relayer = records.relayer!;
-  const executor = record(operations.executor, 'executor');
+  const executor = record(channel.executor, 'executor');
   requireEqual(cast(rpc, ['codehash', String(executor.address)]), executor.codeHash, 'OperationExecutor code hash');
-  const broadcaster = record(operations.broadcaster, 'broadcaster');
+  const broadcaster = record(channel.broadcaster, 'broadcaster');
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(String(broadcaster.address)), 'checkpointed');
   requireValue(instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),
     'Broadcaster is not visible at the checkpointed tip');

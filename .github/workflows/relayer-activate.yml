@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           corepack yarn deploy relayer_current_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$RELAYER_ID" "$RUNNER_TEMP/relayer"
           corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/operations-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
+            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL

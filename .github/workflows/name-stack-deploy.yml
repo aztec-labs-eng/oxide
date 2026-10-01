@@ -15,10 +15,10 @@ on:
       core_sha256:
         required: false
         type: string
-      operations_path:
+      channel_path:
         required: false
         type: string
-      operations_sha256:
+      channel_sha256:
         required: false
         type: string
       stage:
@@ -89,25 +89,25 @@ jobs:
       - name: Install Aztec toolchain
         if: ${{ inputs.stage != 'verify' }}
         run: bash tools/deploy/bash/shared/install_aztec.sh
-      - name: Resolve core and operations receipts and preflight
+      - name: Resolve core and channel receipts and preflight
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'bootstrap' || inputs.stage == 'provision' }}
         env:
           CORE_PATH: ${{ inputs.core_path }}
           CORE_SHA256: ${{ inputs.core_sha256 }}
-          OPERATIONS_PATH: ${{ inputs.operations_path }}
-          OPERATIONS_SHA256: ${{ inputs.operations_sha256 }}
+          CHANNEL_PATH: ${{ inputs.channel_path }}
+          CHANNEL_SHA256: ${{ inputs.channel_sha256 }}
         run: |
           set -euo pipefail
           : "${ETH_RPC_URL:?}" "${AZTEC_NODE_URL:?}" "${RESOLVER_STATE_BUCKET:?}" "${NAME_STACK_RELEASE_BUCKET:?}"
-          : "${CORE_PATH:?}" "${CORE_SHA256:?}" "${OPERATIONS_PATH:?}" "${OPERATIONS_SHA256:?}"
+          : "${CORE_PATH:?}" "${CORE_SHA256:?}" "${CHANNEL_PATH:?}" "${CHANNEL_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack/plans"
           echo "NAME_STACK_PLAN_DIR=$RUNNER_TEMP/name-stack/plans" >> "$GITHUB_ENV"
           jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" \
             '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/core-ref.json"
-          jq -n --arg path "$OPERATIONS_PATH" --arg sha256 "$OPERATIONS_SHA256" \
-            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/operations-ref.json"
+          jq -n --arg path "$CHANNEL_PATH" --arg sha256 "$CHANNEL_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/channel-ref.json"
           corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/core-ref.json" \
-            "$RUNNER_TEMP/name-stack/operations-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
+            "$RUNNER_TEMP/name-stack/channel-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
           echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
           echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
@@ -215,7 +215,7 @@ jobs:
           corepack yarn deploy apply_resolver_runtime \
             "$RUNNER_TEMP/name-stack/runtime.tfvars.json" "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
             "$RUNNER_TEMP/name-stack/name-stack-contracts.json" "$RUNNER_TEMP/name-stack/resolver-image.json" \
-            "$RUNNER_TEMP/name-stack/operations.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
+            "$RUNNER_TEMP/name-stack/channel.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
           corepack yarn deploy configure_resolver_db_url \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" "$RUNNER_TEMP/name-stack/resolver-runtime.json"
           corepack yarn deploy check_resolver_pre_relayer \

@@ -87,12 +87,12 @@ function fixture() {
     readiness: { ready: true } });
   const fleetRef = add('deployments/fleet/flt-dev-cust-007', fleetRecord('https://flt-dev-cust-007.example'));
   current('deployments/fleet/flt-dev-cust-007', fleetRef);
-  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-001', ...onChain,
+  const channel = { stage: 'verified', environment: 'dev', channelId: 'ops-dev-001', ...onChain,
     executor: { address: hex('B', 40), codeHash: hex('b', 64) },
     broadcaster: { address: hex('c', 64), classId: hex('d', 64) } };
-  const operationsRef = add('deployments/operations/ops-dev-001', operations);
+  const channelRef = add('deployments/channel/ops-dev-001', channel);
   const relayer = { stage: 'verified', environment: 'dev', relayerId: 'rly-dev-cust-007',
-    core: coreRef, operations: operationsRef, fleet: fleetRef, signerAddress: hex('C', 40),
+    core: coreRef, channel: channelRef, fleet: fleetRef, signerAddress: hex('C', 40),
     foundation: { aws_region: 'eu-west-2' }, runtime: { portal_address: portal },
     readiness: { submission: true } };
   const relayerRef = add('deployments/relayer/rly-dev-cust-007', relayer);
@@ -104,15 +104,15 @@ function fixture() {
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
   const provisionedRef = add('deployments/name-stack/ns-dev-007', { stage: 'provisioned',
-    namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, contracts,
+    namestackId: 'ns-dev-007', core: coreRef, channel: channelRef, contracts,
     accountFactoryPins: { factory: hex('0', 39) + '8' }, runtime: { public_url: 'https://ns-dev-007.example/' } });
   const nameStackRef = add('deployments/name-stack/ns-dev-007', { stage: 'activated',
     environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
-    core: coreRef, operations: operationsRef });
+    core: coreRef, channel: channelRef });
   current('deployments/name-stack/ns-dev-007', nameStackRef);
   const request: ComposeRequest = { deploymentId: 'dep-dev-007', deploymentType: 'oxide-full', core: coreRef,
     fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
-  return { objects, catalog, add, current, request, core, operations, relayer, fleetRecord, coreRef, fleetRef,
+  return { objects, catalog, add, current, request, core, channel, relayer, fleetRecord, coreRef, fleetRef,
     relayerRef };
 }
 
@@ -191,15 +191,15 @@ test('catalog checks reject records that do not form one deployment', () => {
   assert.throws(() => resolveRecords({ ...unsigned.request, deploymentType: 'oxide-relayed', relayer: unsignedRef,
     nameStack: undefined }, 'dev', unsigned.catalog), /relayer signer address/);
 
-  // An operations pair belongs to the chain: one on another rollup cannot serve this bridge.
+  // A channel belongs to the chain: one on another rollup cannot serve this bridge.
   const elsewhere = fixture();
-  const otherPair = elsewhere.add('deployments/operations/ops-dev-002', { ...elsewhere.operations,
-    operationsId: 'ops-dev-002', rollup: hex('3', 40) });
+  const otherPair = elsewhere.add('deployments/channel/ops-dev-002', { ...elsewhere.channel,
+    channelId: 'ops-dev-002', rollup: hex('3', 40) });
   const otherPairRelayer = elsewhere.add('deployments/relayer/rly-dev-cust-007',
-    { ...elsewhere.relayer, operations: otherPair });
+    { ...elsewhere.relayer, channel: otherPair });
   elsewhere.current('deployments/relayer/rly-dev-cust-007', otherPairRelayer);
   assert.throws(() => resolveRecords({ ...elsewhere.request, deploymentType: 'oxide-relayed',
-    relayer: otherPairRelayer, nameStack: undefined }, 'dev', elsewhere.catalog), /operations pair is on another chain/);
+    relayer: otherPairRelayer, nameStack: undefined }, 'dev', elsewhere.catalog), /channel is on another chain/);
 
   const offChain = fixture();
   const offChainFacts = { ...offChain.core, rollup: hex('3', 40) };

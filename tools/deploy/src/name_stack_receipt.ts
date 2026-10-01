@@ -175,17 +175,17 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const selection = record(parseJson(readFileSync(path.join(directory, 'selection.json')),
     'name stack selection'), 'name stack selection');
   const coreRef = parseCatalogRef(selection.core, environment, 'deployments/bridge/');
-  const operationsRef = parseCatalogRef(selection.operations, environment, 'deployments/operations/');
+  const channelRef = parseCatalogRef(selection.channel, environment, 'deployments/channel/');
   const choices = parseContractChoices(selection.contractChoices);
   const profile = readContractProfile(environment, id);
   const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
-  const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
+  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
   requireValue(cleanCommit() === sourceCommit,
     'provisioned source revision differs from prepared checkout');
   requireValue(selection.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
-    selection.anchorsSha256 === nameStackAnchors(bridgeAnchor(resolved.core), operationsRef, choices,
+    selection.anchorsSha256 === nameStackAnchors(bridgeAnchor(resolved.core), channelRef, choices,
       resolverPins()) &&
     JSON.stringify(selection.resolverPin) === JSON.stringify(resolverPins()),
   'selection differs from prepared artifacts or upstream records');
@@ -266,7 +266,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   }));
   const receipt = { stage: 'provisioned', environment, namestackId: id,
     anchorsSha256: selection.anchorsSha256, bridge: bridgeAnchor(resolved.core),
-    core: coreRef, operations: operationsRef,
+    core: coreRef, channel: channelRef,
     sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
     accountFactoryPins, resolverPin: resolverPins(),
     contracts, image: imageRef, foundation, runtime,
@@ -296,10 +296,10 @@ export async function requireCurrentNameStack(bucket: string, environment: strin
   requireValue(current, 'name stack has no verified current receipt');
   const receipt = currentProvisioned(bucket, environment, id, current);
   const coreRef = parseCatalogRef(receipt.core, environment, 'deployments/bridge/');
-  const operationsRef = parseCatalogRef(receipt.operations, environment, 'deployments/operations/');
+  const channelRef = parseCatalogRef(receipt.channel, environment, 'deployments/channel/');
   const choices = parseContractChoices(receipt.contractChoices);
   const profile = readContractProfile(environment, id);
-  const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
+  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
   requireStoredAnchors(receipt, environment, resolved.core);
   requireValue(receipt.contractProfileSha256 === profile.sha256 &&
@@ -354,10 +354,10 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(current.receipt.stage === 'provisioned', 'activation requires a provisioned current receipt');
   const provisioned = current.receipt;
   const coreRef = parseCatalogRef(provisioned.core, environment, 'deployments/bridge/');
-  const operationsRef = parseCatalogRef(provisioned.operations, environment, 'deployments/operations/');
+  const channelRef = parseCatalogRef(provisioned.channel, environment, 'deployments/channel/');
   const choices = parseContractChoices(provisioned.contractChoices);
   const profile = readContractProfile(environment, id);
-  const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
+  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
   requireStoredAnchors(provisioned, environment, resolved.core);
   requireValue(provisioned.contractProfileSha256 === profile.sha256 &&
@@ -371,8 +371,8 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(relayer.stage === 'verified' &&
     relayer.environment === environment && relayer.readiness &&
     record(relayer.readiness, 'relayer readiness').submission === true &&
-    JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
-  'relayer is not verified for the provisioned operations pair');
+    JSON.stringify(relayer.channel) === JSON.stringify(provisioned.channel),
+  'relayer is not verified for the provisioned channel');
   const fetchRecord = (ref: CatalogRef) => fetchCatalogJson(bucket, ref);
   requireSameBridge(fetchRecord, parseCatalogRef(relayer.core, environment, 'deployments/bridge/'), coreRef,
     'relayer serves another bridge');
@@ -429,9 +429,9 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(amount > 0n, 'funded deposit amount must be positive');
   const sipa = stringField(deposit.sipa, 'test SIPA', /^0x[a-fA-F0-9]{40}$/);
   const portal = stringField(contracts.portalAddress, 'Portal', /^0x[a-fA-F0-9]{40}$/);
-  const operations = record(fetchCatalogJson(bucket, parseCatalogRef(
-    provisioned.operations, environment, 'deployments/operations/')), 'operations');
-  const executor = stringField(record(operations.executor, 'executor').address,
+  const channel = record(fetchCatalogJson(bucket, parseCatalogRef(
+    provisioned.channel, environment, 'deployments/channel/')), 'channel');
+  const executor = stringField(record(channel.executor, 'executor').address,
     'OperationExecutor address', /^0x[a-fA-F0-9]{40}$/);
   const sweepHash = stringField(deposit.sipaSweepTxHash, 'SIPA sweep transaction', /^0x[a-fA-F0-9]{64}$/);
   const relayerHash = stringField(deposit.relayerTxHash, 'relayer sweep transaction', /^0x[a-fA-F0-9]{64}$/);
@@ -523,7 +523,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const receipt = { stage: 'activated', environment, namestackId: id,
     anchorsSha256: provisionedAnchors(provisioned, environment), provisioned: current.ref,
     relayer: relayerRef, core: provisioned.core,
-    operations: provisioned.operations, smoke: evidence, resolverTxHash,
+    channel: provisioned.channel, smoke: evidence, resolverTxHash,
     resolverPointer: resolver, activatedAt: new Date().toISOString() };
   const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}`, receipt);
   advanceCurrent(bucket, environment, id, ref, current);

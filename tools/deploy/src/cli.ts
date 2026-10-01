@@ -29,7 +29,7 @@ import { publishSeed } from './seed_catalog.js';
 import { checkResolverWatcherAccount } from './check_resolver_watcher_account.js';
 import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './review_name_stack_plan.js';
 import { prepareNameStack } from './name_stack_catalog.js';
-import { publishOperations } from './operations_catalog.js';
+import { publishChannel } from './channel_catalog.js';
 import { activateNameStack, publishNameStackBootstrap, publishNameStackImage, publishNameStackPlan, publishProvisionedNameStack, verifyCurrentNameStack, verifyNameStackBootstrap } from './name_stack_receipt.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './catalog.js';
 import { publishHostRelease } from './host_release.js';
@@ -71,7 +71,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   review_name_stack_plan: reviewNameStackPlan,
   verify_name_stack_repeat_plan: verifyNameStackRepeatPlan,
   prepare_name_stack: prepareNameStack,
-  publish_operations: publishOperations,
+  publish_channel: publishChannel,
   publish_name_stack_provisioned: publishProvisionedNameStack,
   publish_name_stack_plan: publishNameStackPlan,
   publish_name_stack_image: publishNameStackImage,

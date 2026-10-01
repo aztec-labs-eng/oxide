@@ -150,7 +150,7 @@ contract change and rerun the core workflow with the same seed file:
    then `relayer-activate`. The relayer now uses the new executor and
    subsidies.
 5. Run `deployment-compose` with the new core and relayer references. The
-   fleet, host release, operations pair and name stack keep their receipts.
+   fleet, host release, channel and name stack keep their receipts.
 
 No step needs the Portal owner, so a renounced Portal is revised the same way.
 

@@ -1,7 +1,7 @@
 # Name stack deployment implementation plan
 
 Status: revised after implementation review. The workflow consumes host and
-operations receipts directly and publishes a name-stack output receipt. The
+channel receipts directly and publishes a name-stack output receipt. The
 AWS plans, first fresh dev provision, external proof and funded-deposit
 exercise, and activation remain to be run. The [deployment guide](name-stack-deployment.md)
 gives the current operator interface.
@@ -14,9 +14,9 @@ that describe a host-release input record the original plan.
 Update 2026-10-01: the target record is gone. The chain identity is the
 environment's `chain` in `infra/root/env.json`, and the core receipt names a
 bridge seed (`seed: {path, sha256}`) that holds only the bridge's parameters.
-The operations receipt records the chain, not a bridge or target, so any
+The channel receipt records the chain, not a bridge or target, so any
 bridge on the chain can share it. Passages below about the target and a
-target-scoped operations pair record the original plan.
+target-scoped channel record the original plan.
 
 ## Boundary and order
 
@@ -24,7 +24,7 @@ target-scoped operations pair record the original plan.
 remote target -> core receipt -> host release -> PCR0 approval on Portal
                      |              |                    |
                      +--------------+--------------------+--> name stack provision
-operations receipt -----------------------------------> watcher runtime
+channel receipt -----------------------------------> watcher runtime
 verified fleet + operations -> relayer --------------> name stack activation
 ```
 
@@ -53,7 +53,7 @@ distinguish approval from optional ownership renunciation.
 All cross-workflow references use the catalog's `{path, sha256}` form. The
 entrypoint resolves each reference against the private releases bucket and
 checks the downloaded bytes. The GitHub dispatch names an environment, a
-stable `namestack_id`, host and operations receipt references, and a stage.
+stable `namestack_id`, host and channel receipt references, and a stage.
 The host supplies the core reference; core supplies the target reference.
 Terraform defaults supply service settings. Site-specific DNS and network
 values come from the selected GitHub environment; reviewed contract
@@ -65,8 +65,8 @@ Secrets Manager containers.
 | --- | --- | --- |
 | Target | Target publication before core | Chain ID/genesis, Aztec Registry and code hash, rollup/Inbox/Outbox, underlying token and code hash, bridge economics. Publish the exact bytes at an immutable key. |
 | Core receipt | Core workflow | Existing Portal, L2 token, deployment and initialization evidence, plus `target: {path, sha256}`. Its existing `targetSha256` must equal `target.sha256`. |
-| Operations receipt | Reusable operations workflow | Target identity, `operations_id`, L1 OperationExecutor address/code/deployment proof, L2 Broadcaster address/artifact/salt and checkpointed deployment proof. |
-| Name stack receipt | Name stack workflow after live verification | Host, core, target and operations references; deployed contracts, resolver image and proof pins, gateway URL, Terraform outputs, plans and readiness evidence. |
+| Channel receipt | Reusable operations workflow | Target identity, `operations_id`, L1 OperationExecutor address/code/deployment proof, L2 Broadcaster address/artifact/salt and checkpointed deployment proof. |
+| Name stack receipt | Name stack workflow after live verification | Host, core, target and channel references; deployed contracts, resolver image and proof pins, gateway URL, Terraform outputs, plans and readiness evidence. |
 
 The core receipt's target reference replaces copied target fields in the
 name-stack handoff. The current core target hash is computed from raw file
@@ -100,7 +100,7 @@ upstream selection, state, and transaction journal.
 
 Before any Terraform apply or L1 transaction, the name stack entrypoint must:
 
-1. Fetch the host release, core receipt, target, and operations receipt
+1. Fetch the host release, core receipt, target, and channel receipt
    by hash. Check environment, bridge ID, chain identity, and every reference
    link. Check the target byte hash against core
    `targetSha256`. Reject a target from a different bridge even if its fields
@@ -112,7 +112,7 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
    Verify the L2 token and Broadcaster against the intended Aztec network.
 3. Check registration economics against the underlying token, Portal funding
    cut and amount caps. Check owner addresses, account-factory runtime pins,
-   resolver circuit/VK/verifier pins, and that the operations pair belongs to
+   resolver circuit/VK/verifier pins, and that the channel belongs to
    this target. Reject a revised immutable constructor input under an existing
    `namestack_id`.
 4. Pin the upstream references, source revision and creation-proof inputs for
@@ -131,7 +131,7 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
   approval readback to the name stack preflight for the selected host PCR0;
   reject an unapproved host before any name-stack apply. Keep the fleet's
   existing core/host catalog inputs and readiness gates.
-- Add a target-scoped `ensure-operations` path. Use the existing L1 Etherplan
+- Add a target-scoped `ensure-channel` path. Use the existing L1 Etherplan
   project and L2 Broadcaster command, then publish one verified operations
   receipt. A name stack may reuse an explicitly named compatible pair.
 
@@ -164,7 +164,7 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
   seed the application credential, run and verify the schema migration, then
   retire the host and ingress. Routine foundation applies require that
   completed state.
-- Apply runtime using the verified contract addresses, operations receipt,
+- Apply runtime using the verified contract addresses, channel receipt,
   and image digest. Seed the proxy DB URL and other secret versions outside
   Terraform state. Fund and verify the watcher's L2 account, review its token
   set and scan floor, and start the singleton watcher.
@@ -177,7 +177,7 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
 ### 4. Activate after the relayer is ready
 
 - Consume a verified relayer deployment for the same core, fleet, and
-  operations pair. The relayer workflow needs a durable verified receipt to
+  channel. The relayer workflow needs a durable verified receipt to
   make this a catalog handoff; until then, activation remains a separate
   explicit gate.
 - Install a reviewed operator record for a test name and the public gateway

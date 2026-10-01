@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 6 ]]; then
-  echo 'usage: apply_resolver_runtime VAR_FILE BACKEND_FILE CONTRACTS_JSON IMAGE_JSON OPERATIONS_JSON OUTPUT_JSON' >&2
+  echo 'usage: apply_resolver_runtime VAR_FILE BACKEND_FILE CONTRACTS_JSON IMAGE_JSON CHANNEL_JSON OUTPUT_JSON' >&2
   exit 2
 fi
 
@@ -15,7 +15,7 @@ var_file=$(realpath "$1")
 backend_file=$(realpath "$2")
 contracts_file=$(realpath "$3")
 image_file=$(realpath "$4")
-operations_file=$(realpath "$5")
+channel_file=$(realpath "$5")
 output_file=$6
 project="$root/infra/resolver/runtime"
 
@@ -23,8 +23,8 @@ registry=$(jq -er '.nameRegistryAddress' "$contracts_file")
 resolver=$(jq -er '.resolverAddress' "$contracts_file")
 factory=$(jq -er '.sipaFactoryAddress' "$contracts_file")
 digest=$(jq -er '.digest' "$image_file")
-executor=$(jq -er '.executor.address | select(test("^0x[0-9A-Fa-f]{40}$"))' "$operations_file")
-broadcaster=$(jq -er '.broadcaster.address | select(test("^0x[0-9A-Fa-f]{64}$"))' "$operations_file")
+executor=$(jq -er '.executor.address | select(test("^0x[0-9A-Fa-f]{40}$"))' "$channel_file")
+broadcaster=$(jq -er '.broadcaster.address | select(test("^0x[0-9A-Fa-f]{64}$"))' "$channel_file")
 
 umask 077
 plan=$(mktemp)

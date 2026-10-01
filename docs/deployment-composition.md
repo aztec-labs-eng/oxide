@@ -27,7 +27,7 @@ further records with it through its references.
 | Type | Receipts chosen | Records reached through references | Evidence that exists only on chain |
 | --- | --- | --- | --- |
 | `oxide-bridge` | core, fleet | bridge seed and L2 token artifact (from core); host release, registrar and router records (from fleet) | PCR0 approval |
-| `oxide-relayed` | the above, plus a relayer | operations pair (from relayer) | none |
+| `oxide-relayed` | the above, plus a relayer | channel (from relayer) | none |
 | `oxide-full` | the above, plus a name stack | provisioned receipt, image record, bootstrap record (from name stack) | none |
 
 The composer rejects a request whose receipts don't exactly match the type.
@@ -102,14 +102,14 @@ Every `oxide-bridge` check applies, plus the following.
 
 **Errors:**
 
-10. **Operations receipt:** it has a matching hash, stage `verified`, and the
+10. **Channel receipt:** it has a matching hash, stage `verified`, and the
     entry's environment. Its chain ID, genesis hash, rollup and rollup
     version are the environment chain's. A pair belongs to its chain, not
     to a bridge, so several bridges can share one.
 11. **Relayer receipt:** it has a matching hash, stage `verified` and
     `readiness.submission`. `relayer.core` is exactly the entry's core
     revision, because the relayer runs on its periphery addresses.
-    `relayer.operations` is the entry's operations reference.
+    `relayer.channel` is the entry's channel reference.
 12. **Relayer revision:** the relayer reference is that relayer's
     `current.json` revision.
 13. **Relayer's fleet:** `relayer.fleet` is a revision of the entry's fleet
@@ -134,7 +134,7 @@ Every `oxide-relayed` check applies, plus the following.
 16. **Name-stack receipt:** it has a matching hash, stage `activated`, and is
     that name stack's `current.json` revision. The provisioned receipt it
     names has a matching hash, and `contracts.portalAddress` is the Portal.
-17. **Name-stack anchors:** the name stack's operations reference is the
+17. **Name-stack anchors:** the name stack's channel reference is the
     entry's, and its core references are revisions of the entry's bridge.
 18. **Name-stack relayer:** `nameStack.relayer` is a revision of the entry's
     relayer ID. The name stack does not name a host release. The PCR0 check
@@ -336,7 +336,7 @@ only the periphery may `deploy`. A run against a renounced Portal plans with
 Units that use only the Portal keep the revision they were built with: the
 host release and fleet, and the name stack (whose identity hashes the bridge
 ID and `anchorSha256`, not a core reference). The composer and the relayer
-compare them by bridge (`requireSameBridge`). The operations pair names no
+compare them by bridge (`requireSameBridge`). The channel names no
 bridge, so a core revision leaves it alone. The
 relayer is the one unit that uses the periphery, so a new revision redeploys
 it in place on the same relayer ID, and the composer requires it to be on

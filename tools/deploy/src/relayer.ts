@@ -12,7 +12,7 @@ import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, r
 import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 
 type Json = Record<string, unknown>;
-type Receipts = { core: CatalogRef; operations: CatalogRef; fleet: CatalogRef };
+type Receipts = { core: CatalogRef; channel: CatalogRef; fleet: CatalogRef };
 type Config = Json & {
   environment: string;
   relayer_id: string;
@@ -79,13 +79,13 @@ function parseReceipts(value: unknown, environment: string): Receipts {
   const refs = record(value, 'receipt references');
   return {
     core: parseCatalogRef(refs.core, environment, 'deployments/bridge/'),
-    operations: parseCatalogRef(refs.operations, environment, 'deployments/operations/'),
+    channel: parseCatalogRef(refs.channel, environment, 'deployments/channel/'),
     fleet: parseCatalogRef(refs.fleet, environment, 'deployments/fleet/'),
   };
 }
 
 function sameReceipts(a: Receipts, b: Receipts): boolean {
-  return (['core', 'operations', 'fleet'] as const).every(name =>
+  return (['core', 'channel', 'fleet'] as const).every(name =>
     a[name].path === b[name].path && a[name].sha256 === b[name].sha256);
 }
 
@@ -210,7 +210,7 @@ function metric(config: RelayerHost, instance: string, name: string, statistic: 
   return typeof value === 'number' ? value : undefined;
 }
 
-type Resolved = { core: CoreReceipt; operations: Json; fleet: Json };
+type Resolved = { core: CoreReceipt; channel: Json; fleet: Json };
 
 // Fetches the three receipts by hash and requires that they describe one chain, core, and fleet.
 function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
@@ -231,12 +231,12 @@ function resolveReceipts(bucket: string, environment: string, refs: Receipts): R
   requireHostBridge(host, core as unknown as Record<string, unknown>, refs.core, ref => fetchCatalogJson(bucket, ref));
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet services');
   field(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
-  const operations = record(fetchCatalogJson(bucket, refs.operations), 'operations receipt');
-  requireValue(operations.stage === 'verified' && operations.environment === environment,
-    'relayer operations receipt is not a verified operations pair');
-  // An operations pair serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, operations, 'relayer operations pair is on another chain');
-  return { core, operations, fleet };
+  const channel = record(fetchCatalogJson(bucket, refs.channel), 'channel receipt');
+  requireValue(channel.stage === 'verified' && channel.environment === environment,
+    'relayer channel receipt is not a verified channel');
+  // A channel serves its environment's chain, so any bridge on that chain can use it.
+  requireChain(chain, channel, 'relayer channel is on another chain');
+  return { core, channel, fleet };
 }
 
 type Current = CatalogPointer & { receipt: Json };
@@ -260,14 +260,14 @@ function requireSameBridgeCore(bucket: string, environment: string, current: Cur
 }
 
 export function prepareRelayer(args: string[]): void {
-  const [configFile, out, coreFile, operationsFile, fleetFile, ...extra] = args;
-  requireValue(configFile && out && coreFile && operationsFile && fleetFile && extra.length === 0,
-    'usage: relayer_prepare CONFIG_JSON OUT_DIR CORE_REF OPERATIONS_REF FLEET_REF');
+  const [configFile, out, coreFile, channelFile, fleetFile, ...extra] = args;
+  requireValue(configFile && out && coreFile && channelFile && fleetFile && extra.length === 0,
+    'usage: relayer_prepare CONFIG_JSON OUT_DIR CORE_REF CHANNEL_REF FLEET_REF');
   const environment = deployEnvironment().name;
   const relayerId = field(process.env.RELAYER_ID, 'RELAYER_ID');
   const bucket = field(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const readRef = (file: string) => parseJson(readFileSync(file), file);
-  const refs = parseReceipts({ core: readRef(coreFile), operations: readRef(operationsFile),
+  const refs = parseReceipts({ core: readRef(coreFile), channel: readRef(channelFile),
     fleet: readRef(fleetFile) }, environment);
   const { core } = resolveReceipts(bucket, environment, refs);
   requireSameBridgeCore(bucket, environment, readRelayerCurrent(bucket, environment, relayerId), refs);
@@ -306,7 +306,7 @@ export function writeRelayerCurrentRefs(args: string[]): void {
   requireValue(current, 'relayer has no current receipt');
   const refs = parseReceipts(current.receipt, environment);
   mkdirSync(path.resolve(out), { recursive: true, mode: 0o700 });
-  for (const name of ['core', 'operations', 'fleet'] as const) {
+  for (const name of ['core', 'channel', 'fleet'] as const) {
     save(path.join(out, name + '-ref.json'), refs[name]);
   }
   save(path.join(out, 'current-ref.json'), current.ref);
@@ -321,9 +321,9 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   const rules = record(encryption.ServerSideEncryptionConfiguration, 'bucket encryption').Rules;
   requireValue(Array.isArray(rules) && rules.length > 0,
     'relayer state bucket must have default encryption');
-  const { core, operations } = resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  const { core, channel } = resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
   requireValue(core.portal.toLowerCase() === config.portal_address, 'config Portal differs from core receipt');
-  const executor = field(record(operations.executor, 'executor').address, 'executor', address);
+  const executor = field(record(channel.executor, 'executor').address, 'executor', address);
   const withdrawalExecutor = field(core.plainWithdrawalExecutor, 'withdrawal executor', address);
   const rpc = secretValue('l1-rpc-url');
   requireValue(rpc.length > 0, 'RELAYER_L1_RPC_URL or RELAYER_L1_RPC_URL_FILE is required');

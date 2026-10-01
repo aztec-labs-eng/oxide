@@ -28,7 +28,7 @@ corepack yarn deploy run_etherplan verify etherplan/l1-operations local
 
 Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and `operations_id` are examples.
 
-For a persistent environment, give the operations pair its own `operations_id`.
+For a persistent environment, give the channel its own `operations_id`.
 A pair belongs to its environment's chain, not to a bridge: neither contract
 knows about one, so every bridge, name stack, relayer, and resolver on that
 chain can use the same pair, and its ID is not derived from a `bridge_id`.
@@ -37,17 +37,17 @@ For example, after filling in
 `etherplan/backends/dev.json` and preparing reviewed `.ethpvars`:
 
 ```sh
-corepack yarn deploy run_l1_operations plan dev ops-001 --var-file path/to/operations.ethpvars
-corepack yarn deploy run_l1_operations apply dev ops-001 --var-file path/to/operations.ethpvars
-corepack yarn deploy run_l1_operations verify dev ops-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations plan dev chn-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations apply dev chn-001 --var-file path/to/operations.ethpvars
+corepack yarn deploy run_l1_operations verify dev chn-001 --var-file path/to/operations.ethpvars
 ```
 
 The helper selects the dev backend settings and scopes the executor's remote
-state and journal to `dev__ops-001`. Use the same `operations_id` in the
+state and journal to `dev__chn-001`. Use the same `operations_id` in the
 reviewed record for the separately deployed Broadcaster. For a persistent
-environment, `ensure-operations.yml` runs these L1 steps together with
-the L2 Broadcaster deployment and publishes a verified operations receipt
-under `deployments/operations/<operations_id>/`. Dispatch it with the
+environment, `ensure-channel.yml` runs these L1 steps together with
+the L2 Broadcaster deployment and publishes a verified channel receipt
+under `deployments/channel/<operations_id>/`. Dispatch it with the
 environment, `operations_id`, and reviewed Broadcaster salt. It takes the
 chain from the environment's `chain` in `infra/root/env.json` and checks the
 L1 RPC and Aztec node against it. The receipt pins that chain (chain ID,
@@ -72,8 +72,8 @@ corepack yarn deploy deploy_l2_broadcaster
 Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account with Fee Juice first. The command reports `reused` or `deployed` as JSON and waits for a checkpointed deployment. Confirm the transaction becomes proven, `aztec_getContract` returns the Broadcaster at the reported address, and the address and artifact match the intended Aztec rollup. Record the salt, artifact hash, address, transaction receipt, and rollup identity together. A pending deployment is not yet visible as published; check its transaction status before retrying.
 
 For catalog deployments, the name stack derives the executor and
-Broadcaster addresses from the verified operations receipt. The relayer
-reads the same receipt at startup. `publish_operations` waits up to ten minutes
+Broadcaster addresses from the verified channel receipt. The relayer
+reads the same receipt at startup. `publish_channel` waits up to ten minutes
 for a newly deployed Broadcaster to reach the checkpointed tip before it publishes. Start the relayer's discovery loop
 before any client broadcasts an operation, because the operation payload in
 the L2 transaction is short lived.

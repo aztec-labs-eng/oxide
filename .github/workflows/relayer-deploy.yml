@@ -17,10 +17,10 @@ on:
       core_sha256:
         required: true
         type: string
-      operations_path:
+      channel_path:
         required: true
         type: string
-      operations_sha256:
+      channel_sha256:
         required: true
         type: string
       fleet_path:
@@ -77,22 +77,22 @@ jobs:
         run: corepack yarn deploy:build
       - name: Install Aztec 5.2.0 toolchain
         run: bash tools/deploy/bash/shared/install_aztec.sh
-      - name: Resolve core, operations, and fleet receipts
+      - name: Resolve core, channel, and fleet receipts
         env:
           CORE_PATH: ${{ inputs.core_path }}
           CORE_SHA256: ${{ inputs.core_sha256 }}
-          OPERATIONS_PATH: ${{ inputs.operations_path }}
-          OPERATIONS_SHA256: ${{ inputs.operations_sha256 }}
+          CHANNEL_PATH: ${{ inputs.channel_path }}
+          CHANNEL_SHA256: ${{ inputs.channel_sha256 }}
           FLEET_PATH: ${{ inputs.fleet_path }}
           FLEET_SHA256: ${{ inputs.fleet_sha256 }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/relayer"
           jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/core-ref.json"
-          jq -n --arg path "$OPERATIONS_PATH" --arg sha256 "$OPERATIONS_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/operations-ref.json"
+          jq -n --arg path "$CHANNEL_PATH" --arg sha256 "$CHANNEL_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/channel-ref.json"
           jq -n --arg path "$FLEET_PATH" --arg sha256 "$FLEET_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/fleet-ref.json"
           corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/operations-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
+            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL

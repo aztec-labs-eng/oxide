@@ -1,4 +1,4 @@
-name: Ensure environment operations pair
+name: Ensure environment channel
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       environment:
         required: true
         type: environment
-      operations_id:
+      channel_id:
         required: true
         type: string
       broadcaster_salt:
@@ -28,11 +28,11 @@ jobs:
     timeout-minutes: 180
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      STACK_ID: ${{ inputs.operations_id }}
+      STACK_ID: ${{ inputs.channel_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       AZTEC_LOCAL: 'false'
       L2_BROADCASTER_SALT: ${{ inputs.broadcaster_salt }}
-      OPERATIONS_ID: ${{ inputs.operations_id }}
+      CHANNEL_ID: ${{ inputs.channel_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,42 +63,42 @@ jobs:
       - name: Prepare L1 variables from the environment chain
         run: |
           set -euo pipefail
-          [[ $OPERATIONS_ID =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]]
+          [[ $CHANNEL_ID =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]]
           [[ $L2_BROADCASTER_SALT =~ ^0x[[:xdigit:]]{64}$ ]]
-          mkdir -p dist/operations
-          jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/operations/operations.ethpvars
-          echo "OPERATIONS_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$OPERATIONS_ID")" >> "$GITHUB_ENV"
+          mkdir -p dist/channel
+          jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/channel/channel.ethpvars
+          echo "CHANNEL_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
       - name: Ensure L1 executor
         run: |
           set -euo pipefail
           source tools/deploy/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
-          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
-          cp "etherplan/l1-operations/.etherplan/$OPERATIONS_WORKSPACE/plan.json" dist/operations/first-plan.json
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+          cp "etherplan/l1-operations/.etherplan/$CHANNEL_WORKSPACE/plan.json" dist/channel/first-plan.json
           # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
           owner_args=()
-          if jq -e '.signers.owner != null' dist/operations/first-plan.json > /dev/null; then
+          if jq -e '.signers.owner != null' dist/channel/first-plan.json > /dev/null; then
             owner_args=(--owner "$ETHERPLAN_OWNER")
           fi
           (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js schedule \
-            --workspace "$OPERATIONS_WORKSPACE" --plan ".etherplan/$OPERATIONS_WORKSPACE/plan.json" \
+            --workspace "$CHANNEL_WORKSPACE" --plan ".etherplan/$CHANNEL_WORKSPACE/plan.json" \
             --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
-            --var-file "../../dist/operations/operations.ethpvars" --var "operations_id=$OPERATIONS_ID")
-          corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
-          corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
-          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
+            --var-file "../../dist/channel/channel.ethpvars" --var "operations_id=$CHANNEL_ID")
+          corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+          corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
       - name: Ensure L2 Broadcaster
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
-          corepack yarn deploy deploy_l2_broadcaster > dist/operations/broadcaster.json
-      - name: Publish verified operations receipt
-        run: corepack yarn deploy publish_operations "$RELEASE_BUCKET" "$OPERATIONS_ID" "$OPERATIONS_WORKSPACE" "$L2_BROADCASTER_SALT" dist/operations/broadcaster.json > dist/operations/operations-ref.json
+          corepack yarn deploy deploy_l2_broadcaster > dist/channel/broadcaster.json
+      - name: Publish verified channel receipt
+        run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" "$L2_BROADCASTER_SALT" dist/channel/broadcaster.json > dist/channel/channel-ref.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: operations-${{ inputs.operations_id }}-${{ github.run_id }}
+          name: channel-${{ inputs.channel_id }}-${{ github.run_id }}
           path: |
-            dist/operations/operations-ref.json
-            dist/operations/first-plan.json
-            etherplan/l1-operations/.etherplan/${{ env.OPERATIONS_WORKSPACE }}/plan.json
+            dist/channel/channel-ref.json
+            dist/channel/first-plan.json
+            etherplan/l1-operations/.etherplan/${{ env.CHANNEL_WORKSPACE }}/plan.json
           if-no-files-found: ignore
           include-hidden-files: true

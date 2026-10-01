@@ -17,7 +17,7 @@ relayer_load() {
     (.state_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
     (.catalog_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
     (.portal_address | type == "string" and test("^0x[0-9a-fA-F]{40}$")) and
-    (.receipts | type == "object" and ([.core, .operations, .fleet] | all(. as $ref |
+    (.receipts | type == "object" and ([.core, .channel, .fleet] | all(. as $ref |
       ($ref | type == "object") and ($ref.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
       ($ref.path | type == "string" and endswith("/" + $ref.sha256 + ".json"))))) and
     (.vpc_cidr | type == "string") and

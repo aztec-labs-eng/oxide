@@ -141,14 +141,14 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const core = parseCoreReceipt(fetchCatalogJson(bucket, parseCatalogRef(provisioned.core, environment,
     'deployments/bridge/')));
   const seed = parseSeed(fetchCatalogJson(bucket, core.seed));
-  const operations = record(fetchCatalogJson(bucket, parseCatalogRef(provisioned.operations, environment,
-    'deployments/operations/')), 'operations receipt');
+  const channel = record(fetchCatalogJson(bucket, parseCatalogRef(provisioned.channel, environment,
+    'deployments/channel/')), 'channel receipt');
   const relayerRef: CatalogRef = parseCatalogRef(parseJson(readFileSync(relayerFile), relayerFile), environment,
     'deployments/relayer/');
   const relayer = record(fetchCatalogJson(bucket, relayerRef), 'relayer receipt');
   requireValue(relayer.stage === 'verified' &&
-    JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
-  'relayer is not verified for the name stack operations pair');
+    JSON.stringify(relayer.channel) === JSON.stringify(provisioned.channel),
+  'relayer is not verified for the name stack channel');
   requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(relayer.core, environment,
     'deployments/bridge/'), parseCatalogRef(provisioned.core, environment, 'deployments/bridge/'),
   'relayer serves another bridge than the name stack');
@@ -160,9 +160,9 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     entryPoint: contract('entryPointAddress'),
     accountFactory: stringField(record(provisioned.accountFactoryPins, 'pins').factory, 'account factory',
       address) as Address,
-    executor: stringField(record(operations.executor, 'executor').address, 'executor', address) as Address,
+    executor: stringField(record(channel.executor, 'executor').address, 'executor', address) as Address,
   };
-  const broadcaster = AztecAddress.fromStringUnsafe(stringField(record(operations.broadcaster, 'broadcaster').address,
+  const broadcaster = AztecAddress.fromStringUnsafe(stringField(record(channel.broadcaster, 'broadcaster').address,
     'Broadcaster', bytes32));
   // The watcher's L2 account is both the operator record's L2 address and the test name's L2 recipient.
   const watcherL2 = stringField(record(provisioned.watcherAccount, 'watcher account').account, 'watcher L2 account',

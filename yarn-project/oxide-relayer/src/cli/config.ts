@@ -14,7 +14,7 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * Operations submit through the OperationExecutor named in the deployment's operations receipt. Wherever
+ * Operations submit through the OperationExecutor named in the deployment's channel receipt. Wherever
  * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
@@ -31,7 +31,7 @@ export interface L1OperationsSubmissionConfig {
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
 export interface RunConfig extends ProverRunConfig {
-  /** The deployment this relayer serves: local copies of its core, operations, and fleet receipts. */
+  /** The deployment this relayer serves: local copies of its core, channel, and fleet receipts. */
   receipts: DeploymentReceiptPaths;
   /** Optional manifest naming other L1-operation deployments on the same rollup for this relayer to watch. */
   deploymentEnvManifestUrl?: string;
@@ -110,7 +110,7 @@ export function urlOrigin(url: string): string {
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions extends ProverCommanderOptions {
   coreReceipt?: string;
-  operationsReceipt?: string;
+  channelReceipt?: string;
   fleetReceipt?: string;
   deploymentEnvManifest?: string;
   readL1Rpc?: string;

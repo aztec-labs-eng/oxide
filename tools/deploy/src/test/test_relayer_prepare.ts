@@ -36,7 +36,7 @@ const zero64 = (digit: string) => `0x${digit.repeat(64)}`;
 const portal = `0x${'2'.repeat(40)}`;
 const token = zero64('3');
 
-test('relayer_prepare derives its config from linked core, operations, and fleet receipts', t => {
+test('relayer_prepare derives its config from linked core, channel, and fleet receipts', t => {
   const work = mkdtempSync(path.join(os.tmpdir(), 'relayer-prepare-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const catalog = path.join(work, 'catalog');
@@ -89,14 +89,14 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     host: hostRef, readiness: { ready: true },
     outputs: { services: { router_url: 'https://router.dev.example' } } };
   const fleetRef = publish('deployments/fleet/flt-dev-cust-006', fleet);
-  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-001', ...onChain,
+  const channel = { stage: 'verified', environment: 'dev', channelId: 'ops-dev-001', ...onChain,
     executor: { address: `0x${'9'.repeat(40)}` }, broadcaster: { address: zero64('2') } };
-  const operationsRef = publish('deployments/operations/ops-dev-001', operations);
+  const channelRef = publish('deployments/channel/ops-dev-001', channel);
 
-  const prepare = (refs: { core: unknown; operations: unknown; fleet: unknown }, extra: Record<string, string> = {}) => {
+  const prepare = (refs: { core: unknown; channel: unknown; fleet: unknown }, extra: Record<string, string> = {}) => {
     for (const [name, ref] of Object.entries(refs)) writeFileSync(path.join(work, `${name}-ref.json`), JSON.stringify(ref));
     return spawnSync(process.execPath, [cli, 'relayer_prepare', path.join(work, 'relayer-config.json'),
-      path.join(work, 'out'), path.join(work, 'core-ref.json'), path.join(work, 'operations-ref.json'),
+      path.join(work, 'out'), path.join(work, 'core-ref.json'), path.join(work, 'channel-ref.json'),
       path.join(work, 'fleet-ref.json')], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_CATALOG: catalog,
@@ -109,39 +109,39 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     });
   };
 
-  const prepared = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef });
+  const prepared = prepare({ core: coreRef, channel: channelRef, fleet: fleetRef });
   assert.equal(prepared.status, 0, prepared.stderr);
   const config = JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8'));
   assert.equal(config.portal_address, portal);
   assert.equal(config.catalog_bucket, 'oxidepoc-releases-dev-test');
-  assert.deepEqual(config.receipts, { core: coreRef, operations: operationsRef, fleet: fleetRef });
+  assert.deepEqual(config.receipts, { core: coreRef, channel: channelRef, fleet: fleetRef });
   assert.deepEqual(config.availability_zones, ['eu-west-2a', 'eu-west-2b']);
   assert.equal(config.aztec_api_key_enabled, true);
   assert.equal(config.allow_unprofitable, false);
   assert.equal('alarm_topic_arn' in config, false);
   assert.equal('deployment_env_manifest_url' in config, false);
 
-  const watching = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef },
+  const watching = prepare({ core: coreRef, channel: channelRef, fleet: fleetRef },
     { RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.dev.example/dev.v4.json' });
   assert.equal(watching.status, 0, watching.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).deployment_env_manifest_url,
     'https://manifest.dev.example/dev.v4.json');
 
-  const belowCost = prepare({ core: coreRef, operations: operationsRef, fleet: fleetRef },
+  const belowCost = prepare({ core: coreRef, channel: channelRef, fleet: fleetRef },
     { RELAYER_ALLOW_UNPROFITABLE: 'true' });
   assert.equal(belowCost.status, 0, belowCost.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
-  // The operations pair belongs to the chain, not to a bridge; a pair on another rollup does not serve.
-  const otherRollup = publish('deployments/operations/ops-dev-002', { ...operations, operationsId: 'ops-dev-002',
+  // The channel belongs to the chain, not to a bridge; a pair on another rollup does not serve.
+  const otherRollup = publish('deployments/channel/ops-dev-002', { ...channel, channelId: 'ops-dev-002',
     rollup: `0x${'5'.repeat(40)}` });
-  const otherChain = prepare({ core: coreRef, operations: otherRollup, fleet: fleetRef });
+  const otherChain = prepare({ core: coreRef, channel: otherRollup, fleet: fleetRef });
   assert.notEqual(otherChain.status, 0);
-  assert.match(otherChain.stderr, /relayer operations pair is on another chain/);
+  assert.match(otherChain.stderr, /relayer channel is on another chain/);
   const offChainFacts = { ...facts, rollup: `0x${'5'.repeat(40)}` };
   const offChainCore = publish('deployments/bridge/brg-dev-cust-006', { ...offChainFacts,
     anchorSha256: coreAnchorSha256(parseCoreFacts(offChainFacts)), previous: null, retiredExecutors: [] });
-  const offChain = prepare({ core: offChainCore, operations: operationsRef, fleet: fleetRef });
+  const offChain = prepare({ core: offChainCore, channel: channelRef, fleet: fleetRef });
   assert.notEqual(offChain.status, 0);
   assert.match(offChain.stderr, /relayer core receipt was deployed on another chain/);
 
@@ -150,13 +150,13 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   const earlier = publish('deployments/bridge/brg-dev-cust-006', { ...facts, proverSubsidy: `0x${'1'.repeat(40)}`,
     anchorSha256: anchor, previous: null, retiredExecutors: [] });
   const earlierFleet = publish('deployments/fleet/flt-dev-cust-006', { ...fleet, core: earlier });
-  const revised = prepare({ core: coreRef, operations: operationsRef, fleet: earlierFleet });
+  const revised = prepare({ core: coreRef, channel: channelRef, fleet: earlierFleet });
   assert.equal(revised.status, 0, revised.stderr);
   const otherFacts = { ...facts, certManager: `0x${'1'.repeat(40)}` };
   const otherCore = publish('deployments/bridge/brg-dev-cust-006', { ...otherFacts,
     anchorSha256: coreAnchorSha256(parseCoreFacts(otherFacts)), previous: null, retiredExecutors: [] });
   const staleFleet = publish('deployments/fleet/flt-dev-cust-006', { ...fleet, core: otherCore });
-  const wrongFleet = prepare({ core: coreRef, operations: operationsRef, fleet: staleFleet });
+  const wrongFleet = prepare({ core: coreRef, channel: channelRef, fleet: staleFleet });
   assert.notEqual(wrongFleet.status, 0);
   assert.match(wrongFleet.stderr, /relayer fleet serves another bridge/);
 });

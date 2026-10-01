@@ -27,7 +27,7 @@ const core = {
   plainWithdrawalExecutor: '0x5555555555555555555555555555555555555555',
   fpcFunder: '0x6666666666666666666666666666666666666666',
 };
-const operations = {
+const channel = {
   stage: 'verified',
   environment: 'dev',
   ...chain,
@@ -43,7 +43,7 @@ describe('readDeploymentReceipts', () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'relayer-receipts-'));
     paths = {
       core: path.join(directory, 'core.json'),
-      operations: path.join(directory, 'operations.json'),
+      channel: path.join(directory, 'channel.json'),
       fleet: path.join(directory, 'fleet.json'),
     };
   });
@@ -52,7 +52,7 @@ describe('readDeploymentReceipts', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function write(values: { core?: Record<string, unknown>; operations?: object; fleetCore?: object } = {}) {
+  async function write(values: { core?: Record<string, unknown>; channel?: object; fleetCore?: object } = {}) {
     const coreValue = values.core ?? core;
     const coreBytes = JSON.stringify(coreValue);
     const coreSha256 = createHash('sha256').update(coreBytes).digest('hex');
@@ -66,11 +66,11 @@ describe('readDeploymentReceipts', () => {
       outputs: { services: { router_url: 'https://router.dev.example' } },
     };
     await writeFile(paths.core, coreBytes);
-    await writeFile(paths.operations, JSON.stringify(values.operations ?? operations));
+    await writeFile(paths.channel, JSON.stringify(values.channel ?? channel));
     await writeFile(paths.fleet, JSON.stringify(fleet));
   }
 
-  it('takes the public config from linked core, operations, and fleet receipts', async () => {
+  it('takes the public config from linked core, channel, and fleet receipts', async () => {
     await write();
 
     const deployment = await readDeploymentReceipts(paths);
@@ -81,8 +81,8 @@ describe('readDeploymentReceipts', () => {
     expect(config.l2Token.toString()).toBe(core.token);
     expect(config.rollupVersion).toBe(1821665230n);
     expect(config.enclaveUrl).toBe('https://router.dev.example/rpc');
-    expect(config.broadcaster.toString()).toBe(operations.broadcaster.address);
-    expect(config.operationExecutor.toString()).toBe(operations.executor.address);
+    expect(config.broadcaster.toString()).toBe(channel.broadcaster.address);
+    expect(config.operationExecutor.toString()).toBe(channel.executor.address);
     expect(config.plainWithdrawalExecutor.toString()).toBe(core.plainWithdrawalExecutor);
     expect(config.fpcFunder.toString()).toBe(core.fpcFunder);
   });
@@ -95,22 +95,22 @@ describe('readDeploymentReceipts', () => {
     expect(deployment.publicConfig.withdrawalSubsidy.equals(EthAddress.ZERO)).toBe(true);
   });
 
-  it('serves one operations pair to every bridge on its chain', async () => {
+  it('serves one channel to every bridge on its chain', async () => {
     for (const bridgeId of ['brg-dev-cust-006', 'brg-dev-cust-007']) {
       await write({ core: { ...core, bridgeId } });
       await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: bridgeId });
     }
   });
 
-  it('rejects an operations receipt on another chain or environment', async () => {
-    await write({ operations: { ...operations, rollupVersion: '1' } });
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt is on another chain/);
+  it('rejects a channel receipt on another chain or environment', async () => {
+    await write({ channel: { ...channel, rollupVersion: '1' } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/channel receipt is on another chain/);
 
-    await write({ operations: { ...operations, rollup: '0x' + 'bb'.padStart(40, '0') } });
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt is on another chain/);
+    await write({ channel: { ...channel, rollup: '0x' + 'bb'.padStart(40, '0') } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/channel receipt is on another chain/);
 
-    await write({ operations: { ...operations, environment: 'staging' } });
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt belongs to another environment/);
+    await write({ channel: { ...channel, environment: 'staging' } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/channel receipt belongs to another environment/);
   });
 
   it('accepts a fleet on an earlier core revision of the same bridge', async () => {

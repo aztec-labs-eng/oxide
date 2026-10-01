@@ -2,7 +2,7 @@
 
 This document describes a future request-coordinator interface. It is not
 the current operator interface. The implemented name-stack workflow takes
-host and operations receipt references directly and publishes a verified
+host and channel receipt references directly and publishes a verified
 [name-stack receipt](name-stack-deployment.md#output-json-for-consumers); it
 does not require a separate operator-authored spec.
 
@@ -136,7 +136,7 @@ More hosts or a router image change revises that fleet rather than the bridge.
 ## Relayer workflow
 
 **Input:** an approved bridge receipt, a ready fleet receipt for that bridge,
-an operations-pair receipt, immutable image digest, enabled modes, signer and
+a channel receipt, immutable image digest, enabled modes, signer and
 RPC references, scan floor, durable SQLite identity and infrastructure state
 keys. Name-stack state is not an input unless a selected mode actually uses
 it.
@@ -165,7 +165,7 @@ Portal needs a different relayer ID and state identity.
 ## Name-stack workflow
 
 **Current input:** a core receipt reference (which names the bridge seed), an
-operations-pair receipt for the watcher, a stable
+channel receipt for the watcher, a stable
 name-stack ID, and an environment. A checked-in Etherplan profile supplies
 reviewed constructor parameters for that environment and ID. The GitHub
 environment supplies site-specific DNS/network values; Terraform supplies
@@ -195,12 +195,12 @@ at provisioned instead of claiming the whole product path is live.
 Creating a new name stack for an old bridge leaves the old name stack and its
 records intact; migrating names and switching clients is a separate decision.
 
-## Shared operations pair
+## Shared channel
 
 The L1 `OperationExecutor` and L2 `Broadcaster` are consumed by both relayer
 and resolver watcher. They need an independent environment-scoped ID, state and
 receipt even if operators never see a separate top-level workflow. Provide a
-reusable `ensure-operations` step or callable workflow that either verifies a
+reusable `ensure-channel` step or callable workflow that either verifies a
 named existing pair or creates a new one with its own L1/L2 salts. A full-stack
 request can allocate one pair and pass the same receipt to relayer and name
 stack. The pair records the chain, not a bridge, so later bridges on the
@@ -222,7 +222,7 @@ request is submitted through an eventual CLI/API; GitHub Actions can execute
 the request ID and pinned revision. The unit workflows should not depend on
 which submission UI is chosen.
 
-For `full-stack`, a new environment-scoped operations pair and bridge can run their
+For `full-stack`, a new environment-scoped channel and bridge can run their
 independent early stages, then the fleet uses the approved bridge, the
 relayer uses bridge + fleet + operations, and the name stack uses bridge +
 operations. A name stack cannot be requested without a bridge. A bridge-only

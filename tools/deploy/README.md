@@ -149,9 +149,9 @@ and [`docs/stealth-deposit-deployment.md`](../../docs/stealth-deposit-deployment
 `build_l1_operation_executor_contract` and `build_l2_broadcaster` write separate
 artifact directories. The [L1 operations runbook](../../docs/l1-operations-deployment.md)
 covers their deployment and verification. `run_l1_operations PHASE ENVIRONMENT
-OPERATIONS_ID` derives the independent operations workspace and selects that
+CHANNEL_ID` derives the independent channel workspace and selects that
 environment's remote Etherplan backend for the L1 executor. It also passes
-`OPERATIONS_ID` as the spec's `operations_id` mixer.
+`CHANNEL_ID` as the spec's `operations_id` mixer.
 
 `build_l1_name_registration_contracts` compiles the name, account, and
 registration contracts into `dist/l1_name_registration/artifacts/`.
@@ -179,9 +179,9 @@ ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so i
 can be redirected to a file. Build logs go to stderr.
 
 The [name-stack workflow](../../docs/name-stack-deployment.md) resolves the
-host and operations receipts, then composes the three Etherplan projects with
+host and channel receipts, then composes the three Etherplan projects with
 resolver foundation, image publication, runtime, startup, and separate
-activation. Its catalog commands include `publish_seed`, `publish_operations`,
+activation. Its catalog commands include `publish_seed`, `publish_channel`,
 `prepare_name_stack`, `review_name_stack_plan`,
 `publish_name_stack_plan`, `publish_name_stack_image`,
 `publish_name_stack_provisioned`, `verify_name_stack_current`, and

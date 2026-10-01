@@ -124,7 +124,7 @@ describe('createCliProgram', () => {
     expect(redacted.readL1RpcUrl).toBe('https://eth.example');
     expect(redacted.receipts).toEqual({
       core: '/receipts/core.json',
-      operations: '/receipts/operations.json',
+      channel: '/receipts/channel.json',
       fleet: '/receipts/fleet.json',
     });
     expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
@@ -153,7 +153,7 @@ describe('createCliProgram', () => {
     await expect(
       parseRunConfig([], {
         OXIDE_CORE_RECEIPT: '/receipts/core.json',
-        OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+        OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
         READ_L1_RPC_URL: 'https://rpc.example',
         AZTEC_NODE_URL: 'https://aztec.example',
         DISABLE_SUBMISSION: '1',
@@ -164,7 +164,7 @@ describe('createCliProgram', () => {
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -189,7 +189,7 @@ describe('createCliProgram', () => {
   it('reads the Aztec node API key from the environment', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -203,7 +203,7 @@ describe('createCliProgram', () => {
   it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -217,7 +217,7 @@ describe('createCliProgram', () => {
   it('leaves the Aztec node API key unset when the environment holds none', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -230,7 +230,7 @@ describe('createCliProgram', () => {
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -243,7 +243,7 @@ describe('createCliProgram', () => {
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
       OXIDE_CORE_RECEIPT: '/receipts/core.json',
-      OXIDE_OPERATIONS_RECEIPT: '/receipts/operations.json',
+      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
