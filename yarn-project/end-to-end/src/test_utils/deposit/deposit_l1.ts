@@ -63,13 +63,11 @@ export interface DeployedDepositL1 {
   operationExecutor: Address;
 }
 
-/** The arguments of `DepositSubsidy.setDepositConfig`. `overheadGas` is in gas, the others are in token units. */
+/** The arguments of `DepositSubsidy.setDepositConfig`, in token units. */
 export interface DepositSubsidyConfig {
-  approximateMinProfit: bigint;
-  max: bigint;
-  minFee: bigint;
+  targetRelayerProfit: bigint;
+  maxSubsidyPerOperation: bigint;
   minCreditedAmount: bigint;
-  overheadGas: bigint;
 }
 
 /** Sets the config of the deposit subsidy at `depositSubsidy`, as its owner, and checks that it reads back. */
@@ -82,19 +80,15 @@ export async function setDepositSubsidyConfig(
   await waitForL1(
     l1Client,
     await subsidy.write.setDepositConfig([
-      config.approximateMinProfit,
-      config.max,
-      config.minFee,
+      config.targetRelayerProfit,
+      config.maxSubsidyPerOperation,
       config.minCreditedAmount,
-      config.overheadGas,
     ]),
   );
   expect(await subsidy.read.$depositConfig()).toEqual([
-    config.approximateMinProfit,
-    config.max,
-    config.minFee,
+    config.targetRelayerProfit,
+    config.maxSubsidyPerOperation,
     config.minCreditedAmount,
-    config.overheadGas,
   ]);
 }
 
@@ -179,11 +173,13 @@ export async function deployDepositL1(
       portal: portalAddress,
       nameRegistry,
     });
+  const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
   const depositSubsidy = (
     await deployDepositSubsidy(
       l1Client,
       owner,
       EthAddress.fromString(portalAddress),
+      EthAddress.fromString(operationExecutor),
       args.priceFeed,
       EthAddress.fromString(sipaFactory),
     )
@@ -207,7 +203,6 @@ export async function deployDepositL1(
       ],
     }),
   );
-  const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
   return {
     token,

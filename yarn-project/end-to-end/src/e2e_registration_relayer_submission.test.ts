@@ -170,14 +170,15 @@ describe('e2e_registration_relayer_submission', () => {
     );
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
+    operationExecutor = await deployOperationExecutor(l1Client);
     depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(l1Client.account.address),
       portal.portal.address,
+      operationExecutor,
       rollupSetup.priceFeed,
       rollupSetup.sipaFactory,
     );
-    operationExecutor = await deployOperationExecutor(l1Client);
 
     // The relayer's cut of the production registration fee clears its floor at this price.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
