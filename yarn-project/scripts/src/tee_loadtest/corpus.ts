@@ -86,12 +86,11 @@ const SpendHistoryFileSchema = z.object({
   kind: z.enum(['spend', 'frozen-notes-refund', 'withdrawal-finalization']),
   portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
-  sharedHints: TxEffectsHintsSchema,
+  hintsByTx: z.array(TxEffectsHintsSchema),
   anchorBlockHashMembershipWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
   signerApprovalWitness: PublicDataWitness.schema,
   notes: z.array(SpendableNoteSchema),
   createdWithdrawals: z.array(FabricatedWithdrawalSchema),
-  archivedHints: TxEffectsHintsSchema,
   frozenMetadataAnchorWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
   ...frozenTipFields,
 });
