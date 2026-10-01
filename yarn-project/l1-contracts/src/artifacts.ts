@@ -71,6 +71,10 @@ export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './abis/MockCurve3Pool
 export { CCTPBridgeEscrowAbi, CCTPBridgeEscrowBytecode } from './abis/CCTPBridgeEscrow.js';
 export { CCTPBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryBytecode } from './abis/CCTPBridgeEscrowFactory.js';
 export { MockTokenMessengerV2Abi, MockTokenMessengerV2Bytecode } from './abis/MockTokenMessengerV2.js';
+// Across bridge-on-withdraw feature (disposable — purge these with `src/across_bridge_on_withdraw.ts`).
+export { AcrossBridgeEscrowAbi, AcrossBridgeEscrowBytecode } from './abis/AcrossBridgeEscrow.js';
+export { AcrossBridgeEscrowFactoryAbi, AcrossBridgeEscrowFactoryBytecode } from './abis/AcrossBridgeEscrowFactory.js';
+export { MockAcrossSpokePoolAbi, MockAcrossSpokePoolBytecode } from './abis/MockAcrossSpokePool.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
 export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';

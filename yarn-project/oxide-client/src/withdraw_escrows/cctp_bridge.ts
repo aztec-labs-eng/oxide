@@ -8,7 +8,6 @@ import {
   encodeCctpBridgeEscrowArgs,
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
-import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 
 import type { CctpFee } from './cctp_api.js';
 import {
@@ -16,7 +15,8 @@ import {
   type EscrowWithdrawal,
   type EscrowWithdrawalArgs,
   buildEscrowWithdrawal,
-  checkedEscrowFunding,
+  swappedAtFloor,
+  swappedAtPeg,
 } from './escrow_withdrawal.js';
 
 export type CctpBridgeDestination = {
@@ -68,8 +68,7 @@ export const HYPERCORE_DESTINATION: CctpBridgeDestination = {
   minReceived: 2_000_000n,
 };
 
-const DAI_TO_USDC_SCALE = 10n ** 12n;
-const BPS = 10_000n;
+const BPS_DENOMINATOR = 10_000n;
 /** `CctpFee.minimumFee` is fractional, so it is scaled to hundredths of a basis point. */
 const MINIMUM_FEE_SCALE = 100;
 
@@ -135,9 +134,9 @@ function computeMaxFee(args: CctpBridgeQuoteArgs, fees: CctpFee[]): bigint {
   if (!fee?.forwardFee) {
     throw new Error(`CCTP fees have no forwardFee at finality ${args.minFinalityThreshold}`);
   }
-  const burnAmount = (checkedEscrowFunding(args) - args.relayerTip) / DAI_TO_USDC_SCALE;
+  const burnAmount = swappedAtPeg(args);
   const minimumFee = BigInt(Math.ceil(Number((fee.minimumFee * MINIMUM_FEE_SCALE).toFixed(6))));
-  const denominator = BPS * BigInt(MINIMUM_FEE_SCALE);
+  const denominator = BPS_DENOMINATOR * BigInt(MINIMUM_FEE_SCALE);
   const protocolFee = (burnAmount * minimumFee + denominator - 1n) / denominator;
   return protocolFee + fee.forwardFee.high;
 }
@@ -146,8 +145,7 @@ function checkedMinReceived(
   args: EscrowFundingArgs & Pick<CctpBridgeOnWithdrawArgs, 'destination' | 'maxFee'>,
 ): bigint {
   const { destination, maxFee } = args;
-  const afterTip = checkedEscrowFunding(args) - args.relayerTip;
-  const minBurnAmount = (afterTip * (BPS - THREE_POOL_SWAP_MAX_SLIPPAGE_BPS)) / BPS / DAI_TO_USDC_SCALE;
+  const minBurnAmount = swappedAtFloor(args);
   if (minBurnAmount <= maxFee) {
     throw new Error(
       `the burn at the swap floor (${minBurnAmount}) must be above maxFee (${maxFee}), or the escrow reverts`,

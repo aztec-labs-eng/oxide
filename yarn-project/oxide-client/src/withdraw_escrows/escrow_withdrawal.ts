@@ -3,9 +3,10 @@ import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainWithdrawalPayload, plainWithdrawalExecutorAmount } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { Hex } from 'viem';
@@ -24,6 +25,8 @@ export interface EscrowWithdrawalArgs {
   /** DAI the executor pays the relayer that finalizes the withdrawal on L1. */
   withdrawalRelayerTip: bigint;
   proverTip: bigint;
+  /** The portal's `FPC_FUNDING_CUT`, which it takes from the withdrawal before it pays the executor. */
+  fpcFundingCut: bigint;
   /** Signs the escrow's recovery: ERC-1271 if it has code, else an EOA `personal_sign`. */
   recoveryAccount: EthAddress;
   /** DAI the escrow pays the relayer that calls `deployAndExecute`. */
@@ -63,20 +66,37 @@ type EscrowDeployment<TEscrowArgs> = {
 
 export type EscrowFundingArgs = Pick<
   EscrowWithdrawalArgs,
-  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip'
+  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'fpcFundingCut' | 'relayerTip'
 >;
 
 /** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  const funding = args.amount - args.withdrawalRelayerTip - args.proverTip;
+  // A frozen portal takes no cut, so the escrow gets at least this.
+  const executorAmount = plainWithdrawalExecutorAmount(args.amount, args.proverTip, args.fpcFundingCut, false);
+  const funding = executorAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
     throw new Error(
       `relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
-        `amount - withdrawalRelayerTip - proverTip (${funding})`,
+        `amount - proverTip - fpcFundingCut - withdrawalRelayerTip (${funding})`,
     );
   }
   return funding;
+}
+
+/** USDC and USDT have 6 decimals. */
+const DAI_TO_STABLECOIN_SCALE = 10n ** 12n;
+const BPS_DENOMINATOR = 10_000n;
+
+/** The USDC or USDT that the escrow's 3pool swap pays at a 1:1 rate. */
+export function swappedAtPeg(args: EscrowFundingArgs): bigint {
+  return (checkedEscrowFunding(args) - args.relayerTip) / DAI_TO_STABLECOIN_SCALE;
+}
+
+/** The USDC or USDT that the escrow's 3pool swap pays at the swap floor. */
+export function swappedAtFloor(args: EscrowFundingArgs): bigint {
+  const afterTip = checkedEscrowFunding(args) - args.relayerTip;
+  return (afterTip * (BPS_DENOMINATOR - THREE_POOL_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR / DAI_TO_STABLECOIN_SCALE;
 }
 
 /** Builds the withdrawal to the escrow that `escrowFor` returns, and the L1 operation that executes it. */

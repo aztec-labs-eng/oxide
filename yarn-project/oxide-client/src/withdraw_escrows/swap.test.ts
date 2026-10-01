@@ -21,6 +21,7 @@ async function swapArgs(): Promise<SwapOnWithdrawArgs> {
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 5n,
+    fpcFundingCut: 0n,
     route: SwapRoute.USDC,
     l1Recipient: EthAddress.random(),
     recoveryAccount: EthAddress.random(),
