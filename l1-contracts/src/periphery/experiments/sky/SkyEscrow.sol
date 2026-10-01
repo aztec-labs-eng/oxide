@@ -121,6 +121,11 @@ contract SkyEscrow is EscrowBase {
     emit SkyEscrowExecuted(args.route, _tipRecipient, daiAmount, deposited);
   }
 
+  // solhint-disable oxide/no-comments
+  // If Sky is paused, or if the recipient prefers to withdraw sUSDS, they can use this entry point to settle the
+  // withdrawal in shares instead. The escrow then holds the shares until the recipient recovers them, or a later run
+  // redeems them when Sky works again.
+  // solhint-enable oxide/no-comments
   function withdrawInShares(
     IOxidePortal.WithdrawArgs calldata _withdrawArgs,
     bytes32 _recoverySalt,

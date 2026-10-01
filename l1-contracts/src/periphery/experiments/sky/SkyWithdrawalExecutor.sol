@@ -88,6 +88,11 @@ contract SkyWithdrawalExecutor is IExecutor {
     }
   }
 
+  // solhint-disable oxide/no-comments
+  // A withdrawal fixes its executor when the user burns the notes. If Sky pauses or shuts down for good, every
+  // conversion to DAI reverts, so the withdrawal can never complete through `execute`. This entrypoint lets the
+  // recipient complete it and take the shares instead, so the funds cannot be locked in the portal.
+  // solhint-enable oxide/no-comments
   function withdrawInShares(IOxidePortal.WithdrawArgs calldata _args) external {
     require(_args.content.executor == address(this), SkyErrors.SkyWithdrawalExecutor__NotThisExecutor());
 
