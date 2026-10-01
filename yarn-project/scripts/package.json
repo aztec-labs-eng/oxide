@@ -34,7 +34,8 @@
     "ops:sponsored-fpc-address": "yarn build && node ./dest/ops/sponsored_fpc_address.js",
     "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js",
     "tee-loadtest:generate": "yarn build && node ./dest/tee_loadtest/generate.js",
-    "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js"
+    "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js",
+    "tee-loadtest:worst-case": "yarn build && node ./dest/tee_loadtest/worst_case.js"
   },
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.1045.0",
