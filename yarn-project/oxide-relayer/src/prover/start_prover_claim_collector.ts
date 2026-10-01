@@ -1,5 +1,6 @@
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -14,6 +15,8 @@ import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_cla
  *
  * The relayer's signer is the prover. `claimProverTips` credits `msg.sender`, and the Portal pays only the
  * address recorded in `$firstProver`, so the collector can only collect what this same key proved.
+ *
+ * Claims are finalized by `teeSigner` when one is given, else by the enclave fleet the manifest publishes.
  */
 export async function startProverClaimCollector(
   config: RunConfig,
@@ -21,9 +24,10 @@ export async function startProverClaimCollector(
   l1TxUtils: RelayerL1TxUtils,
   l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
+  teeSigner?: TeeSigner,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
-  if (!enclaveUrl) {
+  if (!teeSigner && !enclaveUrl) {
     throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
@@ -32,7 +36,7 @@ export async function startProverClaimCollector(
   const proverId = l1TxUtils.getSenderAddress();
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
+  const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
 
   const collector = await OxideProverClaimRewardCollector.create({
     proverId,
@@ -43,7 +47,7 @@ export async function startProverClaimCollector(
     l1SubmissionBatcher,
     nodeUrl: config.aztecNodeUrl,
     nodeApiKey: config.aztecNodeApiKey,
-    signer: teeSigner,
+    signer,
     priceOracle,
     log: undefined,
   });

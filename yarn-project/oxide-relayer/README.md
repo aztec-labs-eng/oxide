@@ -69,9 +69,14 @@ A withdrawal can only be finalized once the epoch that contains it is proven. Wa
 
 A partial epoch proof covers the epoch from its first checkpoint to the most recent one, and not the full epoch. The withdrawals in those checkpoints are then finalized before the epoch closes.
 
-The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the prover the relayer is connected to via `--prover-node-url` becomes the first prover of those checkpoints.
+In this mode, the relayer does not prove. It runs next to a prover node, which does the proving. The relayer watches the prover tips that accumulate in the current epoch. When the tips plus the subsidy pay for the proving and the `submitEpochProof` gas, the relayer asks the prover node to prove those checkpoints now. The user gets paid earlier, and the prover node becomes the first prover of those checkpoints.
 
-The relayer then automatically claims the prover tips. This mode requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. The relayer signer can collect a claim only if that address is recorded as its first prover. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
+The relayer then claims the prover tips. The Portal records the prover id of the proof as the first prover, and pays a claim only to that address. Thus the prover id must be the relayer signer address. Set these prover node settings:
+
+- `PROVER_ID`: the relayer signer address. If you do not set it, the prover id is the address that publishes the proofs, and the relayer cannot claim the tips.
+- `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`: the `firstProverProofSubmitter` of the pinned manifest entry. A proof sent directly to the rollup records no first prover.
+
+This mode also requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
 
 This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
 

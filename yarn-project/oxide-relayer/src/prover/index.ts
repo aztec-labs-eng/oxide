@@ -1,3 +1,5 @@
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
 import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
@@ -11,6 +13,8 @@ export interface EpochProofsDeps {
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
+  /** Finalizes prover claims in place of the enclave fleet the manifest publishes. */
+  teeSigner?: TeeSigner;
 }
 
 /**
@@ -24,7 +28,7 @@ export async function startEpochProofs(
   deployment: ResolvedManifestDeployment,
   deps: EpochProofsDeps,
 ): Promise<{ stop(): Promise<void> }> {
-  const { l1TxUtils, l1SubmissionBatcher, priceOracle } = deps;
+  const { l1TxUtils, l1SubmissionBatcher, priceOracle, teeSigner } = deps;
   assertProverSubsidyPublished(deployment);
 
   const services: { stop(): Promise<void> }[] = [];
@@ -36,7 +40,14 @@ export async function startEpochProofs(
       services.push(await startEarlyProofStarter(config, deployment.publicConfig, l1TxUtils, priceOracle));
     }
     services.push(
-      await startProverClaimCollector(config, deployment.publicConfig, l1TxUtils, l1SubmissionBatcher, priceOracle),
+      await startProverClaimCollector(
+        config,
+        deployment.publicConfig,
+        l1TxUtils,
+        l1SubmissionBatcher,
+        priceOracle,
+        teeSigner,
+      ),
     );
   } catch (error) {
     await stop();

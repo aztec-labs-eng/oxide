@@ -29,7 +29,6 @@ export async function startEarlyProofStarter(
     l1Client: l1TxUtils.client,
     portalAddress: publicConfig.portal,
     proverSubsidyAddress: proverSubsidy,
-    rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {
