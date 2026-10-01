@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { CCTP_API_URL, fetchCctpFees, fetchCctpMessages } from './cctp_api.js';
-import { HYPERCORE_DESTINATION, cctpEvmDestination } from './cctp_bridge.js';
+import { cctpEvmDestination, hyperCoreDestination } from './cctp_bridge.js';
 
 const TX_HASH = `0x${'ab'.repeat(32)}` as const;
 
@@ -34,7 +34,7 @@ describe('fetchCctpFees', () => {
   it('quotes the forward to HyperCore', async () => {
     respondWith(200, []);
 
-    await fetchCctpFees(HYPERCORE_DESTINATION);
+    await fetchCctpFees(hyperCoreDestination({ accountExists: true }));
 
     expect(fetchSpy.mock.calls[0][0]).toBe(`${CCTP_API_URL}/v2/burn/USDC/fees/0/19?forward=true&hyperCoreDeposit=true`);
   });
