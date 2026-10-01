@@ -9,13 +9,12 @@ import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
-import { environmentChain, requireChain, type ChainIdentity } from './lib/environment.js';
+import { environmentChain, environmentName, requireChain, type ChainIdentity } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 import { parseSeed, type BridgeSeed } from './seed_catalog.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
-const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const zeroAddress = `0x${'0'.repeat(40)}`;
-const unitId = /^[a-z][a-z0-9-]{0,12}[a-z0-9]$/;
 
 export type ContractChoices = {
   owner: string; domainOwner: string; initialBeneficiary: string;
@@ -35,7 +34,8 @@ export type ContractProfile = {
 
 export function readContractProfile(environment: string, id: string):
   ContractProfile {
-  requireValue(label.test(environment) && unitId.test(id), 'invalid name stack profile identity');
+  stringField(environment, 'environment', environmentName);
+  parseUnitId('nameStack', id);
   const file = path.join(root, 'etherplan/profiles/name-stack', environment, `${id}.ethpvars`);
   requireValue(existsSync(file), `missing checked-in Etherplan profile: ${file}`);
   const bytes = readFileSync(file);
@@ -90,7 +90,7 @@ export function bridgeAnchor(core: CoreReceipt): BridgeAnchor {
 function parseBridgeAnchor(value: unknown): BridgeAnchor {
   const bridge = record(value, 'name stack bridge');
   return {
-    bridgeId: stringField(bridge.bridgeId, 'name stack bridge ID', label),
+    bridgeId: parseUnitId('bridge', bridge.bridgeId, 'name stack bridge ID'),
     anchorSha256: stringField(bridge.anchorSha256, 'name stack bridge anchor', /^[a-f0-9]{64}$/),
   };
 }
@@ -175,8 +175,7 @@ export type ResolvedNameStack = {
 
 export function resolveNameStack(coreRef: CatalogRef, channelRef: CatalogRef, environment: string, id: string,
   fetch: (ref: CatalogRef) => unknown): ResolvedNameStack {
-  requireValue(unitId.test(id) && environment.length + id.length <= 17,
-    'invalid name stack namespace');
+  parseUnitId('nameStack', id);
   const core = parseCoreReceipt(fetch(coreRef));
   requireValue(coreRef.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${coreRef.sha256}.json`), 'invalid core receipt path');
@@ -188,7 +187,7 @@ export function resolveNameStack(coreRef: CatalogRef, channelRef: CatalogRef, en
     'channel receipt is not a verified channel');
   // A channel serves its environment's chain, so any bridge on that chain can use it.
   requireChain(chain, channel, 'channel is on another chain');
-  const channelId = stringField(channel.channelId, 'channel ID', label);
+  const channelId = parseUnitId('channel', channel.channelId);
   requireValue(channelRef.path === catalogPath(environment,
     `deployments/channel/${channelId}/${channelRef.sha256}.json`), 'invalid channel path');
   const executor = record(channel.executor, 'executor');

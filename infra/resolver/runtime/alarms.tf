@@ -85,7 +85,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_evictions" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  dimensions          = { CacheClusterId = "${local.name}-valkey-001" }
+  dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
@@ -98,7 +98,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
   threshold           = 95
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions          = { CacheClusterId = "${local.name}-valkey-001" }
+  dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "db_storage" {

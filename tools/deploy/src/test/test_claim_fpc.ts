@@ -15,9 +15,11 @@ test('ClaimFPC address matches the published testnet counterfactual', async () =
   assert.equal(address, '0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644');
 });
 
-test('ClaimFPC salt is stable for a bridge and changes with its ID', () => {
-  const salt = claimFpcSalt('brg-dev-cust-001');
+test('ClaimFPC salt is stable for a bridge and changes with its environment or ID', () => {
+  const salt = claimFpcSalt('dev', 'brg-001');
   assert.match(salt, /^0x[0-9a-f]{64}$/);
-  assert.equal(salt, claimFpcSalt('brg-dev-cust-001'));
-  assert.notEqual(salt, claimFpcSalt('brg-dev-cust-002'));
+  assert.equal(salt, '0x0ad987028bddcdfab8d93acadf7caf2c7e7e2a140f5d6b11566d98de9ec6bf4b');
+  assert.equal(salt, claimFpcSalt('dev', 'brg-001'));
+  assert.notEqual(salt, claimFpcSalt('dev', 'brg-002'));
+  assert.notEqual(salt, claimFpcSalt('staging', 'brg-001'));
 });

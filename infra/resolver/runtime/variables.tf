@@ -9,8 +9,9 @@ variable "environment" {
 variable "namestack_id" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,12}[a-z0-9]$", var.namestack_id))
-    error_message = "namestack_id must be 2-14 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit."
+    # The namestack_id grammar of tools/deploy/src/lib/unit_id.ts.
+    condition     = can(regex("^ns-[0-9]+$", var.namestack_id)) && length(var.namestack_id) <= 32
+    error_message = "namestack_id must be ns-<digits>, at most 32 characters."
   }
 }
 variable "foundation_state_bucket" { type = string }

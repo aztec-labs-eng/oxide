@@ -43,8 +43,8 @@ const store: Record<string, { Value: string; Type: string }> = {
   [`${prefix}/AZTEC_NODE_URL`]: { Value: 'https://node.invalid', Type: 'String' },
   [`${prefix}/AZTEC_NODE_API_KEY`]: { Value: 'api%key', Type: 'SecureString' },
   [`${prefix}/RESOLVER_PRIVATE_KEY`]: { Value: 'environment-key', Type: 'SecureString' },
-  [`${prefix}/ns-dev-009/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
-  [`${prefix}/ns-dev-009/RESOLVER_AZTEC_NODE_URL`]: { Value: 'https://stack-node.invalid', Type: 'String' },
+  [`${prefix}/ns-009/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
+  [`${prefix}/ns-009/RESOLVER_AZTEC_NODE_URL`]: { Value: 'https://stack-node.invalid', Type: 'String' },
   [`${prefix}/PORTAL_OWNER_KEYSTORE_JSON`]: { Value: keystore, Type: 'SecureString' },
   [`${prefix}/RELAYER_VPC_CIDR`]: { Value: '10.0.0.0/16', Type: 'String' },
   [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'leaked', Type: 'String' },
@@ -72,7 +72,7 @@ test('values resolve from the stack, then the environment, then the default', ()
       'PORTAL_OWNER_KEYSTORE_JSON'],
     ['ETH_RPC_URL', 'RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
       'PORTAL_OWNER_KEYSTORE_JSON'],
-    { STACK_ID: 'ns-dev-009' });
+    { STACK_ID: 'ns-009' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     ETH_RPC_URL: 'https://l1.invalid/key',
@@ -81,7 +81,7 @@ test('values resolve from the stack, then the environment, then the default', ()
     RESOLVER_AZTEC_NODE_URL: 'https://stack-node.invalid',
     PORTAL_OWNER_KEYSTORE_JSON: keystore,
   });
-  assert.match(result.stderr, /RESOLVER_PRIVATE_KEY: ns-dev-009\/RESOLVER_PRIVATE_KEY/);
+  assert.match(result.stderr, /RESOLVER_PRIVATE_KEY: ns-009\/RESOLVER_PRIVATE_KEY/);
   assert.match(result.stderr, /RESOLVER_L1_RPC_URL: L1_RPC_URL/);
 
   const withoutStack = source(['RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL'],

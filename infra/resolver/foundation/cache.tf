@@ -9,7 +9,7 @@ resource "aws_elasticache_subnet_group" "resolver" {
 }
 
 resource "aws_elasticache_replication_group" "resolver" {
-  replication_group_id       = "${local.name}-valkey"
+  replication_group_id       = "${local.short}-valkey"
   description                = "Resolver rate limiter"
   engine                     = "valkey"
   engine_version             = var.valkey_engine_version

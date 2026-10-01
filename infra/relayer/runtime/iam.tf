@@ -9,7 +9,7 @@ data "aws_iam_policy_document" "ec2_assume" {
 }
 
 resource "aws_iam_role" "relayer" {
-  name               = "${local.name}-host"
+  name               = "${local.short}-host"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 resource "aws_iam_role_policy_attachment" "ssm" {

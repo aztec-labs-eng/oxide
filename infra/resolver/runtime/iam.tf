@@ -27,7 +27,7 @@ data "aws_iam_policy_document" "proxy_assume" {
 }
 
 resource "aws_iam_role" "gateway" {
-  name               = "${local.name}-gateway"
+  name               = "${local.short}-gateway"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
 }
 resource "aws_iam_role_policy_attachment" "gateway_vpc" {
@@ -45,7 +45,7 @@ resource "aws_iam_role_policy" "gateway_secrets" {
 }
 
 resource "aws_iam_role" "origin_authorizer" {
-  name               = "${local.name}-origin-authorizer"
+  name               = "${local.short}-origin-authorizer"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
 }
 resource "aws_iam_role_policy_attachment" "origin_authorizer_logs" {
@@ -54,7 +54,7 @@ resource "aws_iam_role_policy_attachment" "origin_authorizer_logs" {
 }
 
 resource "aws_iam_role" "db_proxy" {
-  name               = "${local.name}-db-proxy"
+  name               = "${local.short}-db-proxy"
   assume_role_policy = data.aws_iam_policy_document.proxy_assume.json
 }
 resource "aws_iam_role_policy" "db_proxy_secret" {
@@ -67,7 +67,7 @@ resource "aws_iam_role_policy" "db_proxy_secret" {
 }
 
 resource "aws_iam_role" "watcher" {
-  name               = "${local.name}-watcher"
+  name               = "${local.short}-watcher"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 resource "aws_iam_role_policy_attachment" "watcher_ssm" {

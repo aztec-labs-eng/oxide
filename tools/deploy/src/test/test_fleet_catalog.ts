@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const prefix = 'oxide-poc/dev/';
-const id = 'flt-dev-test';
-const hostId = 'enc-dev-test-001';
+const id = 'flt-001';
+const hostId = 'enc-001-001';
 const dev = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../infra/root/env.json', import.meta.url)),
   'utf8')).environments.dev;
 const devAccount = dev.accountId;
@@ -67,10 +67,10 @@ test('first fleet uses exact records and only advances current after readiness',
   const artifactSha = hash(artifactBytes);
   const artifact = { path: `${prefix}artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`, sha256: artifactSha };
   objects[artifact.path] = artifactBytes.toString('base64');
-  const coreFields = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
+  const coreFields = { stage: 'core', environment: 'dev', bridgeId: 'brg-001',
     l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
     rollup: chain.rollup, token: `0x${'2'.repeat(64)}`, l2Artifact: artifact };
-  const core = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
+  const core = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
   const host = add(`deployments/host/${hostId}/$sha.json`, {
     environment: 'dev', hostReleaseId: hostId, core,
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'b'.repeat(64)}`,
@@ -108,11 +108,11 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_HOST_REFERENCE = JSON.stringify({ ...host, sha256: '0'.repeat(64) });
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /content addressed/);
   env.TEE_HOST_REFERENCE = JSON.stringify(host);
-  const changedCore = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'9'.repeat(40)}` });
+  const changedCore = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'9'.repeat(40)}` });
   writeFileSync(mapFile, JSON.stringify(objects));
   env.TEE_CORE_REFERENCE = JSON.stringify(changedCore);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /different core receipt/);
-  const otherChain = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}`,
+  const otherChain = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}`,
     rollup: `0x${'4'.repeat(40)}` });
   writeFileSync(mapFile, JSON.stringify(objects));
   env.TEE_CORE_REFERENCE = JSON.stringify(otherChain);
@@ -176,7 +176,7 @@ test('first fleet uses exact records and only advances current after readiness',
   const serviceUpdate = invoke('publish_fleet', id, output, 'test-bucket');
   assert.equal(serviceUpdate.status, 0, serviceUpdate.stderr);
 
-  const newHostId = 'enc-dev-test-002';
+  const newHostId = 'enc-001-002';
   const hostValue = JSON.parse(Buffer.from(objects[host.path]!, 'base64').toString('utf8'));
   const newHost = add(`deployments/host/${newHostId}/$sha.json`, { ...hostValue, hostReleaseId: newHostId });
   const withHost = JSON.parse(readFileSync(mapFile, 'utf8'));

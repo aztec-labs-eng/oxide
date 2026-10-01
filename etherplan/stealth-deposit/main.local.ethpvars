@@ -1,5 +1,5 @@
 chainId = 31337
-namestack_id = "ns-local-001"
+mixer = "ns-local-001"
 underlyingAddress = "0x0165878a594ca255338adfa4d48449f69242eb8f"
 underlyingCodeHash = "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146941de299"
 portalAddress = "0x9a5746647aaacee405bd8badfa0f7f3f05c20b30"

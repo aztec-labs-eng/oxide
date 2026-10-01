@@ -63,7 +63,8 @@ jobs:
       - name: Prepare L1 variables from the environment chain
         run: |
           set -euo pipefail
-          [[ $CHANNEL_ID =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]]
+          corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null
+          echo "CHANNEL_MIXER=$(corepack yarn deploy unit_id channel "$CHANNEL_ID" --mixer)" >> "$GITHUB_ENV"
           [[ $L2_BROADCASTER_SALT =~ ^0x[[:xdigit:]]{64}$ ]]
           mkdir -p dist/channel
           jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/channel/channel.ethpvars
@@ -82,7 +83,7 @@ jobs:
           (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js schedule \
             --workspace "$CHANNEL_WORKSPACE" --plan ".etherplan/$CHANNEL_WORKSPACE/plan.json" \
             --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
-            --var-file "../../dist/channel/channel.ethpvars" --var "operations_id=$CHANNEL_ID")
+            --var-file "../../dist/channel/channel.ethpvars" --var "mixer=$CHANNEL_MIXER")
           corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
           corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars

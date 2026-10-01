@@ -2,7 +2,7 @@ variable "chainId" {
   type = number
 }
 
-variable "namestack_id" {
+variable "mixer" {
   type = string
 }
 

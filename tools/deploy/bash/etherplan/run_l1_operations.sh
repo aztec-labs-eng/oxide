@@ -2,16 +2,16 @@
 set -euo pipefail
 
 [[ $# -ge 3 ]] || {
-  echo 'usage: run_l1_operations {plan|apply|verify|all|status} ENVIRONMENT OPERATIONS_ID [--var name=value] [--var-file path.ethpvars]...' >&2
+  echo 'usage: run_l1_operations {plan|apply|verify|all|status} ENVIRONMENT CHANNEL_ID [--var name=value] [--var-file path.ethpvars]...' >&2
   exit 2
 }
 
 phase=$1
 environment=$2
-operations_id=$3
+channel_id=$3
 shift 3
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
-workspace=$(bash "$root/tools/deploy/bash/etherplan/etherplan_workspace.sh" "$environment" "$operations_id")
+workspace=$(bash "$root/tools/deploy/bash/etherplan/etherplan_workspace.sh" "$environment" "$channel_id")
 
 [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$environment" ]] || {
   echo "TARGET_ENVIRONMENT $TARGET_ENVIRONMENT differs from $environment" >&2
@@ -19,6 +19,7 @@ workspace=$(bash "$root/tools/deploy/bash/etherplan/etherplan_workspace.sh" "$en
 }
 export TARGET_ENVIRONMENT=$environment
 export ETHERPLAN_REQUIRE_BACKEND=1
+mixer=$(cd "$root" && corepack yarn deploy unit_id channel "$channel_id" --mixer)
 exec bash "$root/tools/deploy/bash/etherplan/run_etherplan.sh" \
   "$phase" "$root/etherplan/l1-operations" "$workspace" "$@" \
-  --var "operations_id=$operations_id"
+  --var "mixer=$mixer"

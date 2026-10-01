@@ -10,12 +10,9 @@ resolver_load_namespace() {
     echo 'TARGET_ENVIRONMENT must be a 2-16 character lowercase DNS label' >&2
     return 2
   }
-  [[ $NAMESTACK_ID =~ ^[a-z][a-z0-9-]{0,12}[a-z0-9]$ ]] || {
-    echo 'NAMESTACK_ID must be a 2-14 character lowercase DNS label' >&2
-    return 2
-  }
-  (( ${#TARGET_ENVIRONMENT} + ${#NAMESTACK_ID} <= 17 )) || {
-    echo 'TARGET_ENVIRONMENT and NAMESTACK_ID make the resolver resource name too long' >&2
+  # The name stack ID grammar of tools/deploy/src/lib/unit_id.ts.
+  [[ $NAMESTACK_ID =~ ^ns-[0-9]+$ && ${#NAMESTACK_ID} -le 32 ]] || {
+    echo 'NAMESTACK_ID must be ns-<digits>, at most 32 characters' >&2
     return 2
   }
 

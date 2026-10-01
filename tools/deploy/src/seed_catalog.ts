@@ -2,15 +2,15 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fileSha256, publishCatalogFile } from './catalog.js';
 import { parseJson, record, requireValue, root, stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentName } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 
-const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 // A bridge seed: what one bridge is deployed with on top of its environment's chain. The checked-in file is
-// deployments/seeds/<bridge ID>.json, so the filename carries the bridge identity.
+// deployments/seeds/<environment>/<bridge ID>.json, so the path carries the bridge identity.
 export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
@@ -51,21 +51,18 @@ export function parseSeed(value: unknown): BridgeSeed {
   };
 }
 
-// The bridge ID a seed filename names in an environment.
-export function seedBridgeId(filename: string, environment: string): string {
-  const bridgeId = stringField(filename, 'seed filename', /^brg-[a-z0-9-]+\.json$/).slice(0, -'.json'.length);
-  requireValue(label.test(bridgeId) && bridgeId.startsWith(`brg-${environment}-`) && bridgeId.length <= 48,
-    `seed filename must be brg-${environment}-<name>.json, at most 48 characters before .json`);
-  return bridgeId;
+// The checked-in seed of one bridge in one environment.
+export function seedFile(environment: unknown, bridgeId: unknown): string {
+  return path.join(root, 'deployments/seeds', stringField(environment, 'environment', environmentName),
+    `${parseUnitId('bridge', bridgeId)}.json`);
 }
 
 export function publishSeed(args: string[]): void {
-  const [filename, bucket, expectedHash, ...extra] = args;
-  requireValue(filename && bucket && expectedHash && extra.length === 0,
-    'usage: publish_seed SEED_FILENAME BUCKET SHA256');
+  const [bridgeId, bucket, expectedHash, ...extra] = args;
+  requireValue(bridgeId && bucket && expectedHash && extra.length === 0,
+    'usage: publish_seed BRIDGE_ID BUCKET SHA256');
   const environment = deployEnvironment().name;
-  const bridgeId = seedBridgeId(filename, environment);
-  const file = path.join(root, 'deployments/seeds', filename);
+  const file = seedFile(environment, bridgeId);
   parseSeed(parseJson(readFileSync(file), 'bridge seed'));
   requireValue(fileSha256(file) === expectedHash, 'seed changed since core preparation');
   const ref = publishCatalogFile(bucket,

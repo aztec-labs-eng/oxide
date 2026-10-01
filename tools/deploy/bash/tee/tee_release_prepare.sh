@@ -49,7 +49,8 @@ bridge_id=$(jq -er .bridgeId "$output_dir/core.json")
 [[ $bridge_id == brg-* ]] || fail 'Core bridge ID must start with brg-'
 
 fleet_id="flt-${bridge_id#brg-}"
-[[ $fleet_id =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] ||
+# The fleet ID grammar of tools/deploy/src/lib/unit_id.ts.
+[[ $fleet_id =~ ^flt-[0-9]+$ && ${#fleet_id} -le 32 ]] ||
   fail "Derived fleet ID is invalid: $fleet_id"
 printf '%s\n' "$fleet_id" > "$output_dir/fleet-id"
 

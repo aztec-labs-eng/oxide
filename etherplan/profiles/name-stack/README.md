@@ -10,8 +10,8 @@ verified receipts, and bytecode comes from the contract builds. The
 AccountFactory creation-proof pins are computed during provision, so a new
 `namestack_id` needs only owners and fees.
 
-`local/ns-local-001.ethpvars` mirrors the local rehearsal inputs.
-The dev profiles (`dev/ns-dev-005.ethpvars`, `dev/ns-dev-006.ethpvars`) use
+`local/ns-001.ethpvars` mirrors the local rehearsal inputs.
+The dev profile (`dev/ns-008.ethpvars`) uses
 the dev owner key `0x8fBe…701A` as owner, domain owner, and initial
 beneficiary, and borrow the fees of the live staging v12 deployment on
 Sepolia. The domain owner signs name-claim authorizations, so the dev smoke

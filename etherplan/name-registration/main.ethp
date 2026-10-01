@@ -1,7 +1,7 @@
 # name-registration deployment
 
 chain_id = var.chainId
-mixer = var.namestack_id
+mixer = var.mixer
 
 # Registry and portal
 

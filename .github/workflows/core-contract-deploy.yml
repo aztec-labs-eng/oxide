@@ -3,14 +3,14 @@ name: Deploy core contracts and L2 token
 on:
   workflow_dispatch:
     inputs:
-      seed_file:
-        description: Bridge seed filename under deployments/seeds
-        required: true
-        type: string
       environment:
-        description: GitHub deployment environment matching the seed file
+        description: GitHub deployment environment
         required: true
         type: environment
+      bridge_id:
+        description: Bridge ID, for example brg-008; its seed is deployments/seeds/<environment>/<bridge_id>.json
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -28,12 +28,10 @@ jobs:
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      SEED_FILE: ${{ inputs.seed_file }}
+      BRIDGE_ID: ${{ inputs.bridge_id }}
+      STACK_ID: ${{ inputs.bridge_id }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select the bridge as the input stack
-        run: echo "STACK_ID=${SEED_FILE%.json}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
@@ -72,7 +70,7 @@ jobs:
       - name: Publish immutable seed
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh CORE_RELEASE_BUCKET=RELEASE_BUCKET
-          corepack yarn deploy publish_seed "$SEED_FILE" "$CORE_RELEASE_BUCKET" "$CORE_SEED_SHA256" \
+          corepack yarn deploy publish_seed "$BRIDGE_ID" "$CORE_RELEASE_BUCKET" "$CORE_SEED_SHA256" \
             > "$CORE_OUTPUT_DIR/seed-ref.json"
 
       - name: Deploy core and bind token

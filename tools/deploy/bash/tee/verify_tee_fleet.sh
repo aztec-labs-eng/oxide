@@ -6,18 +6,30 @@ set -euo pipefail
 fleet_id=$1
 output_dir=$2
 rm -f -- "$output_dir/readiness.json"
-host_id=$(jq -er '.host_id.value' "$output_dir/releases-outputs.json")
-cluster="oxide-tee-$fleet_id-fleet"
+# Resource names come from the Terraform outputs of the fleet's roots, never from the fleet ID.
+services_outputs="$output_dir/services-outputs.json"
+releases_outputs="$output_dir/releases-outputs.json"
+[[ $(jq -er '.fleet_id.value' "$services_outputs") == "$fleet_id" ]] || {
+  echo 'services outputs belong to another fleet' >&2; exit 1;
+}
+host_id=$(jq -er '.host_id.value' "$releases_outputs")
+cluster=$(jq -er '.cluster_name.value' "$services_outputs")
+declare -A service_names=(
+  [registrar]=$(jq -er '.registrar_service_name.value' "$services_outputs")
+  [router]=$(jq -er '.router_service_name.value' "$services_outputs")
+)
+pool_name=$(jq -er --arg id "$host_id" '.autoscaling_group_names.value[$id]' "$releases_outputs")
+identity_table=$(jq -er '.identity_registry_table.value' "$services_outputs")
 
 services=$(aws ecs describe-services --cluster "$cluster" \
-  --services "oxide-tee-$fleet_id-router" "oxide-tee-$fleet_id-registrar" --output json)
+  --services "${service_names[router]}" "${service_names[registrar]}" --output json)
 printf '%s\n' "$services" | jq -e '.failures == [] and (.services | length == 2) and
   all(.services[]; .status == "ACTIVE" and .desiredCount > 0 and
     .runningCount == .desiredCount and .pendingCount == 0)' \
   >/dev/null || { echo 'TEE services are not running at desired count' >&2; exit 1; }
 
 for name in registrar router; do
-  service_name="oxide-tee-$fleet_id-$name"
+  service_name=${service_names[$name]}
   expected_arn=$(jq -er ".${name}_task_definition_arn.value" "$output_dir/services-outputs.json")
   expected_image=$(jq -er ".${name}_image.value" "$output_dir/services-outputs.json")
   printf '%s\n' "$services" | jq -e --arg name "$service_name" --arg arn "$expected_arn" \
@@ -45,12 +57,12 @@ for name in registrar router; do
 done
 
 pool=$(aws autoscaling describe-auto-scaling-groups \
-  --auto-scaling-group-names "oxide-tee-$fleet_id-$host_id" --output json)
+  --auto-scaling-group-names "$pool_name" --output json)
 printf '%s\n' "$pool" | jq -e '.AutoScalingGroups | length == 1 and
   .[0].DesiredCapacity > 0 and any(.[0].Instances[]; .LifecycleState == "InService" and .HealthStatus == "Healthy")' \
   >/dev/null || { echo 'Host pool has no healthy InService instance' >&2; exit 1; }
 
-leases=$(aws dynamodb scan --table-name "oxide-tee-$fleet_id-identity-registry" --consistent-read --output json)
+leases=$(aws dynamodb scan --table-name "$identity_table" --consistent-read --output json)
 now_ms=$(node -p 'Date.now()')
 ready_count=$(printf '%s\n' "$leases" | jq --arg id "$host_id" --argjson now "$now_ms" \
   '[.Items[] | select(.Status.S == "READY" and .ReleaseId.S == $id and

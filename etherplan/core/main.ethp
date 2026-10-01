@@ -1,7 +1,7 @@
 # core deployment
 
 chain_id = var.chainId
-mixer = var.bridge_id
+mixer = var.mixer
 
 # Foundation
 

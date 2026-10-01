@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { computeAccountFactoryPins } from './account_factory_pins.js';
 import { address, bytes32, output, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
+import { etherplanMixer, parseUnitId } from './lib/unit_id.js';
 
 type Release = 'stealth-deposit' | 'name-registration' | 'resolver';
 type Addresses = Record<string, string>;
@@ -70,10 +72,11 @@ export async function nameStackInputs(args: string[]): Promise<void> {
   const factory = contract(stealth.addresses, 'sipaFactory');
 
   if (stage === 'registration') {
-    // The account factory pins follow from the job's build, the chain, and the namestack_id mixer.
-    const id = stringField(process.env.NAMESTACK_ID, 'NAMESTACK_ID');
-    requireValue(workspace.endsWith(`__${id}`), 'NAMESTACK_ID differs from the Etherplan workspace');
-    const pins = await computeAccountFactoryPins(stealth.chainId, id);
+    // The account factory pins follow from the job's build, the chain, and the name stack's Etherplan mixer.
+    const environment = deployEnvironment().name;
+    const id = parseUnitId('nameStack', process.env.NAMESTACK_ID, 'NAMESTACK_ID');
+    requireValue(workspace === `${environment}__${id}`, 'NAMESTACK_ID differs from the Etherplan workspace');
+    const pins = await computeAccountFactoryPins(stealth.chainId, etherplanMixer(environment, 'nameStack', id));
     writeOutput(file, [
       variable('sipaFactoryAddress', factory),
       variable('sipaFactoryCodeHash', codeHash(factory, rpcUrl)),

@@ -6,6 +6,7 @@ import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
 import { parseHostRelease, requireHostCore } from './host_release.js';
 import { parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
 
 type Selection = {
@@ -21,7 +22,7 @@ type Selection = {
 };
 
 function fleetId(value: unknown): string {
-  return stringField(value, 'fleet ID', /^flt-[a-z0-9-]{1,12}$/);
+  return parseUnitId('fleet', value);
 }
 
 function readCurrent(bucket: string, environment: string, id: string):
@@ -155,12 +156,9 @@ export function prepareFleet(args: string[]): void {
   if (stage === 'platform') {
     vars = common;
   } else if (stage === 'services') {
-    const releases = [{ id: records.host.hostReleaseId,
-      asg_name: `oxide-tee-${id}-${records.host.hostReleaseId}`,
-      host_release: selection.host, core: selection.core }];
+    const releases = [{ id: records.host.hostReleaseId, host_release: selection.host, core: selection.core }];
     if (selection.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
       releases.push({ id: selection.previousHost.id,
-        asg_name: `oxide-tee-${id}-${selection.previousHost.id}`,
         host_release: selection.previousHost.ref, core: selection.previousHost.core });
     }
     vars = {

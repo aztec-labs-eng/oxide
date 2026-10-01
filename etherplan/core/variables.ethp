@@ -1,4 +1,4 @@
-variable "bridge_id" {
+variable "mixer" {
   type = string
 }
 

@@ -31,7 +31,7 @@ locals {
   hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
-    asgName     = release.asg_name
+    asgName     = local.asg_names[release.id]
     hostRelease = release.host_release
     core        = release.core
   }])
@@ -75,7 +75,7 @@ resource "aws_vpc_security_group_ingress_rule" "router_from_alb" {
 }
 
 resource "aws_lb" "public" {
-  name                       = "oxide-${var.fleet_id}-router"
+  name                       = "${local.short}-router"
   load_balancer_type         = "application"
   internal                   = false
   security_groups            = [aws_security_group.alb.id]
@@ -84,7 +84,7 @@ resource "aws_lb" "public" {
   enable_deletion_protection = true
 }
 resource "aws_lb_target_group" "router" {
-  name                 = "oxide-${var.fleet_id}-router"
+  name                 = "${local.short}-router"
   port                 = 8080
   protocol             = "HTTP"
   target_type          = "ip"

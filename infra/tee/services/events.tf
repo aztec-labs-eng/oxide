@@ -16,11 +16,11 @@ resource "aws_sqs_queue" "lifecycle" {
 }
 
 resource "aws_cloudwatch_event_rule" "lifecycle" {
-  name = "${local.name}-lifecycle"
+  name = "${local.short}-lifecycle"
   event_pattern = jsonencode({
     source        = ["aws.autoscaling"]
     "detail-type" = ["EC2 Instance-launch Lifecycle Action", "EC2 Instance-terminate Lifecycle Action"]
-    detail        = { AutoScalingGroupName = [for release in var.releases : release.asg_name] }
+    detail        = { AutoScalingGroupName = values(local.asg_names) }
   })
 }
 

@@ -28,7 +28,7 @@ provider "aws" {
 }
 
 locals {
-  name = "oxide-tee-${var.fleet_id}"
+  name = "oxide-tee-${var.environment}-${var.fleet_id}"
 }
 
 resource "terraform_data" "namespace" {

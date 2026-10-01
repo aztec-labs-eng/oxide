@@ -4,7 +4,7 @@ resource "aws_db_subnet_group" "resolver" {
 }
 
 resource "aws_db_instance" "resolver" {
-  identifier                      = "${local.name}-postgres"
+  identifier                      = "${local.short}-postgres"
   engine                          = "postgres"
   engine_version                  = var.db_engine_version
   instance_class                  = var.db_instance_class
@@ -22,7 +22,7 @@ resource "aws_db_instance" "resolver" {
   backup_retention_period         = 7
   deletion_protection             = true
   skip_final_snapshot             = false
-  final_snapshot_identifier       = "${local.name}-final"
+  final_snapshot_identifier       = "${local.short}-final"
   copy_tags_to_snapshot           = true
   auto_minor_version_upgrade      = true
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]

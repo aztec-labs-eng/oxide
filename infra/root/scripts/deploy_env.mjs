@@ -39,7 +39,8 @@ export function environmentPrefix(environment) {
 
 export function checkStackId(stack) {
   if (!stack) return undefined;
-  if (!/^[a-z]+-[a-z0-9-]+$/.test(stack)) throw new Error(`Invalid STACK_ID: ${stack}`);
+  // The unit ID grammar of tools/deploy/src/lib/unit_id.ts; this script runs before that module is built.
+  if (!/^(brg|chn|flt|rly|ns|dep)-[0-9]+$/.test(stack) || stack.length > 32) throw new Error(`Invalid STACK_ID: ${stack}`);
   return stack;
 }
 

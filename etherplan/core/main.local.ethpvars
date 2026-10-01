@@ -1,4 +1,5 @@
-bridge_id = "brg-local-test-001"
+# The local rehearsal keeps its original mixer so its pinned addresses stay put.
+mixer = "brg-local-test-001"
 chainId = 31337
 registryAddress = "0x610178da211fef7d417bc0e6fed39f05609ad788"
 registryCodeHash = "0x167bb6972de4d1992d5d7687f6857c97bf44ad123d2877e9017305850e0d8e77"

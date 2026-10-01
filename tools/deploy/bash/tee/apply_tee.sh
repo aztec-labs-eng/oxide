@@ -73,9 +73,11 @@ else
 fi
 
 if [[ $stage == releases ]]; then
+  # The services root names the cluster and services; its outputs are written before the releases stage runs.
+  [[ -f $output_dir/services-outputs.json ]] || { echo 'services-outputs.json is missing; apply services first' >&2; exit 1; }
   service_counts=$(aws ecs describe-services \
-    --cluster "oxide-tee-$fleet_id-fleet" \
-    --services "oxide-tee-$fleet_id-registrar" \
+    --cluster "$(jq -er '.cluster_name.value' "$output_dir/services-outputs.json")" \
+    --services "$(jq -er '.registrar_service_name.value' "$output_dir/services-outputs.json")" \
     --query 'services[0].[desiredCount,runningCount]' --output text)
   read -r desired running <<< "$service_counts"
   if [[ $desired != 1 || ! $running =~ ^[0-9]+$ || $running -lt 1 ]]; then

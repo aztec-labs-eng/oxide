@@ -72,7 +72,7 @@ try {
   const operations = project('l1-operations');
   const canary = join(operations, 'canary.ethp');
   const varsFile = join(evidence, 'stress.ethpvars');
-  writeFileSync(varsFile, 'chainId = 31337\noperations_id = "ops-stress-001"\n');
+  writeFileSync(varsFile, 'chainId = 31337\nmixer = "ops-stress-001"\n');
   writeFileSync(canary, 'resource "contract" "operationExecutorCanary" {\n  artifact = "../../dist/l1_operation_executor/artifacts/OperationExecutor.sol/OperationExecutor.json"\n  source = "src/periphery/OperationExecutor.sol"\n  name = "OperationExecutor"\n  salt = derive("canary")\n  args = []\n}\n');
   try {
     helper('stress-plan', 'plan', 'l1-operations', 'stress', [], ['--var-file', '.context/etherplan-live-005/stress.ethpvars']);

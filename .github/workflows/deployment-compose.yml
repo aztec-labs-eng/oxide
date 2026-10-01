@@ -13,7 +13,7 @@ on:
         type: choice
         options: [plan, publish]
       deployment_id:
-        description: Deployment ID (dep-<environment>-<name>); it keys the entry, and several IDs can share a bridge
+        description: Deployment ID (dep-<digits>); it keys the entry, and several IDs can share a bridge
         required: true
         type: string
       deployment_type:

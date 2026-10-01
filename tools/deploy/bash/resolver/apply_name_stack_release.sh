@@ -21,7 +21,7 @@ if [[ $# -eq 4 ]]; then
   variables+=(--var-file "$(realpath "$4")")
 fi
 if [[ -n ${NAMESTACK_ID:-} ]]; then
-  variables+=(--var "namestack_id=$NAMESTACK_ID")
+  variables+=(--var "mixer=$(cd "$root" && corepack yarn deploy unit_id nameStack "$NAMESTACK_ID" --mixer)")
 fi
 
 cd "$root"

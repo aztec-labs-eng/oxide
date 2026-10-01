@@ -21,10 +21,6 @@ resource "terraform_data" "input_guardrails" {
       error_message = "Runtime environment, region, and namestack_id must match the selected foundation state."
     }
     precondition {
-      condition     = length(local.name) <= 33
-      error_message = "The environment and namestack_id produce a resource name too long for the Valkey replication group."
-    }
-    precondition {
       condition     = var.public_domain != var.origin_domain
       error_message = "The public and API origin domains must be different."
     }

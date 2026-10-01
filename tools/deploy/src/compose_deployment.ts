@@ -12,6 +12,7 @@ import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
 import { deployEnvironment, environmentChain, requireChain, type ChainIdentity } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
 import { requireRelayerRunning } from './relayer.js';
 import { parseSeed, type BridgeSeed } from './seed_catalog.js';
@@ -145,8 +146,7 @@ function unitId(ref: CatalogRef, environment: string, component: string): string
 
 export function parseRequest(deploymentId: string, type: string, refs: unknown[],
   environment: string): ComposeRequest {
-  requireValue(/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(deploymentId) && deploymentId.startsWith(`dep-${environment}-`),
-    `deployment ID must look like dep-${environment}-<name>`);
+  parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue((deploymentTypes as readonly string[]).includes(type), `unknown deployment type: ${type}`);
   const deploymentType = type as DeploymentType;
   const count = rank(deploymentType) + 2;

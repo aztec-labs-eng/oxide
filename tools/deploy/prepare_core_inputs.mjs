@@ -6,14 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claimFpcSalt, deriveClaimFpcAddress } from './dist/derive_claim_fpc_address.js';
 import { deriveL2TokenSalt } from './dist/derive_l2_token_salt.js';
-import { environmentChain } from './dist/lib/environment.js';
-import { parseSeed, seedBridgeId } from './dist/seed_catalog.js';
+import { environmentChain, environmentName } from './dist/lib/environment.js';
+import { etherplanMixer, parseUnitId } from './dist/lib/unit_id.js';
+import { parseSeed, seedFile } from './dist/seed_catalog.js';
 
 // Core Etherplan inputs: the environment's chain from infra/root/env.json and the bridge's seed.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const [filename, environment, outputFile, ...extra] = process.argv.slice(2);
-if (!filename || !environment || !outputFile || extra.length) {
-  console.error('usage: node tools/deploy/prepare_core_inputs.mjs SEED_FILENAME ENVIRONMENT OUTPUT_FILE');
+const [bridgeIdArg, environment, outputFile, ...extra] = process.argv.slice(2);
+if (!bridgeIdArg || !environment || !outputFile || extra.length) {
+  console.error('usage: node tools/deploy/prepare_core_inputs.mjs BRIDGE_ID ENVIRONMENT OUTPUT_FILE');
   process.exit(2);
 }
 
@@ -26,7 +27,6 @@ function required(value, name, pattern) {
   return value;
 }
 
-const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
@@ -41,24 +41,25 @@ try {
   } catch {
     fail('Generated core variables must be in a gitignored directory');
   }
-  if (environment.length < 2 || environment.length > 16 || !label.test(environment)) fail('Invalid environment');
+  if (!environmentName.test(environment)) fail('Invalid environment');
 
-  const bridgeId = seedBridgeId(filename, environment);
-  const seedBytes = readFileSync(path.join(root, 'deployments/seeds', filename));
+  const bridgeId = parseUnitId('bridge', bridgeIdArg);
+  const mixer = etherplanMixer(environment, 'bridge', bridgeId);
+  const seedBytes = readFileSync(seedFile(environment, bridgeId));
   const seedSha256 = createHash('sha256').update(seedBytes).digest('hex');
   const seed = parseSeed(JSON.parse(seedBytes.toString('utf8')));
   const chain = environmentChain(environment);
   const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   const claimFpcClassId = required(process.env.CORE_CLAIM_FPC_CLASS_ID, 'CORE_CLAIM_FPC_CLASS_ID', bytes32);
   const passwordHash = required(process.env.CORE_CLAIM_FPC_PASSWORD_HASH, 'CORE_CLAIM_FPC_PASSWORD_HASH', bytes32);
-  const claimFpcSaltValue = claimFpcSalt(bridgeId);
-  const l2TokenSalt = deriveL2TokenSalt(bridgeId);
+  const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
+  const l2TokenSalt = deriveL2TokenSalt(environment, bridgeId);
   const fpcBeneficiary = await deriveClaimFpcAddress({
     classId: claimFpcClassId, passwordHash, salt: claimFpcSaltValue,
   });
 
   const fields = [
-    ['bridge_id', bridgeId],
+    ['mixer', mixer],
     ['chainId', chain.chainId],
     ['registryAddress', chain.registryAddress],
     ['registryCodeHash', chain.registryCodeHash],
@@ -87,7 +88,7 @@ try {
     `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
   mkdirSync(path.dirname(destination), { recursive: true });
   writeFileSync(destination, contents, { mode: 0o600 });
-  console.log(JSON.stringify({ filename, environment, bridgeId, workspace: `${environment}__${bridgeId}`,
+  console.log(JSON.stringify({ environment, bridgeId, mixer, workspace: `${environment}__${bridgeId}`,
     owner, genesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion, seedSha256,
     varFile: destination, fpcBeneficiary,
     claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt }));

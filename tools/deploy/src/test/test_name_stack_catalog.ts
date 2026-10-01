@@ -11,9 +11,9 @@ const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'u
 
 const hash = 'a'.repeat(64);
 const ref = (part: string) => ({ path: `oxide-poc/dev/${part}/${hash}.json`, sha256: hash });
-const coreRef = ref('deployments/bridge/brg-dev-cust-005');
-const seedRef = ref('deployments/seeds/brg-dev-cust-005');
-const channelRef = ref('deployments/channel/ops-dev-005');
+const coreRef = ref('deployments/bridge/brg-005');
+const seedRef = ref('deployments/seeds/brg-005');
+const channelRef = ref('deployments/channel/chn-005');
 const portal = `0x${'1'.repeat(40)}`;
 const token = `0x${'2'.repeat(64)}`;
 const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
@@ -21,8 +21,8 @@ const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, ro
 const seed = { underlyingAddress: `0x${'5'.repeat(40)}`, underlyingCodeHash: token, subsidyOwner: portal,
   rate: '1', globalLimit: '1000', fpcFundingCut: '1', withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: null, withdrawalPriceFeedCodeHash: null };
-const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
-  workspace: 'dev__brg-dev-cust-005', sourceCommit: 'b'.repeat(40), seed: seedRef, ...onChain, portal, token,
+const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-005',
+  workspace: 'dev__brg-005', sourceCommit: 'b'.repeat(40), seed: seedRef, ...onChain, portal, token,
   proverSubsidy: `0x${'6'.repeat(40)}`, withdrawalSubsidy: null, withdrawalPriceFeed: null,
   plainWithdrawalExecutor: `0x${'8'.repeat(40)}`, fpcFunder: `0x${'9'.repeat(40)}`,
   certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
@@ -40,7 +40,7 @@ const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
     sha256: hash, classId: token } };
 const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
 const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-const channel = { stage: 'verified', environment: 'dev', channelId: 'ops-dev-005', ...onChain,
+const channel = { stage: 'verified', environment: 'dev', channelId: 'chn-005', ...onChain,
   executor: { address: `0x${'7'.repeat(40)}`, codeHash: token },
   broadcaster: { address: token, classId: token, verifiedAt: 'checkpointed',
     artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${hash}/Broadcaster.json`,
@@ -61,19 +61,19 @@ test('name stack takes its chain from the environment and accepts any channel on
   const objects = new Map<string, unknown>([[coreRef.path, core],
     [seedRef.path, seed], [channelRef.path, channel]]);
   const fetch = (reference: { path: string }) => objects.get(reference.path);
-  const resolved = resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch);
-  assert.equal(resolved.core.bridgeId, 'brg-dev-cust-005');
+  const resolved = resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch);
+  assert.equal(resolved.core.bridgeId, 'brg-005');
   assert.equal(resolved.chain.registryAddress, chain.registryAddress);
   assert.equal(resolved.seed.underlyingAddress, seed.underlyingAddress);
   objects.set(channelRef.path, { ...channel, rollup: `0x${'3'.repeat(40)}` });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
     /channel is on another chain/);
   objects.set(channelRef.path, { ...channel, environment: 'staging' });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
     /not a verified channel/);
   objects.set(channelRef.path, channel);
   objects.set(seedRef.path, { ...seed, rollup: chain.rollup });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-dev-005', fetch),
+  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
     /bridge seed has fields it must not carry: rollup/);
 });
 
@@ -84,21 +84,21 @@ test('anchors pin the bridge, channel, contract choices and resolver pins only',
   assert.notEqual(anchor, nameStackAnchors(bridge, channelRef,
     parseContractChoices({ ...choices, registrationFee: '21' }), pin));
   assert.notEqual(anchor, nameStackAnchors({ ...bridge, anchorSha256: 'f'.repeat(64) }, channelRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/channel/ops-dev-other'), parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/channel/chn-998'), parsed, pin));
   assert.notEqual(anchor, nameStackAnchors(bridge, channelRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
 });
 
 test('a new host release, source commit or core revision leaves the anchors unchanged', () => {
   const receipt = provisioned();
-  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-dev-cust-005-002'),
-    core: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${'f'.repeat(64)}.json`, sha256: 'f'.repeat(64) } };
+  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-005-002'),
+    core: { path: `oxide-poc/dev/deployments/bridge/brg-005/${'f'.repeat(64)}.json`, sha256: 'f'.repeat(64) } };
   assert.equal(provisionedAnchors(rebuilt, 'dev'), receipt.anchorsSha256);
 });
 
 test('stored anchors are checked against the recorded inputs and the bridge of the core revision', () => {
   const parsedCore = parseCoreReceipt(core);
   requireStoredAnchors(provisioned(), 'dev', parsedCore);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), channel: ref('deployments/channel/ops-x') },
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), channel: ref('deployments/channel/chn-999') },
     'dev', parsedCore), /anchors differ from its recorded inputs/);
   assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev', parsedCore),
     /recorded on the provisioned receipt/);
@@ -125,13 +125,13 @@ test('contract choices reject underfunded registration', () => {
 });
 
 test('checked-in local Etherplan profile supplies choices and a byte hash', () => {
-  const profile = readContractProfile('local', 'ns-local-001');
+  const profile = readContractProfile('local', 'ns-001');
   assert.equal(profile.choices.registrationMin, '750000');
   assert.match(profile.sha256, /^[a-f0-9]{64}$/);
 });
 
 test('checked-in dev Etherplan profile uses the dev owner key and staging economics', () => {
-  const profile = readContractProfile('dev', 'ns-dev-006');
+  const profile = readContractProfile('dev', 'ns-008');
   assert.equal(profile.choices.owner, '0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A');
   assert.equal(profile.choices.domainOwner, profile.choices.owner);
   assert.equal(profile.choices.registrationMin, '9500000000000000000');

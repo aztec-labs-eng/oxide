@@ -53,7 +53,7 @@ module "host_pool" {
   for_each = var.hosts
   source   = "../modules/tee_host_pool"
 
-  name              = "oxide-tee-${var.fleet_id}"
+  name              = local.short
   fleet_id          = var.fleet_id
   environment       = var.environment
   subnet_ids        = data.terraform_remote_state.platform.outputs.host_subnet_ids

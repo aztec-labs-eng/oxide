@@ -23,17 +23,18 @@ run until configured. Deployments on the same chain that share a signer must
 use the same DynamoDB table, even across environments.
 
 Etherplan 0.0.7-beta derives CREATE2 salts from each project's top-level
-`mixer`. Core uses `bridge_id`; the three name-stack projects share
-`namestack_id`; L1 operations uses its independent `operations_id`. Each
-deployable contract uses `salt = derive`, so its `.ethpvars` file needs one ID
-instead of contract-specific salts. Keep the ID stable for repeat plans. A
-changed ID changes predicted addresses and conflicts with saved deployment
-state.
+`mixer`. Every spec takes it as the `mixer` variable, and the deploy tooling
+passes the unit's mixer, `oxide/<environment>/<unit ID>`: the bridge ID for
+core, the channel ID for L1 operations and the name stack ID for the three
+name-stack projects. `corepack yarn deploy unit_id KIND ID --mixer` prints it.
+Each deployable contract uses `salt = derive`, so a `.ethpvars` file needs one
+mixer instead of contract-specific salts. Keep it stable for repeat plans. A
+changed mixer changes predicted addresses and conflicts with saved deployment
+state. The local overlays keep their original mixer strings, so the
+rehearsal's pinned addresses stay put.
 
-`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT DEPLOYMENT_ID` makes an
-unambiguous workspace such as `dev__alpha`. Use `namestack_id` across the three
-name-stack projects, `bridge_id` for core, and an independent `operations_id`
-for the reusable L1 OperationExecutor/L2 Broadcaster pair. The L1 operations
+`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` makes an
+unambiguous workspace such as `dev__brg-008`. The L1 operations
 Etherplan project stores the executor; Broadcaster deployment needs a matching
 receipt outside Etherplan.
 
@@ -89,7 +90,7 @@ can set its workspace and override values supplied by its overlay:
 corepack yarn deploy run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
   --var-file "$TARGET_VARS_FILE" \
   --var "chainId=$TARGET_CHAIN_ID" \
-  --var "bridge_id=$BRIDGE_ID"
+  --var "mixer=$(corepack yarn deploy unit_id bridge "$BRIDGE_ID" --mixer)"
 ```
 
 Pass those same arguments to `run_etherplan apply` and `verify`. For a manual

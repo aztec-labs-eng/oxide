@@ -9,7 +9,8 @@ import { parseCoreReceipt, requireSameBridge, type CoreReceipt } from './core_re
 import { parseHostRelease, requireHostBridge } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
+import { deployEnvironment, environmentChain, environmentName, requireChain } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 
 type Json = Record<string, unknown>;
 type Receipts = { core: CatalogRef; channel: CatalogRef; fleet: CatalogRef };
@@ -42,8 +43,8 @@ function field(value: unknown, name: string, pattern?: RegExp): string {
 
 function configAt(file: string): Config {
   const data = record(parseJson(readFileSync(file), 'relayer deployment config'), 'relayer deployment config');
-  const environment = field(data.environment, 'environment', /^[a-z][a-z0-9-]{1,15}$/);
-  const relayer_id = field(data.relayer_id, 'relayer ID', /^[a-z][a-z0-9-]{1,19}$/);
+  const environment = field(data.environment, 'environment', environmentName);
+  const relayer_id = parseUnitId('relayer', data.relayer_id);
   const aws_region = field(data.aws_region, 'AWS region', /^[a-z]{2}-[a-z]+-[0-9]$/);
   const state_bucket = field(data.state_bucket, 'state bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
   const catalog_bucket = field(data.catalog_bucket, 'catalog bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);

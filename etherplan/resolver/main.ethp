@@ -1,7 +1,7 @@
 # resolver deployment
 
 chain_id = var.chainId
-mixer = var.namestack_id
+mixer = var.mixer
 
 # Existing dependencies
 
@@ -113,7 +113,7 @@ variable "sipaFactoryCodeHash" {
   type = bytes32
 }
 
-variable "namestack_id" {
+variable "mixer" {
   type = string
 }
 

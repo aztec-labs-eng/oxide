@@ -3,11 +3,11 @@ import path from 'node:path';
 import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogJson, readCatalogPointer, sha256,
   writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
+import { deployEnvironment, environmentChain, environmentName, requireChain } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
-import { parseSeed } from './seed_catalog.js';
+import { parseSeed, seedFile } from './seed_catalog.js';
 
-const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -92,9 +92,8 @@ function deploymentProof(value: unknown, name: string): DeploymentProof {
 export function parseCoreFacts(value: unknown): CoreFacts {
   const r = record(value, 'core receipt');
   requireValue(r.stage === 'core', 'not a core receipt');
-  const environment = stringField(r.environment, 'environment', label);
-  const bridgeId = stringField(r.bridgeId, 'bridgeId', label);
-  requireValue(bridgeId.startsWith(`brg-${environment}-`), 'bridgeId differs from environment');
+  const environment = stringField(r.environment, 'environment', environmentName);
+  const bridgeId = parseUnitId('bridge', r.bridgeId, 'bridgeId');
   const portal = stringField(r.portal, 'portal', address);
   const token = stringField(r.token, 'token', bytes32);
   const withdrawalSubsidy = r.withdrawalSubsidy === null ? null : stringField(r.withdrawalSubsidy, 'withdrawalSubsidy', address);
@@ -260,7 +259,7 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   requireValue(facts.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
   requireValue(facts.workspace === `${facts.environment}__${facts.bridgeId}`, 'core workspace differs from bridge identity');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
-  requireValue(remoteSeed.equals(readFileSync(path.join(root, 'deployments/seeds', `${facts.bridgeId}.json`))),
+  requireValue(remoteSeed.equals(readFileSync(seedFile(environment, facts.bridgeId))),
     'remote seed differs from checked-in seed');
   parseSeed(parseJson(remoteSeed, 'bridge seed'));
   requireChain(env.chain, raw, 'core receipt chain differs from the environment chain');
@@ -308,7 +307,7 @@ export function writeCoreCurrent(args: string[]): void {
   const [bucket, bridgeId, directory, ...extra] = args;
   requireValue(bucket && bridgeId && directory && extra.length === 0, 'usage: core_current BUCKET BRIDGE_ID OUT_DIR');
   const environment = deployEnvironment().name;
-  requireValue(label.test(bridgeId) && bridgeId.startsWith(`brg-${environment}-`), 'invalid bridge ID');
+  parseUnitId('bridge', bridgeId);
   const refFile = requireIgnoredOutput(path.join(directory, 'current-core-ref.json'));
   const receiptFile = requireIgnoredOutput(path.join(directory, 'current-core.json'));
   rmSync(refFile, { force: true });

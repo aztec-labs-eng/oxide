@@ -12,6 +12,8 @@ output "secret_arns" {
     (jsondecode(file("${path.module}/../env.json")).secrets.TEE_REGISTRAR_FUNDED_KEYS.secretName) = aws_secretsmanager_secret.registrar.arn
   }
 }
+output "cluster_name" { value = aws_ecs_cluster.fleet.name }
+output "identity_registry_table" { value = local.platform.identity_registry_table }
 output "registrar_service_name" { value = aws_ecs_service.registrar.name }
 output "router_service_name" { value = aws_ecs_service.router.name }
 output "operator_read_policy_arn" { value = aws_iam_policy.operator.arn }

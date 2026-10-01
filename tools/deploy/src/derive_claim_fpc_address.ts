@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { FunctionAbi } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
 import { PublicKeys } from '@aztec/stdlib/keys';
+import { deployEnvironment } from './lib/environment.js';
+import { unitSalt } from './lib/unit_salt.js';
 
 // ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
 // Match the constructor ABI used by their counterfactual address calculation.
@@ -12,10 +13,8 @@ const CLAIM_FPC_CONSTRUCTOR = {
   parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
 } as unknown as FunctionAbi;
 
-export function claimFpcSalt(bridgeId: string): string {
-  if (!/^brg-[a-z0-9-]+$/.test(bridgeId)) throw new Error('Invalid bridge ID for ClaimFPC salt');
-  const digest = createHash('sha256').update(`oxide:claim-fpc:salt:v1:${bridgeId}`, 'utf8').digest();
-  return Fr.fromBufferReduce(digest).toString();
+export function claimFpcSalt(environment: string, bridgeId: string): string {
+  return unitSalt('claim-fpc', environment, 'bridge', bridgeId);
 }
 
 export async function deriveClaimFpcAddress(inputs: {
@@ -56,7 +55,7 @@ export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void
   const bridgeId = args[0]!;
   const classId = process.env.CORE_CLAIM_FPC_CLASS_ID ?? '';
   const passwordHash = process.env.CORE_CLAIM_FPC_PASSWORD_HASH ?? '';
-  const salt = claimFpcSalt(bridgeId);
+  const salt = claimFpcSalt(deployEnvironment().name, bridgeId);
   const beneficiary = await deriveClaimFpcAddress({ classId, passwordHash, salt });
   console.log(JSON.stringify({ bridgeId, beneficiary, classId, salt }));
 }

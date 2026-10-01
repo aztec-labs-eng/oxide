@@ -1,5 +1,5 @@
 chainId = 31337
-namestack_id = "ns-local-001"
+mixer = "ns-local-001"
 nameRegistryAddress = "0xe5982aca67a0ceeb0a0fd41754a96288f7402bf3"
 nameRegistryCodeHash = "0xf007e9f9d51cb2e574669b6b8a2f0fc9466754afb75133065a9207da97d7b73d"
 accountMetadataRegistryAddress = "0x759d04beaa21b7fd0476fe9e07e8f73e1f81eb88"

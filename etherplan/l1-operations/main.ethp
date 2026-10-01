@@ -1,7 +1,7 @@
 # l1-operations deployment
 
 chain_id = var.chainId
-mixer = var.operations_id
+mixer = var.mixer
 
 # Inputs
 
@@ -9,7 +9,7 @@ variable "chainId" {
   type = number
 }
 
-variable "operations_id" {
+variable "mixer" {
   type = string
 }
 

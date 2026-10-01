@@ -8,6 +8,7 @@ import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, hex40, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
 const checkpointedWaitMs = 10 * 60_000;
@@ -19,8 +20,8 @@ export async function publishChannel(args: string[]): Promise<void> {
   const [bucket, id, workspace, salt, resultFile, ...extra] = args;
   requireValue(bucket && id && workspace && salt && resultFile && extra.length === 0,
     'usage: publish_channel BUCKET CHANNEL_ID WORKSPACE BROADCASTER_SALT BROADCASTER_RESULT');
-  requireValue(/^[a-z][a-z0-9-]*[a-z0-9]$/.test(id) && bytes32.test(salt),
-    'invalid channel ID or Broadcaster salt');
+  parseUnitId('channel', id);
+  requireValue(bytes32.test(salt), 'invalid Broadcaster salt');
   const { name: environment, chain } = deployEnvironment();
   requireValue(workspace === `${environment}__${id}`, 'channel workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');

@@ -32,7 +32,12 @@ data "terraform_remote_state" "platform" {
 }
 
 locals {
-  name = "oxide-tee-${var.fleet_id}"
+  # Every resource name starts with the unit's full name. Names with an AWS limit of 64 characters or fewer use
+  # the short form: the full name when it fits in 24 characters, otherwise a hashed prefix of it.
+  name  = "oxide-tee-${var.environment}-${var.fleet_id}"
+  short = length(local.name) <= 24 ? local.name : "${substr(local.name, 0, 17)}-${substr(sha1(local.name), 0, 6)}"
+  # The releases root names each host pool the same way through the tee_host_pool module.
+  asg_names = { for release in var.releases : release.id => "${local.short}-${release.id}" }
 }
 
 resource "terraform_data" "namespace" {
@@ -47,12 +52,11 @@ resource "terraform_data" "namespace" {
     }
     precondition {
       condition = alltrue([for release in var.releases :
-        release.asg_name == "${local.name}-${release.id}" &&
         try(local.hosts[release.id].hostReleaseId == release.id &&
           local.hosts[release.id].core == release.core &&
         local.cores[release.id].environment == var.environment, false)
       ])
-      error_message = "Host, core, and ASG identities must agree."
+      error_message = "Host and core identities must agree."
     }
     precondition {
       condition     = var.registrar_desired_count == 0 || length(data.terraform_remote_state.platform.outputs.registrar_rpc_cidrs) > 0

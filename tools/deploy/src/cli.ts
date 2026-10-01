@@ -19,6 +19,7 @@ import { checkResolverBootstrap } from './check_resolver_bootstrap.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { writeResolverDbUrl } from './configure_resolver_db_url.js';
 import { root } from './lib/commands.js';
+import { unitIdCommand } from './lib/unit_id.js';
 import { nameStackInputs } from './name_stack_inputs.js';
 import { nameStackSmoke } from './name_stack_smoke.js';
 import { publishResolverImage } from './publish_resolver_image.js';
@@ -99,6 +100,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   relayer_restart: restartRelayer,
   relayer_check: checkRelayer,
   setup_l1_dependencies: setupL1Dependencies,
+  unit_id: unitIdCommand,
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {

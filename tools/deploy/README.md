@@ -151,7 +151,7 @@ artifact directories. The [L1 operations runbook](../../docs/l1-operations-deplo
 covers their deployment and verification. `run_l1_operations PHASE ENVIRONMENT
 CHANNEL_ID` derives the independent channel workspace and selects that
 environment's remote Etherplan backend for the L1 executor. It also passes
-`CHANNEL_ID` as the spec's `operations_id` mixer.
+the channel's Etherplan mixer, `oxide/<environment>/<channel ID>`.
 
 `build_l1_name_registration_contracts` compiles the name, account, and
 registration contracts into `dist/l1_name_registration/artifacts/`.

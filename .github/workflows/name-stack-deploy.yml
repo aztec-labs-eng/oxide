@@ -134,7 +134,8 @@ jobs:
         run: |
           set -euo pipefail
           corepack yarn deploy run_etherplan plan etherplan/stealth-deposit "$ETHP_WORKSPACE" \
-            --var-file "$RUNNER_TEMP/name-stack/stealth.ethpvars" --var "namestack_id=$NAMESTACK_ID"
+            --var-file "$RUNNER_TEMP/name-stack/stealth.ethpvars" \
+            --var "mixer=$(corepack yarn deploy unit_id nameStack "$NAMESTACK_ID" --mixer)"
           corepack yarn deploy review_name_stack_plan stealth-deposit \
             "etherplan/stealth-deposit/.etherplan/$ETHP_WORKSPACE/plan.json"
           corepack yarn deploy publish_name_stack_plan \

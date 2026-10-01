@@ -1,5 +1,5 @@
 resource "aws_lambda_function" "gateway" {
-  function_name                  = "${local.name}-gateway"
+  function_name                  = "${local.short}-gateway"
   role                           = aws_iam_role.gateway.arn
   package_type                   = "Image"
   image_uri                      = local.image_uri

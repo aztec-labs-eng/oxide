@@ -11,19 +11,19 @@ data "aws_iam_policy_document" "ecs_trust" {
 }
 
 resource "aws_iam_role" "router_execution" {
-  name               = "${local.name}-router-execution"
+  name               = "${local.short}-router-execution"
   assume_role_policy = data.aws_iam_policy_document.ecs_trust.json
 }
 resource "aws_iam_role" "router_task" {
-  name               = "${local.name}-router-task"
+  name               = "${local.short}-router-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_trust.json
 }
 resource "aws_iam_role" "registrar_execution" {
-  name               = "${local.name}-registrar-execution"
+  name               = "${local.short}-registrar-execution"
   assume_role_policy = data.aws_iam_policy_document.ecs_trust.json
 }
 resource "aws_iam_role" "registrar_task" {
-  name               = "${local.name}-registrar-task"
+  name               = "${local.short}-registrar-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_trust.json
 }
 
@@ -78,7 +78,7 @@ resource "aws_iam_role_policy" "registrar_secret" {
 
 locals {
   asg_arns = [for release in var.releases :
-  "arn:aws:autoscaling:${var.aws_region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/${release.asg_name}"]
+  "arn:aws:autoscaling:${var.aws_region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/${local.asg_names[release.id]}"]
   artifact_arns = flatten([for release in var.releases : [
     "arn:aws:s3:::${var.catalog_bucket}/${release.host_release.path}",
     "arn:aws:s3:::${var.catalog_bucket}/${release.core.path}",

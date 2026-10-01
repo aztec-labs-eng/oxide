@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../bash/tee/verify_tee_fleet.sh', import.meta.url));
 const address = `0x${'a'.repeat(40)}`;
-const fleet = 'flt-dev-test';
-const host = 'enc-dev-test-001';
+const fleet = 'flt-001';
+const host = 'enc-001-001';
 const image = (name: string) => `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'a'.repeat(64)}`;
 
 const fakeAws = `#!/usr/bin/env bash
@@ -43,15 +43,21 @@ test('fleet readiness requires completed deployments and running selected task r
   executable('node', `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`);
   const write = (name: string, value: unknown) => writeFileSync(path.join(directory, `${name}.json`), JSON.stringify(value));
   const output = (value: unknown) => ({ value });
+  // Every resource name the script touches comes from these outputs, never from the fleet ID.
   write('services-outputs', {
+    fleet_id: output(fleet),
+    cluster_name: output('cluster-x'),
+    registrar_service_name: output('svc-registrar'),
+    router_service_name: output('svc-router'),
+    identity_registry_table: output('table-x'),
     registrar_task_definition_arn: output('td-registrar-new'),
     router_task_definition_arn: output('td-router-new'),
     registrar_image: output(image('registrar')),
     router_image: output(image('router')),
     router_url: output('https://fleet.example'),
   });
-  write('releases-outputs', { host_id: output(host) });
-  const service = (name: string) => ({ serviceName: `oxide-tee-${fleet}-${name}`,
+  write('releases-outputs', { host_id: output(host), autoscaling_group_names: output({ [host]: 'pool-x' }) });
+  const service = (name: string) => ({ serviceName: `svc-${name}`,
     status: 'ACTIVE', desiredCount: 1, runningCount: 1, pendingCount: 0,
     taskDefinition: `td-${name}-new`,
     deployments: [{ status: 'PRIMARY', rolloutState: 'COMPLETED', taskDefinition: `td-${name}-new` }],

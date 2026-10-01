@@ -1,5 +1,5 @@
 resource "aws_db_proxy" "resolver" {
-  name                   = "${local.name}-proxy"
+  name                   = "${local.short}-proxy"
   engine_family          = "POSTGRESQL"
   role_arn               = aws_iam_role.db_proxy.arn
   vpc_subnet_ids         = local.foundation.data_subnet_ids

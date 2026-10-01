@@ -2,8 +2,8 @@ variable "aws_region" { type = string }
 variable "environment" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
-    error_message = "environment must be a lowercase deployment environment name."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.environment))
+    error_message = "environment must be a 2-16 character lowercase DNS label ending with a letter or digit."
   }
 }
 variable "expected_account_id" {
@@ -16,8 +16,9 @@ variable "expected_account_id" {
 variable "fleet_id" {
   type = string
   validation {
-    condition     = can(regex("^flt-[a-z0-9-]{1,12}$", var.fleet_id))
-    error_message = "Invalid fleet ID."
+    # The fleet_id grammar of tools/deploy/src/lib/unit_id.ts.
+    condition     = can(regex("^flt-[0-9]+$", var.fleet_id)) && length(var.fleet_id) <= 32
+    error_message = "fleet_id must be flt-<digits>, at most 32 characters."
   }
 }
 variable "platform_state_bucket" { type = string }

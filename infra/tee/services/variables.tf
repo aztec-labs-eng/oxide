@@ -2,8 +2,8 @@ variable "aws_region" { type = string }
 variable "environment" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
-    error_message = "environment must be a lowercase deployment environment name."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.environment))
+    error_message = "environment must be a 2-16 character lowercase DNS label ending with a letter or digit."
   }
 }
 variable "expected_account_id" {
@@ -16,8 +16,9 @@ variable "expected_account_id" {
 variable "fleet_id" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.fleet_id))
-    error_message = "fleet_id must be 2-16 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit."
+    # The fleet_id grammar of tools/deploy/src/lib/unit_id.ts.
+    condition     = can(regex("^flt-[0-9]+$", var.fleet_id)) && length(var.fleet_id) <= 32
+    error_message = "fleet_id must be flt-<digits>, at most 32 characters."
   }
 }
 variable "platform_state_bucket" { type = string }
@@ -107,7 +108,6 @@ variable "catalog_bucket" { type = string }
 variable "releases" {
   type = list(object({
     id           = string
-    asg_name     = string
     host_release = object({ path = string, sha256 = string })
     core         = object({ path = string, sha256 = string })
   }))
@@ -115,11 +115,10 @@ variable "releases" {
     condition = (
       length(var.releases) >= 1 && length(var.releases) <= 2 &&
       length(distinct([for release in var.releases : release.id])) == length(var.releases) &&
-      length(distinct([for release in var.releases : release.asg_name])) == length(var.releases) &&
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
         release.host_release.path == "oxide-poc/${var.environment}/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        can(regex("^oxide-poc/${var.environment}/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
+        can(regex("^oxide-poc/${var.environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
         endswith(release.core.path, "/${release.core.sha256}.json")
       ])
     )

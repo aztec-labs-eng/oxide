@@ -13,7 +13,7 @@ data "aws_iam_policy_document" "bootstrap_assume" {
 }
 resource "aws_iam_role" "bootstrap" {
   count              = var.bootstrap_enabled ? 1 : 0
-  name               = "${local.name}-bootstrap"
+  name               = "${local.short}-bootstrap"
   assume_role_policy = data.aws_iam_policy_document.bootstrap_assume.json
 }
 resource "aws_iam_role_policy_attachment" "bootstrap_ssm" {

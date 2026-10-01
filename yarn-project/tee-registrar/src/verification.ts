@@ -75,7 +75,8 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
     throw new Error('host EIF path is not content addressed');
   }
   requireMatch(hostRelease.core?.sha256, /^[a-f0-9]{64}$/, 'core SHA256');
-  if (!new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$`).test(hostRelease.core.path)) {
+  // The bridge ID grammar of tools/deploy/src/lib/unit_id.ts.
+  if (!new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$`).test(hostRelease.core.path)) {
     throw new Error('invalid host core reference');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {

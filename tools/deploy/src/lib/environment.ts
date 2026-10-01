@@ -13,7 +13,8 @@ export type DeployEnvironment = {
   name: string; accountId: string; region: string; hostedZoneId: string; domain: string; chain: ChainIdentity;
 };
 
-export const environmentName = /^[a-z][a-z0-9-]*$/;
+// A 2-16 character lowercase DNS label. Terraform and shell carry literal copies, kept in step by test_unit_id.
+export const environmentName = /^[a-z][a-z0-9-]{0,14}[a-z0-9]$/;
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;

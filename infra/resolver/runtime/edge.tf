@@ -8,7 +8,7 @@ data "archive_file" "authorizer" {
   output_path = "${path.module}/.origin-authorizer.zip"
 }
 resource "aws_lambda_function" "origin_authorizer" {
-  function_name    = "${local.name}-origin-authorizer"
+  function_name    = "${local.short}-origin-authorizer"
   role             = aws_iam_role.origin_authorizer.arn
   runtime          = "nodejs24.x"
   handler          = "origin-authorizer.handler"

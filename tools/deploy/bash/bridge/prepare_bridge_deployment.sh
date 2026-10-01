@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
-# Turn one checked-in bridge seed and its environment's chain into ignored deploy inputs and job environment.
+# Turn one bridge's checked-in seed and its environment's chain into ignored deploy inputs and job environment.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../.."
 
-: "${SEED_FILE:?SEED_FILE is required}"
+: "${BRIDGE_ID:?BRIDGE_ID is required}"
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
-[[ $SEED_FILE =~ ^[a-z0-9-]+\.json$ ]] || {
-  echo 'SEED_FILE must be a JSON filename under deployments/seeds' >&2
-  exit 2
-}
-[[ ${#TARGET_ENVIRONMENT} -ge 2 && ${#TARGET_ENVIRONMENT} -le 16 &&
-   $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]] || {
-  echo 'TARGET_ENVIRONMENT must be a short lowercase environment name' >&2
+[[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] || {
+  echo 'TARGET_ENVIRONMENT must be a 2-16 character lowercase DNS label' >&2
   exit 2
 }
 
-output_dir="dist/core-deployment/$TARGET_ENVIRONMENT/${SEED_FILE%.json}"
+# prepare_core_inputs checks the bridge ID and reads deployments/seeds/<environment>/<bridge ID>.json.
+output_dir="dist/core-deployment/$TARGET_ENVIRONMENT/$BRIDGE_ID"
 mkdir -p "$output_dir"
 
 node tools/deploy/prepare_core_inputs.mjs \
-  "$SEED_FILE" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
+  "$BRIDGE_ID" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
   > "$output_dir/inputs.json"
 
 if [[ -n ${GITHUB_ENV:-} ]]; then

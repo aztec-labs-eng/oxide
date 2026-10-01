@@ -2,15 +2,16 @@ variable "aws_region" { type = string }
 variable "environment" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,15}$", var.environment))
-    error_message = "environment must be 2-16 lowercase letters, digits, or hyphens, starting with a letter."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.environment))
+    error_message = "environment must be a 2-16 character lowercase DNS label ending with a letter or digit."
   }
 }
 variable "relayer_id" {
   type = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,19}$", var.relayer_id))
-    error_message = "relayer_id must be 2-20 lowercase letters, digits, or hyphens, starting with a letter."
+    # The relayer_id grammar of tools/deploy/src/lib/unit_id.ts.
+    condition     = can(regex("^rly-[0-9]+$", var.relayer_id)) && length(var.relayer_id) <= 32
+    error_message = "relayer_id must be rly-<digits>, at most 32 characters."
   }
 }
 variable "vpc_cidr" {

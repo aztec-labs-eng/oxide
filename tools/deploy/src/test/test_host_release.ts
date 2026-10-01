@@ -52,10 +52,10 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
   const commit = 'a'.repeat(40);
   const coreBytes = Buffer.from(JSON.stringify({ stage: 'core', environment: 'dev',
-    bridgeId: 'brg-dev-test', portal: `0x${'1'.repeat(40)}`, token: `0x${'2'.repeat(64)}`,
+    bridgeId: 'brg-001', portal: `0x${'1'.repeat(40)}`, token: `0x${'2'.repeat(64)}`,
     l1ChainId: 1, rollupVersion: '0' }));
   const coreSha = hash(coreBytes);
-  const core = { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${coreSha}.json`, sha256: coreSha };
+  const core = { path: `oxide-poc/dev/deployments/bridge/brg-001/${coreSha}.json`, sha256: coreSha };
   const objectsFile = path.join(temporary, 'objects.json');
   writeFileSync(objectsFile, JSON.stringify({ [core.path]: coreBytes.toString('base64') }));
   const artifact = (kind: string, name: string, bytes: Buffer) => {
@@ -78,7 +78,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
     PORTAL_ADDRESS: `0x${'1'.repeat(40)}`, L1_CHAIN_ID: '1',
     L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: '0',
   }));
-  writeFileSync(path.join(release, 'enclave-id'), 'enc-dev-test-001');
+  writeFileSync(path.join(release, 'enclave-id'), 'enc-001-001');
   writeFileSync(path.join(release, 'core-ref.json'), JSON.stringify(core));
   writeFileSync(path.join(release, 'eif-ref.json'), JSON.stringify(artifact('eif', 'oxide.eif', eif)));
   writeFileSync(path.join(release, 'bundle-receipt.json'), JSON.stringify({ sourceCommit: commit,
