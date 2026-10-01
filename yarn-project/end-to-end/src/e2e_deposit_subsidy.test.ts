@@ -42,7 +42,6 @@ import {
   depositToken,
   findSweepReceipts,
   prepareSipa,
-  setDepositSubsidyConfig,
 } from './test_utils/deposit/deposit_l1.js';
 import {
   DomainNonces,
@@ -73,26 +72,17 @@ const TOKEN = 10n ** 18n;
 /** What a plain deposit funds its SIPA with. What it credits after the 0.25 sweep fee must reach the subsidy's minimum. */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
 /**
- * The deposit subsidy's margin, minimum fee, minimum credited amount and overhead gas in production. The cap and the pot
- * are about 100 times what the whole ladder can draw, so neither binds at a rung.
+ * The deposit subsidy's target relayer profit and minimum credited amount in production. The cap and the pot are about
+ * 100 times what the whole ladder can draw, so neither binds at a rung.
  */
 const SUBSIDY = {
-  approximateMinProfit: TOKEN / 10n,
-  max: 10_000n * TOKEN,
-  minFee: TOKEN / 4n,
+  targetRelayerProfit: TOKEN / 10n,
+  maxSubsidyPerOperation: 10_000n * TOKEN,
   minCreditedAmount: TOKEN,
-  overheadGas: 0n,
 };
 const SUBSIDY_POT = 10_000n * TOKEN;
 /** The subsidy case's condition. At 5 gwei the relayer's floor for a first sweep is about 5.5 to 7 tokens. */
 const SUBSIDY_CASE_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
-/**
- * A subsidy that covers the relayer's floor at {@link SUBSIDY_CASE_RUNG}, so the 0.25 fee alone is far below the floor
- * and the fee with the subsidy is above it. The subsidy prices the metered sweep, about 210k gas for a first sweep, at
- * the base fee only. The overhead gas is priced with it and covers what the relayer's floor adds: the gas outside the
- * meter, the tip and the fee ceiling's headroom. The payout is then about 11 tokens.
- */
-const SUBSIDY_COVERING_THE_FLOOR = { ...SUBSIDY, overheadGas: 600_000n };
 /**
  * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
  * the relayer and the rest to the allowlisted beneficiary.
@@ -328,11 +318,13 @@ describe('e2e_deposit_subsidy', () => {
         },
       };
     },
-    // With the production config, the subsidy is the priced gas plus the margin, less the fee, and it pays nothing when
-    // that is not positive. The priced gas is the metered gas at the base fee, so it never exceeds the receipt's cost.
+    // The subsidy is the priced gas plus the profit, less the fee, and it pays nothing when that is not positive. The
+    // profit is at most the fee. The subsidy prices no more gas than the settlement used, at no more than the gas price
+    // it paid, so the bound holds against the receipt's cost.
     expectSubsidyBound: (settlement, ethUsdAnswer) => {
-      const cost = gasCostOf(settlement, ethUsdAnswer) + SUBSIDY.approximateMinProfit;
       const share = SHARES[flow];
+      const profit = SUBSIDY.targetRelayerProfit < share ? SUBSIDY.targetRelayerProfit : share;
+      const cost = gasCostOf(settlement, ethUsdAnswer) + profit;
       expect(settlement.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
     },
   });
@@ -447,18 +439,13 @@ describe('e2e_deposit_subsidy', () => {
   afterEach(() => closeGate(rollupSetup));
 
   // A fee below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the subsidy
-  // in the payout it quotes. The covering config prices the subsidy above the gas on purpose, so its bound is skipped.
+  // in the payout it quotes.
   it(
     `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
     async () => {
-      await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY_COVERING_THE_FLOOR);
-      try {
-        const flow = sweepFlow('deposit, first sweep');
-        const settlement = await settleAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG, { bound: false });
-        expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
-      } finally {
-        await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY);
-      }
+      const flow = sweepFlow('deposit, first sweep');
+      const settlement = await settleAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
+      expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
     },
     TIMEOUT,
   );
@@ -481,34 +468,28 @@ describe('e2e_deposit_subsidy', () => {
       'is funded',
     async () => {
       const pot = await token.read.balanceOf([l1.depositSubsidy]);
-      await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY_COVERING_THE_FLOOR);
-      try {
-        const settlement = await settleAfterRefill(
-          rollupSetup,
-          ladderRelayer,
-          sweepFlow('deposit, first sweep'),
-          SUBSIDY_CASE_RUNG,
-          {
-            emptyPot: async () => {
-              await waitForL1(
-                l1Client,
-                await l1Client.writeContract({
-                  address: l1.depositSubsidy,
-                  abi: DepositSubsidyAbi,
-                  functionName: 'defund',
-                }),
-              );
-            },
-            refillPot: async () => {
-              await waitForL1(l1Client, await token.write.transfer([l1.depositSubsidy, pot], PINNED_BASE_FEE_TX_FEES));
-            },
-            bound: false,
+      const settlement = await settleAfterRefill(
+        rollupSetup,
+        ladderRelayer,
+        sweepFlow('deposit, first sweep'),
+        SUBSIDY_CASE_RUNG,
+        {
+          emptyPot: async () => {
+            await waitForL1(
+              l1Client,
+              await l1Client.writeContract({
+                address: l1.depositSubsidy,
+                abi: DepositSubsidyAbi,
+                functionName: 'defund',
+              }),
+            );
           },
-        );
-        expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
-      } finally {
-        await setDepositSubsidyConfig(l1Client, l1.depositSubsidy, SUBSIDY);
-      }
+          refillPot: async () => {
+            await waitForL1(l1Client, await token.write.transfer([l1.depositSubsidy, pot], PINNED_BASE_FEE_TX_FEES));
+          },
+        },
+      );
+      expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
     },
     TIMEOUT,
   );

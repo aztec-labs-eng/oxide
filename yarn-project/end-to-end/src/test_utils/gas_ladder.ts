@@ -121,20 +121,14 @@ interface SettlementExpectation {
   step: L1BaseFeeStep;
   /** Whether the subsidy pays a share. It pays none below its range. */
   subsidy: 'pays' | 'none';
-  /** Whether to check the flow's subsidy bound. A case that prices the subsidy above the gas on purpose skips it. */
-  bound: boolean;
 }
 
-/**
- * Runs `rung` for one operation of `flow` and expects a profitable settlement (see {@link expectLadderSettlement}).
- * `bound: false` skips the subsidy bound, for a case that prices the subsidy above the gas on purpose.
- */
+/** Runs `rung` for one operation of `flow` and expects a profitable settlement (see {@link expectLadderSettlement}). */
 export async function settleAtRung(
   rollupSetup: RollupSetup,
   relayer: LadderRelayer,
   flow: LadderFlow,
   rung: GasRung,
-  { bound = true }: { bound?: boolean } = {},
 ): Promise<Settlement> {
   const { operationId, settlementHash } = await flow.prepare();
   expect(await flow.potBalance()).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
@@ -156,7 +150,6 @@ export async function settleAtRung(
   await expectLadderSettlement(relayer, flow, settlement, {
     step: rung.step,
     subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
-    bound,
   });
   return settlement;
 }
@@ -175,12 +168,10 @@ export async function settleAfterRefill(
   {
     emptyPot,
     refillPot,
-    bound = true,
   }: {
     emptyPot(): Promise<void>;
     /** Funds the pot while the base fee is pinned, so its tx pays `PINNED_BASE_FEE_TX_FEES` (`l1/gas.ts`). */
     refillPot(): Promise<void>;
-    bound?: boolean;
   },
 ): Promise<Settlement> {
   const { l1Client } = rollupSetup.context.deployL1ContractsValues;
@@ -221,7 +212,7 @@ export async function settleAfterRefill(
     relayer: relayer.relayer,
     subsidy: flow.subsidy,
   });
-  await expectLadderSettlement(relayer, flow, settlement, { step: 'hold', subsidy: 'pays', bound });
+  await expectLadderSettlement(relayer, flow, settlement, { step: 'hold', subsidy: 'pays' });
   return settlement;
 }
 
@@ -241,7 +232,7 @@ export async function expectLadderSettlement(
   relayer: LadderRelayer,
   flow: LadderFlow,
   settlement: Settlement,
-  { step, subsidy, bound }: SettlementExpectation,
+  { step, subsidy }: SettlementExpectation,
 ): Promise<void> {
   const ethUsdAnswer = feedAnswer(LADDER_ETH_USD);
   getLogger().info(
@@ -263,9 +254,7 @@ export async function expectLadderSettlement(
     expectBaseFeeMoved(settlement, step);
   }
 
-  if (bound) {
-    await flow.expectSubsidyBound(settlement, ethUsdAnswer);
-  }
+  await flow.expectSubsidyBound(settlement, ethUsdAnswer);
 }
 
 /**
