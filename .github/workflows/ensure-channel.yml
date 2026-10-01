@@ -48,7 +48,8 @@ jobs:
         run: >-
           node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_STACK_OWNER
-          ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
+          ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
+          ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
       - run: bash tools/deploy/bash/shared/install_aztec.sh
       - run: |
           corepack yarn install --immutable
