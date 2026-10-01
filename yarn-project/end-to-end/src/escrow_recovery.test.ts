@@ -10,11 +10,11 @@ import {
   accountPersonalSignHash,
   deployContract,
   deploySwapEscrowFactory,
-  encodeSwapEscrowRecoverERC20,
-  encodeSwapEscrowRecoverETH,
+  encodeEscrowRecoverERC20,
+  encodeEscrowRecoverETH,
+  escrowERC20RecoveryDigest,
+  escrowETHRecoveryDigest,
   predictSwapEscrowAddressLocally,
-  swapEscrowERC20RecoveryDigest,
-  swapEscrowETHRecoveryDigest,
 } from '@oxide/l1-contracts';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -40,7 +40,8 @@ const ERC20_RECOVERY_TARGET: Address = '0x22222222222222222222222222222222222222
 const ETH_RECOVERY_TARGET: Address = '0x4444444444444444444444444444444444444444';
 const L1_RECIPIENT: Address = '0x5555555555555555555555555555555555555555';
 
-describe('swap escrow recovery', () => {
+// Recovery is `EscrowBase` code, so the swap escrow stands in for every escrow.
+describe('escrow recovery', () => {
   let chain: L1Chain;
 
   let deployer: PrivateKeyAccount;
@@ -53,7 +54,7 @@ describe('swap escrow recovery', () => {
   let swapEscrowFactory: Address;
   let dai: Address;
 
-  const r1Scalar = hashToScalar('swap-escrow-recovery-r1', P256_N);
+  const r1Scalar = hashToScalar('escrow-recovery-r1', P256_N);
   const recoverySalt = Fr.random();
 
   beforeAll(async () => {
@@ -102,13 +103,13 @@ describe('swap escrow recovery', () => {
     const nonce = keccak256(toBytes('recovery-erc20-nonce'));
     const deadline = await recoveryDeadline();
 
-    const digest = swapEscrowERC20RecoveryDigest(escrow, chainId, ERC20_RECOVERY_TARGET, dai, nonce, deadline);
+    const digest = escrowERC20RecoveryDigest(escrow, chainId, ERC20_RECOVERY_TARGET, dai, nonce, deadline);
     const receipt = await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.sendTransaction({
         account: deployer,
         chain: foundry,
         to: escrow,
-        data: encodeSwapEscrowRecoverERC20({
+        data: encodeEscrowRecoverERC20({
           recoverySalt: recoverySalt.toString(),
           account,
           signature: passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest)),
@@ -135,13 +136,13 @@ describe('swap escrow recovery', () => {
     const nonce = keccak256(toBytes('recovery-eth-nonce'));
     const deadline = await recoveryDeadline();
 
-    const digest = swapEscrowETHRecoveryDigest(escrow, chainId, ETH_RECOVERY_TARGET, nonce, deadline);
+    const digest = escrowETHRecoveryDigest(escrow, chainId, ETH_RECOVERY_TARGET, nonce, deadline);
     const receipt = await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.sendTransaction({
         account: deployer,
         chain: foundry,
         to: escrow,
-        data: encodeSwapEscrowRecoverETH({
+        data: encodeEscrowRecoverETH({
           recoverySalt: recoverySalt.toString(),
           account,
           signature: passkeySignature(r1Scalar, accountPersonalSignHash(account, Number(chainId), digest)),

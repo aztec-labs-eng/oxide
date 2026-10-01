@@ -17,7 +17,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
-import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
+import { buildSwapOnWithdraw } from '@oxide/oxide-client/withdraw_escrows/swap.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 

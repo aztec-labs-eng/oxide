@@ -339,7 +339,7 @@ jobs:
           - name_resolution
           - resolver_service
           - sipa_recovery
-          - swap_escrow_recovery
+          - escrow_recovery
         include:
           - suite: resolver_service
             valkey: valkey/valkey:7-alpine
