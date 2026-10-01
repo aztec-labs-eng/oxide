@@ -33,19 +33,14 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     env:
-      AWS_REGION: ${{ vars.RESOLVER_AWS_REGION }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      STACK_ID: ${{ inputs.operations_id }}
       ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
-      ETHERPLAN_DEPLOYERS: ${{ vars.NAME_STACK_L1_DEPLOYERS }}
-      ETHERPLAN_OWNER: ${{ vars.NAME_STACK_OWNER }}
-      ETHERPLAN_MAX_SPEND_WEI: ${{ vars.NAME_STACK_MAX_SPEND_WEI }}
-      ETH_RPC_URL: ${{ secrets.NAME_STACK_L1_RPC_URL }}
-      AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
-      AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
       AZTEC_LOCAL: 'false'
       L2_BROADCASTER_SALT: ${{ inputs.broadcaster_salt }}
       OPERATIONS_ID: ${{ inputs.operations_id }}
-      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,7 +50,12 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.RESOLVER_AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Load deployment settings
+        run: >-
+          node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET
+          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_STACK_OWNER
+          ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
       - run: bash tools/deploy/bash/shared/install_aztec.sh
       - run: |
           corepack yarn install --immutable
@@ -77,10 +77,9 @@ jobs:
           jq -r '"chainId = \(.l1ChainId)"' dist/operations/core.json > dist/operations/operations.ethpvars
           echo "OPERATIONS_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$OPERATIONS_ID")" >> "$GITHUB_ENV"
       - name: Ensure L1 executor
-        env:
-          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          source tools/deploy/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
           cp "etherplan/l1-operations/.etherplan/$OPERATIONS_WORKSPACE/plan.json" dist/operations/first-plan.json
           # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
@@ -96,9 +95,9 @@ jobs:
           corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$OPERATIONS_ID" --var-file dist/operations/operations.ethpvars
       - name: Ensure L2 Broadcaster
-        env:
-          AZTEC_DEPLOYER_SECRET: ${{ secrets.CORE_L2_DEPLOYER_SECRET }}
-        run: corepack yarn deploy deploy_l2_broadcaster > dist/operations/broadcaster.json
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          corepack yarn deploy deploy_l2_broadcaster > dist/operations/broadcaster.json
       - name: Publish verified operations receipt
         run: corepack yarn deploy publish_operations dist/operations/core-ref.json "$RELEASE_BUCKET" "$OPERATIONS_ID" "$OPERATIONS_WORKSPACE" "$L2_BROADCASTER_SALT" dist/operations/broadcaster.json > dist/operations/operations-ref.json
       - uses: actions/upload-artifact@v4

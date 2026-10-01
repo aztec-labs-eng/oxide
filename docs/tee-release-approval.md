@@ -18,8 +18,9 @@ transaction and event, and reads the approval mapping back. An already
 approved PCR0 causes no new transaction.
 
 ```sh
-export ENCLAVE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684
-export L1_RPC_URL=...  # Plus AZTEC_NODE_URL and AZTEC_NODE_API_KEY for a new approval.
+export AWS_PROFILE=zkmoney-dev TARGET_ENVIRONMENT=dev
+source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
+  L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
 corepack yarn deploy:build
 bash tools/deploy/bash/tee/tee_pcr0_approval.sh simulate host-ref.json
 OWNER_KEYSTORE=/path/to/owner.json OWNER_KEYSTORE_PASSWORD_FILE=/path/to/password \

@@ -51,7 +51,7 @@ plan/apply sequence, deploys or reuses the L2 token, and initializes the
 Portal only after the token is verified at `CHECKPOINTED` on the Aztec node.
 Set `L1_RPC_URL` for the primary L1 RPC. Optionally set
 `ETH_VERIFICATION_RPC_URL` to a separate RPC on the same chain for Etherplan's
-creation replay fallback; CI maps `CORE_L1_VERIFICATION_RPC_URL` to this
+creation replay fallback; CI maps `L1_VERIFICATION_RPC_URL` to this
 fallback. An explicit `ETH_RPC_URL` overrides the primary RPC for a local
 saved-plan retry. Also set `AZTEC_NODE_URL` and, when the node requires an
 `x-api-key` header, `AZTEC_NODE_API_KEY`. Set the `ETHERPLAN_*` planning inputs,
@@ -71,8 +71,8 @@ the [coordinator guide](../../docs/core-deployment-shell-coordinator.md).
 For noninteractive initialization, set `OWNER_KEYSTORE_PASSWORD_FILE` to a
 readable file containing the keystore password. The
 [manual dispatch workflow](../../.github/workflows/core-contract-deploy.yml)
-provides that file from a GitHub environment secret. Local runs can load all
-core secrets from SSM with [`with_deploy_env.mjs`](../../infra/root/with_deploy_env.mjs).
+writes that file from the password it loads from SSM. Local runs can load the
+core inputs from SSM with [`with_deploy_env.mjs`](../../infra/root/scripts/with_deploy_env.mjs).
 
 The core dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
 Set environment variable `CORE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo 'usage: seed_env_secrets.sh ENV_JSON TERRAFORM_OUTPUT_JSON [--sources CONFIG_JSON] [--require ENV_KEY]... [--require-all] [--managed-by OWNER] [--prompt]' >&2
+  echo 'usage: seed_secrets.sh ENV_JSON TERRAFORM_OUTPUT_JSON [--sources CONFIG_JSON] [--require ENV_KEY]... [--require-all] [--managed-by OWNER] [--prompt]' >&2
   exit 2
 }
 

@@ -1,0 +1,116 @@
+// Shared reader for the deployment input catalog (infra/root/env.json) and its SSM parameters.
+// Values live at /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
+// /oxide/<environment>/deploy/<stack-id>/<NAME>.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const catalog = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'env.json'), 'utf8'));
+
+export const parametersOf = entry => entry.parameters ?? [entry.parameter];
+// An entry's fallback names, in the same order as its parameters.
+export const defaultsOf = entry => entry.default === undefined ? [] : [entry.default].flat();
+
+const entriesByParameter = new Map(catalog.entries.flatMap(entry =>
+  parametersOf(entry).map(name => [name, entry])));
+
+export function entryFor(name) {
+  const entry = entriesByParameter.get(name);
+  if (!entry) throw new Error(`Unknown deployment input: ${name}`);
+  return entry;
+}
+
+export function environmentPrefix(environment) {
+  if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
+    throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
+  }
+  if (!catalog.environments[environment]) throw new Error(`env.json has no environment ${environment}`);
+  return catalog.prefix.replace('{environment}', environment);
+}
+
+export function checkStackId(stack) {
+  if (!stack) return undefined;
+  if (!/^[a-z]+-[a-z0-9-]+$/.test(stack)) throw new Error(`Invalid STACK_ID: ${stack}`);
+  return stack;
+}
+
+// The stack kind whose ID prefix matches, for entries seeded once per stack.
+export function stackKind(stack) {
+  const kind = Object.entries(catalog.stacks).find(([, prefix]) => stack.startsWith(prefix))?.[0];
+  if (!kind) {
+    throw new Error(`Stack ${stack} is not one of: ${Object.values(catalog.stacks).map(p => `${p}*`).join(', ')}`);
+  }
+  return kind;
+}
+
+export function parameterPath(environment, stack, name) {
+  const prefix = environmentPrefix(environment);
+  return stack ? `${prefix}/${stack}/${name}` : `${prefix}/${name}`;
+}
+
+export function aws(args) {
+  return JSON.parse(execFileSync('aws', [
+    ...args, '--region', catalog.region, '--output', 'json', '--no-cli-pager',
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+}
+
+export function checkAccount(environment) {
+  environmentPrefix(environment);
+  const expected = catalog.environments[environment].accountId;
+  const actual = aws(['sts', 'get-caller-identity']).Account;
+  if (actual !== expected) {
+    throw new Error(`AWS credentials point to account ${actual}, expected ${expected} for ${environment}`);
+  }
+}
+
+export function getParameters(paths) {
+  const found = new Map();
+  const unique = [...new Set(paths)];
+  for (let index = 0; index < unique.length; index += 10) {
+    const result = aws(['ssm', 'get-parameters', '--with-decryption', '--names', ...unique.slice(index, index + 10)]);
+    for (const parameter of result.Parameters ?? []) found.set(parameter.Name, parameter);
+  }
+  return found;
+}
+
+// A name, then the names it defaults to, in lookup order.
+function fallbackChain(name) {
+  const chain = [name];
+  for (let entry = entryFor(name); entry.default !== undefined;) {
+    const next = defaultsOf(entry)[parametersOf(entry).indexOf(chain.at(-1))];
+    if (!next || chain.includes(next)) throw new Error(`Invalid default for ${chain.at(-1)}`);
+    chain.push(next);
+    entry = entryFor(next);
+  }
+  return chain;
+}
+
+// Resolve each name from the stack, then the environment, then the same for its defaults.
+// Returns Map(name -> { value, secret, path }); a missing optional name is left out.
+export function resolve(environment, stack, names) {
+  const candidates = name => fallbackChain(name).flatMap(candidate => [
+    ...(stack ? [parameterPath(environment, stack, candidate)] : []),
+    parameterPath(environment, undefined, candidate),
+  ]);
+  const found = getParameters(names.flatMap(candidates));
+  const values = new Map();
+  const missing = [];
+  for (const name of names) {
+    const path = candidates(name).find(candidate => found.has(candidate));
+    if (!path) {
+      if (!entryFor(name).optional) missing.push(name);
+      continue;
+    }
+    const parameter = found.get(path);
+    const secret = Boolean(entryFor(name).secret || entryFor(path.slice(path.lastIndexOf('/') + 1)).secret);
+    if (secret && parameter.Type !== 'SecureString') throw new Error(`${path} holds a secret but is not a SecureString`);
+    if (parameter.Value.startsWith('REPLACE_')) throw new Error(`${path} is still a placeholder`);
+    values.set(name, { value: parameter.Value, secret, path });
+  }
+  if (missing.length) {
+    const where = stack ? `stack ${stack} or environment ${environment}` : `environment ${environment}`;
+    throw new Error(`Missing deployment inputs in SSM for ${where}: ${missing.join(', ')}`);
+  }
+  return values;
+}

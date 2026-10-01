@@ -3,6 +3,10 @@ name: Build TEE host release
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: Environment whose release bucket, region and L1 RPC this release uses
+        required: true
+        type: environment
       core_receipt_reference:
         description: Core receipt {path,sha256} from the core deployment
         required: true
@@ -15,20 +19,20 @@ permissions:
 jobs:
   release:
     runs-on: [self-hosted, Linux, X64, enclave-builder]
+    environment: ${{ inputs.environment }}
     timeout-minutes: 180
     defaults:
       run:
         shell: bash
     env:
-      AWS_REGION: eu-west-2
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
       CORE_RECEIPT_REFERENCE: ${{ inputs.core_receipt_reference }}
       EXPECTED_DOCKER_VERSION: '25.0.16'
-      EXPECTED_BUILDX_VERSION: ${{ vars.ENCLAVE_BUILDX_VERSION }}
+      EXPECTED_BUILDX_VERSION: 'v0.36.1'
       EXPECTED_BUILDKIT_VERSION: '0.32.2'
       EXPECTED_NITRO_CLI_VERSION: '1.5.0'
-      EXPECTED_NITRO_BLOBS_SHA256: ${{ vars.ENCLAVE_NITRO_BLOBS_SHA256 }}
-      ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-      L1_RPC_URL: ${{ secrets.ENCLAVE_L1_RPC_URL }}
+      EXPECTED_NITRO_BLOBS_SHA256: '86907be390cb2d6d008a0d4aefe867795625bc23cd93b6360b510bb9b71b4c3c'
     steps:
       - uses: actions/checkout@v4
 
@@ -39,7 +43,10 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: eu-west-2
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Load deployment settings
+        run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
 
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools

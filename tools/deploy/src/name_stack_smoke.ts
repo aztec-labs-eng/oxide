@@ -176,9 +176,9 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
   const transport = http(rpc);
   const publicClient = createPublicClient({ chain, transport });
-  const owner = privateKeyToAccount(env('NAME_STACK_OWNER_PRIVATE_KEY') as Hex);
+  const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
   requireValue(owner.address.toLowerCase() === choices.domainOwner.toLowerCase(),
-    'NAME_STACK_OWNER_PRIVATE_KEY is not the name stack domain owner');
+    'OWNER_PRIVATE_KEY is not the name stack domain owner');
   const ownerWallet = createWalletClient({ account: owner, chain, transport });
   const node = deploymentAztecNode(env('AZTEC_NODE_URL'));
   const abis = {
@@ -236,7 +236,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   }
 
   if (!state.operator) {
-    const entry = { publicKey: point(env('OXIDE_RESOLVER_PRIVATE_KEY') as Hex), l2Address: watcherL2,
+    const entry = { publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex), l2Address: watcherL2,
       url: gatewayUrl, oxidePortal: a.portal };
     const receipt = await send(operatorAccount, a.metadata, abis.metadata, 'setResolverOperator', [entry]);
     const stored = await read<{ url: string; oxidePortal: Address }>(a.metadata, abis.metadata,

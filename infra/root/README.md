@@ -76,8 +76,10 @@ resolver, relayer, and TEE share Terraform state:
   from `etherplan_backend`. The dev Sepolia deployment policy uses 12 canonical
   block confirmations; the Terraform output leaves this chain-specific value
   as a review placeholder.
-- `ENCLAVE_RELEASE_BUCKET` uses `releases_bucket`. TEE services also need
-  `releases_kms_key_arn` for access
+- Deployment workflows load `releases_bucket`, the relayer and resolver state
+  buckets, the TEE ECR repositories, and `alerts_topic_arn` from SSM. After
+  every apply, run `AWS_PROFILE=zkmoney-dev node infra/root/scripts/export_outputs.mjs dev`
+  to copy them there. TEE services also need `releases_kms_key_arn` for access
   to reviewed release objects.
 
 Each TEE services root reads the shared certificate ARN from SSM and creates
@@ -126,25 +128,67 @@ before another apply.
 
 ## Deployment inputs in SSM
 
-`env.json` is a tracked manifest for the account-wide `/oxide/dev/deploy/`
-parameters. It contains generation rules, the Aztec node URL and its public API
-key, and an L1 RPC URL placeholder; it never contains private keys. Run
-`node infra/root/seed_env.mjs` from the repository root after
-`aws sso login --profile zkmoney-dev` and `corepack yarn install --immutable`. The seeder checks the AWS
-account ID, creates missing SSM `SecureString` parameters, and prints only the
-new public deployer addresses. Existing parameters are skipped.
+Every deployment input lives in SSM Parameter Store at
+`/oxide/<environment>/deploy/<NAME>`. [`env.json`](env.json) is the catalog.
+Entries are identified by their parameter names. Each says whether its
+parameters are secrets (`SecureString`) or settings (`String`) and where the
+value comes from: an operator input, a generator, or a Terraform output of
+this root. An entry can also name the `default` names it falls back to, or a
+`stack` kind it is seeded for. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
+`AWS_REGION`. Workflows assume the role and load everything else, so the role
+needs `ssm:GetParameters` on `/oxide/<environment>/deploy/*` and `kms:Decrypt`
+for the SSM key.
 
-To replace one entry, use `node infra/root/seed_env.mjs --rotate l1-deployer`
-with the intended AWS profile. The Portal owner keystore and its password are
-one logical entry (`portal-owner`); SSM writes its two parameters sequentially,
-so check both if an owner rotation is interrupted. For the L1 RPC URL, set
-`CORE_L1_RPC_URL` in the process environment and rotate `l1-rpc`. The Aztec URL
-and API key are literal manifest values; rotate `aztec-node` or
-`aztec-node-api-key` after changing them. Rotation changes generated addresses and can
-invalidate a deployment's existing owner or deployer assumptions.
+A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
+Workflows set `STACK_ID` to their bridge, fleet, operations, relayer, name-stack,
+or deployment ID. A name resolves from the stack, then the environment, then the
+same two places for its `default`; for example `RELAYER_L1_RPC_URL` falls back to
+`L1_RPC_URL`. A missing optional name stays unset, and any other missing name
+fails the load.
 
-`AWS_PROFILE=zkmoney-dev node infra/root/with_deploy_env.mjs -- COMMAND
-[ARGS...]` checks the account, loads these parameters with decryption, rejects
-placeholder URLs, and runs a local command with the core deployment environment
-variables and temporary Portal-owner keystore files. This local path needs no
-GitHub role.
+To load inputs, export `TARGET_ENVIRONMENT` (and `STACK_ID` for a stack), then:
+
+- `source tools/deploy/bash/shared/load_deploy_env.sh [TARGET=]NAME...` exports
+  the values into the current shell. Workflow steps use it for secrets, so
+  each secret reaches only the step that needs it.
+- `node infra/root/scripts/load_env.mjs --github-env [TARGET=]NAME...` appends settings
+  to `$GITHUB_ENV` for the rest of a job.
+
+Both mask secrets in GitHub Actions logs and print only names and SSM paths.
+Locally they work after `aws sso login --profile zkmoney-dev` with `AWS_PROFILE`
+exported. `TARGET_ENVIRONMENT=dev node infra/root/scripts/with_deploy_env.mjs -- COMMAND
+[ARGS...]` runs a command with the core deployment inputs and temporary
+Portal-owner keystore files.
+
+### Seeding
+
+Run the seeder from the repository root after `corepack yarn install --immutable`:
+
+- `node infra/root/scripts/seed_env.mjs dev` creates missing environment-wide
+  parameters. It generates keys, accounts, and credentials, takes inputs from the
+  process environment or their catalog value, and prints only public
+  addresses. An entry with a `default` is stored only when its own value is set
+  in the process environment. Missing inputs are listed at the end.
+- `node infra/root/scripts/seed_env.mjs dev --stack ns-dev-008` creates that stack's own
+  identities: the entries whose `stack` matches the ID's kind (`rly-` relayer
+  signer; `ns-` resolver circuit key, watcher account, and database
+  credential; `flt-` registrar signer and operator account). Without them, a
+  stack uses the environment's shared copy if one exists. Stacks that are live
+  at the same time must not share a signing account.
+- `--rotate NAME` replaces the entry holding that name at the chosen level.
+
+Fund the printed addresses. Deploy and fund the watcher account before
+provisioning a name stack. The Portal owner keystore and its password are one
+entry (`PORTAL_OWNER_KEYSTORE_JSON` and `PORTAL_OWNER_KEYSTORE_PASSWORD`); SSM writes its two parameters sequentially, so
+check both if an owner rotation is interrupted. Rotation changes generated
+addresses and can invalidate a deployment's existing owner or deployer
+assumptions.
+
+Entries of kind `root-output` come from this root's Terraform outputs. Run
+`AWS_PROFILE=zkmoney-dev node infra/root/scripts/export_outputs.mjs dev` after every
+apply to copy them into SSM.
+
+The stacks' own Secrets Manager secrets, listed in
+`infra/{relayer,resolver,tee}/env.json`, are never seeded by hand. Each deploy
+job loads their inputs from here and writes them with
+`tools/deploy/bash/shared/seed_secrets.sh`.

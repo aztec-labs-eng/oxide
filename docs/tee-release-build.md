@@ -9,7 +9,7 @@ the bytes after downloading them.
 ## Host release
 
 Dispatch [Build TEE host release](../.github/workflows/tee-release.yml) with
-the core receipt reference. The job checks the core receipt against the live
+the environment and the core receipt reference. The job checks the core receipt against the live
 Portal, builds the EIF twice and compares the builds, rebuilds and publishes
 the host runtime and proxy bundles, and publishes one host record. The build
 does not select an AMI, approve PCR0, or apply Terraform.
@@ -24,8 +24,9 @@ against that record. Local equivalents are:
 
 ```sh
 export CORE_RECEIPT_REFERENCE=$(jq -c . core-ref.json)
-export ENCLAVE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684
-# Set L1_RPC_URL and the reviewed builder version variables too.
+export AWS_PROFILE=zkmoney-dev TARGET_ENVIRONMENT=dev
+source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
+# Set the EXPECTED_* builder pins from the workflow too.
 corepack yarn deploy:build
 bash tools/deploy/bash/tee/tee_release_prepare.sh
 bash tools/deploy/bash/tee/tee_release_build.sh
@@ -41,15 +42,15 @@ and Foundry `cast`. Approve the published host record through the separate
 ## Service image records
 
 Dispatch [Build TEE service image](../.github/workflows/tee-services.yml) with
-`registrar`, `router`, or `both`. Each selected image is pushed to ECR by
+the environment and `registrar`, `router`, or `both`. Each selected image is pushed to ECR by
 immutable digest. Only after its digest is available does the job publish a
 small S3 record with service name, source commit, and image digest. A failed
 image does not get a record. The two services do not embed a core or fleet.
 
 ```sh
-export ENCLAVE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684
-export TEE_REGISTRAR_ECR_REPOSITORY=537528034684.dkr.ecr.eu-west-2.amazonaws.com/oxidepoc-tee-registrar-dev
-export TEE_ROUTER_ECR_REPOSITORY=537528034684.dkr.ecr.eu-west-2.amazonaws.com/oxidepoc-tee-router-dev
+export AWS_PROFILE=zkmoney-dev TARGET_ENVIRONMENT=dev
+source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
+  TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY
 corepack yarn deploy:build
 bash tools/deploy/bash/tee/tee_service_release.sh both
 ```

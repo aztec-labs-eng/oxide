@@ -134,15 +134,19 @@ ID `cust-001` derives bridge ID `brg-dev-cust-001` and Etherplan workspace
 `dev__brg-dev-cust-001`. The file's environment must match the selected
 environment. The workflow reads the shared `etherplan/backends/dev.json`
 settings; the distinct workspace isolates the bridge's remote state and
-journal. Configure these non-secret environment variables:
+journal. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` (the role
+every workflow assumes through OIDC) and `AWS_REGION`. The job loads these
+inputs from SSM, with the bridge ID as the stack; see
+[deployment inputs](../infra/root/README.md#deployment-inputs-in-ssm).
 
-| Variable | Value |
+Settings:
+
+| Name | Value |
 | --- | --- |
-| `AWS_DEPLOYMENT_ROLE_ARN` | The deployment role every workflow assumes through OIDC |
-| `CORE_L1_DEPLOYERS` | Comma-separated L1 deployer addresses |
-| `CORE_L1_VERIFICATION_RPC_URL` | Fallback Sepolia RPC with historical state-override support for Etherplan creation replay |
-| `ENCLAVE_RELEASE_BUCKET` | Versioned private releases bucket for core receipts and TEE artifacts |
-| `CORE_PORTAL_OWNER` | Temporary Portal owner, also used by the later PCR0 approval workflow |
+| `L1_DEPLOYERS` | Comma-separated L1 deployer addresses |
+| `L1_VERIFICATION_RPC_URL` | Fallback Sepolia RPC with historical state-override support for Etherplan creation replay |
+| `AZTEC_NODE_URL` | Aztec node endpoint |
+| `PORTAL_OWNER` | Temporary Portal owner, also used by the later PCR0 approval workflow |
 | `CORE_CLAIM_FPC_CLASS_ID` | Wallet team's ClaimFPC class ID for the intended Aztec release |
 | `CORE_MAX_SPEND_WEI` | Etherplan maximum L1 spend per signer, in wei |
 | `CORE_TOKEN_NAME` | L2 token name |
@@ -150,25 +154,25 @@ journal. Configure these non-secret environment variables:
 | `CORE_TOKEN_DECIMALS` | L2 token decimals, 0–255 |
 | `CORE_AZTEC_LOCAL` | `true` only for a local Aztec node that skips real proofs; otherwise `false` |
 
-Configure these secrets in the same environment:
+Secrets:
 
-| Secret | Value |
+| Name | Value |
 | --- | --- |
-| `CORE_L1_RPC_URL` | L1 RPC endpoint |
-| `CORE_AZTEC_NODE_URL` | Aztec node endpoint |
-| `CORE_L1_DEPLOYER_PRIVATE_KEY` | L1 deployment signer key |
-| `CORE_L2_DEPLOYER_SECRET` | L2 deployment account secret |
+| `L1_RPC_URL` | L1 RPC endpoint |
+| `AZTEC_NODE_API_KEY` | Aztec node API key |
+| `L1_DEPLOYER_PRIVATE_KEY` | L1 deployment signer key |
+| `L2_DEPLOYER_SECRET` | L2 deployment account secret |
 | `CORE_CLAIM_FPC_PASSWORD_HASH` | Private ClaimFPC constructor input used to derive the beneficiary |
-| `CORE_PORTAL_OWNER_KEYSTORE_JSON` | JSON keystore for the Portal owner |
-| `CORE_PORTAL_OWNER_KEYSTORE_PASSWORD` | Password for that keystore |
+| `PORTAL_OWNER_KEYSTORE_JSON` | JSON keystore for the Portal owner |
+| `PORTAL_OWNER_KEYSTORE_PASSWORD` | Password for that keystore |
 
 The workflow requires a clean committed checkout, then calls
 [the target preparer](../tools/deploy/prepare_core_target.mjs) to validate the
 checked-in JSON and write `main.ethpvars` under ignored
 `dist/core-deployment/<environment>/<bridge-id>/`. That file contains the non-salt core variables plus
-`bridge_id`. The two owner addresses come from the selected GitHub environment;
-`CORE_PORTAL_OWNER` also becomes Etherplan's planning owner. For a local run,
-build the deploy tools, set `CORE_PORTAL_OWNER`, `CORE_CLAIM_FPC_CLASS_ID`,
+`bridge_id`. The two owner addresses come from the environment's SSM inputs;
+`PORTAL_OWNER` also becomes Etherplan's planning owner. For a local run,
+build the deploy tools, set `PORTAL_OWNER`, `CORE_CLAIM_FPC_CLASS_ID`,
 and `CORE_CLAIM_FPC_PASSWORD_HASH`, then run
 `node tools/deploy/prepare_core_target.mjs brg-dev-cust-001.json dev
 dist/core-deployment/dev/brg-dev-cust-001/main.ethpvars`. The entrypoint checks the target's Sepolia genesis hash

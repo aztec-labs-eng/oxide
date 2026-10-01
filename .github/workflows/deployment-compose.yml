@@ -53,9 +53,9 @@ jobs:
     timeout-minutes: 45
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      AWS_REGION: eu-west-2
-      AWS_DEFAULT_REGION: eu-west-2
-      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+      STACK_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
       MODE: ${{ inputs.mode }}
@@ -63,7 +63,6 @@ jobs:
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
       RELAYER_REFERENCE: ${{ inputs.relayer_reference }}
       NAME_STACK_REFERENCE: ${{ inputs.name_stack_reference }}
-      DEPLOYMENT_MIN_RELAYER_BALANCE_WEI: ${{ vars.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -73,7 +72,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: eu-west-2
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Load deployment settings
+        run: node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
       - name: Build deployment tools
@@ -103,12 +104,9 @@ jobs:
           fi
           printf '%s\n' "${refs[@]}" > "$RUNNER_TEMP/compose/ref-files"
       - name: Compose entry
-        env:
-          ETH_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
-          AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
-          AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
         run: |
           set -euo pipefail
+          source tools/deploy/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
           mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}"

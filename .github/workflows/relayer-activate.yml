@@ -32,15 +32,7 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       RELAYER_ID: ${{ inputs.relayer_id }}
-      RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-      RELAYER_STATE_BUCKET: ${{ vars.RELAYER_STATE_BUCKET }}
-      RELAYER_VPC_CIDR: ${{ vars.RELAYER_VPC_CIDR }}
-      RELAYER_AVAILABILITY_ZONES: ${{ vars.RELAYER_AVAILABILITY_ZONES }}
-      RELAYER_AMI_ID: ${{ vars.RELAYER_AMI_ID }}
-      RELAYER_AZTEC_API_KEY_ENABLED: ${{ vars.RELAYER_AZTEC_API_KEY_ENABLED }}
-      RELAYER_ALLOW_UNPROFITABLE: ${{ vars.RELAYER_ALLOW_UNPROFITABLE }}
-      RELAYER_ALARM_TOPIC_ARN: ${{ vars.RELAYER_ALARM_TOPIC_ARN }}
-      RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: ${{ vars.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL }}
+      STACK_ID: ${{ inputs.relayer_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,7 +45,13 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.RELAYER_AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Load deployment settings
+        run: >-
+          node infra/root/scripts/load_env.mjs --github-env
+          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          RELAYER_VPC_CIDR RELAYER_AVAILABILITY_ZONES RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
+          RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Install deployment dependencies
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
       - name: Build deployment tools
@@ -65,9 +63,9 @@ jobs:
           corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
             "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/operations-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
-        env:
-          RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
-        run: corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
         run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
       - name: Check discovery
@@ -77,8 +75,9 @@ jobs:
       - name: Check active submission
         env:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
-          RELAYER_L1_RPC_URL: ${{ secrets.RELAYER_L1_RPC_URL }}
-        run: corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - name: Publish verified relayer receipt
         run: |
           corepack yarn deploy relayer_publish_verified "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \

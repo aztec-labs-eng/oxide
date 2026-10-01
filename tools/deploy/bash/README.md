@@ -7,7 +7,7 @@ are sourced by other scripts.
 
 | Directory | Scripts |
 | --- | --- |
-| `shared/` | `install_aztec.sh`, `seed_env_secrets.sh` |
+| `shared/` | `install_aztec.sh`, `seed_secrets.sh` |
 | `etherplan/` | `etherplan_backend_config.sh`, `etherplan_workspace.sh`, `run_etherplan.sh`, `run_l1_operations.sh` |
 | `bridge/` | `prepare_bridge_deployment.sh`, `select_bridge_backend.sh`, `deploy_bridge_contracts.sh`, `deploy_bridge.sh`, `initialize_portal.sh` |
 | `relayer/` | `prepare-relayer-image.sh`, `build_relayer_image.sh`, `apply_relayer_foundation.sh`, `apply_relayer_runtime.sh`, `relayer_state.sh`, `set_relayer_submission.sh` |

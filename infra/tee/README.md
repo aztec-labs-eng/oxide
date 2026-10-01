@@ -5,16 +5,16 @@
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
 fleet by ID. For a first deployment, pass the four catalog references from
 the core, host, registrar, and router publishers. Each reference is
-`{path,sha256}` under `oxide-poc/dev/`; the private bucket comes from
-`ENCLAVE_RELEASE_BUCKET`. The helper downloads and checks the records, requires
+`{path,sha256}` under `oxide-poc/dev/`; the private bucket is the
+`RELEASE_BUCKET` input that `infra/root` exports to SSM. The helper downloads and checks the records, requires
 the host to name the selected core, and writes temporary Terraform inputs.
 There is no checked-in fleet selection.
 
 Local commands use the same inputs:
 
 ```sh
-export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2
-export ENCLAVE_RELEASE_BUCKET=oxidepoc-releases-dev-537528034684
+export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2 TARGET_ENVIRONMENT=dev
+source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
 export TEE_CORE_REFERENCE=$(jq -c . core-ref.json)
 export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
 export TEE_REGISTRAR_REFERENCE=$(jq -c . registrar-ref.json)
@@ -24,9 +24,11 @@ fleet=flt-dev-cust-005
 out=.context/tee-infra-005
 bash tools/deploy/bash/tee/apply_tee.sh platform "$fleet" "$out"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
-export TEE_REGISTRAR_FUNDED_KEYS_FILE=/private/path/registrar-funded-keys.json
-bash tools/deploy/bash/shared/seed_env_secrets.sh infra/tee/env.json \
-  "$out/services-outputs.json" --require TEE_REGISTRAR_FUNDED_KEYS
+# The fleet's own registrar keys win over the environment's; seed them with seed_env.mjs --stack.
+export STACK_ID=$fleet
+source tools/deploy/bash/shared/load_deploy_env.sh REGISTRAR_L1_RPC_URL REGISTRAR_L1_PRIVATE_KEY \
+  REGISTRAR_AZTEC_NODE_URL REGISTRAR_AZTEC_NODE_API_KEY REGISTRAR_AZTEC_OPERATOR_SECRET REGISTRAR_AZTEC_OPERATOR_SALT
+bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$out/services-outputs.json"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 1
 bash tools/deploy/bash/tee/apply_tee.sh releases "$fleet" "$out"
 # Build the public sealed probe before the final local gate.

@@ -20,5 +20,5 @@ registration needs its key.
 Profile values use Etherplan's `name = "value"` assignment form, one per
 line. Comments and blank lines are allowed; unknown fields, duplicates,
 missing fields, and unquoted values are rejected. The deployment signer and
-owner key remain in the GitHub environment and must correspond to the
+owner key come from the SSM deployment inputs and must correspond to the
 profile's owner address.

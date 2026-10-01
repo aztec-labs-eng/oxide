@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+interface Entry {
+  kind: string; parameter?: string; parameters?: string[]; secret?: boolean;
+  default?: string | string[]; stack?: string; output?: string; value?: string;
+}
+interface Catalog { stacks: Record<string, string>; entries: Entry[] }
+interface StackManifest { secrets: Record<string, { managedBy?: string; fields?: string[] }> }
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+const catalog = JSON.parse(read('infra/root/env.json')) as Catalog;
+const parametersOf = (entry: Entry) => entry.parameters ?? [entry.parameter ?? ''];
+const parameters = new Set(catalog.entries.flatMap(parametersOf));
+const defaultsOf = (entry: Entry) => entry.default === undefined ? [] : [entry.default].flat();
+const byName = new Map(catalog.entries.flatMap(entry => parametersOf(entry).map(name => [name, entry])));
+const kinds = new Set(['input', 'root-output', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
+  'aztec-initializerless-account', 'aztec-schnorr-account', 'db-credential']);
+
+const workflowDirectory = path.join(root, '.github/workflows');
+const workflows = readdirSync(workflowDirectory).map(file => ({
+  file, text: readFileSync(path.join(workflowDirectory, file), 'utf8'),
+}));
+// Join folded `run: >-` blocks and backslash continuations so each command is on one line.
+function commands(text: string): string[] {
+  const lines: string[] = [];
+  let folded: { indent: number } | undefined;
+  for (const line of text.split('\n')) {
+    const indent = line.length - line.trimStart().length;
+    if (folded && line.trim() && indent > folded.indent) {
+      lines[lines.length - 1] += ` ${line.trim()}`;
+      continue;
+    }
+    folded = /^\s*(?:- )?run: >-\s*$/.test(line) ? { indent } : undefined;
+    lines.push(line);
+  }
+  return lines.join('\n').replace(/\s*\\\n\s*/g, ' ').split('\n');
+}
+// Catalog names each workflow loads, from `load_env.mjs --github-env ...` and `load_deploy_env.sh ...`.
+const loaded = workflows.flatMap(({ file, text }) => commands(text).flatMap(line =>
+  [...line.matchAll(/(?:load_env\.mjs --github-env|load_deploy_env\.sh)((?:\s+(?:[A-Z][A-Z0-9_]*=)?[A-Z][A-Z0-9_]*(?=\s|$))+)/g)]
+    .flatMap(match => (match[1] ?? '').trim().split(/\s+/)
+      .map(mapping => ({ file, name: mapping.split('=').at(-1) ?? '' })))));
+
+test('catalog entries are well formed', () => {
+  assert.equal(parameters.size, catalog.entries.flatMap(parametersOf).length, 'duplicate parameter names');
+  for (const entry of catalog.entries) {
+    const label = parametersOf(entry).join(', ');
+    assert.ok(kinds.has(entry.kind), `${label}: unknown kind ${entry.kind}`);
+    for (const name of parametersOf(entry)) assert.match(name, /^[A-Z][A-Z0-9_]*$/, `${label}: ${name}`);
+    if (entry.default !== undefined) {
+      assert.equal(Array.isArray(entry.default), Boolean(entry.parameters), `${label}: default has another shape`);
+      assert.equal(defaultsOf(entry).length, parametersOf(entry).length, `${label}: default has another shape`);
+      for (const name of defaultsOf(entry)) {
+        const target = byName.get(name);
+        assert.ok(target, `${label}: default ${name} does not exist`);
+        assert.equal(Boolean(target.secret), Boolean(entry.secret), `${label}: default ${name} differs in secrecy`);
+      }
+    }
+    if (entry.stack) assert.ok(entry.stack in catalog.stacks, `${label}: unknown stack kind ${entry.stack}`);
+    assert.equal(entry.kind === 'root-output', Boolean(entry.output), `${label}: output belongs to root-output`);
+    if (entry.kind === 'root-output') assert.ok(!entry.secret, `${label}: root outputs are settings`);
+    assert.ok(!(entry.secret && entry.value), `${label}: a secret must not have a committed value`);
+  }
+});
+
+test('every secret a stack seeds from its deploy job has a catalog input', () => {
+  for (const stack of ['relayer', 'resolver']) {
+    const manifest = JSON.parse(read(`infra/${stack}/env.json`)) as StackManifest;
+    for (const [name, secret] of Object.entries(manifest.secrets)) {
+      if ((secret.managedBy ?? 'seed') !== 'seed') continue;
+      assert.ok(parameters.has(name), `infra/${stack}/env.json seeds ${name}, which env.json does not list`);
+    }
+  }
+  // The registrar's one JSON secret is assembled from REGISTRAR_<field> inputs.
+  const tee = JSON.parse(read('infra/tee/env.json')) as StackManifest;
+  for (const field of tee.secrets.TEE_REGISTRAR_FUNDED_KEYS?.fields ?? []) {
+    assert.ok(parameters.has(`REGISTRAR_${field}`), `no REGISTRAR_${field} for the registrar secret`);
+  }
+});
+
+test('workflows take only the role and region from GitHub and load catalog names', () => {
+  for (const { file, text } of workflows) {
+    const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
+    for (const reference of references) {
+      assert.ok(['vars.AWS_DEPLOYMENT_ROLE_ARN', 'vars.AWS_REGION'].includes(reference), `${file} reads ${reference}`);
+    }
+  }
+  assert.ok(loaded.length > 0, 'no workflow loads deployment inputs');
+  for (const { file, name } of loaded) assert.ok(parameters.has(name), `${file} loads ${name}, which env.json does not list`);
+});
+
+test('every catalog name is loaded somewhere or backs a default', () => {
+  const used = new Set(loaded.map(({ name }) => name));
+  const localCore = read('infra/root/scripts/with_deploy_env.mjs');
+  for (const entry of catalog.entries) {
+    for (const name of parametersOf(entry)) {
+      const isDefault = catalog.entries.some(other => defaultsOf(other).includes(name));
+      assert.ok(used.has(name) || isDefault || localCore.includes(`'${name}'`), `${name} is never loaded`);
+    }
+  }
+});

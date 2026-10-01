@@ -12,8 +12,8 @@ come from those verified receipts. Contract bytecode and resolver proof pins
 come from built or checked-in artifacts. A checked-in Etherplan profile for
 the environment and name-stack ID supplies reviewed owner, economics, and
 AccountFactory creation-proof pins. Terraform supplies service defaults
-and creates the resolver secret containers. The GitHub environment supplies
-site-specific settings and secret values. It does not supply copied bridge
+and creates the resolver secret containers. SSM deployment inputs, with the
+name-stack ID as the stack, supply site-specific settings and secret values. It does not supply copied bridge
 addresses or an operator-authored name-stack spec.
 
 The provision stage publishes a verified name-stack receipt containing the

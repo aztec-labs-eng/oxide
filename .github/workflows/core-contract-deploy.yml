@@ -29,12 +29,21 @@ jobs:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      TARGET_FILE: ${{ inputs.target_file }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select the bridge as the input stack
+        run: echo "STACK_ID=${TARGET_FILE%.json}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Install Yarn dependencies
         run: corepack yarn install --immutable
@@ -43,20 +52,13 @@ jobs:
         run: corepack yarn deploy:build
 
       - name: Prepare core target
-        env:
-          TARGET_FILE: ${{ inputs.target_file }}
-          CORE_PORTAL_OWNER: ${{ vars.CORE_PORTAL_OWNER }}
-          CORE_CLAIM_FPC_CLASS_ID: ${{ vars.CORE_CLAIM_FPC_CLASS_ID }}
-          CORE_CLAIM_FPC_PASSWORD_HASH: ${{ secrets.CORE_CLAIM_FPC_PASSWORD_HASH }}
-        run: bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh \
+            PORTAL_OWNER CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_PASSWORD_HASH
+          bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
 
-      - name: Select Etherplan backend region
+      - name: Check Etherplan backend
         run: bash tools/deploy/bash/bridge/select_bridge_backend.sh
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ env.ETHERPLAN_REGION }}
 
       - uses: foundry-rs/foundry-toolchain@v1
 
@@ -64,29 +66,21 @@ jobs:
         run: bash tools/deploy/bash/shared/install_aztec.sh
 
       - name: Publish immutable target
-        env:
-          CORE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-          TARGET_FILE: ${{ inputs.target_file }}
-        run: corepack yarn deploy publish_target "$TARGET_FILE" "$TARGET_ENVIRONMENT" "$CORE_RELEASE_BUCKET" "$CORE_TARGET_SHA256" > "$CORE_OUTPUT_DIR/target-ref.json"
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh CORE_RELEASE_BUCKET=RELEASE_BUCKET
+          corepack yarn deploy publish_target "$TARGET_FILE" "$TARGET_ENVIRONMENT" "$CORE_RELEASE_BUCKET" \
+            "$CORE_TARGET_SHA256" > "$CORE_OUTPUT_DIR/target-ref.json"
 
       - name: Deploy core and bind token
-        env:
-          CORE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
-          L1_RPC_URL: ${{ secrets.CORE_L1_RPC_URL }}
-          ETH_VERIFICATION_RPC_URL: ${{ vars.CORE_L1_VERIFICATION_RPC_URL }}
-          AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
-          AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
-          ETHERPLAN_DEPLOYERS: ${{ vars.CORE_L1_DEPLOYERS }}
-          ETHERPLAN_MAX_SPEND_WEI: ${{ vars.CORE_MAX_SPEND_WEI }}
-          L2_TOKEN_NAME: ${{ vars.CORE_TOKEN_NAME }}
-          L2_TOKEN_SYMBOL: ${{ vars.CORE_TOKEN_SYMBOL }}
-          L2_TOKEN_DECIMALS: ${{ vars.CORE_TOKEN_DECIMALS }}
-          AZTEC_LOCAL: ${{ vars.CORE_AZTEC_LOCAL }}
-          DEPLOYER_PRIVATE_KEY: ${{ secrets.CORE_L1_DEPLOYER_PRIVATE_KEY }}
-          AZTEC_DEPLOYER_SECRET: ${{ secrets.CORE_L2_DEPLOYER_SECRET }}
-          OWNER_KEYSTORE_JSON: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_JSON }}
-          OWNER_KEYSTORE_PASSWORD: ${{ secrets.CORE_PORTAL_OWNER_KEYSTORE_PASSWORD }}
-        run: bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh CORE_RELEASE_BUCKET=RELEASE_BUCKET \
+            L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=CORE_MAX_SPEND_WEI \
+            L2_TOKEN_NAME=CORE_TOKEN_NAME L2_TOKEN_SYMBOL=CORE_TOKEN_SYMBOL \
+            L2_TOKEN_DECIMALS=CORE_TOKEN_DECIMALS AZTEC_LOCAL=CORE_AZTEC_LOCAL \
+            DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
+            OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
 
       - uses: actions/upload-artifact@v4
         with:

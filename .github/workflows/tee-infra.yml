@@ -57,9 +57,10 @@ jobs:
       run:
         shell: bash
     env:
-      AWS_REGION: eu-west-2
-      AWS_DEFAULT_REGION: eu-west-2
-      ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      STACK_ID: ${{ inputs.fleet_id }}
       TEE_FLEET_ID: ${{ inputs.fleet_id }}
       TEE_CORE_REFERENCE: ${{ inputs.core_reference }}
       TEE_HOST_REFERENCE: ${{ inputs.host_reference }}
@@ -75,7 +76,10 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: eu-west-2
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Load deployment settings
+        run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
 
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
@@ -111,9 +115,10 @@ jobs:
 
       - name: Seed registrar funded keys
         if: inputs.stage == 'seed-registrar'
-        env:
-          TEE_REGISTRAR_FUNDED_KEYS: ${{ secrets.TEE_REGISTRAR_FUNDED_KEYS }}
-        run: bash tools/deploy/bash/shared/seed_env_secrets.sh infra/tee/env.json "$RUNNER_TEMP/tee-infra/services-outputs.json" --require TEE_REGISTRAR_FUNDED_KEYS
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh REGISTRAR_L1_RPC_URL REGISTRAR_L1_PRIVATE_KEY \
+            REGISTRAR_AZTEC_NODE_URL REGISTRAR_AZTEC_NODE_API_KEY REGISTRAR_AZTEC_OPERATOR_SECRET REGISTRAR_AZTEC_OPERATOR_SALT
+          bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
       - name: Start TEE registrar
         if: inputs.stage == 'services-start'

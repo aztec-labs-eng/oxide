@@ -3,6 +3,10 @@ name: Build TEE service image
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: Environment whose ECR repositories and release bucket receive the images
+        required: true
+        type: environment
       service:
         description: Build selected ECS service images
         required: true
@@ -19,15 +23,14 @@ permissions:
 jobs:
   image:
     runs-on: [self-hosted, Linux, X64, enclave-builder]
+    environment: ${{ inputs.environment }}
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
     env:
-      AWS_REGION: eu-west-2
-      TEE_REGISTRAR_ECR_REPOSITORY: ${{ vars.TEE_REGISTRAR_ECR_REPOSITORY }}
-      TEE_ROUTER_ECR_REPOSITORY: ${{ vars.TEE_ROUTER_ECR_REPOSITORY }}
-      ENCLAVE_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,7 +41,10 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: eu-west-2
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Load deployment settings
+        run: node infra/root/scripts/load_env.mjs --github-env TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
 
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools

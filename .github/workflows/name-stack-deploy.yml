@@ -52,35 +52,12 @@ jobs:
       run:
         shell: bash
     env:
-      AWS_REGION: ${{ vars.RESOLVER_AWS_REGION }}
-      RESOLVER_STATE_BUCKET: ${{ vars.RESOLVER_STATE_BUCKET }}
-      NAME_STACK_RELEASE_BUCKET: ${{ vars.ENCLAVE_RELEASE_BUCKET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       NAMESTACK_ID: ${{ inputs.namestack_id }}
+      STACK_ID: ${{ inputs.namestack_id }}
       ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
-      ETHERPLAN_DEPLOYERS: ${{ vars.NAME_STACK_L1_DEPLOYERS }}
-      ETHERPLAN_MAX_SPEND_WEI: ${{ vars.NAME_STACK_MAX_SPEND_WEI }}
-      RESOLVER_VPC_CIDR: ${{ vars.RESOLVER_VPC_CIDR }}
-      RESOLVER_AVAILABILITY_ZONES: ${{ vars.RESOLVER_AVAILABILITY_ZONES }}
-      RESOLVER_DB_ENGINE_VERSION: ${{ vars.RESOLVER_DB_ENGINE_VERSION }}
-      RESOLVER_VALKEY_ENGINE_VERSION: ${{ vars.RESOLVER_VALKEY_ENGINE_VERSION }}
-      RESOLVER_ZONE_ID: ${{ vars.RESOLVER_ZONE_ID }}
-      RESOLVER_PUBLIC_DOMAIN: ${{ vars.RESOLVER_PUBLIC_DOMAIN }}
-      RESOLVER_ORIGIN_DOMAIN: ${{ vars.RESOLVER_ORIGIN_DOMAIN }}
-      RESOLVER_ALARM_TOPIC_ARN: ${{ vars.RESOLVER_ALARM_TOPIC_ARN }}
-      RESOLVER_SDN_URL: ${{ vars.RESOLVER_SDN_URL }}
-      RESOLVER_WATCHER_SCAN_FLOOR_BLOCK: ${{ vars.RESOLVER_WATCHER_SCAN_FLOOR_BLOCK }}
-      ETH_RPC_URL: ${{ secrets.NAME_STACK_L1_RPC_URL }}
-      AZTEC_NODE_URL: ${{ secrets.CORE_AZTEC_NODE_URL }}
-      AZTEC_NODE_API_KEY: ${{ secrets.CORE_AZTEC_NODE_API_KEY }}
-      RESOLVER_DB_APP: ${{ secrets.RESOLVER_DB_APP }}
-      OXIDE_RESOLVER_PRIVATE_KEY: ${{ secrets.OXIDE_RESOLVER_PRIVATE_KEY }}
-      OXIDE_RESOLVER_L1_RPC_URL: ${{ secrets.OXIDE_RESOLVER_L1_RPC_URL }}
-      OXIDE_RESOLVER_AZTEC_NODE_URL: ${{ secrets.OXIDE_RESOLVER_AZTEC_NODE_URL }}
-      OXIDE_RESOLVER_AZTEC_NODE_API_KEY: ${{ secrets.OXIDE_RESOLVER_AZTEC_NODE_API_KEY }}
-      OXIDE_RESOLVER_L2_ACCOUNT_SECRET: ${{ secrets.OXIDE_RESOLVER_L2_ACCOUNT_SECRET }}
-      OXIDE_RESOLVER_L2_ACCOUNT_SALT: ${{ secrets.OXIDE_RESOLVER_L2_ACCOUNT_SALT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -93,7 +70,15 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.RESOLVER_AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Load deployment settings
+        run: >-
+          node infra/root/scripts/load_env.mjs --github-env
+          RESOLVER_STATE_BUCKET NAME_STACK_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI
+          RESOLVER_VPC_CIDR RESOLVER_AVAILABILITY_ZONES RESOLVER_DB_ENGINE_VERSION RESOLVER_VALKEY_ENGINE_VERSION
+          RESOLVER_ZONE_ID RESOLVER_PUBLIC_DOMAIN RESOLVER_ORIGIN_DOMAIN RESOLVER_SDN_URL RESOLVER_WATCHER_SCAN_FLOOR_BLOCK
+          ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
       - name: Install deployment tools
         run: |
           corepack yarn install --immutable
@@ -166,11 +151,13 @@ jobs:
             > "$NAME_STACK_PLAN_DIR/foundation-bootstrap-plan-ref.json"
       - name: Bootstrap database and retire temporary host
         if: ${{ inputs.stage == 'bootstrap' }}
-        run: corepack yarn deploy bootstrap_resolver_foundation \
-          "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
-          "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
-          "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
-          "$RUNNER_TEMP/name-stack/runtime.tfvars.json"
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP
+          corepack yarn deploy bootstrap_resolver_foundation \
+            "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
+            "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
+            "$RUNNER_TEMP/name-stack/runtime.tfvars.json"
       - name: Build and smoke test resolver image
         if: ${{ inputs.stage == 'provision' }}
         run: |
@@ -184,11 +171,13 @@ jobs:
           "$RUNNER_TEMP/name-stack/resolver-foundation.json"
       - name: Deploy and verify name contracts
         if: ${{ inputs.stage == 'provision' }}
-        env:
-          DEPLOYER_PRIVATE_KEY: ${{ secrets.NAME_STACK_L1_DEPLOYER_PRIVATE_KEY }}
-          OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          source tools/deploy/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=NAME_STACK_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_STACK_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash tools/deploy/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
           corepack yarn deploy apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/stealth.ethpvars"
           corepack yarn deploy name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/registration-derived.ethpvars"
           corepack yarn deploy apply_name_stack_release name-registration "$ETHP_WORKSPACE" \
@@ -212,7 +201,10 @@ jobs:
         if: ${{ inputs.stage == 'provision' }}
         run: |
           set -euo pipefail
-          bash tools/deploy/bash/shared/seed_env_secrets.sh infra/resolver/env.json \
+          source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP RESOLVER_PRIVATE_KEY \
+            RESOLVER_L1_RPC_URL RESOLVER_AZTEC_NODE_URL RESOLVER_AZTEC_NODE_API_KEY \
+            RESOLVER_L2_ACCOUNT_SECRET RESOLVER_L2_ACCOUNT_SALT
+          bash tools/deploy/bash/shared/seed_secrets.sh infra/resolver/env.json \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" --require-all
           corepack yarn deploy check_resolver_watcher_account \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
@@ -244,11 +236,10 @@ jobs:
           RELAYER_PATH: ${{ inputs.relayer_path }}
           RELAYER_SHA256: ${{ inputs.relayer_sha256 }}
           SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
-          NAME_STACK_OWNER_PRIVATE_KEY: ${{ secrets.NAME_STACK_OWNER_PRIVATE_KEY }}
-          OWNER_KEYSTORE_JSON: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_JSON }}
-          OWNER_KEYSTORE_PASSWORD: ${{ secrets.NAME_STACK_OWNER_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
+          source tools/deploy/bash/shared/load_deploy_env.sh \
+            OWNER_KEYSTORE_JSON=NAME_STACK_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_STACK_OWNER_KEYSTORE_PASSWORD
           : "${RELAYER_PATH:?}" "${RELAYER_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack"
           umask 077
@@ -257,6 +248,10 @@ jobs:
           if [[ -n $SMOKE_EVIDENCE ]]; then
             printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/name-stack/smoke.json"
           else
+            source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_PRIVATE_KEY
+            OWNER_PRIVATE_KEY=$(bash tools/deploy/bash/shared/decrypt_keystore.sh)
+            echo "::add-mask::$OWNER_PRIVATE_KEY"
+            export OWNER_PRIVATE_KEY
             corepack yarn deploy name_stack_smoke "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" \
               "$RUNNER_TEMP/name-stack/relayer-ref.json" "$RUNNER_TEMP/name-stack/smoke"
             cp "$RUNNER_TEMP/name-stack/smoke/smoke-evidence.json" "$RUNNER_TEMP/name-stack/smoke.json"

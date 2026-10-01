@@ -27,13 +27,14 @@ bytecode artifacts. During provision, `name_stack_inputs registration`
 computes the AccountFactory and implementation runtime pins from the job's
 build, the chain, and the `namestack_id` salt, and plan review checks them
 against the saved plan before signing. The provisioned receipt records them
-as `accountFactoryPins`. The GitHub environment supplies the signer keys, not the
+as `accountFactoryPins`. The SSM deployment inputs supply the signer keys, not the
 constructor choices. The local profile mirrors the local rehearsal. The dev
 profiles use the dev owner key and borrow the live staging v12 economics from
 Sepolia. The owner key in the environment must match the profile's `owner`.
 
 Resolver infrastructure uses Terraform defaults for service sizing and
-limits. The GitHub environment supplies site-specific values: VPC CIDR,
+limits. The SSM deployment inputs, per environment or per name stack, supply
+site-specific values: VPC CIDR,
 two availability zones, pinned PostgreSQL and Valkey engine versions, DNS
 zone and names, alarm topic, sanctions-list URL, and the watcher's first scan
 block. The deposit-token set comes from the
@@ -145,8 +146,8 @@ it registers a resolver operator and a test name, resolves the name through the
 public gateway, funds the resolved SIPA, then waits for the watcher's L2
 broadcast and the relayer's L1 sweep. It finds the broadcast from the
 Broadcaster's `L1Operation` events while the node still holds the tx, so the
-evidence needs no log lookups. The owner key (`NAME_STACK_OWNER_PRIVATE_KEY`)
-funds the smoke, and each step is recorded in `smoke/smoke-state.json` so an
+evidence needs no log lookups. The owner key, decrypted in the step from the name
+stack owner keystore, funds the smoke, and each step is recorded in `smoke/smoke-state.json` so an
 interrupted smoke resumes. `relayer-activate.yml` writes the relayer reference as
 `verified-ref.json` in its artifact; the relayer's `current.json` names the
 same receipt. The relayer must serve the same core and operations receipts

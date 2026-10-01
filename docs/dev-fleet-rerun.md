@@ -25,11 +25,11 @@ fees as described by the core workflow.
 1. Run the real [core workflow](../.github/workflows/core-contract-deploy.yml).
    Save its `core-ref.json`, inspect the Portal creation proof, and verify the
    L2 token artifact at `oxide-poc/dev/artifacts/contracts/l2-token/...`.
-2. Run the [host build](../.github/workflows/tee-release.yml) with that
-   `{path,sha256}`. Review `dist/tee-release/host-release.json` and
+2. Run the [host build](../.github/workflows/tee-release.yml) for the
+   environment with that `{path,sha256}`. Review `dist/tee-release/host-release.json` and
    `host-ref.json`, including the core reference, EIF hash, and PCRs.
-3. Run [service builds](../.github/workflows/tee-services.yml) for `both` or
-   each selected service. Save `registrar-ref.json` and `router-ref.json`.
+3. Run [service builds](../.github/workflows/tee-services.yml) in the
+   environment for `both` or each selected service. Save `registrar-ref.json` and `router-ref.json`.
    Check the records against their ECR digests.
 4. Run the [PCR0 approval workflow](../.github/workflows/tee-pcr0-approval.yml)
    with `host-ref.json`. Record the verified owner transaction evidence.
@@ -117,7 +117,7 @@ target group names. Commit `f88424a4` shortened those two names to
 `oxide-flt-dev-cust-004-router`. The revised plan and apply succeeded. The
 registrar secret path exists but its funded value has not been seeded, and the
 registrar service remains at zero tasks. Dedicated registrar keys were seeded
-through `seed_env_secrets.sh`. Their public funding addresses are L1
+through `seed_secrets.sh`. Their public funding addresses are L1
 `0x9fFeA70b3FAC433De28b9043D29EEB615Da9A23C` and L2
 `0x2f1dd772a516db10d89fa2b8f0f2b6b2e8d6f62948a90ec67083932ff960ed7d`.
 The L1 address had zero ETH immediately after creation. The services plan to

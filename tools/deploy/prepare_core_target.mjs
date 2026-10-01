@@ -55,7 +55,7 @@ try {
   if (Object.keys(target).some(key => /salt/i.test(key))) fail('Target must not contain salt fields');
   if ('fpcBeneficiary' in target) fail('fpcBeneficiary is derived and must not be in the target');
   const genesisHash = required(target.genesisHash, 'genesisHash', bytes32);
-  const owner = required(process.env.CORE_PORTAL_OWNER, 'CORE_PORTAL_OWNER', address);
+  const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   const subsidyOwner = required(target.subsidyOwner, 'subsidyOwner', address);
   const claimFpcClassId = required(process.env.CORE_CLAIM_FPC_CLASS_ID, 'CORE_CLAIM_FPC_CLASS_ID', bytes32);
   const passwordHash = required(process.env.CORE_CLAIM_FPC_PASSWORD_HASH, 'CORE_CLAIM_FPC_PASSWORD_HASH', bytes32);

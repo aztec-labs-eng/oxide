@@ -18,6 +18,6 @@ node "$root/tools/deploy/dist/cli.js" write_resolver_db_url \
   "$foundation" "$runtime" "$scratch/db-url"
 
 RESOLVER_DB_URL_FILE="$scratch/db-url" \
-  bash "$root/tools/deploy/bash/shared/seed_env_secrets.sh" \
+  bash "$root/tools/deploy/bash/shared/seed_secrets.sh" \
   "$root/infra/resolver/env.json" "$foundation" --managed-by proxy-configuration \
   --require RESOLVER_DB_URL
