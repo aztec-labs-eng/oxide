@@ -22,7 +22,7 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 |---|---|
 | `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts), `inbox.ts` (Inbox checkpoints and sibling paths) |
 | `portal/` | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts` |
-| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee and the ETH/USD price), `price_feed_stub.ts`, `entry_point.ts` |
+| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee and the ETH/USD price), `settlement.ts` (reads a relayer's settlement), `price_feed_stub.ts`, `entry_point.ts` |
 | `tee/` | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts` |
 | `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
 | `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
@@ -31,9 +31,18 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 
 ## Gas scenarios
 
-Every relayer suite runs at the production profit floor. `allowUnprofitable` is tested only by the relayer's unit tests. A functional suite keeps the production fees and sets the ETH/USD feed to `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`) before the relayer quotes. At that price every production payout clears the floor by a wide margin, at the base fees that the suites' deploys leave. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+Every relayer suite runs at the production profit floor. `allowUnprofitable` is tested only by the relayer's unit tests. There are two kinds of relayer suite:
 
-`e2e_withdrawal_relayer_economics` runs the production relayer under different L1 conditions. Each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, defers it, or defers it and then settles it when the condition comes back down.
+- An **economics suite** sits near the floor and asserts what the relayer is paid against what its gas costs:
+  - `e2e_relayer_floor` checks the relayer's floor, which is the same code for every L1 operation. It settles an operation only when the payout covers its floor, defers a short one without charging an attempt, and settles it when the condition comes back down.
+  - `e2e_withdrawal_relayer_economics` checks what the withdrawal subsidy pays: the subsidy comes on top of the tip, and it pays for no more gas than the settlement used.
+- A **functional suite** checks a flow, such as a deposit or a registration. The floor is on, but it does not decide the result, and the suite asserts no payout against gas. The suite clears the floor in one of two ways:
+  - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission`, `e2e_update_metadata_sipa/*` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+  - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*`, `e2e_swap_on_withdraw` and `e2e_l1_operation_relayer_submission`.
+
+`l1/settlement.ts` reads a settlement: its fees, the payout, the subsidy's share and the `minPayout` that the relayer sent. `expectSettlementPaysItsGas` checks that the payout covers both the floor and the gas.
+
+In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, defers it, or defers it and then settles it when the condition comes back down.
 
 - To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
 - To add a knob, put it in `l1/gas.ts` together with its first caller.
