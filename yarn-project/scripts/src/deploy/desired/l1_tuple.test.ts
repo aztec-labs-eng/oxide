@@ -23,11 +23,9 @@ const INPUTS: TupleInputs = {
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,
   depositConfig: {
-    approximateMinProfit: 10n ** 17n,
-    max: 12n * 10n ** 18n,
-    minFee: 25n * 10n ** 16n,
+    targetRelayerProfit: 10n ** 17n,
+    maxSubsidyPerOperation: 12n * 10n ** 18n,
     minCreditedAmount: 0n,
-    overheadGas: 0n,
   },
   pricing: {
     withdrawalSubsidyStartPriceWei: 1n,

@@ -92,11 +92,9 @@ export interface TupleInputs {
   rate: bigint;
   globalLimit: bigint;
   depositConfig: {
-    approximateMinProfit: bigint;
-    max: bigint;
-    minFee: bigint;
+    targetRelayerProfit: bigint;
+    maxSubsidyPerOperation: bigint;
     minCreditedAmount: bigint;
-    overheadGas: bigint;
   };
   pricing: WithdrawalPricing;
 }
@@ -261,6 +259,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       return deployData(DepositSubsidyAbi as Abi, DepositSubsidyBytecode, [
         i.owner,
         need('portal'),
+        need('operationExecutor'),
         i.priceFeed,
         i.sipaFactory,
       ]);
@@ -396,22 +395,20 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     out.push(status);
   }
   if (codes.depositSubsidy) {
-    const [minProfit, max, minFee, minCreditedAmount, overheadGas] = (await read(
+    const [targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount] = (await read(
       client,
       a.depositSubsidy,
       DepositSubsidyAbi as Abi,
       '$depositConfig',
-    )) as [bigint, bigint, bigint, bigint, bigint];
+    )) as [bigint, bigint, bigint];
     const c = i.depositConfig;
     out.push({
       name: 'depositSubsidy.setDepositConfig',
       done:
-        minProfit === c.approximateMinProfit &&
-        max === c.max &&
-        minFee === c.minFee &&
-        minCreditedAmount === c.minCreditedAmount &&
-        overheadGas === c.overheadGas,
-      observed: [minProfit, max, minFee, minCreditedAmount, overheadGas].map(String),
+        targetRelayerProfit === c.targetRelayerProfit &&
+        maxSubsidyPerOperation === c.maxSubsidyPerOperation &&
+        minCreditedAmount === c.minCreditedAmount,
+      observed: [targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount].map(String),
     });
   } else {
     out.push({ name: 'depositSubsidy.setDepositConfig', done: false, observed: null });
@@ -518,13 +515,7 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     a.depositSubsidy,
     DepositSubsidyAbi as Abi,
     'setDepositConfig',
-    [
-      i.depositConfig.approximateMinProfit,
-      i.depositConfig.max,
-      i.depositConfig.minFee,
-      i.depositConfig.minCreditedAmount,
-      i.depositConfig.overheadGas,
-    ],
+    [i.depositConfig.targetRelayerProfit, i.depositConfig.maxSubsidyPerOperation, i.depositConfig.minCreditedAmount],
     ['depositSubsidy'],
   );
   for (const [flow, pricing] of flowPricing(i.pricing)) {

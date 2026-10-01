@@ -35,7 +35,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   registrationSIPAImplementation: ['portal'],
   updateMetadataSIPAImplementation: ['portal'],
   firstProverProofSubmitter: ['portal'],
-  depositSubsidy: ['portal'],
+  depositSubsidy: ['portal', 'operationExecutor'],
   plainWithdrawalExecutor: ['portal'],
   withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
   proverSubsidy: ['portal'],
@@ -104,7 +104,7 @@ export function tupleImmutables(
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
     },
-    depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
+    depositSubsidy: { ...subsidy, EXECUTOR: a.operationExecutor, SIPA_FACTORY: i.sipaFactory },
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,
@@ -253,7 +253,7 @@ export function addL1Resources(
                 recoveryAfter: call.dependencies.map(dep => contracts[dep]),
                 recoveryStates: [
                   call.functionName === 'setDepositConfig'
-                    ? ['0', '0', '0', '0', '0']
+                    ? ['0', '0', '0']
                     : call.functionName === 'setFlowPricing'
                       ? ['startPriceWei=0', 'maxSubsidy=0']
                       : call.functionName === 'setSubsidy'
