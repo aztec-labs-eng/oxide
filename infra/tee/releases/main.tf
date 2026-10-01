@@ -37,7 +37,6 @@ resource "terraform_data" "release_gate" {
       condition = try(
         local.hosts[each.key].environment == var.environment &&
         local.hosts[each.key].hostReleaseId == each.key &&
-        startswith(each.key, "enc-${substr(var.fleet_id, 4, length(var.fleet_id) - 4)}-") &&
         local.hosts[each.key].eif.path == "oxide-poc/${var.environment}/artifacts/host/eif/${local.hosts[each.key].eif.sha256}/oxide.eif" &&
         local.hosts[each.key].hostRuntimeBundle.path == "oxide-poc/${var.environment}/artifacts/host/runtime/${local.hosts[each.key].hostRuntimeBundle.sha256}/host-runtime.tar.gz" &&
         local.hosts[each.key].proxyBundle.path == "oxide-poc/${var.environment}/artifacts/host/proxy/${local.hosts[each.key].proxyBundle.sha256}/proxy.bundle" &&

@@ -80,12 +80,19 @@ function override(name: string): unknown | undefined {
 function selected(environment: string, id: string, current: Current<FleetBody> | undefined): Selection {
   const prior = current?.record;
   const previousServices = prior?.services;
-  const core = parseCatalogRef(override('TEE_CORE_REFERENCE') ?? prior?.requires.core?.ref, environment,
+  // An override, else what the current revision runs. A first rollout has to name every input; its core fixes the
+  // fleet's bridge.
+  const chosen = (name: string, fallback: unknown): unknown => {
+    const value = override(name) ?? fallback;
+    requireValue(value !== undefined, `a first rollout of ${id} needs ${name}`);
+    return value;
+  };
+  const core = parseCatalogRef(chosen('TEE_CORE_REFERENCE', prior?.requires.core?.ref), environment,
     'deployments/bridge/');
-  const host = parseCatalogRef(override('TEE_HOST_REFERENCE') ?? prior?.host, environment, 'deployments/host/');
-  const registrar = parseCatalogRef(override('TEE_REGISTRAR_REFERENCE') ?? previousServices?.registrar,
+  const host = parseCatalogRef(chosen('TEE_HOST_REFERENCE', prior?.host), environment, 'deployments/host/');
+  const registrar = parseCatalogRef(chosen('TEE_REGISTRAR_REFERENCE', previousServices?.registrar),
     environment, 'deployments/service/registrar/');
-  const router = parseCatalogRef(override('TEE_ROUTER_REFERENCE') ?? previousServices?.router,
+  const router = parseCatalogRef(chosen('TEE_ROUTER_REFERENCE', previousServices?.router),
     environment, 'deployments/service/router/');
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const hostChanged = differs(host, prior?.host);
@@ -100,13 +107,17 @@ function selected(environment: string, id: string, current: Current<FleetBody> |
       services: differs(registrar, previousServices?.registrar) || differs(router, previousServices?.router) } };
 }
 
-function validateSelection(store: Store, bucket: string, selection: Selection): {
+function validateSelection(store: Store, bucket: string, selection: Selection,
+  current?: Current<FleetBody>): {
   core: CoreReceipt; host: HostRelease; previousHost: HostRelease | null;
   services: Record<'registrar' | 'router', Record<string, unknown>>; requires: Requires;
 } {
-  const { fleetId: id, environment, core: coreRef, host: hostRef } = selection;
+  const { environment, core: coreRef, host: hostRef } = selection;
+  // Any bridge serves a first rollout. Afterwards the fleet's anchor keeps it on that bridge, checked before the
+  // hosts so that a move is refused as such, and before anything is applied.
   const core = readCore(store, coreRef);
-  requireValue(core.id === `brg-${id.slice(4)}`, 'core receipt does not belong to fleet');
+  const requires = { core: dependency('identity', coreRef, core) };
+  requireAnchor(fleetUnit, current, {} as FleetBody, requires);
   fetchCatalogBytes(bucket, core.l2Artifact);
   const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
   requireValue(hostRef.path === catalogPath(environment,
@@ -130,7 +141,7 @@ function validateSelection(store: Store, bucket: string, selection: Selection): 
       /@sha256:[a-f0-9]{64}$/.test(String(image.image)), `invalid ${name} image record`);
     services[name] = image;
   }
-  return { core, host, previousHost, services, requires: { core: dependency('identity', coreRef, core) } };
+  return { core, host, previousHost, services, requires };
 }
 
 function resolveAmi(selection: Selection): string {
@@ -152,9 +163,7 @@ export function prepareFleet(args: string[]): void {
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, fleetUnit, id);
   const selection = selected(environment, id, current);
-  const records = validateSelection(store, bucket, selection);
-  // A fleet ID stays on its bridge, before anything is applied.
-  requireAnchor(fleetUnit, current, {} as FleetBody, records.requires);
+  const records = validateSelection(store, bucket, selection, current);
   // Root outputs the TEE roots consume; the workflow loads them from SSM.
   const stateBucket = () => stringField(process.env.TEE_STATE_BUCKET, 'TEE_STATE_BUCKET', bucketPattern);
   const kmsKeyArn = () => stringField(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN', /^arn:aws:kms:/);

@@ -54,15 +54,16 @@ source_commit=$(git rev-parse HEAD)
   exit 2
 }
 
-# The enclave ID changes only when a host artifact or host input changes.
-fleet_id=$(cat "$output_dir/fleet-id")
+# The enclave ID names one build for one bridge: it changes when the bridge, the source or a host artifact
+# changes. A release belongs to no fleet; every fleet of the bridge can run it under its one approved PCR0.
+bridge_id=$(jq -er .id "$core_receipt")
 core_sha=$(jq -er .sha256 "$output_dir/core-ref.json")
 eif_sha=$(sha256sum "$enclave_dir/first/oxide.eif" | cut -d' ' -f1)
 host_sha=$(sha256sum "$output_dir/host-runtime.tar.gz" | cut -d' ' -f1)
 proxy_sha=$(sha256sum "$output_dir/proxy.bundle" | cut -d' ' -f1)
 
 release_inputs=(
-  "$fleet_id"
+  "$bridge_id"
   "$source_commit"
   "$core_sha"
   "$eif_sha"
@@ -71,9 +72,9 @@ release_inputs=(
 )
 
 suffix=$(printf '%s\0' "${release_inputs[@]}" | sha256sum | cut -c1-12)
-enclave_id="enc-${fleet_id#flt-}-$suffix"
+enclave_id="enc-$suffix"
 
-[[ $enclave_id =~ ^enc-[a-z0-9-]{1,27}$ ]] || {
+[[ $enclave_id =~ ^enc-[a-f0-9]{12}$ ]] || {
   echo "Derived enclave ID is invalid: $enclave_id" >&2
   exit 2
 }

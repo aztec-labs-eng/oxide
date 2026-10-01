@@ -48,12 +48,6 @@ corepack yarn deploy fetch_core_receipt \
 bridge_id=$(jq -er .id "$output_dir/core.json")
 [[ $bridge_id == brg-* ]] || fail 'Core bridge ID must start with brg-'
 
-fleet_id="flt-${bridge_id#brg-}"
-# The fleet ID grammar of tools/deploy/src/lib/unit_id.ts.
-[[ $fleet_id =~ ^flt-[0-9]+$ && ${#fleet_id} -le 32 ]] ||
-  fail "Derived fleet ID is invalid: $fleet_id"
-printf '%s\n' "$fleet_id" > "$output_dir/fleet-id"
-
 portal=$(jq -er .portal "$output_dir/core.json")
 token=$(jq -er .token "$output_dir/core.json")
 chain_id=$(jq -er .l1ChainId "$output_dir/core.json")

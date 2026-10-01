@@ -47,7 +47,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
     PORTAL_ADDRESS: `0x${'1'.repeat(40)}`, L1_CHAIN_ID: String(chain.chainId),
     L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: chain.rollupVersion,
   }));
-  writeFileSync(path.join(release, 'enclave-id'), 'enc-001-001');
+  writeFileSync(path.join(release, 'enclave-id'), 'enc-0123456789ab');
   writeFileSync(path.join(release, 'core-ref.json'), JSON.stringify(core));
   writeFileSync(path.join(release, 'eif-ref.json'), JSON.stringify(artifact('eif', 'oxide.eif', eif)));
   writeFileSync(path.join(release, 'bundle-receipt.json'), JSON.stringify({ sourceCommit: commit,

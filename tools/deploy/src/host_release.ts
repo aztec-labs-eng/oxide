@@ -50,10 +50,10 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
 }
 
 // The host release was built for this bridge, of which `core`, the revision `coreRef` names, is one revision: the
-// Portal, chain, token and rollup version built into the enclave are the bridge's fixed values.
+// Portal, chain, token and rollup version built into the enclave are the bridge's fixed values. The release ID
+// names the build, not a fleet: every fleet of the bridge may run it.
 export function requireHostBridge(host: HostRelease, core: CoreReceipt, coreRef: CatalogRef): void {
   requireSatisfied(host.requires.core, coreRef, core, 'host release was built for another bridge');
-  requireValue(host.hostReleaseId.startsWith(`enc-${core.id.slice(4)}-`), 'host release ID differs from core bridge');
   requireValue(host.bridgeContext.PORTAL_ADDRESS.toLowerCase() === core.portal.toLowerCase(),
     'host Portal differs from core receipt');
   requireValue(host.bridgeContext.L1_CHAIN_ID === String(core.l1ChainId), 'host L1 chain differs from core receipt');

@@ -11,7 +11,8 @@ import { addCore, coreCandidate, dev, fakeAws, hex, hostRelease } from './fixtur
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const id = 'flt-001';
-const hostId = 'enc-001-001';
+// A release names a build of a bridge, not a fleet.
+const hostId = 'enc-0123456789ab';
 
 test('first fleet uses exact records and only advances current after readiness', t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-fleet-catalog-test-'));
@@ -68,10 +69,10 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_CORE_REFERENCE = JSON.stringify(otherChain);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
     /core receipt was deployed on another chain/);
-  const otherBridge = addCore(catalog, 'brg-002').ref;
+  const otherBridge = addCore(catalog, 'brg-002', { l2Artifact }).ref;
   env.TEE_CORE_REFERENCE = JSON.stringify(otherBridge);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /core receipt does not belong to fleet/);
+    /host release was built for another bridge/);
   env.TEE_CORE_REFERENCE = JSON.stringify(core);
   const hostBytes = Buffer.from(JSON.stringify(catalog.read(host.path)));
   catalog.overwrite(host.path, Buffer.from('{}'));
@@ -111,6 +112,19 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(record.requires, { core: { kind: 'bridge', id: 'brg-001',
     anchorSha256: catalog.read(core.path).anchorSha256, pin: 'identity', ref: core } });
 
+  // Fleet IDs are free names: a second fleet runs the same release of the same bridge.
+  const sibling = invoke('prepare_fleet', 'services', 'flt-002', path.join(directory, 'sibling'), 'test-bucket', '1');
+  assert.equal(sibling.status, 0, sibling.stderr);
+  // The first revision fixed this fleet's bridge; moving it needs a new fleet ID.
+  const otherBridgeHost = catalog.add('deployments/host/enc-fedcba987654',
+    hostRelease(catalog, 'enc-fedcba987654', otherBridge));
+  env.TEE_CORE_REFERENCE = JSON.stringify(otherBridge);
+  env.TEE_HOST_REFERENCE = JSON.stringify(otherBridgeHost);
+  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').stderr,
+    /core is fixed for flt-001; a new value needs a new fleet ID/);
+  env.TEE_CORE_REFERENCE = JSON.stringify(core);
+  env.TEE_HOST_REFERENCE = JSON.stringify(host);
+
   const nextRouter = image('router', '3'.repeat(64));
   env.TEE_ROUTER_REFERENCE = JSON.stringify(nextRouter);
   const next = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
@@ -148,7 +162,7 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(JSON.parse(unchanged.stdout), second);
   assert.equal(catalog.keys().length, count);
 
-  const newHostId = 'enc-001-002';
+  const newHostId = 'enc-ba9876543210';
   const newHost = catalog.add(`deployments/host/${newHostId}`, { ...catalog.read(host.path), hostReleaseId: newHostId });
   env.TEE_ROUTER_REFERENCE = '';
   env.TEE_HOST_REFERENCE = JSON.stringify(newHost);
