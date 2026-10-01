@@ -43,6 +43,16 @@ export function currentProvisioned(store: Store, current: Current): NameStackRec
   return provisioned;
 }
 
+// The latest activated revision behind `current`, following `previous`; undefined when the ID was never activated.
+export function lastActivated(store: Store, current: Current): NameStackReceipt | undefined {
+  for (let ref = current.record.previous; ref;) {
+    const revision = readRecord(store, nameStackUnit, ref);
+    if (revision.stage === 'activated') return revision;
+    ref = revision.previous;
+  }
+  return undefined;
+}
+
 export function publishNameStackPlan(args: string[]): void {
   const [file, bucket, environment, id, stage, ...extra] = args;
   requireValue(file && bucket && environment && id && stage && extra.length === 0,
@@ -180,10 +190,6 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     parseRevisionRef(selection.previous, environment, 'nameStack').ref;
   const previous = readNameStackCurrent(store, id);
   requireValue(sameRef(previous?.ref, expected), 'name stack current receipt changed since preparation');
-  if (previous) {
-    requireValue(previous.record.stage === 'provisioned',
-      'activated name stack cannot be replaced by provisioning');
-  }
   const preflight = await liveNamePreflight(resolved, choices);
   const foundation = output(path.join(directory, 'resolver-foundation.json'));
   const runtime = output(path.join(directory, 'resolver-runtime.json'));
@@ -212,9 +218,11 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const runtimeFile = path.join(directory, 'resolver-runtime.json');
   const observed = await checkResolverPreRelayer([contractsFile, runtimeFile, 'live']);
   if (previous) {
-    const priorPointer = record(previous.record.observed, 'prior observations').resolverPointer;
-    requireValue(String(priorPointer).toLowerCase() === String(observed.resolverPointer).toLowerCase(),
-      'NameRegistry resolver pointer changed since prior provisioned receipt');
+    // The registry must still point where the current revision last saw it; an activation recorded our Resolver.
+    const lastSeen = previous.record.stage === 'activated' ? previous.record.resolverPointer :
+      record(previous.record.observed, 'prior observations').resolverPointer;
+    requireValue(String(lastSeen).toLowerCase() === String(observed.resolverPointer).toLowerCase(),
+      'NameRegistry resolver pointer changed since the current receipt');
   }
   const contracts = record(parseJson(readFileSync(contractsFile), 'name stack contracts'),
     'name stack contracts');
@@ -222,7 +230,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     'deployed contracts reference another Portal');
   const accountFactoryPins = record(parseJson(readFileSync(path.join(directory, 'account-factory-pins.json')),
     'account factory pins'), 'account factory pins');
-  if (previous) requireUnchangedContracts(previous.record, contracts, accountFactoryPins);
+  if (previous) requireUnchangedContracts(currentProvisioned(store, previous), contracts, accountFactoryPins);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   for (const [contract, hash] of [['factory', 'accountFactoryCodeHash'],
     ['implementation', 'accountImplementationCodeHash']] as const) {
@@ -458,7 +466,9 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const registry = stringField(contracts.nameRegistryAddress,
     'NameRegistry', /^0x[a-fA-F0-9]{40}$/);
   const registryOwner = run('cast', ['call', registry, 'owner()(address)', '--rpc-url', rpc]).stdout.trim();
-  let resolverTxHash = typeof evidence.resolverTxHash === 'string' ? evidence.resolverTxHash : '';
+  // A re-activation finds the registry already updated; the transaction comes from the last activated revision.
+  let resolverTxHash = typeof evidence.resolverTxHash === 'string' ? evidence.resolverTxHash :
+    String(lastActivated(store, current)?.resolverTxHash ?? '');
   const currentPointer = run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim();
   const priorPointer = stringField(record(provisioned.observed, 'provisioned observations').resolverPointer,
     'provisioned resolver pointer', /^0x[a-fA-F0-9]{40}$/);
