@@ -38,15 +38,12 @@ import {
   deploySIPAImplementations,
   deploySIPAResolver,
   encodeDepositIntentData,
-  encodeMetadataUpdateIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
   encodeWithdrawalBroadcast,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
-  metadataUpdateDigest,
-  oxideAccountPersonalSignDigest,
   predictSIPA,
   readMetadataStateHash,
   readResolverOperator,
@@ -102,6 +99,7 @@ import {
 } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
+import { signMetadataUpdate } from '../deposit/identity_sweeps.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from '../l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
@@ -203,11 +201,6 @@ type SourceLayout = Pick<
 >;
 
 type DestinationStack = Pick<MigrationFixture, 'namePortal' | 'destinationRegistry' | 'controller' | 'implementations'>;
-
-type SignedMetadataUpdate = Pick<
-  MigrationFixture,
-  'sharedSecretSalt' | 'recipientCommitment' | 'intentData' | 'intentHash' | 'deployArgs' | 'sipa' | 'signature'
->;
 
 function encodeDestinationMetadata(schema: MigrationScenario['schema'], record: UserRecordArg, tag: Hex): Hex {
   return schema === 'v2'
@@ -441,7 +434,21 @@ export class MetadataMigrationHarness {
     const expectedStateHash = await readMetadataStateHash(this.publicClient, stack.controller, sourceLayout.owner);
     expect(expectedStateHash).toBe(schema === 'current' ? userRecordStateHash(sourceLayout.sourceRecord) : zeroHash);
 
-    const intent = await this.signMetadataUpdate(sourceLayout, stack, { recipient, metadata, expectedStateHash });
+    const intent = await signMetadataUpdate(this.publicClient, {
+      chainId: this.chainId,
+      nameRegistry: this.nameRegistry,
+      sipaFactory: this.sipaFactory,
+      implementation: stack.implementations.updateMetadataSIPAImplementation,
+      metadataRegistry: stack.destinationRegistry,
+      rollupVersion: this.rollupVersion,
+      owner: sourceLayout.owner,
+      bootstrap: sourceLayout.bootstrap,
+      recipient,
+      metadata,
+      expectedStateHash,
+      namePortal: stack.namePortal,
+      namePortalRecipient: this.notification.address.toString() as Hex,
+    });
     const operation = await this.buildMetadataOperation({
       source,
       destination,
@@ -825,53 +832,6 @@ export class MetadataMigrationHarness {
     }
     await updateRegistrationController(l1Client, this.publicClient, this.nameRegistry, controller);
     return { destinationRegistry, controller };
-  }
-
-  /** The owner's side: the metadata-update intent, its SIPA address, and the bootstrap key's ERC-1271 signature. */
-  private async signMetadataUpdate(
-    sourceLayout: SourceLayout,
-    stack: DestinationStack,
-    { recipient, metadata, expectedStateHash }: { recipient: AztecAddress; metadata: Hex; expectedStateHash: Hex },
-  ): Promise<SignedMetadataUpdate> {
-    const { bootstrap, owner } = sourceLayout;
-    const sharedSecretSalt = Fr.random();
-    const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
-    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
-    const intentData = encodeMetadataUpdateIntentData({
-      owner,
-      metadataRegistry: stack.destinationRegistry,
-      metadata,
-      expectedStateHash,
-      rollupVersion: this.rollupVersion,
-      namePortal: stack.namePortal,
-      namePortalRecipient: this.notification.address.toString() as Hex,
-      recipientCommitment,
-    });
-    const intentHash = keccak256(intentData);
-    const deployArgs: SipaDeployArgs = {
-      implementation: stack.implementations.updateMetadataSIPAImplementation,
-      intentHash,
-      recoveryCommitment: recoveryCommitment.toString() as Hex,
-      rollupVersion: this.rollupVersion,
-      resweepable: false,
-    };
-    const sipa = await predictSIPA(
-      this.publicClient,
-      this.sipaFactory,
-      deployArgs.implementation,
-      intentHash,
-      deployArgs.recoveryCommitment,
-      this.rollupVersion,
-      deployArgs.resweepable,
-    );
-    const signature = await bootstrap.sign({
-      hash: oxideAccountPersonalSignDigest({
-        chainId: this.chainId,
-        account: owner,
-        digest: metadataUpdateDigest({ chainId: this.chainId, nameRegistry: this.nameRegistry, sipa, intentData }),
-      }),
-    });
-    return { sharedSecretSalt, recipientCommitment, intentData, intentHash, deployArgs, sipa, signature };
   }
 
   /** The relayer operation that deploys the SIPA and sweeps it through the deposit subsidy once it holds tokens. */

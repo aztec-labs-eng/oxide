@@ -11,9 +11,12 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   deployDepositSubsidy,
+  deployNamePortal,
   deployNameRegistryStack,
   deployOperationExecutor,
+  deployOxideAccountFactory,
   deployOxidePortal,
+  deployRegistrationController,
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
@@ -33,6 +36,7 @@ import {
   keccak256,
 } from 'viem';
 
+import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { deploy, waitForL1 } from '../l1/l1.js';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -51,6 +55,8 @@ export interface DeployedDepositL1 {
   accountMetadataRegistry: Address;
   sipaFactory: Address;
   depositSIPAImplementation: Address;
+  registrationSIPAImplementation: Address;
+  updateMetadataSIPAImplementation: Address;
   portal: Address;
   resolverOperator: Address;
   depositSubsidy: Address;
@@ -137,7 +143,7 @@ export async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, args.mintAmount]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // Registration-by-deposit is not exercised, so no RegistrationController is deployed or blessed.
+  // A suite that sweeps registrations or metadata updates adds a RegistrationController with `deployIdentityL1`.
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
@@ -167,11 +173,12 @@ export async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
   // blessing them is what puts it in the sweep path.
-  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-    sipaFactory,
-    portal: portalAddress,
-    nameRegistry,
-  });
+  const { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation } =
+    await deploySIPAImplementations(l1Client, publicClient, {
+      sipaFactory,
+      portal: portalAddress,
+      nameRegistry,
+    });
   const depositSubsidy = (
     await deployDepositSubsidy(
       l1Client,
@@ -209,11 +216,61 @@ export async function deployDepositL1(
     accountMetadataRegistry,
     sipaFactory,
     depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
     depositSubsidy,
     operationExecutor,
   };
+}
+
+/** The terms of a RegistrationController. The portal underlying is the fee token. */
+export interface RegistrationTerms {
+  /** What a registration deposit must hold on top of the fee. */
+  min: bigint;
+  /** The whole fee that a registration is charged. The SIPA's sweep fee of it goes to the relayer. */
+  fee: bigint;
+  /** The allowlisted beneficiary of the rest of the fee. */
+  beneficiary: Address;
+}
+
+/** The contracts that registrations and metadata updates settle through, on top of {@link deployDepositL1}. */
+export interface DeployedIdentityL1 {
+  accountFactory: Address;
+  namePortal: Address;
+  /** Deployed, but not yet the NameRegistry's controller. */
+  registrationController: Address;
+}
+
+/**
+ * Deploys what registrations and metadata updates need on top of a deposit path: the canonical EntryPoint that a
+ * registration installs the owner's key through, an account factory, a name portal that notifies L2, and a
+ * RegistrationController with `terms`. The caller makes the controller active with `updateRegistrationController`, so
+ * that it can first claim names as the domain owner.
+ */
+export async function deployIdentityL1(
+  l1Client: ExtendedViemWalletClient,
+  publicClient: PublicClient,
+  l1: DeployedDepositL1,
+  { aztecRegistry, terms }: { aztecRegistry: Address; terms: RegistrationTerms },
+): Promise<DeployedIdentityL1> {
+  await deployCanonicalEntryPoint(l1Client, publicClient);
+  const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
+  const namePortal = await deployNamePortal(l1Client, publicClient, l1.nameRegistry, aztecRegistry);
+  const registrationController = await deployRegistrationController(
+    l1Client,
+    publicClient,
+    l1.nameRegistry,
+    l1.sipaFactory,
+    accountFactory,
+    namePortal,
+    l1.token,
+    terms.min,
+    terms.fee,
+    terms.beneficiary,
+  );
+  return { accountFactory, namePortal, registrationController };
 }
 
 /**
