@@ -1,5 +1,4 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { TimeoutError } from '@aztec/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
@@ -13,7 +12,9 @@ import path from 'node:path';
 import {
   type Hex,
   type Log,
+  type PublicClient,
   type TransactionReceipt,
+  type TransactionRequestEIP1559,
   decodeFunctionData,
   maxUint256,
   pad,
@@ -21,15 +22,15 @@ import {
 } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import type { SentL1Tx } from '../l1/l1_tx_queue.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
-import { L1OperationSubmitter } from './submitter.js';
+import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** Every operation here is conditioned on something other than the Outbox, so completion is never reached. */
@@ -81,54 +82,44 @@ interface GasPrice {
   maxPriorityFeePerGas: bigint;
 }
 
-interface FakeL1TxUtilsOpts {
+interface FakeSenderOpts {
+  /** The market fee values: the latest base fee plus the tip, and the tip. */
   gasPrice?: GasPrice;
   maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
 }
 
-function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
+function fakeSender(opts: FakeSenderOpts = {}) {
   let nextId = 0;
   const gasPrice = opts.gasPrice ?? { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
 
-  const sendTransactionWithGasPrice = jest.fn(
-    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
-      const id = nextId++;
-      const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
-      const state: L1TxState = {
-        id,
-        txHashes: [txHash],
-        cancelTxHashes: [],
-        gasLimit: gasConfig?.gasLimit ?? 100_000n,
-        gasPrice: fee ?? gasPrice,
-        txConfigOverrides: {},
-        request: { to: request.to, data: request.data, value: request.value },
-        status: TxUtilsState.SENT,
-        nonce: id,
-        sentAtL1Ts: new Date(),
-        lastSentAtL1Ts: new Date(),
-        blobInputs: undefined,
-      };
-      const outcome = opts.outcome ?? 'success';
-      const settled =
-        outcome === 'timeout'
-          ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
-          : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
-      // Pre-handled branch, like the real RelayerL1TxUtils provides.
-      settled.catch(() => undefined);
-      return Promise.resolve({ txHash, state, settled });
-    },
-  );
+  const sendTransaction = jest.fn((_request: TransactionRequestEIP1559): Promise<SentL1Tx> => {
+    const id = nextId++;
+    const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
+    const outcome = opts.outcome ?? 'success';
+    const settled =
+      outcome === 'timeout'
+        ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
+        : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
+    // Pre-handled branch, like the real L1 tx queue provides.
+    settled.catch(() => undefined);
+    return Promise.resolve({ txHash, nonce: id, settled });
+  });
 
-  const l1TxUtils = {
-    sendTransactionWithGasPrice,
-    getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
-    getSenderAddress: () => SENDER,
+  const client = {
+    getBlock: jest.fn(() =>
+      Promise.resolve({ number: 10n, baseFeePerGas: gasPrice.maxFeePerGas - gasPrice.maxPriorityFeePerGas }),
+    ),
+    estimateMaxPriorityFeePerGas: jest.fn(() => Promise.resolve(gasPrice.maxPriorityFeePerGas)),
+  } as unknown as PublicClient;
+  const l1TxQueue: L1OperationSubmitterDeps['l1TxQueue'] = {
+    address: SENDER.toString(),
+    enqueue: submit => submit(sendTransaction),
     maxFeePerGasCap: opts.maxFeePerGasCap,
-  } as unknown as RelayerL1TxUtils;
+  };
 
-  return { l1TxUtils, sendTransaction: sendTransactionWithGasPrice };
+  return { client, l1TxQueue, sendTransaction };
 }
 
 const identityOracle = {
@@ -146,7 +137,7 @@ function buildSubmitter(
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
     maxFeePerGasCap?: bigint;
-    outcome?: FakeL1TxUtilsOpts['outcome'];
+    outcome?: FakeSenderOpts['outcome'];
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
     /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
@@ -154,7 +145,7 @@ function buildSubmitter(
     telemetry?: RelayerTelemetry;
   } = {},
 ) {
-  const l1 = fakeL1TxUtils({
+  const l1 = fakeSender({
     gasPrice: overrides.gasPrice,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     outcome: overrides.outcome,
@@ -165,12 +156,7 @@ function buildSubmitter(
   ]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
   const readContract = jest.fn((_request: unknown) => (overrides.balance ?? (() => Promise.resolve(1n)))());
-  (l1.l1TxUtils as unknown as { client: unknown }).client = {
-    simulateBlocks,
-    estimateGas,
-    readContract,
-    getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
-  };
+  Object.assign(l1.client, { simulateBlocks, estimateGas, readContract });
   const listed = overrides.listed ?? [];
   const screener = new L1OperationScreener(
     { isListed: address => listed.some(entry => entry.equals(address)) },
@@ -178,7 +164,8 @@ function buildSubmitter(
   );
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
-    l1TxUtils: l1.l1TxUtils,
+    client: l1.client,
+    l1TxQueue: l1.l1TxQueue,
     store,
     priceOracle: identityOracle,
     screener,
@@ -237,9 +224,9 @@ describe('L1OperationSubmitter', () => {
       estimateGas.mockResolvedValue(130_000n);
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      const [request, gasConfig] = sendTransaction.mock.calls[0];
+      const [request] = sendTransaction.mock.calls[0];
       // The tx still carries the estimated gas limit.
-      expect(gasConfig).toEqual({ gasLimit: 130_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS });
+      expect(request.gas).toBe(130_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
       expect(decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex }).args[3]).toBe(payout);
     });
   });
@@ -293,10 +280,11 @@ describe('L1OperationSubmitter', () => {
 
   it('does not inflate the estimation floor when the fee ceiling exceeds the effective price', async () => {
     await withStore(async store => {
+      // The latest base fee is 3 and the tip is 1. A 100% headroom puts the ceiling at 8, above the effective 4.
       const gasPrice = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
       const tip = PAYOUT;
       const subsidyPerGasPrice = 100_000n;
-      const effectivePrice = 2n;
+      const effectivePrice = 4n;
       const payout = tip + subsidyPerGasPrice * effectivePrice;
       const quote = jest.fn((request: unknown) => {
         const args = request as {
@@ -312,7 +300,11 @@ describe('L1OperationSubmitter', () => {
         const price = call.gasPrice ?? (call.maxFeePerGas < effective ? call.maxFeePerGas : effective);
         return Promise.resolve({ status: 'success' as const, result: tip + subsidyPerGasPrice * price });
       });
-      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, {
+        config: { maxFeeHeadroomPercent: 100 },
+        gasPrice,
+        quote,
+      });
       estimateGas.mockImplementation(request => {
         const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
         if (args[3] > payout) {
@@ -326,9 +318,9 @@ describe('L1OperationSubmitter', () => {
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
       expect(estimated.args[3]).toBe(payout);
       const sent = sendTransaction.mock.calls[0];
-      expect(sent[2]).toEqual(gasPrice);
+      expect(sent[0]).toMatchObject({ maxFeePerGas: 8n, maxPriorityFeePerGas: 1n });
       const submitted = decodeFunctionData({ abi: OperationExecutorAbi, data: sent[0].data as Hex });
-      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas);
+      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * 8n);
     });
   });
 
@@ -344,7 +336,7 @@ describe('L1OperationSubmitter', () => {
         blockNumber: 10n,
         blocks: [
           {
-            blockOverrides: { baseFeePerGas: 1n },
+            blockOverrides: { baseFeePerGas: 0n },
             stateOverrides: [{ address: SENDER.toString(), balance: maxUint256 }],
             calls: [
               expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString() }),
@@ -352,6 +344,7 @@ describe('L1OperationSubmitter', () => {
           },
         ],
         traceTransfers: true,
+        validation: true,
       });
       const estimated = decodeFunctionData({
         abi: OperationExecutorAbi,
@@ -604,7 +597,7 @@ describe('L1OperationSubmitter', () => {
       ];
       expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
       expect(simulation.blocks[0].calls[0].gasPrice).toBeUndefined();
-      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
 
       const [request] = estimateGas.mock.calls[0] as [
         {
@@ -633,8 +626,8 @@ describe('L1OperationSubmitter', () => {
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      const [request, , fee] = sendTransaction.mock.calls[0];
-      expect(fee).toEqual({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
+      const [request] = sendTransaction.mock.calls[0];
+      expect(request).toMatchObject({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
       expect(decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex }).args[3]).toBe(payout);
     });
   });
@@ -686,7 +679,7 @@ describe('L1OperationSubmitter', () => {
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
     });
   });
 

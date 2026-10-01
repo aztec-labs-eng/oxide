@@ -5,19 +5,21 @@ import { DateProvider } from '@aztec/foundation/timer';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, erc20Abi, maxUint256 } from 'viem';
+import {
+  type FeeValuesEIP1559,
+  type Hex,
+  type PublicClient,
+  type TransactionReceipt,
+  encodeFunctionData,
+  erc20Abi,
+  maxUint256,
+} from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import {
-  type L1SubmissionBatchSender,
-  type L1SubmissionBatcher,
-  L1SubmissionType,
-  enqueueL1Submission,
-} from '../l1_submission_batcher.js';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import { type RelayerL1TxUtils, type SentL1Tx, isAboveMaxFeePerGas } from '../relayer_l1_tx_utils.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
@@ -39,8 +41,8 @@ const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
-  l1TxUtils: RelayerL1TxUtils;
-  l1SubmissionBatcher?: L1SubmissionBatcher;
+  client: PublicClient;
+  l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
   screener: L1OperationScreener;
@@ -96,14 +98,10 @@ export class L1OperationSubmitter {
   async runOnce(): Promise<L1OperationRunSummary> {
     const retry = this.retryNextBatch;
     this.retryNextBatch = false;
-    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
-      kind: L1SubmissionType.L1Operation,
-      retry,
-      submit: sender => this.runBatch(sender),
-    });
+    return await this.deps.l1TxQueue.enqueue(send => this.runBatch(send), { retry });
   }
 
-  private async runBatch(sender: L1SubmissionBatchSender): Promise<L1OperationRunSummary> {
+  private async runBatch(send: SendL1Tx): Promise<L1OperationRunSummary> {
     const summary = this.drainBackgroundSummary();
     const due = await this.deps.store.listPendingL1Operations({ dueAt: this.now() });
     if (due.length === 0) {
@@ -112,13 +110,13 @@ export class L1OperationSubmitter {
 
     this.log.debug('Processing due L1 operations', { event: 'l1_operation_poll', dueCount: due.length });
     for (const operation of due) {
-      await this.processOperation(sender, operation, summary);
+      await this.processOperation(send, operation, summary);
     }
     return summary;
   }
 
   private async processOperation(
-    sender: L1SubmissionBatchSender,
+    send: SendL1Tx,
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
@@ -136,16 +134,12 @@ export class L1OperationSubmitter {
       return;
     }
 
-    let simulation: Simulation | undefined;
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+    let simulation: Awaited<ReturnType<L1OperationSubmitter['simulateExecution']>> | undefined;
+    let feeValues: FeeValuesEIP1559;
     try {
-      const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
-      gasPrice = {
-        maxFeePerGas: (price.maxFeePerGas * (10_000n + this.maxFeeHeadroomBps)) / 10_000n,
-        maxPriorityFeePerGas: price.maxPriorityFeePerGas,
-      };
-      if (!isAboveMaxFeePerGas(this.deps.l1TxUtils, gasPrice.maxFeePerGas)) {
-        simulation = await this.simulateExecution(operation, calldata, gasPrice);
+      feeValues = await this.estimateFeeValues();
+      if (!isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
+        simulation = await this.simulateExecution(operation, calldata, feeValues);
       }
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
@@ -167,8 +161,8 @@ export class L1OperationSubmitter {
       write.call(this.log, 'L1 operation deferred by the max fee per gas', {
         event: 'l1_operation_deferred',
         cause: 'gas_price_above_max',
-        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
-        maxFeePerGasCap: this.deps.l1TxUtils.maxFeePerGasCap?.toString(),
+        maxFeePerGas: feeValues.maxFeePerGas.toString(),
+        maxFeePerGasCap: this.deps.l1TxQueue.maxFeePerGasCap?.toString(),
         ...operationLogFields(operation),
       });
       return;
@@ -177,7 +171,7 @@ export class L1OperationSubmitter {
       await this.handleSimulationFailure(operation, simulation.error, summary);
       return;
     }
-    const { payout, logs } = simulation;
+    const { result: payout, logs = [], blockNumber } = simulation;
 
     let listed: EthAddress[];
     try {
@@ -201,14 +195,17 @@ export class L1OperationSubmitter {
     let minPayout: bigint;
     try {
       // Require the quoted payout so an inner failure cannot produce a cheaper estimate.
-      const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-      const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
-        account: sender,
+      const from = this.deps.l1TxQueue.address;
+      const estimatedGas = await this.deps.client.estimateGas({
+        // We run the estimation here at the same block as the simulation. Not strictly necessary but anyway seems
+        // reasonable to have these 2 rpc calls pinned.
+        blockNumber,
+        account: from,
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, calldata, payout),
-        maxFeePerGas: gasPrice.maxFeePerGas,
-        maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
-        stateOverride: [{ address: sender, balance: maxUint256 }],
+        maxFeePerGas: feeValues.maxFeePerGas,
+        maxPriorityFeePerGas: feeValues.maxPriorityFeePerGas,
+        stateOverride: [{ address: from, balance: maxUint256 }],
       });
       // The submitted minimum can have more non-zero bytes than the quoted payout.
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
@@ -217,13 +214,13 @@ export class L1OperationSubmitter {
       } else {
         // The floor is the gas used after refunds at the fee ceiling the tx carries (see DEFAULT_MAX_FEE_HEADROOM_PERCENT).
         // The quoted payout is the minimum payout, so an inner failure cannot produce a cheaper run.
-        const gasSimulation = await this.simulateExecution(operation, calldata, gasPrice, payout);
+        const gasSimulation = await this.simulateExecution(operation, calldata, feeValues, payout);
         if (gasSimulation.status === 'failure') {
           throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
         }
         const gasUsed = gasSimulation.gasUsed;
         minPayout = await this.deps.priceOracle.weiToUSD(
-          (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas,
+          (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
         );
       }
     } catch (err) {
@@ -251,12 +248,12 @@ export class L1OperationSubmitter {
     }
 
     await this.broadcast(
-      sender,
+      send,
       operation,
       this.executeCalldata(operation, calldata, minPayout),
       payout,
       gasLimit,
-      gasPrice,
+      feeValues,
       summary,
     );
   }
@@ -279,21 +276,17 @@ export class L1OperationSubmitter {
   }
 
   private async broadcast(
-    sender: L1SubmissionBatchSender,
+    send: SendL1Tx,
     operation: PendingL1Operation,
     data: Hex,
     payout: bigint,
     gasLimit: bigint,
-    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+    feeValues: FeeValuesEIP1559,
     summary: L1OperationRunSummary,
   ): Promise<void> {
     let sent: SentL1Tx;
     try {
-      sent = await sender.sendTransactionWithGasPrice(
-        { to: this.deps.executor.toString(), data },
-        { gasLimit },
-        gasPrice,
-      );
+      sent = await send({ to: this.deps.executor.toString(), data, gas: gasLimit, ...feeValues });
     } catch (err) {
       this.log.warn('L1 operation broadcast failed; deferring', {
         event: 'l1_operation_deferred',
@@ -307,11 +300,11 @@ export class L1OperationSubmitter {
       });
       return;
     }
-    const { txHash, state, settled } = sent;
+    const { txHash, nonce, settled } = sent;
     this.log.info('Submitted L1 operation', {
       event: 'l1_operation_submitted',
       txHash,
-      nonce: state.nonce,
+      nonce,
       payout: payout.toString(),
       gasLimit: gasLimit.toString(),
       ...operationLogFields(operation),
@@ -337,7 +330,7 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    const { txHash, state, settled } = sent;
+    const { txHash, nonce, settled } = sent;
     let receipt: TransactionReceipt;
     try {
       receipt = await settled;
@@ -347,7 +340,7 @@ export class L1OperationSubmitter {
       this.log.warn('L1 operation tx finished without success; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
-        nonce: state.nonce,
+        nonce,
         error: errMessage(err),
         ...operationLogFields(operation),
       });
@@ -362,7 +355,7 @@ export class L1OperationSubmitter {
       this.log.warn('L1 operation tx reverted; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
-        nonce: state.nonce,
+        nonce,
         receiptStatus: receipt.status,
         ...operationLogFields(operation),
       });
@@ -380,7 +373,7 @@ export class L1OperationSubmitter {
     this.log.info('L1 operation executed on L1', {
       event: 'l1_operation_executed',
       txHash,
-      nonce: state.nonce,
+      nonce,
       ...operationLogFields(operation),
     });
   }
@@ -438,7 +431,7 @@ export class L1OperationSubmitter {
       return false;
     }
     try {
-      const balance = await this.deps.l1TxUtils.client.readContract({
+      const balance = await this.deps.client.readContract({
         address: operation.condition.token.toString(),
         abi: erc20Abi,
         functionName: 'balanceOf',
@@ -457,42 +450,54 @@ export class L1OperationSubmitter {
   }
 
   /**
+   * The market fee, which is the latest base fee plus the `eth_maxPriorityFeePerGas` tip, with the max fee headroom on
+   * top. The tip is signed as it is.
+   */
+  private async estimateFeeValues(): Promise<FeeValuesEIP1559> {
+    const [latestBlock, maxPriorityFeePerGas] = await Promise.all([
+      this.deps.client.getBlock({ blockTag: 'latest' }),
+      this.deps.client.estimateMaxPriorityFeePerGas(),
+    ]);
+    const marketFee = (latestBlock.baseFeePerGas ?? 0n) + maxPriorityFeePerGas;
+    return { maxFeePerGas: (marketFee * (10_000n + this.maxFeeHeadroomBps)) / 10_000n, maxPriorityFeePerGas };
+  }
+
+  /**
    * Simulates the payout, transfer logs, and gas used with the submission fee settings.
    */
   private async simulateExecution(
     operation: PendingL1Operation,
     calldata: Hex,
-    gasPrice: GasPrice,
+    feeValues: FeeValuesEIP1559,
     minPayout = 0n,
-  ): Promise<Simulation> {
-    const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-    const latestBlock = await this.deps.l1TxUtils.client.getBlock({ blockTag: 'latest' });
-    const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+  ) {
+    const from = this.deps.l1TxQueue.address;
+    const latestBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
+    const [block] = await this.deps.client.simulateBlocks({
       blockNumber: latestBlock.number,
       blocks: [
         {
           // Keep the base fee consistent with gas estimation.
           blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
-          stateOverrides: [{ address: sender, balance: maxUint256 }],
+          stateOverrides: [{ address: from, balance: maxUint256 }],
           calls: [
             {
               to: this.deps.executor.toString(),
               abi: OperationExecutorAbi,
               functionName: 'execute',
               args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
-              from: sender,
-              ...gasPrice,
+              from,
+              ...feeValues,
             },
           ],
         },
       ],
       traceTransfers: true,
+      // Without validation, eth_simulateV1 sets BASEFEE to zero, which changes the subsidy payout.
+      validation: true,
     });
     const [call] = block.calls;
-    if (call.status === 'failure') {
-      return { status: 'failure', error: call.error };
-    }
-    return { status: 'success', payout: call.result, logs: call.logs ?? [], gasUsed: call.gasUsed };
+    return { ...call, blockNumber: latestBlock.number };
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
@@ -584,11 +589,6 @@ export class L1OperationSubmitter {
     return this.dateProvider.nowAsDate();
   }
 }
-
-type Simulation =
-  | { status: 'success'; payout: bigint; logs: Log[]; gasUsed: bigint }
-  | { status: 'failure'; error: unknown };
-type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

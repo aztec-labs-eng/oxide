@@ -6,12 +6,12 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1/flashbots_protect.js';
 import {
   DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
   DEFAULT_LOG_SCAN_WINDOW,
 } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '../l1_operations/submitter.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
@@ -87,7 +87,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--flashbots-block-range <blocks>',
-    description: 'Protect drop window on mainnet; also sets local tx expiry on Sepolia (12s per block)',
+    description: 'block window of an L1 tx on every chain: the Flashbots Protect drop window, and the relayer expiry',
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
