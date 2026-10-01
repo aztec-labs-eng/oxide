@@ -10,14 +10,14 @@ import { type Address, getContract, parseGwei } from 'viem';
 import {
   GAS_LADDER,
   type GasRung,
-  LADDER_ETH_USD,
-  type LadderSettlement,
+  type LadderFlow,
   closeGate,
-  decideAtRung,
-  expectProfitableSettlement,
   expectSettledOnTheSubsidy,
+  settleAfterRefill,
+  settleAtRung,
 } from './test_utils/gas_ladder.js';
-import { setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
+import { PINNED_BASE_FEE_TX_FEES, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
+import { waitForL1 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
 import { expectSettlementPaysItsGas, findSettlementHashes, readSettlement } from './test_utils/l1/settlement.js';
 import type { Portal } from './test_utils/portal/portal.js';
@@ -53,8 +53,6 @@ const SUBSIDY_DECIDES_TIP = 26n * TOKEN;
 const LADDER_START_PRICE_WEI = parseGwei('0.13');
 /** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
 const LADDER_POT = 10_000n * TOKEN;
-/** More than any one rung's subsidy. Each rung checks the pot still holds it. */
-const RUNG_SUBSIDY_BOUND = 100n * TOKEN;
 /** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0;
 
@@ -170,7 +168,7 @@ describe('e2e_withdrawal_relayer_economics', () => {
       portal = await new PortalFactory(rollupSetup).deployPortal({
         subsidyPricing: { withdrawalSubsidyStartPriceWei: LADDER_START_PRICE_WEI, maxSubsidyPerWithdrawal: LADDER_POT },
         subsidyBudget: LADDER_POT,
-        mintAmount: BigInt(GAS_LADDER.length + 1) * DEPOSIT_AMOUNT,
+        mintAmount: BigInt(GAS_LADDER.length + 2) * DEPOSIT_AMOUNT,
       });
       ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
       await closeGate(rollupSetup);
@@ -198,55 +196,45 @@ describe('e2e_withdrawal_relayer_economics', () => {
     // settle it too, so each rung finds its settlement by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
-    /** Withdraws with a tip of `tip`, runs `rung` for it, and expects a profitable settlement with a subsidy. */
-    const settleAtRung = async (rung: GasRung, tip: bigint): Promise<LadderSettlement> => {
+    /** A withdrawal from `portal` that tips the relayer `tip`. Each one pays a new recipient, which finds its settlement. */
+    const withdrawalFlow = (name: string, tip: bigint): LadderFlow => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      const { executor } = relayer;
-      const recipient = EthAddress.random();
-
-      await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
-      const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
-        l1Recipient: recipient,
-        amount: DEPOSIT_AMOUNT,
-        processorTip: tip,
-        proverTip: PROVER_TIP,
-      });
-      await relayer.waitForOperation(operationId, row => row.status === 'waiting');
-      // The gate defers the withdrawal once it is proven.
-      await rollupSetup.waitForReceiptProven(receipt);
-      expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
-
-      const { decision, baseFeeWei } = await decideAtRung(rollupSetup, relayer, operationId, rung);
-      logger.info(`${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
-      expect(decision).toBe('executed');
-
-      // The settlement is the tx that paid this rung's recipient.
-      const [paid] = await l1Client.getContractEvents({
-        address: portal.token.address,
-        abi: TestERC20Abi,
-        eventName: 'Transfer',
-        args: { to: recipient.toString() as Address },
-        fromBlock: 0n,
-      });
-      expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
-      // The executor forwards the tip and the subsidy to the relayer in the settlement tx.
-      const settlement = await expectProfitableSettlement(l1Client, {
-        hash: paid.transactionHash,
+      return {
+        name,
         token: portal.token.address,
-        executor: executor.toString() as Address,
-        subsidy: portal.withdrawalSubsidyAddress.toString() as Address,
-        relayer: relayer.relayer,
-        rung,
-      });
-      // The subsidy pays for no more than the modeled gas at the settlement's gas price.
-      const { effectiveGasPrice } = await l1Client.getTransactionReceipt({ hash: paid.transactionHash });
-      const modeledGas = await getContract({
-        address: portal.withdrawalSubsidyAddress.toString() as Address,
-        abi: WithdrawalSubsidyAbi,
-        client: l1Client,
-      }).read.WITHDRAWAL_TX_GAS();
-      expect(settlement.subsidyPaid).toBeLessThanOrEqual(modeledGas * effectiveGasPrice * LADDER_ETH_USD);
-      return settlement;
+        share: tip,
+        subsidy: portal.withdrawalSubsidyAddress,
+        potBalance: () => portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress),
+        prepare: async () => {
+          const recipient = EthAddress.random();
+          await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+          const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+            l1Recipient: recipient,
+            amount: DEPOSIT_AMOUNT,
+            processorTip: tip,
+            proverTip: PROVER_TIP,
+          });
+          await relayer.waitForOperation(operationId, row => row.status === 'waiting');
+          // The gate defers the withdrawal once it is proven.
+          await rollupSetup.waitForReceiptProven(receipt);
+          return {
+            operationId,
+            settlementHash: async () => {
+              const [paid] = await l1Client.getContractEvents({
+                address: portal.token.address,
+                abi: TestERC20Abi,
+                eventName: 'Transfer',
+                args: { to: recipient.toString() as Address },
+                fromBlock: 0n,
+              });
+              expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
+              return paid.transactionHash;
+            },
+          };
+        },
+        expectSubsidyBound: (settlement, ethUsdAnswer) =>
+          expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, ethUsdAnswer),
+      };
     };
 
     // A tip below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the
@@ -254,7 +242,8 @@ describe('e2e_withdrawal_relayer_economics', () => {
     it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
       async () => {
-        const settlement = await settleAtRung(SUBSIDY_CASE_RUNG, SUBSIDY_DECIDES_TIP);
+        const flow = withdrawalFlow('withdrawal with a tip below the floor', SUBSIDY_DECIDES_TIP);
+        const settlement = await settleAtRung(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG);
         expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
       },
       TIMEOUT,
@@ -263,7 +252,39 @@ describe('e2e_withdrawal_relayer_economics', () => {
     it.each(GAS_LADDER)(
       '$name: a profitable relayer settles the withdrawal',
       async rung => {
-        await settleAtRung(rung, WALLET_TIP);
+        await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
+      },
+      TIMEOUT,
+    );
+
+    // It empties the pot, so it runs after the rungs.
+    it(
+      `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`,
+      async () => {
+        const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+        const flow = withdrawalFlow('withdrawal after the pot is funded', SUBSIDY_DECIDES_TIP);
+        const settlement = await settleAfterRefill(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG, {
+          emptyPot: async () => {
+            await waitForL1(
+              l1Client,
+              await l1Client.writeContract({
+                address: portal.withdrawalSubsidyAddress.toString() as Address,
+                abi: WithdrawalSubsidyAbi,
+                functionName: 'defund',
+              }),
+            );
+          },
+          refillPot: async () => {
+            await waitForL1(
+              l1Client,
+              await portal.token.write.mint(
+                [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
+                PINNED_BASE_FEE_TX_FEES,
+              ),
+            );
+          },
+        });
+        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
       },
       TIMEOUT,
     );

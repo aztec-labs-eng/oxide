@@ -103,10 +103,11 @@ export async function holdL1BaseFee(
 }
 
 /**
- * A fee cap above any base fee a test pins. The feed update pays no tip, so it adds nothing to the tip history the
- * relayer's priority fee reads, and it lands even when the next block's base fee is pinned above the latest one.
+ * The fees of a test tx that must land while a base fee is pinned: a cap above any base fee a test pins, and no tip.
+ * The tx adds nothing to the tip history the relayer's priority fee reads, and it lands even when the next block's base
+ * fee is pinned above the latest one.
  */
-const FEED_UPDATE_MAX_FEE_PER_GAS = 1_000n * 10n ** 9n;
+export const PINNED_BASE_FEE_TX_FEES = { maxFeePerGas: 1_000n * 10n ** 9n, maxPriorityFeePerGas: 0n };
 
 /**
  * Sets the answer of the ETH/USD feed stub at `rollupSetup.priceFeed`, scaled by `10**FEED_DECIMALS`. The relayer reads
@@ -119,8 +120,7 @@ export async function setEthUsdPrice(rollupSetup: RollupSetup, answer: bigint): 
     abi: MockV3AggregatorAbi,
     functionName: 'setAnswer',
     args: [answer],
-    maxFeePerGas: FEED_UPDATE_MAX_FEE_PER_GAS,
-    maxPriorityFeePerGas: 0n,
+    ...PINNED_BASE_FEE_TX_FEES,
   });
   await waitForL1(l1Client, hash);
 }
