@@ -1,23 +1,29 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
-import type { Hex } from 'viem';
+import { type Address, type Hex, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { getL1PrivateKey, getL1RpcUrl } from './l1/l1.js';
+import { FEED_DECIMALS } from './l1/price_feed_stub.js';
+import type { Settlement } from './l1/settlement.js';
 import type { Portal } from './portal/portal.js';
 import { RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
+
+/** `IExecutor.Flow.Withdrawal`. */
+const WITHDRAWAL_FLOW = 0;
 
 /**
  * A running production relayer that settles the withdrawals of one portal. Every read goes to the state of that
@@ -96,6 +102,39 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
   const quotedAt = deferred.lastCheckedAt!.getTime();
   const requoted = await relayer.waitForOperation(operationId, row => (row.lastCheckedAt?.getTime() ?? 0) > quotedAt);
   expect(requoted).toMatchObject({ status: 'pending', lastReason: 'unprofitable', attempts: 0 });
+}
+
+/**
+ * Expects the withdrawal subsidy of `portal` to have paid no more in `settlement` than the gas it prices: its modeled
+ * gas, at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
+ * modeled gas must be no more than the gas the settlement used, so the subsidy pays for no more gas than the relayer
+ * spent. The forge tests of `WithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
+ */
+export async function expectWithdrawalSubsidyWithinGas(
+  l1Client: ExtendedViemWalletClient,
+  portal: Portal,
+  settlement: Settlement,
+  ethUsdAnswer: bigint,
+): Promise<void> {
+  const subsidy = getContract({
+    address: portal.withdrawalSubsidyAddress.toString() as Address,
+    abi: WithdrawalSubsidyAbi,
+    client: l1Client,
+  });
+  const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
+  const maxPriorityFee = await subsidy.read.MAX_PRIORITY_FEE_WEI();
+  const [startPrice] = await subsidy.read.$flowPricing([WITHDRAWAL_FLOW]);
+
+  const { effectiveGasPrice } = settlement.receipt;
+  const cappedGasPrice =
+    effectiveGasPrice < settlement.baseFeePerGas + maxPriorityFee
+      ? effectiveGasPrice
+      : settlement.baseFeePerGas + maxPriorityFee;
+  const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
+  expect(settlement.subsidyPaid).toBeLessThanOrEqual(
+    (modeledGas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
+  );
+  expect(modeledGas).toBeLessThanOrEqual(settlement.receipt.gasUsed);
 }
 
 /** The first account deposits `amount` into `portal` and stores the note on L2. */
