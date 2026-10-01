@@ -1,9 +1,9 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  ACROSS_SOURCE_TOKEN_DECIMALS,
+  ACROSS_INPUT_TOKEN_DECIMALS,
   type AcrossBridgeEscrowArgs,
-  assertAcrossDestinationTokenDecimals,
+  assertAcrossOutputTokenDecimals,
   encodeAcrossBridgeEscrowArgs,
   encodeAcrossBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/across_bridge_on_withdraw.js';
@@ -19,12 +19,12 @@ import {
   swappedAtPeg,
 } from './escrow_withdrawal.js';
 
-/** `sourceToken` is USDC or USDT. */
+/** `acrossInputToken` is USDC or USDT. */
 export type AcrossBridgeRoute = {
-  sourceToken: EthAddress;
+  acrossInputToken: EthAddress;
   destinationChainId: bigint;
-  destinationToken: EthAddress;
-  destinationTokenDecimals: number;
+  acrossOutputToken: EthAddress;
+  acrossOutputTokenDecimals: number;
 };
 
 /** For a route that is not here, build the `AcrossBridgeRoute` yourself. */
@@ -61,29 +61,28 @@ export const ACROSS_EVM_DESTINATIONS = {
   },
 } as const;
 
-export type AcrossSourceToken = keyof typeof ACROSS_EVM_DESTINATIONS;
+export type AcrossInputToken = keyof typeof ACROSS_EVM_DESTINATIONS;
 
-export type AcrossEvmChain<TSourceToken extends AcrossSourceToken> =
-  keyof (typeof ACROSS_EVM_DESTINATIONS)[TSourceToken];
+export type AcrossEvmChain<TInputToken extends AcrossInputToken> = keyof (typeof ACROSS_EVM_DESTINATIONS)[TInputToken];
 
-const ACROSS_SOURCE_TOKENS: Record<AcrossSourceToken, EthAddress> = { USDC: MAINNET_USDC, USDT: MAINNET_USDT };
+const ACROSS_INPUT_TOKENS: Record<AcrossInputToken, EthAddress> = { USDC: MAINNET_USDC, USDT: MAINNET_USDT };
 
-export function acrossEvmDestination<TSourceToken extends AcrossSourceToken>(
-  sourceToken: TSourceToken,
-  chain: AcrossEvmChain<TSourceToken>,
+export function acrossEvmDestination<TInputToken extends AcrossInputToken>(
+  acrossInputToken: TInputToken,
+  chain: AcrossEvmChain<TInputToken>,
 ): AcrossBridgeRoute {
-  const destination = ACROSS_EVM_DESTINATIONS[sourceToken][chain] as
+  const destination = ACROSS_EVM_DESTINATIONS[acrossInputToken][chain] as
     | { chainId: bigint; address: string; decimals: number }
     | undefined;
   if (!destination) {
-    throw new Error(`Across has no ${sourceToken} route to ${String(chain)}`);
+    throw new Error(`Across has no ${acrossInputToken} route to ${String(chain)}`);
   }
   const { chainId, address, decimals } = destination;
   return {
-    sourceToken: ACROSS_SOURCE_TOKENS[sourceToken],
+    acrossInputToken: ACROSS_INPUT_TOKENS[acrossInputToken],
     destinationChainId: chainId,
-    destinationToken: EthAddress.fromString(address),
-    destinationTokenDecimals: decimals,
+    acrossOutputToken: EthAddress.fromString(address),
+    acrossOutputTokenDecimals: decimals,
   };
 }
 
@@ -97,21 +96,21 @@ const ACROSS_GAS_FEE_MARGIN = 2n;
 export type AcrossBridgeQuoteArgs = EscrowFundingArgs & Pick<AcrossBridgeOnWithdrawArgs, 'route'>;
 
 export type AcrossBridgeQuote = {
-  /** In source token units. */
-  maxFee: bigint;
-  /** In destination token units, at the swap floor. */
+  /** In Across input token units. */
+  acrossFee: bigint;
+  /** In Across output token units, at the swap floor. */
   minReceived: bigint;
 };
 
 /** Throws if the escrow would revert, or if Across would not fill its deposit. */
 export function quoteAcrossBridge(args: AcrossBridgeQuoteArgs, fees: AcrossFees): AcrossBridgeQuote {
   const { route } = args;
-  if (!Object.values(ACROSS_SOURCE_TOKENS).some(token => token.equals(route.sourceToken))) {
-    throw new Error(`the route's sourceToken (${route.sourceToken}) must be USDC or USDT on Ethereum`);
+  if (!Object.values(ACROSS_INPUT_TOKENS).some(token => token.equals(route.acrossInputToken))) {
+    throw new Error(`the route's acrossInputToken (${route.acrossInputToken}) must be USDC or USDT on Ethereum`);
   }
-  if (route.destinationTokenDecimals !== fees.destinationTokenDecimals) {
+  if (route.acrossOutputTokenDecimals !== fees.acrossOutputTokenDecimals) {
     throw new Error(
-      `the route's destinationTokenDecimals (${route.destinationTokenDecimals}) must match Across (${fees.destinationTokenDecimals})`,
+      `the route's acrossOutputTokenDecimals (${route.acrossOutputTokenDecimals}) must match Across (${fees.acrossOutputTokenDecimals})`,
     );
   }
   const deposit = swappedAtPeg(args);
@@ -125,8 +124,8 @@ export function quoteAcrossBridge(args: AcrossBridgeQuoteArgs, fees: AcrossFees)
     );
   }
   const pctFee = ceilDiv(deposit * (fees.totalRelayFeePct - fees.relayerGasFeePct), ACROSS_PCT_SCALE);
-  const maxFee = pctFee + ACROSS_GAS_FEE_MARGIN * fees.relayerGasFee;
-  return { maxFee, minReceived: checkedMinReceived({ ...args, maxFee }) };
+  const acrossFee = pctFee + ACROSS_GAS_FEE_MARGIN * fees.relayerGasFee;
+  return { acrossFee, minReceived: checkedMinReceived({ ...args, acrossFee }) };
 }
 
 export interface AcrossBridgeOnWithdrawArgs extends EscrowWithdrawalArgs {
@@ -134,7 +133,7 @@ export interface AcrossBridgeOnWithdrawArgs extends EscrowWithdrawalArgs {
   route: AcrossBridgeRoute;
   recipient: EthAddress;
   /** From `quoteAcrossBridge`. */
-  maxFee: bigint;
+  acrossFee: bigint;
 }
 
 export type AcrossBridgeOnWithdraw = EscrowWithdrawal<AcrossBridgeEscrowArgs>;
@@ -147,12 +146,12 @@ export function buildAcrossBridgeOnWithdraw(args: AcrossBridgeOnWithdrawArgs): A
   return buildEscrowWithdrawal(
     ({ nonce, recoveryCommitment }) => {
       const escrowArgs: AcrossBridgeEscrowArgs = {
-        sourceToken: route.sourceToken.toString(),
+        acrossInputToken: route.acrossInputToken.toString(),
         destinationChainId: route.destinationChainId,
         recipient: args.recipient.toString(),
-        destinationToken: route.destinationToken.toString(),
-        destinationTokenDecimals: route.destinationTokenDecimals,
-        maxFee: args.maxFee,
+        acrossOutputToken: route.acrossOutputToken.toString(),
+        acrossOutputTokenDecimals: route.acrossOutputTokenDecimals,
+        acrossFee: args.acrossFee,
         recoveryCommitment,
         relayerTip: args.relayerTip,
         nonce,
@@ -167,16 +166,16 @@ export function buildAcrossBridgeOnWithdraw(args: AcrossBridgeOnWithdrawArgs): A
   );
 }
 
-function checkedMinReceived(args: EscrowFundingArgs & Pick<AcrossBridgeOnWithdrawArgs, 'maxFee' | 'route'>): bigint {
-  const { destinationTokenDecimals } = args.route;
+function checkedMinReceived(args: EscrowFundingArgs & Pick<AcrossBridgeOnWithdrawArgs, 'acrossFee' | 'route'>): bigint {
+  const { acrossOutputTokenDecimals } = args.route;
   const minDeposit = swappedAtFloor(args);
-  if (minDeposit <= args.maxFee) {
+  if (minDeposit <= args.acrossFee) {
     throw new Error(
-      `the deposit at the swap floor (${minDeposit}) must be above maxFee (${args.maxFee}), or the escrow reverts`,
+      `the deposit at the swap floor (${minDeposit}) must be above acrossFee (${args.acrossFee}), or the escrow reverts`,
     );
   }
-  assertAcrossDestinationTokenDecimals(destinationTokenDecimals);
-  return (minDeposit - args.maxFee) * 10n ** BigInt(destinationTokenDecimals - ACROSS_SOURCE_TOKEN_DECIMALS);
+  assertAcrossOutputTokenDecimals(acrossOutputTokenDecimals);
+  return (minDeposit - args.acrossFee) * 10n ** BigInt(acrossOutputTokenDecimals - ACROSS_INPUT_TOKEN_DECIMALS);
 }
 
 function ceilDiv(numerator: bigint, denominator: bigint): bigint {

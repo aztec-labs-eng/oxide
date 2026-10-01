@@ -20,36 +20,36 @@ import {
 import { fakeBroadcaster } from './test_helpers.js';
 
 const DAI = 10n ** 18n;
-const DAI_PER_SOURCE_UNIT = 10n ** 12n;
+const DAI_PER_INPUT_UNIT = 10n ** 12n;
 /** What `bridgeArgs()` leaves at the escrow: 100 DAI less the 1 DAI withdrawal and prover tips. */
 const ESCROW_FUNDING = 98n * DAI;
 /** What `bridgeArgs()` deposits at the 1% swap floor: the escrow funding less the 3 DAI relayer tip, less 1%. */
 const MIN_DEPOSIT = 94_050_000n;
 
 const ROUTE: AcrossBridgeRoute = {
-  sourceToken: EthAddress.fromString('0xdAC17F958D2ee523a2206206994597C13D831ec7'),
+  acrossInputToken: EthAddress.fromString('0xdAC17F958D2ee523a2206206994597C13D831ec7'),
   destinationChainId: 42_161n,
-  destinationToken: EthAddress.fromString('0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9'),
-  destinationTokenDecimals: 6,
+  acrossOutputToken: EthAddress.fromString('0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9'),
+  acrossOutputTokenDecimals: 6,
 };
 
 describe('acrossEvmDestination', () => {
-  it('routes the mainnet source token to the native token on the chain', () => {
+  it('routes the mainnet Across input token to the native token on the chain', () => {
     expect(acrossEvmDestination('USDT', 'bnb')).toEqual({
-      sourceToken: MAINNET_USDT,
+      acrossInputToken: MAINNET_USDT,
       destinationChainId: 56n,
-      destinationToken: EthAddress.fromString('0x55d398326f99059fF775485246999027B3197955'),
-      destinationTokenDecimals: 18,
+      acrossOutputToken: EthAddress.fromString('0x55d398326f99059fF775485246999027B3197955'),
+      acrossOutputTokenDecimals: 18,
     });
     expect(acrossEvmDestination('USDC', 'bnb')).toEqual({
-      sourceToken: MAINNET_USDC,
+      acrossInputToken: MAINNET_USDC,
       destinationChainId: 56n,
-      destinationToken: EthAddress.fromString('0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d'),
-      destinationTokenDecimals: 18,
+      acrossOutputToken: EthAddress.fromString('0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d'),
+      acrossOutputTokenDecimals: 18,
     });
   });
 
-  it('lists only the chains of the source token', () => {
+  it('lists only the chains of the Across input token', () => {
     // @ts-expect-error Across has no USDC route to Plasma.
     expect(() => acrossEvmDestination('USDC', 'plasma')).toThrow('Across has no USDC route to plasma');
   });
@@ -60,19 +60,19 @@ describe('buildAcrossBridgeOnWithdraw', () => {
     const args = await bridgeArgs();
     const nonce = Fr.random().toString();
     const recoverySalt = Fr.random();
-    const route = { ...ROUTE, destinationTokenDecimals: 18 };
+    const route = { ...ROUTE, acrossOutputTokenDecimals: 18 };
 
     const bridge = buildAcrossBridgeOnWithdraw({ ...args, route, nonce, recoverySalt });
 
     expect(bridge.nonce).toBe(nonce);
     expect(bridge.recoverySalt).toEqual(recoverySalt);
     expect(bridge.escrowArgs).toEqual({
-      sourceToken: ROUTE.sourceToken.toString(),
+      acrossInputToken: ROUTE.acrossInputToken.toString(),
       destinationChainId: ROUTE.destinationChainId,
       recipient: args.recipient.toString(),
-      destinationToken: ROUTE.destinationToken.toString(),
-      destinationTokenDecimals: 18,
-      maxFee: args.maxFee,
+      acrossOutputToken: ROUTE.acrossOutputToken.toString(),
+      acrossOutputTokenDecimals: 18,
+      acrossFee: args.acrossFee,
       recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString(),
       relayerTip: args.relayerTip,
       nonce,
@@ -103,20 +103,20 @@ describe('buildAcrossBridgeOnWithdraw', () => {
     );
   });
 
-  it('rejects a floor deposit at maxFee', async () => {
+  it('rejects a floor deposit at acrossFee', async () => {
     const args = await bridgeArgs();
 
-    expect(() => buildAcrossBridgeOnWithdraw({ ...args, maxFee: MIN_DEPOSIT - 1n })).not.toThrow();
-    expect(() => buildAcrossBridgeOnWithdraw({ ...args, maxFee: MIN_DEPOSIT })).toThrow(
-      `the deposit at the swap floor (${MIN_DEPOSIT}) must be above maxFee (${MIN_DEPOSIT}), or the escrow reverts`,
+    expect(() => buildAcrossBridgeOnWithdraw({ ...args, acrossFee: MIN_DEPOSIT - 1n })).not.toThrow();
+    expect(() => buildAcrossBridgeOnWithdraw({ ...args, acrossFee: MIN_DEPOSIT })).toThrow(
+      `the deposit at the swap floor (${MIN_DEPOSIT}) must be above acrossFee (${MIN_DEPOSIT}), or the escrow reverts`,
     );
   });
 
-  it('rejects a destination token with fewer decimals than the source token', async () => {
+  it('rejects a Across output token with fewer decimals than the Across input token', async () => {
     const args = await bridgeArgs();
 
-    expect(() => buildAcrossBridgeOnWithdraw({ ...args, route: { ...ROUTE, destinationTokenDecimals: 5 } })).toThrow(
-      'destinationTokenDecimals (5) must be at least 6',
+    expect(() => buildAcrossBridgeOnWithdraw({ ...args, route: { ...ROUTE, acrossOutputTokenDecimals: 5 } })).toThrow(
+      'acrossOutputTokenDecimals (5) must be at least 6',
     );
   });
 
@@ -135,23 +135,23 @@ describe('quoteAcrossBridge', () => {
     totalRelayFeePct: 100_000_000_000_000n + 3_656_800_000_000n,
     relayerGasFeePct: 3_656_800_000_000n,
     relayerGasFee: 9_142n,
-    destinationTokenDecimals: 6,
+    acrossOutputTokenDecimals: 6,
     minDeposit: 500_013n,
     maxDeposit: 236_016_543_303n,
   };
 
   it('adds the percentage fees at a 1:1 swap, rounded up, to twice the gas fee', () => {
-    expect(quoteAcrossBridge(quoteArgs(2_503n * DAI, 3n * DAI), fees).maxFee).toBe(250_000n + 18_284n);
-    expect(quoteAcrossBridge(quoteArgs(10_000_001n * DAI_PER_SOURCE_UNIT), fees).maxFee).toBe(1_001n + 18_284n);
+    expect(quoteAcrossBridge(quoteArgs(2_503n * DAI, 3n * DAI), fees).acrossFee).toBe(250_000n + 18_284n);
+    expect(quoteAcrossBridge(quoteArgs(10_000_001n * DAI_PER_INPUT_UNIT), fees).acrossFee).toBe(1_001n + 18_284n);
   });
 
-  it('receives the floor deposit less maxFee, in destination token units', () => {
-    const args = { ...quoteArgs(100n * DAI, 1n * DAI), route: { ...ROUTE, destinationTokenDecimals: 18 } };
+  it('receives the floor deposit less acrossFee, in Across output token units', () => {
+    const args = { ...quoteArgs(100n * DAI, 1n * DAI), route: { ...ROUTE, acrossOutputTokenDecimals: 18 } };
 
-    const quote = quoteAcrossBridge(args, { ...fees, destinationTokenDecimals: 18 });
+    const quote = quoteAcrossBridge(args, { ...fees, acrossOutputTokenDecimals: 18 });
 
     expect(quote).toEqual({
-      maxFee: 9_900n + 18_284n,
+      acrossFee: 9_900n + 18_284n,
       minReceived: (98_010_000n - 9_900n - 18_284n) * 10n ** 12n,
     });
   });
@@ -163,18 +163,20 @@ describe('quoteAcrossBridge', () => {
   });
 
   it('rejects route decimals that differ from the Across output token', () => {
-    expect(() => quoteAcrossBridge(quoteArgs(1_000n * DAI), { ...fees, destinationTokenDecimals: 18 })).toThrow(
-      "the route's destinationTokenDecimals (6) must match Across (18)",
+    expect(() => quoteAcrossBridge(quoteArgs(1_000n * DAI), { ...fees, acrossOutputTokenDecimals: 18 })).toThrow(
+      "the route's acrossOutputTokenDecimals (6) must match Across (18)",
     );
   });
 
-  it('rejects a source token that is not USDC or USDT on Ethereum', () => {
-    const args = { ...quoteArgs(1_000n * DAI), route: { ...ROUTE, sourceToken: ROUTE.destinationToken } };
+  it('rejects a Across input token that is not USDC or USDT on Ethereum', () => {
+    const args = { ...quoteArgs(1_000n * DAI), route: { ...ROUTE, acrossInputToken: ROUTE.acrossOutputToken } };
 
     expect(() => quoteAcrossBridge(args, fees)).toThrow(
-      `the route's sourceToken (${ROUTE.destinationToken}) must be USDC or USDT on Ethereum`,
+      `the route's acrossInputToken (${ROUTE.acrossOutputToken}) must be USDC or USDT on Ethereum`,
     );
-    expect(() => quoteAcrossBridge({ ...args, route: { ...ROUTE, sourceToken: MAINNET_USDC } }, fees)).not.toThrow();
+    expect(() =>
+      quoteAcrossBridge({ ...args, route: { ...ROUTE, acrossInputToken: MAINNET_USDC } }, fees),
+    ).not.toThrow();
   });
 
   it('accepts a 1:1 deposit at the Across maxDeposit and rejects one unit more', () => {
@@ -195,9 +197,9 @@ describe('quoteAcrossBridge', () => {
     );
   });
 
-  it('rejects a maxFee that the floor deposit does not cover', () => {
+  it('rejects a acrossFee that the floor deposit does not cover', () => {
     expect(() => quoteAcrossBridge(quoteArgs(1n * DAI), { ...fees, minDeposit: 0n, relayerGasFee: 495_000n })).toThrow(
-      'the deposit at the swap floor (990000) must be above maxFee (990100), or the escrow reverts',
+      'the deposit at the swap floor (990000) must be above acrossFee (990100), or the escrow reverts',
     );
   });
 });
@@ -215,7 +217,7 @@ async function bridgeArgs(): Promise<AcrossBridgeOnWithdrawArgs> {
     fpcFundingCut: 0n,
     route: ROUTE,
     recipient: EthAddress.random(),
-    maxFee: 100_000n,
+    acrossFee: 100_000n,
     recoveryAccount: EthAddress.random(),
     relayerTip: 3n * DAI,
   };

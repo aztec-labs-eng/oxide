@@ -39,7 +39,7 @@ describe('fetchAcrossFees', () => {
       totalRelayFeePct: 482_399_961_131_310n,
       relayerGasFeePct: 1_507_684_386_858n,
       relayerGasFee: 3_769n,
-      destinationTokenDecimals: 18,
+      acrossOutputTokenDecimals: 18,
       minDeposit: 500_091n,
       maxDeposit: 100_000_000_000n,
     });
@@ -118,7 +118,12 @@ function quoteArgs(escrowFunding: bigint, relayerTip = 0n): AcrossBridgeQuoteArg
     proverTip: 0n,
     fpcFundingCut: 0n,
     relayerTip,
-    route: { sourceToken: USDT, destinationChainId: 56n, destinationToken: BNB_USDT, destinationTokenDecimals: 18 },
+    route: {
+      acrossInputToken: USDT,
+      destinationChainId: 56n,
+      acrossOutputToken: BNB_USDT,
+      acrossOutputTokenDecimals: 18,
+    },
   };
 }
 

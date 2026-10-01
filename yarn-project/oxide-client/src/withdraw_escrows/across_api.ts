@@ -11,13 +11,13 @@ export type AcrossApiOptions = {
   baseUrl?: string;
 };
 
-/** Amounts are in source token units. */
+/** Amounts are in Across input token units. */
 export type AcrossFees = {
   /** 1e18 is 100%. Includes the gas fee. */
   totalRelayFeePct: bigint;
   relayerGasFeePct: bigint;
   relayerGasFee: bigint;
-  destinationTokenDecimals: number;
+  acrossOutputTokenDecimals: number;
   minDeposit: bigint;
   maxDeposit: bigint;
 };
@@ -29,7 +29,7 @@ export async function fetchAcrossFees(
 ): Promise<AcrossFees> {
   const { route } = args;
   const response = await acrossFetch(
-    `/suggested-fees?inputToken=${route.sourceToken}&outputToken=${route.destinationToken}` +
+    `/suggested-fees?inputToken=${route.acrossInputToken}&outputToken=${route.acrossOutputToken}` +
       `&originChainId=${ACROSS_ORIGIN_CHAIN_ID}&destinationChainId=${route.destinationChainId}` +
       `&amount=${swappedAtPeg(args)}&allowUnmatchedDecimals=true`,
     options,
@@ -44,7 +44,7 @@ export async function fetchAcrossFees(
     totalRelayFeePct: BigInt(body.totalRelayFee.pct),
     relayerGasFeePct: BigInt(body.relayerGasFee.pct),
     relayerGasFee: BigInt(body.relayerGasFee.total),
-    destinationTokenDecimals: body.outputToken.decimals,
+    acrossOutputTokenDecimals: body.outputToken.decimals,
     minDeposit: BigInt(body.limits.minDeposit),
     maxDeposit: BigInt(body.limits.maxDeposit),
   };

@@ -7,7 +7,7 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
-  ACROSS_SOURCE_TOKEN_DECIMALS,
+  ACROSS_INPUT_TOKEN_DECIMALS,
   AcrossBridgeEscrowAbi,
   MockAcrossSpokePoolAbi,
   MockAcrossSpokePoolBytecode,
@@ -58,7 +58,7 @@ const BRIDGE_TIP = 100n * 10n ** 18n;
 /** 0.995 USDT (6 decimals) per DAI wad, above the 1% swap floor. */
 const USDT_RATE = 995n * 10n ** 3n;
 const DEPOSIT_AMOUNT_USDT = ((ESCROW_FUNDING - BRIDGE_TIP) * USDT_RATE) / 10n ** 18n;
-const MAX_FEE = 200_000n;
+const ACROSS_FEE = 200_000n;
 const ARBITRUM_CHAIN_ID = ACROSS_EVM_DESTINATIONS.USDT.arbitrum.chainId;
 const ARBITRUM_USDT = EthAddress.fromString(ACROSS_EVM_DESTINATIONS.USDT.arbitrum.address);
 const ARBITRUM_USDT_DECIMALS = ACROSS_EVM_DESTINATIONS.USDT.arbitrum.decimals;
@@ -135,10 +135,10 @@ describe('e2e_across_bridge_on_withdraw', () => {
         spokePool,
       });
       const route: AcrossBridgeRoute = {
-        sourceToken: EthAddress.fromString(usdt),
+        acrossInputToken: EthAddress.fromString(usdt),
         destinationChainId: ARBITRUM_CHAIN_ID,
-        destinationToken: ARBITRUM_USDT,
-        destinationTokenDecimals: ARBITRUM_USDT_DECIMALS,
+        acrossOutputToken: ARBITRUM_USDT,
+        acrossOutputTokenDecimals: ARBITRUM_USDT_DECIMALS,
       };
 
       const relayer = await RelayerHarness.start({
@@ -159,7 +159,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
           // An unfunded escrow quotes payout 0, below `minPayout`, so the relayer defers instead of submitting a no-op.
           allowUnprofitable: false,
           l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-          l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+          l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         },
       });
       try {
@@ -184,7 +184,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
           fpcFundingCut: await portal.portal.getFpcFundingCut(),
           route,
           recipient: BOB_L1_RECIPIENT,
-          maxFee: MAX_FEE,
+          acrossFee: ACROSS_FEE,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
         });
@@ -275,7 +275,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
         expect(deposit.inputToken.toLowerCase()).toBe(usdt.toLowerCase());
         expect(deposit.outputToken.toLowerCase()).toBe(ARBITRUM_USDT.toString().toLowerCase());
         expect(deposit.inputAmount).toBe(DEPOSIT_AMOUNT_USDT);
-        expect(deposit.outputAmount).toBe(DEPOSIT_AMOUNT_USDT - MAX_FEE);
+        expect(deposit.outputAmount).toBe(DEPOSIT_AMOUNT_USDT - ACROSS_FEE);
         expect(deposit.destinationChainId).toBe(ARBITRUM_CHAIN_ID);
         expect((await usdtContract.read.balanceOf([spokePool])) as bigint).toBe(DEPOSIT_AMOUNT_USDT);
         expect((await usdtContract.read.balanceOf([escrow])) as bigint).toBe(0n);
@@ -283,9 +283,9 @@ describe('e2e_across_bridge_on_withdraw', () => {
           await publicClient.readContract({
             address: escrow,
             abi: AcrossBridgeEscrowAbi,
-            functionName: 'SOURCE_TOKEN_DECIMALS',
+            functionName: 'ACROSS_INPUT_TOKEN_DECIMALS',
           }),
-        ).toBe(ACROSS_SOURCE_TOKEN_DECIMALS);
+        ).toBe(ACROSS_INPUT_TOKEN_DECIMALS);
         expect(await portal.getPublicTokenBalance(EthAddress.fromString(relayerAddress))).toBe(
           WITHDRAWAL_RELAYER_TIP + BRIDGE_TIP,
         );

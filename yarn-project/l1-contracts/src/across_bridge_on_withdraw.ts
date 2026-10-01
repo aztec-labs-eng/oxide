@@ -22,19 +22,19 @@ export {
 } from './artifacts.js';
 export { MockAcrossSpokePoolAbi, MockAcrossSpokePoolBytecode } from './artifacts.js';
 
-/** Mirrors `AcrossBridgeEscrow.SOURCE_TOKEN_DECIMALS`. */
-export const ACROSS_SOURCE_TOKEN_DECIMALS = 6;
+/** Mirrors `AcrossBridgeEscrow.ACROSS_INPUT_TOKEN_DECIMALS`. */
+export const ACROSS_INPUT_TOKEN_DECIMALS = 6;
 
 /** Mirror of `AcrossBridgeEscrow.Args`: the values a bridge escrow's CREATE2 address commits to, in struct order. */
 export interface AcrossBridgeEscrowArgs {
   /** USDC or USDT. */
-  sourceToken: Address;
+  acrossInputToken: Address;
   destinationChainId: bigint;
   recipient: Address;
-  destinationToken: Address;
-  destinationTokenDecimals: number;
-  /** In `sourceToken` units, including the destination gas. */
-  maxFee: bigint;
+  acrossOutputToken: Address;
+  acrossOutputTokenDecimals: number;
+  /** In `acrossInputToken` units, including the destination gas. */
+  acrossFee: bigint;
   /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs the escrow's recovery. */
   recoveryCommitment: Hex;
   relayerTip: bigint;
@@ -72,10 +72,10 @@ export function encodeAcrossBridgeEscrowDeploy(args: AcrossBridgeEscrowArgs): He
   return encodeFunctionData({ abi: AcrossBridgeEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
 }
 
-export function assertAcrossDestinationTokenDecimals(destinationTokenDecimals: number): void {
-  if (destinationTokenDecimals < ACROSS_SOURCE_TOKEN_DECIMALS) {
+export function assertAcrossOutputTokenDecimals(acrossOutputTokenDecimals: number): void {
+  if (acrossOutputTokenDecimals < ACROSS_INPUT_TOKEN_DECIMALS) {
     throw new Error(
-      `destinationTokenDecimals (${destinationTokenDecimals}) must be at least ${ACROSS_SOURCE_TOKEN_DECIMALS}`,
+      `acrossOutputTokenDecimals (${acrossOutputTokenDecimals}) must be at least ${ACROSS_INPUT_TOKEN_DECIMALS}`,
     );
   }
 }
@@ -99,5 +99,5 @@ function assertAcrossBridgeEscrowArgs(args: AcrossBridgeEscrowArgs): void {
   if (BigInt(args.recipient) === 0n) {
     throw new Error('AcrossBridgeEscrowArgs: recipient must be nonzero');
   }
-  assertAcrossDestinationTokenDecimals(args.destinationTokenDecimals);
+  assertAcrossOutputTokenDecimals(args.acrossOutputTokenDecimals);
 }
