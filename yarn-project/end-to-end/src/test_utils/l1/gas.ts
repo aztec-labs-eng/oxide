@@ -12,10 +12,11 @@ import { FEED_DECIMALS } from './price_feed_stub.js';
  * Sets the base fee of the next L1 block. Later blocks derive their base fee from it: under EIP-1559 each block below
  * its gas target lowers the base fee by up to 12.5%.
  *
- * With `mine`, this also mines empty blocks so that the relayer's next quote uses only `wei` and anvil's suggested
- * tip. The relayer prices gas as the base fee of the latest block plus a tip, and the tip is the largest of anvil's
- * suggestion and the tips paid in the last `HISTORICAL_BLOCK_COUNT` blocks. The last mined block carries `wei`, and
- * the blocks before it pay no tips.
+ * With `mine`, this also mines empty blocks so that the next L1 transactions use only `wei` and anvil's minimum tip.
+ * The relayer prices gas as the base fee of the latest block plus `eth_maxPriorityFeePerGas`. Anvil answers with the
+ * lowest tip paid in the latest block, and 1 gwei at least, so an empty latest block gives 1 gwei. The sequencer's
+ * `L1TxUtils` takes the largest of that answer and the tips paid in the last `HISTORICAL_BLOCK_COUNT` blocks. The last
+ * mined block carries `wei`, and the blocks before it pay no tips.
  */
 export async function setNextL1BaseFee(
   rollupSetup: RollupSetup,
