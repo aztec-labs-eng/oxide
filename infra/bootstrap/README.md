@@ -44,7 +44,7 @@ re-applied, always by hand by an SSO Admin.
   plus a stable Elastic IP. **No running instance** — the deployment env deploy launches one host
   and associates the EIP. The host SG admits the resolver port from CloudFront origin
   ranges only and the account port publicly (testnet posture).
-- **Relayer host substrate** — a third launch template + security group (egress-only + SSH)
+- **Relayer host substrate** — a third launch template + security group (egress only)
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
     each version's `infra/version` root launches one small host
     (`oxide-relayer-<deployment-env>-<version>-host`); destroying that root terminates it.
@@ -270,7 +270,7 @@ Only after this can the deployment spec name them (`l1.*` in `deployments/<deplo
 
 ## Next: environment deploy
 
-With the shared L1 handles in place and the deployment env signing keys seeded and funded, write the deployment spec `deployments/<deployment-env>.json` (see `deployments/staging.json`), create each label's secrets with `deploy/deploy seed-label`, and run `deploy/rollout.mjs --env <deployment-env>` (`deploy/staging-upgrade` and `deploy/prod-upgrade` wrap it). The deploy creates the environment contracts, the resolver record, the ENS binding and the services. See [`../../deploy/UPGRADE.md`](../../deploy/UPGRADE.md). A retired deployment env such as dev comes back the same way: add its spec, then run the upgrade.
+With the shared L1 handles in place and the deployment env signing keys seeded and funded, write the deployment spec `deployments/<deployment-env>.json` (see `deployments/staging.json`), create each label's secrets with `deploy/deploy seed-label`, and run `deploy/rollout.mjs --env <deployment-env>` (`deploy/staging-upgrade` and `deploy/prod-upgrade` wrap it). The deploy creates the environment contracts, the resolver record, the ENS binding and the services. When the spec names no `contracts.resolverProofVerifier`, the environment contracts include the pinned resolver verifier and its two libraries. A spec that reuses an existing resolver must name the verifier of that resolver. See [`../../deploy/UPGRADE.md`](../../deploy/UPGRADE.md). A retired deployment env such as dev comes back the same way: add its spec, then run the upgrade.
 
 ## Adding a new deployment env (staging / prod)
 

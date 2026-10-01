@@ -152,7 +152,9 @@ contract DeployOxide is OxideScript {
       depositSubsidyContract.setDepositConfig(
         uint128(_envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(_envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
-        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_CREDITED_AMOUNT", uint256(1e18))),
+        uint128(_envOr("OXIDE_DEPOSIT_OVERHEAD_GAS", uint256(0)))
       );
       if (i.postDeployOwner != i.owner) {
         depositSubsidyContract.transferOwnership(i.postDeployOwner);

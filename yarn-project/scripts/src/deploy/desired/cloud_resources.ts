@@ -13,7 +13,7 @@ import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
-import { resolverDbSchema, runtimeGeneration } from './spec.js';
+import { resolverDbSchema, runtimeEnvironmentName, runtimeGeneration } from './spec.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -257,7 +257,7 @@ export async function addEnvironmentCloud(
     OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
     OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
-    OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${spec.environment}${generation ? `-${generation}` : ''}`,
+    OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${runtimeEnvironmentName(spec)}`,
   };
   for (const [key, ref] of Object.entries({
     OXIDE_RESOLVER_PRIVATE_KEY: spec.services.resolverCircuitKey,
@@ -287,6 +287,7 @@ export async function addEnvironmentCloud(
         ['gateway_memory_mb']: spec.services.gatewayMemoryMb,
         ['gateway_timeout_seconds']: spec.services.gatewayTimeoutSeconds,
         ['gateway_concurrency']: spec.services.gatewayConcurrency,
+        ['gateway_provisioned_concurrency']: spec.services.gatewayProvisionedConcurrency ?? 0,
       }
     : undefined;
   let planned: TerraformPlan | undefined;
@@ -356,6 +357,7 @@ export async function addEnvironmentCloud(
         memory: spec.services.gatewayMemoryMb,
         timeout: spec.services.gatewayTimeoutSeconds,
         concurrency: spec.services.gatewayConcurrency,
+        provisionedConcurrency: spec.services.gatewayProvisionedConcurrency ?? 0,
         kmsKeyArn: spec.manifest.kmsKeyArn,
         imageResource: options.artifacts.shared.resolver.id,
       },

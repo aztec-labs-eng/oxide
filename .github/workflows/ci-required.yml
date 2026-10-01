@@ -58,11 +58,12 @@ jobs:
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then a suite matrix runs
-              // one e2e file per shard. The build check must be listed too —
-              // a failed `build` skips the shards, and a skipped shard counts
-              // as passing, so without this a broken bootstrap would slip
-              // through.
+              // ci-e2e: a build job bootstraps once, then lint, jest, the
+              // deploy rehearsal and a suite matrix (one e2e file per shard)
+              // run on its output. The build check must be listed too — a
+              // failed `build` skips every job after it, and a skipped check
+              // counts as passing, so without this a broken bootstrap would
+              // slip through.
               { name: 'e2e build (bootstrap)' },
               { name: 'deploy rehearsal: staging L1 on a Sepolia fork' },
               { name: 'e2e: account' },
@@ -70,6 +71,9 @@ jobs:
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
               { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },
+              { name: 'e2e: e2e_update_metadata_sipa/current_schema' },
+              { name: 'e2e: e2e_update_metadata_sipa/v2_new_rollup' },
+              { name: 'e2e: e2e_update_metadata_sipa/v2_same_rollup' },
               { name: 'e2e: e2e_fpc_funding' },
               { name: 'e2e: e2e_deploy_l2' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
@@ -85,15 +89,13 @@ jobs:
               { name: 'e2e: e2e_tipped_withdrawal/regular_withdrawal' },
               { name: 'e2e: e2e_tipped_withdrawal/refund_withdrawal' },
               { name: 'e2e: e2e_tipped_withdrawal/refund_prover_claim' },
-              { name: 'e2e: e2e_tipped_withdrawal/frozen_notes_refund' },
-              { name: 'e2e: e2e_tipped_withdrawal/frozen_deposit_refund' },
-              { name: 'e2e: e2e_tipped_withdrawal/unprocessed_deposit_refund' },
+              { name: 'e2e: e2e_tipped_withdrawal/refunds' },
               { name: 'e2e: e2e_swap_on_withdraw' },
-              { name: 'e2e: e2e_withdrawal_l1_operation_relayer' },
-              { name: 'e2e: e2e_prover_early_submit' },
-              { name: 'e2e: e2e_proof_validation/frozen_notes_refund' },
-              { name: 'e2e: e2e_proof_validation/frozen_deposit_refund' },
-              { name: 'e2e: e2e_proof_validation/unprocessed_deposit_refund' },
+              { name: 'e2e: e2e_withdrawal_l1_operation_relayer/current_deployment' },
+              { name: 'e2e: e2e_withdrawal_l1_operation_relayer/historical_deployment' },
+              { name: 'e2e: e2e_withdrawal_relayer_economics' },
+              { name: 'e2e: e2e_epoch_proofs_relayer' },
+              { name: 'e2e: e2e_proof_validation/refund_proofs' },
               { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
               { name: 'e2e: sipa_recovery' },

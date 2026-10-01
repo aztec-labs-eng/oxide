@@ -5,7 +5,7 @@ import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations 
 
 import type { Address, PublicClient } from 'viem';
 
-import { waitForL1 } from './l1.js';
+import { waitForL1 } from './l1/l1.js';
 
 // The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
 // entry just needs some valid point: the secp256k1 generator.

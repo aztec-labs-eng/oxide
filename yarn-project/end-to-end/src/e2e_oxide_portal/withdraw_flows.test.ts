@@ -1,12 +1,11 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 
-import { Portal } from '../test_utils/portal.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -37,11 +36,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const sharedSecretSalt = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
-    const { leafIndex: messageLeafIndex, messageKey } = event!;
-    await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

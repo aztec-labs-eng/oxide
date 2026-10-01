@@ -65,6 +65,12 @@ variable "fleet_dns_enabled" {
   default     = false
 }
 
+variable "public_eifs_enabled" {
+  description = "Serve this deployment env's measured EIFs and their measurements to the public through CloudFront. Requires fleet_dns_enabled; the EIFs are at cdn.<fleet domain>/enclaves/."
+  type        = bool
+  default     = false
+}
+
 variable "geo_blocked_countries" {
   description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
   type        = list(string)
@@ -141,6 +147,12 @@ variable "budget_alert_email" {
   }
 }
 
+variable "l1_observer_token_symbol" {
+  description = "ERC-20 symbol of the portal token, as the L1 observer publishes it. The escrow-drop alarm needs it; empty skips that alarm."
+  type        = string
+  default     = ""
+}
+
 variable "slack_workspace_id" {
   description = "Slack workspace ID authorized in Amazon Q Developer in chat applications. Set it with slack_channel_id to deliver critical alerts to Slack. Empty disables Slack delivery."
   type        = string
@@ -165,12 +177,11 @@ variable "alert_thresholds" {
   description = "Thresholds for operational alarms. Override only the values that must differ for an environment."
   type = object({
     public_endpoint_unavailable_minutes       = optional(number, 15)
-    resolver_failure_count                    = optional(number, 15)
+    resolver_failure_count                    = optional(number, 3)
     resolver_failure_window_minutes           = optional(number, 5)
     resolver_slow_latency_ms                  = optional(number, 25000)
     resolver_slow_duration_minutes            = optional(number, 15)
     resolver_slow_window_minutes              = optional(number, 5)
-    resolver_slow_min_requests                = optional(number, 20)
     watcher_stall_minutes                     = optional(number, 15)
     watcher_missing_minutes                   = optional(number, 15)
     watcher_broadcast_failure_count           = optional(number, 15)
@@ -178,11 +189,20 @@ variable "alert_thresholds" {
     collector_missing_minutes                 = optional(number, 15)
     labs_relayer_missing_minutes              = optional(number, 15)
     tee_unavailable_minutes                   = optional(number, 15)
-    tee_failure_count                         = optional(number, 15)
+    tee_failure_count                         = optional(number, 5)
     tee_failure_window_minutes                = optional(number, 5)
-    resolver_lambda_error_count               = optional(number, 1)
+    resolver_lambda_error_count               = optional(number, 3)
     resolver_lambda_throttle_count            = optional(number, 1)
-    resolver_lambda_diagnostic_window_minutes = optional(number, 5)
+    resolver_lambda_diagnostic_window_minutes = optional(number, 15)
+    l1_observer_deposit_subsidy_low_tokens    = optional(number, 25)
+    l1_observer_withdrawal_subsidy_low_tokens = optional(number, 5)
+    l1_observer_fpc_funder_bounty_tokens      = optional(number, 1)
+    l1_observer_fpc_funder_bounty_minutes     = optional(number, 60)
+    l1_observer_escrow_drop_tokens            = optional(number, 5000)
+    l1_observer_missing_minutes               = optional(number, 20)
+    l1_observer_error_count                   = optional(number, 2)
+    l1_observer_check_failure_minutes         = optional(number, 30)
+    l1_observer_check_failure_count           = optional(number, 2)
   })
   default = {}
 

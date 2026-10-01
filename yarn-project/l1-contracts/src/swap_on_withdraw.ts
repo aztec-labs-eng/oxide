@@ -12,6 +12,7 @@ import {
   getCreate2Address,
   keccak256,
   pad,
+  parseAbi,
   parseAbiParameters,
   size,
   toHex,
@@ -24,6 +25,15 @@ import { deployContract } from './deploy/deploy_contract.js';
 export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
+
+/**
+ * Events of the swap escrow factory and escrows deployed before `EscrowBase` renamed them to `EscrowExecuted` and
+ * `EscrowRecovered`. Read these for escrows from those factories, since the generated ABIs no longer decode them.
+ */
+export const LegacySwapEscrowEventsAbi = parseAbi([
+  'event SwapEscrowExecuted(address indexed escrow, address tipRecipient)',
+  'event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount)',
+]);
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {

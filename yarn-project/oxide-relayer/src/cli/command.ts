@@ -71,10 +71,13 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  // only the first prover can claim tips.
+  if (disableSubmission && modes.includes('epoch-proofs')) {
+    throw new Error('epoch-proofs mode cannot run with --disable-submission');
+  }
   const prover = toProverRunConfig(opts, modes);
 
-  const l1OperationsSubmission =
-    modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
+  const l1OperationsSubmission = modes.includes('l1-operations') ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
     deploymentEnvManifestUrl:
@@ -82,7 +85,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     portal: opts.portal ? EthAddress.fromString(opts.portal) : missing('--portal or OXIDE_PORTAL'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
-    l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
+    l1MaxFeePerGasGwei: opts.l1MaxFeePerGasGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
     ...prover,
@@ -96,10 +99,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     },
     state: {
       backend: 'sqlite',
-      sqlitePath: opts.sqlitePath ?? opts.state!,
+      sqlitePath: opts.state!,
     },
-    workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
-    leaseTtlMs: opts.leaseTtlMs!,
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
@@ -117,13 +118,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
  * are all required.
  */
 function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
-  const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
+  const { predicateApiKey, predicateVerificationHash, predicateChain } = opts;
   const configured =
-    predicateApiKey !== undefined ||
-    predicateVerificationHash !== undefined ||
-    predicateChain !== undefined ||
-    predicateBaseUrl !== undefined ||
-    predicateTimeoutMs !== undefined;
+    predicateApiKey !== undefined || predicateVerificationHash !== undefined || predicateChain !== undefined;
   if (!configured) {
     return undefined;
   }
@@ -137,15 +134,14 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
     apiKey: predicateApiKey,
     verificationHash: predicateVerificationHash,
     chain: predicateChain,
-    baseUrl: predicateBaseUrl,
-    timeoutMs: predicateTimeoutMs,
   };
 }
 
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
-    maxRetries: opts.l1OperationsMaxRetries!,
+    maxPendingAgeMs: opts.l1OperationsMaxPendingAgeSeconds! * 1000,
+    maxFeeHeadroomPercent: opts.l1OperationsMaxFeeHeadroomPercent!,
   };
 }
 

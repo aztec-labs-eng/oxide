@@ -6,8 +6,15 @@ import type { ContractInstanceWithAddress } from '@aztec/stdlib/contract';
 import { type ExecutionPayload, TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
+import { DepositSubsidyAbi, SipaIntent } from '@oxide/l1-contracts';
+import {
+  L1OperationCondition,
+  L1OperationConditionKind,
+  decodeL1OperationCalldata,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, decodeFunctionData } from 'viem';
 
 import type { SipaBroadcasterConfig } from './config.js';
 import { record } from './test_helpers.js';
@@ -33,7 +40,7 @@ jest.unstable_mockModule('@oxide/oxide-lib/aztec_node_client.js', () => ({
 }));
 const { SipaBroadcaster } = await import('./sipa_broadcaster.js');
 
-function createBroadcaster(subsidy?: EthAddress) {
+function createBroadcaster(subsidy?: EthAddress, sipaCode: Hex = '0x01') {
   const config: SipaBroadcasterConfig = {
     aztecNodeUrl: 'http://node.invalid',
     broadcasterAddress,
@@ -45,7 +52,7 @@ function createBroadcaster(subsidy?: EthAddress) {
   return new SipaBroadcaster(config, {
     publicClient: {
       readContract,
-      getCode: () => Promise.resolve('0x01'),
+      getCode: () => Promise.resolve(sipaCode),
       getChainId: () => Promise.resolve(31337),
     } as unknown as PublicClient,
     sipaFactory: EthAddress.random(),
@@ -60,6 +67,19 @@ function resolution(portal: EthAddress) {
     sharedSecretSalt: Fr.ONE.toString(),
     recoveryCommitment: Fr.ONE.toString(),
     recipientL2Address: recipient.toString(),
+  });
+}
+
+function subsidizedSweeps() {
+  return sendTx.mock.calls.map(([payload]) => {
+    const [target, , bytesLen, ...fields] = payload.calls[1].args;
+    const length = Number(bytesLen.toBigInt());
+    const calldata = decodeL1OperationCalldata(length, fields.slice(0, Math.ceil(length / 31)));
+    const { functionName, args } = decodeFunctionData({
+      abi: DepositSubsidyAbi,
+      data: `0x${calldata.toString('hex')}`,
+    });
+    return { target: EthAddress.fromField(target), functionName, args };
   });
 }
 
@@ -159,5 +179,46 @@ describe('SipaBroadcaster portal tokens', () => {
     await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
     expect(notificationTargets()).toEqual([tokenA]);
     expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_PORTAL']);
+  });
+});
+
+describe('SipaBroadcaster sweep operations', () => {
+  it('deploys and sweeps an undeployed SIPA in one deposit subsidy call', async () => {
+    const broadcaster = createBroadcaster(depositSubsidy, '0x');
+    await broadcaster.broadcast(resolution(portalA), [depositToken]);
+    const [sweep] = subsidizedSweeps();
+    expect(sweep.target).toEqual(depositSubsidy);
+    expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
+    expect(sweep.args?.[0]).toBe(SipaIntent.Deposit);
+  });
+
+  it.each([
+    ['an undeployed', '0x' as Hex],
+    ['a deployed', '0x01' as Hex],
+  ])(
+    'broadcasts the sweep of %s SIPA with a Balance condition in the encoding that older relayers decode',
+    async (_state, sipaCode) => {
+      const broadcaster = createBroadcaster(depositSubsidy, sipaCode);
+      const funded = resolution(portalA);
+      await broadcaster.broadcast(funded, [depositToken]);
+
+      const [[payload]] = sendTx.mock.calls;
+      const [kind, token, recipient] = payload.calls[1].args.slice(-3);
+      const condition = L1OperationCondition.decode(
+        Number(kind.toBigInt()),
+        EthAddress.fromField(token),
+        EthAddress.fromField(recipient),
+      );
+      expect(condition).toEqual(L1OperationCondition.balance(depositToken, funded.sipa));
+      expect(condition.kind).toBe(L1OperationConditionKind.Balance);
+    },
+  );
+
+  it('sweeps a deployed SIPA through the deposit subsidy without a deploy', async () => {
+    const broadcaster = createBroadcaster(depositSubsidy);
+    await broadcaster.broadcast(resolution(portalA), [depositToken]);
+    const [sweep] = subsidizedSweeps();
+    expect(sweep.target).toEqual(depositSubsidy);
+    expect(sweep.functionName).toBe('sweepForSubsidy');
   });
 });

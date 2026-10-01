@@ -160,7 +160,9 @@ export function addManifestResource(
         proverSubsidy: a.proverSubsidy,
         plainWithdrawalExecutor: a.plainWithdrawalExecutor,
         withdrawalProtocol: 'l1-operation',
-        ...(label.config.relayer ? { relayerAddress: label.config.relayer.signer.address } : {}),
+        ...(label.config.relayer?.signer && !label.config.relayer.disableSubmission
+          ? { relayerAddress: label.config.relayer.signer.address }
+          : {}),
         ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,

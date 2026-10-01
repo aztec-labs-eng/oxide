@@ -65,6 +65,47 @@ data "aws_iam_policy_document" "execution" {
   }
 
   statement {
+    sid       = "ReadVersionRuntime"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.deployment_env_name}/versions/*/desired-runtime"]
+  }
+
+  statement {
+    sid       = "ReadAztecNodeApiKey"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.aztec_node_api_key_secret_arn]
+  }
+
+  statement {
+    sid       = "SipaSweepState"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${module.sipa_state_bucket.arn}/*"]
+  }
+
+  # Without ListBucket, S3 answers 403 for a missing key, and the Lambda cannot tell a first run from a denied one.
+  statement {
+    sid       = "SipaSweepStateList"
+    actions   = ["s3:ListBucket"]
+    resources = [module.sipa_state_bucket.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["l1-observer/*"]
+    }
+  }
+
+  statement {
+    sid       = "SipaSweepStateKey"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [var.kms_key_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["s3.${var.region}.amazonaws.com"]
+    }
+  }
+
+  statement {
     sid       = "DecryptL1Rpc"
     actions   = ["kms:Decrypt"]
     resources = [var.kms_key_arn]
@@ -111,6 +152,14 @@ resource "aws_cloudwatch_log_group" "this" {
   name              = local.log_group
   retention_in_days = var.log_retention_days
   tags              = var.tags
+}
+
+# The SIPA sweep check keeps its open rows in one JSON object here. A row outlives the L2 payload window
+# of its broadcast, so the object is the only record of which SIPAs a sweep was broadcast for.
+module "sipa_state_bucket" {
+  source      = "../secure-bucket"
+  name        = "oxide-l1-observer-state-${var.deployment_env_name}-${var.account_id}"
+  kms_key_arn = var.kms_key_arn
 }
 
 resource "aws_ssm_parameter" "event_state" {

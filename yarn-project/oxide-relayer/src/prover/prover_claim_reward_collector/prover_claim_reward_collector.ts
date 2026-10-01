@@ -8,7 +8,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import type { L1SubmissionBatcher } from '../../l1_submission_batcher.js';
 import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
-import { RelayerL1TxUtils } from '../../relayer_l1_tx_utils.js';
+import { RelayerL1TxUtils, isAboveMaxFeePerGas } from '../../relayer_l1_tx_utils.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
@@ -102,6 +102,13 @@ export class ProverClaimRewardCollector {
       backlog: this.backlog,
       priceOracle: options.priceOracle,
       getEffectiveGasPriceWei: () => options.portal.client.getGasPrice(),
+      maxFeePerGasAboveCap: async () => {
+        if (options.l1TxUtils.maxFeePerGasCap === undefined) {
+          return undefined;
+        }
+        const { maxFeePerGas } = await options.l1TxUtils.getGasPrice();
+        return isAboveMaxFeePerGas(options.l1TxUtils, maxFeePerGas) ? maxFeePerGas : undefined;
+      },
       publisher: this.publisher,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       minBatchProfit: options.minBatchProfit ?? config.PROVER_CLAIM__MIN_BATCH_PROFIT,

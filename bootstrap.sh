@@ -7,7 +7,7 @@
 #   ./bootstrap.sh test        — fan out tests to noir-projects (`aztec-nargo test`), l1-contracts
 #                                (`aztec-forge test`), and yarn-project (jest in every @oxide workspace
 #                                that defines a `test` script). Excludes @oxide/end-to-end — those
-#                                tests run via `yarn-project/end-to-end/scripts/run_e2e_serial.sh`.
+#                                tests run via `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`.
 #   ./bootstrap.sh clean       — `git clean -ffdx`: nuke everything not tracked by git, including
 #                                node_modules/, dest/, foundry's out/, and contents inside
 #                                submodules. Heavy hammer — recovers ~zero state.
@@ -26,8 +26,12 @@ build() {
 
   # `yarn install` first: yarn-project's bootstrap at the end (codegen + workspace build) needs node_modules
   # once the contract JSON exists. l1-contracts has its own package.json + node_modules (for
-  # @aztec/l1-artifacts and @aztec/bb.js), so its bootstrap is self-contained.
-  (cd yarn-project && corepack enable && yarn install)
+  # @aztec/l1-artifacts and @aztec/bb.js), so its bootstrap is self-contained. CI sets NODE_MODULES_CACHE_HIT when it
+  # restored node_modules from a cache keyed on every manifest and lockfile: the trees are then what `yarn install`
+  # would produce, and the install would only re-download every package in its fetch step.
+  if [ "${NODE_MODULES_CACHE_HIT:-false}" != "true" ]; then
+    (cd yarn-project && corepack enable && yarn install)
+  fi
   if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
     ./noir-projects/bootstrap.sh
   fi
@@ -86,7 +90,7 @@ format() {
 
 # Fans out to each subdir's `test` target. Excludes the e2e jest suite (see CLI banner) — those
 # tests need a per-file anvil/sandbox lifecycle and live behind
-# `yarn-project/end-to-end/scripts/run_e2e_serial.sh`. Runs each subdir even if an earlier one
+# `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e)`. Runs each subdir even if an earlier one
 # fails so a single broken suite doesn't hide the rest, then exits non-zero if any subdir failed.
 test_cmd() {
   local failed=()
