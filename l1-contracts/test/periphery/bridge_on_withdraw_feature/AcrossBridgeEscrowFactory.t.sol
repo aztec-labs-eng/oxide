@@ -18,12 +18,12 @@ contract AcrossBridgeEscrowFactoryTest is AcrossBridgeEscrowTestBase {
 
     assertEq(escrow, predicted);
     assertGt(escrow.code.length, 0);
-    assertEq(AcrossBridgeEscrow(escrow).sourceToken(), address(usdt));
+    assertEq(AcrossBridgeEscrow(escrow).acrossInputToken(), address(usdt));
     assertEq(AcrossBridgeEscrow(escrow).destinationChainId(), ARBITRUM_CHAIN_ID);
     assertEq(AcrossBridgeEscrow(escrow).recipient(), alice);
-    assertEq(AcrossBridgeEscrow(escrow).destinationToken(), arbitrumUsdt);
-    assertEq(AcrossBridgeEscrow(escrow).destinationTokenDecimals(), ARBITRUM_USDT_DECIMALS);
-    assertEq(AcrossBridgeEscrow(escrow).maxFee(), MAX_FEE);
+    assertEq(AcrossBridgeEscrow(escrow).acrossOutputToken(), arbitrumUsdt);
+    assertEq(AcrossBridgeEscrow(escrow).acrossOutputTokenDecimals(), ARBITRUM_USDT_DECIMALS);
+    assertEq(AcrossBridgeEscrow(escrow).acrossFee(), ACROSS_FEE);
     assertEq(AcrossBridgeEscrow(escrow).recoveryCommitment(), args.recoveryCommitment);
     assertEq(AcrossBridgeEscrow(escrow).relayerTip(), TIP);
     assertEq(AcrossBridgeEscrow(escrow).nonce(), NONCE);
@@ -34,7 +34,7 @@ contract AcrossBridgeEscrowFactoryTest is AcrossBridgeEscrowTestBase {
     address baseEscrow = factory.predictEscrowAddress(base);
 
     AcrossBridgeEscrow.Args memory changed = base;
-    changed.sourceToken = address(usdc);
+    changed.acrossInputToken = address(usdc);
     assertNotEq(factory.predictEscrowAddress(changed), baseEscrow);
 
     changed = base;
@@ -46,15 +46,15 @@ contract AcrossBridgeEscrowFactoryTest is AcrossBridgeEscrowTestBase {
     assertNotEq(factory.predictEscrowAddress(changed), baseEscrow);
 
     changed = base;
-    changed.destinationToken = makeAddr("other-token");
+    changed.acrossOutputToken = makeAddr("other-token");
     assertNotEq(factory.predictEscrowAddress(changed), baseEscrow);
 
     changed = base;
-    changed.destinationTokenDecimals = ARBITRUM_USDT_DECIMALS + 1;
+    changed.acrossOutputTokenDecimals = ARBITRUM_USDT_DECIMALS + 1;
     assertNotEq(factory.predictEscrowAddress(changed), baseEscrow);
 
     changed = base;
-    changed.maxFee = MAX_FEE + 1;
+    changed.acrossFee = ACROSS_FEE + 1;
     assertNotEq(factory.predictEscrowAddress(changed), baseEscrow);
 
     changed = base;

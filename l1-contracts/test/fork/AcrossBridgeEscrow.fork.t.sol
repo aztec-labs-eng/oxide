@@ -16,7 +16,7 @@ contract AcrossBridgeEscrowForkTest is MainnetForkFixture {
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
-  uint256 internal constant MAX_FEE = 1e6;
+  uint256 internal constant ACROSS_FEE = 1e6;
   uint256 internal constant INPUT_BAND_LOW = 2470e6;
   uint256 internal constant INPUT_BAND_HIGH = 2500e6;
   uint256 internal constant ARBITRUM_CHAIN_ID = 42_161;
@@ -32,22 +32,22 @@ contract AcrossBridgeEscrowForkTest is MainnetForkFixture {
       new AcrossBridgeEscrowFactory(OzIERC20(address(DAI)), address(USDC), address(USDT), THREE_POOL, SPOKE_POOL);
   }
 
-  function test_GivenUsdtSource_WhenDeployed_ThenRealSpokePoolTakesNearParityUsdt() external {
+  function test_GivenUsdtAcrossInput_WhenDeployed_ThenRealSpokePoolTakesNearParityUsdt() external {
     _assertDepositsNearParity(OzIERC20(address(USDT)), ARBITRUM_USDT);
   }
 
-  function test_GivenUsdcSource_WhenDeployed_ThenRealSpokePoolTakesNearParityUsdc() external {
+  function test_GivenUsdcAcrossInput_WhenDeployed_ThenRealSpokePoolTakesNearParityUsdc() external {
     _assertDepositsNearParity(OzIERC20(address(USDC)), ARBITRUM_USDC);
   }
 
-  function _assertDepositsNearParity(OzIERC20 _sourceToken, address _destinationToken) internal {
+  function _assertDepositsNearParity(OzIERC20 _acrossInputToken, address _acrossOutputToken) internal {
     AcrossBridgeEscrow.Args memory args = AcrossBridgeEscrow.Args({
-      sourceToken: address(_sourceToken),
+      acrossInputToken: address(_acrossInputToken),
       destinationChainId: ARBITRUM_CHAIN_ID,
       recipient: recipient,
-      destinationToken: _destinationToken,
-      destinationTokenDecimals: ARBITRUM_STABLE_DECIMALS,
-      maxFee: MAX_FEE,
+      acrossOutputToken: _acrossOutputToken,
+      acrossOutputTokenDecimals: ARBITRUM_STABLE_DECIMALS,
+      acrossFee: ACROSS_FEE,
       recoveryCommitment: keccak256("recovery"),
       relayerTip: TIP,
       nonce: keccak256("fork-nonce")
@@ -60,10 +60,10 @@ contract AcrossBridgeEscrowForkTest is MainnetForkFixture {
 
     vm.expectEmit(true, false, true, true, address(SPOKE_POOL));
     emit IAcrossSpokePool.FundsDeposited(
-      _toBytes32(address(_sourceToken)),
-      _toBytes32(_destinationToken),
+      _toBytes32(address(_acrossInputToken)),
+      _toBytes32(_acrossOutputToken),
       inputAmount,
-      inputAmount - MAX_FEE,
+      inputAmount - ACROSS_FEE,
       ARBITRUM_CHAIN_ID,
       0,
       uint32(block.timestamp),
@@ -79,15 +79,15 @@ contract AcrossBridgeEscrowForkTest is MainnetForkFixture {
 
     assertEq(DAI.balanceOf(relayer), TIP);
     assertEq(DAI.balanceOf(escrow), 0);
-    assertEq(_sourceToken.balanceOf(escrow), 0);
+    assertEq(_acrossInputToken.balanceOf(escrow), 0);
   }
 
   function _swappedAmount(AcrossBridgeEscrow.Args memory _args) internal returns (uint256 inputAmount) {
     uint256 snapshot = vm.snapshotState();
-    uint256 spokePoolBefore = OzIERC20(_args.sourceToken).balanceOf(address(SPOKE_POOL));
+    uint256 spokePoolBefore = OzIERC20(_args.acrossInputToken).balanceOf(address(SPOKE_POOL));
     vm.prank(relayer);
     factory.deployAndExecute(_args);
-    inputAmount = OzIERC20(_args.sourceToken).balanceOf(address(SPOKE_POOL)) - spokePoolBefore;
+    inputAmount = OzIERC20(_args.acrossInputToken).balanceOf(address(SPOKE_POOL)) - spokePoolBefore;
     vm.revertToState(snapshot);
   }
 

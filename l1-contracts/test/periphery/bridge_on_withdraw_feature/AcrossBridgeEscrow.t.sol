@@ -23,7 +23,7 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     deadline = block.timestamp + 1 days;
   }
 
-  function test_DepositsSwappedUsdtToRecipientAfterMaxFee() external {
+  function test_DepositsSwappedUsdtToRecipientAfterAcrossFee() external {
     address escrow = _fundAndDeploy(_args(), AMOUNT);
 
     MockAcrossSpokePool.Deposit memory deposit = spokePool.lastDeposit();
@@ -33,7 +33,7 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     assertEq(deposit.inputToken, address(usdt));
     assertEq(deposit.outputToken, arbitrumUsdt);
     assertEq(deposit.inputAmount, SWAPPED_AMOUNT);
-    assertEq(deposit.outputAmount, SWAPPED_AMOUNT - MAX_FEE);
+    assertEq(deposit.outputAmount, SWAPPED_AMOUNT - ACROSS_FEE);
     assertEq(deposit.destinationChainId, ARBITRUM_CHAIN_ID);
     assertEq(deposit.exclusiveRelayer, address(0));
     assertEq(deposit.fillDeadlineOffset, implementation.FILL_DEADLINE_OFFSET());
@@ -45,30 +45,30 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     assertEq(dai.balanceOf(relayer), TIP);
   }
 
-  function test_UsdcSourceSwapsDaiToUsdcAndDepositsIt() external {
+  function test_UsdcAcrossInputSwapsDaiToUsdcAndDepositsIt() external {
     AcrossBridgeEscrow.Args memory args = _args();
-    args.sourceToken = address(usdc);
-    args.destinationToken = arbitrumUsdc;
+    args.acrossInputToken = address(usdc);
+    args.acrossOutputToken = arbitrumUsdc;
     address escrow = _fundAndDeploy(args, AMOUNT);
 
     MockAcrossSpokePool.Deposit memory deposit = spokePool.lastDeposit();
     assertEq(deposit.inputToken, address(usdc));
     assertEq(deposit.outputToken, arbitrumUsdc);
     assertEq(deposit.inputAmount, SWAPPED_AMOUNT);
-    assertEq(deposit.outputAmount, SWAPPED_AMOUNT - MAX_FEE);
+    assertEq(deposit.outputAmount, SWAPPED_AMOUNT - ACROSS_FEE);
     assertEq(usdc.balanceOf(address(spokePool)), SWAPPED_AMOUNT);
     assertEq(usdc.balanceOf(escrow), 0);
   }
 
-  function test_UnsupportedSourceTokenRevertsAndLeavesFundsInPlace() external {
+  function test_UnsupportedAcrossInputTokenRevertsAndLeavesFundsInPlace() external {
     AcrossBridgeEscrow.Args memory args = _args();
-    args.sourceToken = address(dai);
+    args.acrossInputToken = address(dai);
     address escrow = factory.predictEscrowAddress(args);
     dai.mint(escrow, AMOUNT);
 
     vm.prank(relayer);
     vm.expectRevert(
-      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__UnsupportedSourceToken.selector, address(dai))
+      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__UnsupportedAcrossInputToken.selector, address(dai))
     );
     factory.deployAndExecute(args);
 
@@ -78,28 +78,28 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
 
   function test_OutputAmountScalesToDestinationTokenDecimals() external {
     AcrossBridgeEscrow.Args memory args = _args();
-    args.destinationTokenDecimals = BNB_USDT_DECIMALS;
+    args.acrossOutputTokenDecimals = BNB_USDT_DECIMALS;
     _fundAndDeploy(args, AMOUNT);
 
     MockAcrossSpokePool.Deposit memory deposit = spokePool.lastDeposit();
     assertEq(deposit.inputAmount, SWAPPED_AMOUNT);
     assertEq(
       deposit.outputAmount,
-      (SWAPPED_AMOUNT - MAX_FEE) * 10 ** (BNB_USDT_DECIMALS - implementation.SOURCE_TOKEN_DECIMALS())
+      (SWAPPED_AMOUNT - ACROSS_FEE) * 10 ** (BNB_USDT_DECIMALS - implementation.ACROSS_INPUT_TOKEN_DECIMALS())
     );
   }
 
-  function test_DestinationDecimalsBelowSourceRevertsAndLeavesFundsInPlace() external {
-    uint8 belowSourceDecimals = implementation.SOURCE_TOKEN_DECIMALS() - 1;
+  function test_AcrossOutputDecimalsBelowInputRevertsAndLeavesFundsInPlace() external {
+    uint8 belowInputDecimals = implementation.ACROSS_INPUT_TOKEN_DECIMALS() - 1;
     AcrossBridgeEscrow.Args memory args = _args();
-    args.destinationTokenDecimals = belowSourceDecimals;
+    args.acrossOutputTokenDecimals = belowInputDecimals;
     address escrow = factory.predictEscrowAddress(args);
     dai.mint(escrow, AMOUNT);
 
     vm.prank(relayer);
     vm.expectRevert(
       abi.encodeWithSelector(
-        AcrossBridgeEscrow.AcrossBridgeEscrow__DestinationDecimalsBelowSource.selector, belowSourceDecimals
+        AcrossBridgeEscrow.AcrossBridgeEscrow__AcrossOutputDecimalsBelowInput.selector, belowInputDecimals
       )
     );
     factory.deployAndExecute(args);
@@ -144,9 +144,9 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     assertEq(spokePool.depositCount(), 0);
   }
 
-  function test_UsdtOneUnitAboveMaxFeeDepositsOneUnit() external {
+  function test_UsdtOneUnitAboveAcrossFeeDepositsOneUnit() external {
     AcrossBridgeEscrow.Args memory args = _args();
-    args.maxFee = SWAPPED_AMOUNT - 1;
+    args.acrossFee = SWAPPED_AMOUNT - 1;
     _fundAndDeploy(args, AMOUNT);
 
     assertEq(spokePool.lastDeposit().inputAmount, SWAPPED_AMOUNT);
@@ -154,16 +154,16 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     assertEq(dai.balanceOf(relayer), TIP);
   }
 
-  function test_UsdtExactlyAtMaxFeeRevertsAndLeavesFundsInPlace() external {
+  function test_UsdtExactlyAtAcrossFeeRevertsAndLeavesFundsInPlace() external {
     AcrossBridgeEscrow.Args memory args = _args();
-    args.maxFee = SWAPPED_AMOUNT;
+    args.acrossFee = SWAPPED_AMOUNT;
     address escrow = factory.predictEscrowAddress(args);
     dai.mint(escrow, AMOUNT);
 
     vm.prank(relayer);
     vm.expectRevert(
       abi.encodeWithSelector(
-        AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveMaxFee.selector, SWAPPED_AMOUNT, SWAPPED_AMOUNT
+        AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveAcrossFee.selector, SWAPPED_AMOUNT, SWAPPED_AMOUNT
       )
     );
     factory.deployAndExecute(args);
@@ -184,14 +184,14 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
     assertEq(dai.balanceOf(escrow), TIP);
   }
 
-  function test_BalanceOneWeiAboveTipSwapsAndRevertsBelowMaxFee() external {
+  function test_BalanceOneWeiAboveTipSwapsAndRevertsBelowAcrossFee() external {
     AcrossBridgeEscrow.Args memory args = _args();
     address escrow = factory.predictEscrowAddress(args);
     dai.mint(escrow, TIP + 1);
 
     vm.prank(relayer);
     vm.expectRevert(
-      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveMaxFee.selector, 0, MAX_FEE)
+      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveAcrossFee.selector, 0, ACROSS_FEE)
     );
     factory.deployAndExecute(args);
 
@@ -208,7 +208,7 @@ contract AcrossBridgeEscrowTest is AcrossBridgeEscrowTestBase {
 
     vm.prank(relayer);
     vm.expectRevert(
-      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveMaxFee.selector, 0, MAX_FEE)
+      abi.encodeWithSelector(AcrossBridgeEscrow.AcrossBridgeEscrow__AmountNotAboveAcrossFee.selector, 0, ACROSS_FEE)
     );
     factory.deployAndExecute(args);
 

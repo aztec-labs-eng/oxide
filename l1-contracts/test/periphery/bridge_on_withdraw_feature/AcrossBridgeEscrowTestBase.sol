@@ -20,7 +20,7 @@ abstract contract AcrossBridgeEscrowTestBase is EscrowRecoveryTestBase {
 
   uint256 internal constant STABLE_RATE = 1e6;
   uint256 internal constant SWAPPED_AMOUNT = ((AMOUNT - TIP) * STABLE_RATE) / 1e18;
-  uint256 internal constant MAX_FEE = 300_000;
+  uint256 internal constant ACROSS_FEE = 300_000;
   uint256 internal constant ARBITRUM_CHAIN_ID = 42_161;
   uint8 internal constant ARBITRUM_USDT_DECIMALS = 6;
 
@@ -64,12 +64,12 @@ abstract contract AcrossBridgeEscrowTestBase is EscrowRecoveryTestBase {
 
   function _args() internal view returns (AcrossBridgeEscrow.Args memory) {
     return AcrossBridgeEscrow.Args({
-      sourceToken: address(usdt),
+      acrossInputToken: address(usdt),
       destinationChainId: ARBITRUM_CHAIN_ID,
       recipient: alice,
-      destinationToken: arbitrumUsdt,
-      destinationTokenDecimals: ARBITRUM_USDT_DECIMALS,
-      maxFee: MAX_FEE,
+      acrossOutputToken: arbitrumUsdt,
+      acrossOutputTokenDecimals: ARBITRUM_USDT_DECIMALS,
+      acrossFee: ACROSS_FEE,
       recoveryCommitment: RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, address(account)),
       relayerTip: TIP,
       nonce: NONCE
