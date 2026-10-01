@@ -314,10 +314,6 @@ locals {
     }
   })
 
-  # EventBridge does not escape the values it puts into the input template, so a quote in the alarm reason makes the
-  # message invalid JSON and Amazon Q drops it. Add an alert here only after its reason has posted correctly.
-  slack_alerts_with_reason = ["sipa_sweeps_unswept"]
-
   slack_alerts = merge(
     { for key, alert in local.critical_alerts : key => merge(alert, { severity = "critical", emoji = ":rotating_light:" }) },
     { for key, alert in local.warning_alerts : key => merge(alert, { severity = "warning", emoji = ":warning:" }) },
@@ -475,17 +471,14 @@ resource "aws_cloudwatch_event_target" "critical_alarm" {
   arn  = aws_sns_topic.critical_alerts[0].arn
 
   input_transformer {
-    input_paths = merge(
-      { alarm_name = "$.detail.alarmName", alarm_since = "$.detail.state.timestamp" },
-      contains(local.slack_alerts_with_reason, each.key) ? { alarm_reason = "$.detail.state.reason" } : {},
-    )
+    input_paths = { alarm_name = "$.detail.alarmName", alarm_since = "$.detail.state.timestamp" }
     input_template = replace(replace(jsonencode({
       version = "1.0"
       source  = "custom"
       content = {
         textType    = "client-markdown"
         title       = "${each.value.emoji} ${each.value.title} | ${var.deployment_env_name}"
-        description = "${each.value.impact}\n\n*Condition:* ${each.value.condition}\n\n*Alarm:* `<alarm_name>`${contains(local.slack_alerts_with_reason, each.key) ? "\n\n*Reason:* <alarm_reason>" : ""}"
+        description = "${each.value.impact}\n\n*Condition:* ${each.value.condition}\n\n*Alarm:* `<alarm_name>`"
         nextSteps = [
           each.value.first_step,
           "<${each.value.dashboard_url}|Open ${each.value.dashboard_label}>",
