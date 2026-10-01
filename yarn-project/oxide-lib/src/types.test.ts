@@ -1,5 +1,4 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { SpongeBlob } from '@aztec-labs/blob-lib';
 import {
   ARCHIVE_HEIGHT,
   L1_TO_L2_MSG_TREE_HEIGHT,
@@ -30,6 +29,8 @@ import { updateInlineTestData } from './testing/files.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
+  MAX_TX_BLOB_FIELDS,
+  MAX_TX_EFFECTS_TREE_DEPTH,
   NoteDataSchema,
   OutboxWithdrawalSchema,
   TeeSignedData,
@@ -92,10 +93,19 @@ describe('attacker-controlled array caps', () => {
     );
   });
 
-  it('rejects an over-length checkpointBlobFields array before validating elements', async () => {
-    const over = new Array(SpongeBlob.MAX_FIELDS + 1).fill(null);
-    await expect(TxEffectsHintsSchema.parseAsync({ checkpointBlobFields: over })).rejects.toThrow(
-      `checkpointBlobFields has ${SpongeBlob.MAX_FIELDS + 1} entries, exceeds max ${SpongeBlob.MAX_FIELDS}`,
+  it('bounds the tx effects hints to one maximal tx and the deepest tx effects tree', () => {
+    expect(MAX_TX_BLOB_FIELDS).toBe(8475);
+    expect(MAX_TX_EFFECTS_TREE_DEPTH).toBe(13);
+  });
+
+  it('rejects over-length txBlobFields and siblingPath arrays before validating elements', async () => {
+    const overFields = new Array(MAX_TX_BLOB_FIELDS + 1).fill(null);
+    await expect(TxEffectsHintsSchema.parseAsync({ txBlobFields: overFields })).rejects.toThrow(
+      `txBlobFields has ${MAX_TX_BLOB_FIELDS + 1} entries, exceeds max ${MAX_TX_BLOB_FIELDS}`,
+    );
+    const overPath = new Array(MAX_TX_EFFECTS_TREE_DEPTH + 1).fill(null);
+    await expect(TxEffectsHintsSchema.parseAsync({ siblingPath: overPath })).rejects.toThrow(
+      `siblingPath has ${MAX_TX_EFFECTS_TREE_DEPTH + 1} entries, exceeds max ${MAX_TX_EFFECTS_TREE_DEPTH}`,
     );
   });
 

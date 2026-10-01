@@ -1,12 +1,19 @@
 import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import { SpongeBlob } from '@aztec-labs/blob-lib';
+import { MIN_TX_BLOB_FIELDS } from '@aztec-labs/blob-lib/encoding';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
+  CONTRACT_CLASS_LOG_SIZE_IN_FIELDS,
+  FIELDS_PER_BLOB,
+  FLAT_PUBLIC_LOGS_PAYLOAD_LENGTH,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  MAX_PRIVATE_LOGS_PER_TX,
+  MAX_TOTAL_PUBLIC_DATA_UPDATE_REQUESTS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
+  PRIVATE_LOG_SIZE_IN_FIELDS,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec-labs/constants';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
@@ -218,30 +225,42 @@ const refundAuthorizationSchema = (field: string) =>
 // Types + their schemas.
 // ---------------------------------------------------------------------------
 
-/** Hints proving a specific tx effect lives at a given index in a target block. */
+/** Blob fields of one tx with every effect category at its protocol maximum. */
+export const MAX_TX_BLOB_FIELDS =
+  1 +
+  2 +
+  MAX_NOTE_HASHES_PER_TX +
+  MAX_NULLIFIERS_PER_TX +
+  MAX_L2_TO_L1_MSGS_PER_TX +
+  2 * MAX_TOTAL_PUBLIC_DATA_UPDATE_REQUESTS_PER_TX +
+  MAX_PRIVATE_LOGS_PER_TX * (1 + PRIVATE_LOG_SIZE_IN_FIELDS) +
+  FLAT_PUBLIC_LOGS_PAYLOAD_LENGTH +
+  1 +
+  CONTRACT_CLASS_LOG_SIZE_IN_FIELDS;
+
+/** Deepest leaf of a block's tx effects tree: a whole checkpoint of minimum-size txs, paired greedily. */
+export const MAX_TX_EFFECTS_TREE_DEPTH = Math.ceil(
+  Math.log2((BLOBS_PER_CHECKPOINT * FIELDS_PER_BLOB) / MIN_TX_BLOB_FIELDS),
+);
+
+/** Hints proving that a tx with the given blob fields is a leaf of the tx block's tx effects tree. */
 export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
-  /** Header of the block immediately preceding the tx block. */
-  previousBlockHeader: BlockHeader;
-  /** Merkle proof that previousBlockHeader's hash is a leaf under the verifier-supplied archive root. */
-  previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Blob fields from checkpoint start through the end of the target block. */
-  checkpointBlobFields: Fr[];
-  /** Index of the target block's first field in checkpointBlobFields. Zero for the first block. */
-  txBlockStartOffset: number;
-  /** Index of the target tx within the block's body. */
-  txIndexInBlock: number;
+  /** The target tx's own blob fields, tx start marker first. */
+  txBlobFields: Fr[];
+  /** Index of the tx's leaf at its own depth of the unbalanced tx effects tree. */
+  leafIndex: bigint;
+  /** Sibling path from the leaf to `txBlockHeader.txEffectsTreeRoot`, leaf level first. */
+  siblingPath: Fr[];
 }
 
 export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   z.object({
     txBlockHeader: BlockHeader.schema,
-    previousBlockHeader: BlockHeader.schema,
-    previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    checkpointBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'checkpointBlobFields'),
-    txBlockStartOffset: schemas.UInt32,
-    txIndexInBlock: schemas.Integer,
+    txBlobFields: boundedArray(schemas.Fr, MAX_TX_BLOB_FIELDS, 'txBlobFields'),
+    leafIndex: schemas.BigInt,
+    siblingPath: boundedArray(schemas.Fr, MAX_TX_EFFECTS_TREE_DEPTH, 'siblingPath'),
   }),
 );
 
