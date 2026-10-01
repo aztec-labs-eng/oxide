@@ -48,7 +48,8 @@ reviewed record for the separately deployed Broadcaster. For a persistent
 environment, `ensure-channel.yml` runs these L1 steps together with
 the L2 Broadcaster deployment and publishes a verified channel receipt
 under `deployments/channel/<operations_id>/`. Dispatch it with the
-environment, `operations_id`, and reviewed Broadcaster salt. It takes the
+environment and `channel_id`. Nothing else is reviewed: the Broadcaster salt
+is derived from the two (see below). It takes the
 chain from the environment's `chain` in `infra/root/env.json` and checks the
 L1 RPC and Aztec node against it. The receipt pins that chain (chain ID,
 genesis hash, rollup and rollup version), executor creation proof
@@ -58,18 +59,18 @@ and relayer workflows.
 
 ## Build and verify the L2 Broadcaster
 
-The Broadcaster deployment uses the compiled artifact to derive a universal address from a reviewed salt. The command checks for an existing published contract before it asks for the deployer secret. It uses the local SponsoredFPC only when `AZTEC_LOCAL=true`.
+The Broadcaster is a universal deployment with no constructor arguments, so its address follows from the compiled artifact and its salt. The salt is not an input: `deploy_l2_broadcaster` derives it from the target environment and the channel ID, as the L2 token and ClaimFPC salts are derived from the bridge ID (`oxide:broadcaster:salt:v2:<environment>/<channel_id>`, hashed and reduced into the field). One channel ID therefore names one Broadcaster address per environment, and `publish_channel` refuses a Broadcaster at any other address. The command checks for an existing published contract before it asks for the deployer secret. It uses the local SponsoredFPC only when `AZTEC_LOCAL=true`.
 
 ```sh
 corepack yarn deploy build_l2_broadcaster
+export TARGET_ENVIRONMENT=dev
 export AZTEC_NODE_URL=http://localhost:8080
 export AZTEC_LOCAL=true
-export L2_BROADCASTER_SALT=0x0000000000000000000000000000000000000000000000000000000000005678
 # For a new deployment, load AZTEC_DEPLOYER_SECRET from the operator's secret manager.
-corepack yarn deploy deploy_l2_broadcaster
+corepack yarn deploy deploy_l2_broadcaster chn-001
 ```
 
-Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account with Fee Juice first. The command reports `reused` or `deployed` as JSON and waits for a checkpointed deployment. Confirm the transaction becomes proven, `aztec_getContract` returns the Broadcaster at the reported address, and the address and artifact match the intended Aztec rollup. Record the salt, artifact hash, address, transaction receipt, and rollup identity together. A pending deployment is not yet visible as published; check its transaction status before retrying.
+Outside local mode, omit `AZTEC_LOCAL` and fund the derived deployer account with Fee Juice first. The command reports `reused` or `deployed` as JSON, with the derived salt, and waits for a checkpointed deployment. Confirm the transaction becomes proven, `aztec_getContract` returns the Broadcaster at the reported address, and the address and artifact match the intended Aztec rollup. Record the artifact hash, address, transaction receipt, and rollup identity together. A pending deployment is not yet visible as published; check its transaction status before retrying.
 
 For catalog deployments, the name stack derives the executor and
 Broadcaster addresses from the verified channel receipt. The relayer

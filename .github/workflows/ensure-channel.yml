@@ -9,9 +9,6 @@ on:
       channel_id:
         required: true
         type: string
-      broadcaster_salt:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -31,7 +28,6 @@ jobs:
       STACK_ID: ${{ inputs.channel_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       AZTEC_LOCAL: 'false'
-      L2_BROADCASTER_SALT: ${{ inputs.broadcaster_salt }}
       CHANNEL_ID: ${{ inputs.channel_id }}
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +61,6 @@ jobs:
           set -euo pipefail
           corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null
           echo "CHANNEL_MIXER=$(corepack yarn deploy unit_id channel "$CHANNEL_ID" --mixer)" >> "$GITHUB_ENV"
-          [[ $L2_BROADCASTER_SALT =~ ^0x[[:xdigit:]]{64}$ ]]
           mkdir -p dist/channel
           jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/channel/channel.ethpvars
           echo "CHANNEL_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
@@ -90,9 +85,9 @@ jobs:
       - name: Ensure L2 Broadcaster
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
-          corepack yarn deploy deploy_l2_broadcaster > dist/channel/broadcaster.json
+          corepack yarn deploy deploy_l2_broadcaster "$CHANNEL_ID" > dist/channel/broadcaster.json
       - name: Publish verified channel receipt
-        run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" "$L2_BROADCASTER_SALT" dist/channel/broadcaster.json > dist/channel/channel-ref.json
+        run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" dist/channel/broadcaster.json > dist/channel/channel-ref.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

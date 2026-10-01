@@ -2,13 +2,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
-import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { Fr } from '@aztec/aztec.js/fields';
+import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { catalogPath, parseCatalogRef, publishCatalogFile } from './catalog.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, hex40, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
+import { unitSalt } from './lib/unit_salt.js';
 import { publishRevision, s3Store, type UnitRecord, type UnitSpec } from './unit_record.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
@@ -48,13 +50,19 @@ export const channelUnit: UnitSpec<ChannelBody> = {
   },
 };
 
+// The public Aztec salt of one channel's Broadcaster in one environment. The Broadcaster is a universal deployment
+// with no constructor arguments, so its address follows from this salt and the artifact alone.
+export function broadcasterSalt(environment: string, channelId: string): string {
+  return unitSalt('broadcaster', environment, 'channel', channelId);
+}
+
 export async function publishChannel(args: string[]): Promise<void> {
-  const [bucket, id, workspace, salt, resultFile, ...extra] = args;
-  requireValue(bucket && id && workspace && salt && resultFile && extra.length === 0,
-    'usage: publish_channel BUCKET CHANNEL_ID WORKSPACE BROADCASTER_SALT BROADCASTER_RESULT');
+  const [bucket, id, workspace, resultFile, ...extra] = args;
+  requireValue(bucket && id && workspace && resultFile && extra.length === 0,
+    'usage: publish_channel BUCKET CHANNEL_ID WORKSPACE BROADCASTER_RESULT');
   parseUnitId('channel', id);
-  requireValue(bytes32.test(salt), 'invalid Broadcaster salt');
   const { name: environment, chain } = deployEnvironment();
+  const salt = broadcasterSalt(environment, id);
   requireValue(workspace === `${environment}__${id}`, 'channel workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
@@ -93,6 +101,15 @@ export async function publishChannel(args: string[]): Promise<void> {
     stringField(result.txHash, 'Broadcaster transaction hash', bytes32);
     requireValue(result.txStatus === 'checkpointed', 'Broadcaster transaction is not checkpointed');
   }
+  requireValue(stringField(result.salt, 'Broadcaster salt', bytes32).toLowerCase() === salt.toLowerCase(),
+    'Broadcaster deployment used another salt than its channel ID derives');
+  // The address the artifact and the derived salt give; the channel ID alone decides where its Broadcaster lives.
+  const artifactFile = path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json');
+  const artifactValue = loadContractArtifact(JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract);
+  requireValue(artifactValue.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifactValue.name}`);
+  const derived = await getContractInstanceFromInstantiationParams(artifactValue, { salt: Fr.fromString(salt) });
+  requireValue(derived.address.toString().toLowerCase() === broadcasterAddress.toLowerCase(),
+    'Broadcaster address differs from the one its channel ID derives');
   const node = deploymentAztecNode(aztecUrl);
   const info = await node.getNodeInfo();
   requireValue(info.realProofs && info.l1ChainId === chain.chainId &&
@@ -109,10 +126,7 @@ export async function publishChannel(args: string[]): Promise<void> {
   }
   requireValue(instance?.address.toString().toLowerCase() === broadcasterAddress.toLowerCase(),
     'Broadcaster is not available at the checkpointed tip');
-  const artifactFile = path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json');
-  const artifactValue = loadContractArtifact(JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract);
-  requireValue(artifactValue.name === 'Broadcaster' &&
-    (await getContractClassFromArtifact(artifactValue)).id.toString().toLowerCase() ===
+  requireValue(derived.currentContractClassId.toString().toLowerCase() ===
       instance!.currentContractClassId.toString().toLowerCase(),
   'Broadcaster artifact differs from checkpointed contract class');
   const artifact = publishCatalogFile(bucket, catalogPath(environment, 'artifacts/contracts/l2-broadcaster'),

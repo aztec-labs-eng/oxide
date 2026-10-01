@@ -9,8 +9,11 @@ import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { broadcasterSalt } from './channel_catalog.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
-import { bytes32, noArgs, requireValue, root } from './lib/commands.js';
+import { bytes32, requireValue, root } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
+import { parseUnitId } from './lib/unit_id.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -24,12 +27,15 @@ function localNetwork(): boolean {
   return value === 'true' || value === '1';
 }
 
+// deploy_l2_broadcaster CHANNEL_ID: deploys the channel's Broadcaster at the address its ID derives in the target
+// environment, or reports it as reused when it is already published there.
 export async function deployL2Broadcaster(args: string[]): Promise<void> {
-  noArgs(args, 'deploy_l2_broadcaster');
+  const [idArg, ...extra] = args;
+  requireValue(idArg && extra.length === 0, 'usage: deploy_l2_broadcaster CHANNEL_ID');
+  const id = parseUnitId('channel', idArg);
+  const salt = broadcasterSalt(deployEnvironment().name, id);
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
-  const saltText = requiredEnv('L2_BROADCASTER_SALT');
   const local = localNetwork();
-  requireValue(bytes32.test(saltText), 'L2_BROADCASTER_SALT must be a 32-byte hex value');
 
   const artifactFile = path.resolve(process.env.L2_BROADCASTER_ARTIFACT ??
     path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json'));
@@ -46,13 +52,13 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
     { ephemeral: true, pxe: { proverEnabled: !local } });
   try {
     const deploy = Contract.deploy(wallet, artifact, [], undefined,
-      { salt: Fr.fromString(saltText), universalDeploy: true });
+      { salt: Fr.fromString(salt), universalDeploy: true });
     const instance = await deploy.getInstance();
     await deploy.register();
     const existing = await wallet.getContractMetadata(instance.address);
     requireValue(!existing.isContractUpdated, `Contract at ${instance.address} has been updated`);
     if (existing.isContractPublished) {
-      console.log(JSON.stringify({ action: 'reused', address: instance.address.toString() }));
+      console.log(JSON.stringify({ action: 'reused', address: instance.address.toString(), salt }));
       return;
     }
 
@@ -76,7 +82,7 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
     const published = await wallet.getContractMetadata(instance.address);
     requireValue(published.isContractPublished && !published.isContractUpdated,
       `Deployment ${receipt.txHash} has not confirmed the expected contract at ${instance.address}`);
-    console.log(JSON.stringify({ action: 'deployed', address: instance.address.toString(),
+    console.log(JSON.stringify({ action: 'deployed', address: instance.address.toString(), salt,
       txHash: receipt.txHash.toString(), txStatus: receipt.status }));
   } finally {
     await wallet.stop();
