@@ -83,8 +83,10 @@ test('every secret a stack seeds from its deploy job has a catalog input', () =>
   }
 });
 
-test('workflows take only the deployment role from GitHub and load catalog names', () => {
-  for (const { file, text } of workflows) {
+test('deployment workflows take only the deployment role from GitHub and load catalog names', () => {
+  const deploymentWorkflows = workflows.filter(({ text }) => text.includes('aws-actions/configure-aws-credentials'));
+  assert.ok(deploymentWorkflows.length > 0, 'no deployment workflows found');
+  for (const { file, text } of deploymentWorkflows) {
     const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
     for (const reference of references) {
       assert.equal(reference, 'vars.AWS_DEPLOYMENT_ROLE_ARN', `${file} reads ${reference}`);

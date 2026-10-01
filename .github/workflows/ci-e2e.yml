@@ -1,0 +1,370 @@
+name: ci-e2e
+
+# Protocol checks share a bootstrapped workspace. An artifact is shared only
+# within one workflow run, so lint and jest live here next to the e2e matrix.
+#
+# Shape: one `build` job bootstraps the repo once and publishes the resulting
+# working tree (node_modules + compiled noir/forge/codegen/tsc outputs) as a
+# single artifact. Lint, jest and the `e2e` matrix each download that artifact
+# instead of re-running the ~3.5m bootstrap. The deployment tooling tests use
+# their own root Yarn workspace. The `e2e`
+# matrix fans the suite out one test file per runner. The e2e files are
+# independent: each boots its own anvil + in-process Aztec node through
+# `@aztec/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
+# rollup) in `beforeAll`, so this is wall-clock parallelism without paying
+# bootstrap N times.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
+  push:
+    branches: [main, next]
+
+permissions: read-all
+
+concurrency:
+  group: ci-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: e2e build (bootstrap)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Ratchet — e2e matrix covers every test file
+        # Fail fast (before the ~3.5m bootstrap) if the static matrix has
+        # drifted from reality: every `src/*.test.*` file must be a matrix
+        # suite and vice-versa, and every suite must be gated in ci-required.
+        # This is what keeps the matrix safe to hardcode instead of going
+        # fully dynamic (which would break ci-required's name-based gating).
+        # jest discovers recursively: testRegex `./src/.*\.test\.(js|mjs|ts)$`
+        # over rootDir `./src`, so `.*` spans subdirs. Mirror that — recurse
+        # and key each suite by its path relative to src/ minus the extension
+        # (== the basename for today's flat files). A matrix suite is the same
+        # string passed to jest as a testPathPattern.
+        run: |
+          set -euo pipefail
+          wf=.github/workflows/ci-e2e.yml
+          req=.github/workflows/ci-required.yml
+          files=$(
+            cd yarn-project/end-to-end/src || exit 1
+            shopt -s globstar nullglob
+            for f in **/*.test.js **/*.test.mjs **/*.test.ts; do
+              printf '%s\n' "${f%.test.*}"
+            done | sort -u
+          )
+          matrix=$(yq '.jobs.e2e.strategy.matrix.suite[]' "$wf" | sort -u)
+          if [ "$files" != "$matrix" ]; then
+            echo "::error::ci-e2e matrix is out of sync with src/*.test.* files."
+            echo "Only in test files (add to matrix + ci-required):"
+            comm -23 <(echo "$files") <(echo "$matrix") || true
+            echo "Only in matrix (stale entry — file renamed/deleted?):"
+            comm -13 <(echo "$files") <(echo "$matrix") || true
+            exit 1
+          fi
+          # ci-required waits for every check it names, so a stale entry there
+          # hangs it until its timeout. Compare the two lists in both directions.
+          required=$(grep -oE "'e2e: [^']+'" "$req" | sed -E "s/^'e2e: (.*)'\$/\1/" | sort -u)
+          if [ "$matrix" != "$required" ]; then
+            echo "::error::ci-required.yml e2e checks are out of sync with the ci-e2e matrix."
+            echo "Only in matrix (add 'e2e: <suite>' to ci-required):"
+            comm -23 <(echo "$matrix") <(echo "$required") || true
+            echo "Only in ci-required (stale entry — suite renamed/deleted?):"
+            comm -13 <(echo "$matrix") <(echo "$required") || true
+            exit 1
+          fi
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Restore Node modules
+        id: node-modules
+        uses: ./.github/actions/restore-node-modules
+
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
+      - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
+        # The e2e suite imports compiled contract bindings + codegen output,
+        # and lint and jest type-check against the same outputs.
+        env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: ./bootstrap.sh
+
+      - name: Pack bootstrapped workspace
+        # Capture the whole tree (source + every build output + node_modules)
+        # so shards reproduce a byte-identical bootstrapped checkout without
+        # re-running the toolchain. `.git` and the yarn package cache are
+        # excluded — neither is needed to *run* the tests (only to install),
+        # and dropping them keeps the artifact small. `l1-contracts/node_modules`
+        # holds only the Solidity build dependencies (about 100 MiB compressed);
+        # the shards and the rehearsal read the generated TS artifacts in
+        # yarn-project instead. The aztec toolchain (anvil, bb) lives outside the
+        # tree and is re-provisioned per shard.
+        run: |
+          set -euo pipefail
+          tar --use-compress-program='zstd -T0' \
+            --exclude='./.git' \
+            --exclude='./yarn-project/.yarn/cache' \
+            --exclude='./l1-contracts/node_modules' \
+            -cf "$RUNNER_TEMP/e2e-workspace.tzst" .
+
+      - name: Upload bootstrapped workspace
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}/e2e-workspace.tzst
+          retention-days: 1
+          if-no-files-found: error
+
+  # eslint's typescript resolver needs the build: cross-workspace imports of the form `@oxide/<pkg>/<path>.js` resolve
+  # through the workspace `exports` field to `./dest/<path>`, and the codegen outputs
+  # (`yarn-project/l1-contracts/src/abis/*.ts`, `noir-projects/*/target/*.json`) come from the bootstrap.
+  lint:
+    name: lint @oxide/* workspaces
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the composite action
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-aztec: "false"
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: lint
+        working-directory: yarn-project
+        run: ./bootstrap.sh lint
+
+  # TypeScript unit tests for every workspace that has a `test` script in yarn-project/<pkg>/package.json. Looping the
+  # test scripts in series on one runner is cheaper than a matrix shard per workspace. `--coverage` produces lcov that
+  # we upload as a workflow artifact for inspection.
+  jest:
+    name: jest @oxide/* workspaces with a `test` script
+    needs: build
+    runs-on: ubuntu-latest
+    # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
+    # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      valkey:
+        image: valkey/valkey:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      OXIDE_TEST_PG_URL: postgres://postgres@localhost:5432/postgres
+      OXIDE_TEST_REDIS_URL: redis://localhost:6379
+    steps:
+      - name: Check out the composite action
+        # The sparse checkout also gives the unpacked tree its `.git`, for tests that read `git rev-parse HEAD`.
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      # resolver-proof's witness suite compares the native solver against the wasm one. Exported to GITHUB_ENV rather
+      # than the job `env` because the runner temp dir is only known once a step runs.
+      - name: Install noir-execute
+        run: |
+          set -euo pipefail
+          bash yarn-project/resolver-proof/scripts/install-noir-execute.sh "${RUNNER_TEMP}/noir-execute"
+          echo "OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH=${RUNNER_TEMP}/noir-execute" >> "$GITHUB_ENV"
+
+      - name: Enumerate workspaces with a `test` script
+        id: list
+        working-directory: yarn-project
+        run: |
+          set -euo pipefail
+          # First-token-only `yarn workspaces foreach … exec` would force a
+          # script context; walk each workspace's package.json directly.
+          packages=()
+          while read -r loc; do
+            pkg="$loc/package.json"
+            [ -f "$pkg" ] || continue
+            jq -e '.scripts.test' "$pkg" >/dev/null 2>&1 || continue
+            packages+=("$(jq -r '.name' "$pkg")")
+          done < <(yarn workspaces list --json | jq -r 'select(.location != ".") | .location')
+          printf 'Discovered: %s\n' "${packages[*]}"
+          # Newline-separated so the subsequent step can while-read it.
+          printf '%s\n' "${packages[@]}" > /tmp/jest-workspaces.txt
+
+      - name: jest --coverage (sequential per workspace)
+        working-directory: yarn-project
+        run: |
+          set -euo pipefail
+          fail=0
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            echo "==> jest $pkg"
+            yarn workspace "$pkg" run test --coverage --coverageReporters=lcov --coverageReporters=text-summary || fail=1
+          done < /tmp/jest-workspaces.txt
+          exit "$fail"
+
+      - name: Upload lcov artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jest-coverage
+          path: yarn-project/*/coverage/lcov.info
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy-tooling:
+    name: deploy tooling tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up toolchain (node)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-aztec: "false"
+
+      - name: Install root workspace dependencies
+        run: yarn install --immutable
+
+      - name: Build and test deployment tooling
+        run: yarn deploy:test
+
+  e2e:
+    name: "e2e: ${{ matrix.suite }}"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # resolver_service boots the real gateway, whose rate limiter is fleet-wide and so always backed by a shared
+    # store. Only that shard sets matrix.valkey; an empty image does not start the service, which saves the
+    # container start and its health checks on every other shard.
+    services:
+      valkey:
+        image: ${{ matrix.valkey || '' }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - account
+          - e2e_deposit_l1_operation_relayer
+          - e2e_l1_operation_relayer_submission
+          - e2e_l1_operation_refunds
+          - e2e_registration_relayer_submission
+          - e2e_update_metadata_sipa/current_schema
+          - e2e_update_metadata_sipa/v2_new_rollup
+          - e2e_update_metadata_sipa/v2_same_rollup
+          - e2e_fpc_funding
+          - e2e_deploy_l2
+          - e2e_oxide_portal/delegated_operations
+          - e2e_oxide_portal/withdraw_flows
+          - e2e_oxide_portal/frozen_withdrawals
+          - e2e_oxide_portal/deposit_spending
+          - e2e_oxide_portal/multi_operation
+          - e2e_oxide_portal/multi_withdrawal_collision
+          - e2e_oxide_portal/two_signer_withdrawal
+          - e2e_frozen_notes_refund
+          - e2e_frozen_deposit_refund
+          - e2e_unprocessed_deposit_refund
+          - e2e_tipped_withdrawal/regular_withdrawal
+          - e2e_tipped_withdrawal/refund_withdrawal
+          - e2e_tipped_withdrawal/refund_prover_claim
+          - e2e_tipped_withdrawal/refunds
+          - e2e_swap_on_withdraw
+          - e2e_cctp_bridge_on_withdraw
+          - e2e_across_bridge_on_withdraw
+          - e2e_withdrawal_l1_operation_relayer/current_deployment
+          - e2e_withdrawal_l1_operation_relayer/historical_deployment
+          - e2e_withdrawal_relayer_economics
+          - e2e_epoch_proofs_relayer
+          - e2e_proof_validation/refund_proofs
+          - name_resolution
+          - resolver_service
+          - sipa_recovery
+          - escrow_recovery
+        include:
+          - suite: resolver_service
+            valkey: valkey/valkey:7-alpine
+    steps:
+      - name: Check out the composite action
+        # The bootstrapped tree arrives via the tarball below, but the local
+        # `setup-aztec-toolchain` action has to exist on disk before it can be
+        # referenced. Sparse-fetch just `.github`; the unpack restores the rest.
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + aztec)
+        # bb (prover node + refund client proving) and aztec-anvil live in ~/.aztec,
+        # outside the packed tree; the action restores it from the same cache the
+        # build job populated (install runs only as a first-run safety net).
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: yarn workspace @oxide/end-to-end run test:e2e (${{ matrix.suite }})
+        working-directory: yarn-project
+        env:
+          # Keep logs compact but still surface meaningful info; the test
+          # script default is `info`.
+          LOG_LEVEL: warn
+        # Trailing positional is jest's testPathPattern — runs just this
+        # shard's file. node_modules + artifacts came from the tarball, so
+        # this neither installs nor rebuilds.
+        run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"

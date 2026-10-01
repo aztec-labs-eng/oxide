@@ -1,0 +1,35 @@
+name: Restore Noir build cache
+description: Restores Noir outputs built from matching sources and tools.
+
+inputs:
+  save:
+    description: >
+      Save the outputs under the key on a miss. A job that builds only some packages passes "false", so it never saves
+      a partial set of `target/` directories under the key of all of them.
+    default: "true"
+
+outputs:
+  cache-hit:
+    description: Whether the exact cache key was restored.
+    value: ${{ steps.cache.outputs.cache-hit || steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: echo "key=noir-build-${{ runner.os }}-${{ hashFiles('noir-projects/**', 'aztec-toolchain.sh', '.github/actions/setup-aztec-toolchain/action.yml', '.github/actions/restore-noir-build-cache/action.yml') }}" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      if: inputs.save == 'true'
+      uses: actions/cache@v5
+      with:
+        path: noir-projects/*/target
+        key: ${{ steps.key.outputs.key }}
+
+    - id: restore
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: noir-projects/*/target
+        key: ${{ steps.key.outputs.key }}

@@ -1,0 +1,80 @@
+name: Set up the Aztec toolchain
+description: >
+  Installs the toolchains the oxide CI jobs share — Node (+ corepack) and the Aztec toolchain (aztec,
+  aztec-nargo, aztec-bb, aztec-txe, and Foundry as aztec-forge / aztec-cast / aztec-anvil) with its
+  ~/.aztec cache. The Aztec version pin lives here so a bump lands in one place instead of being copied
+  across every workflow. Each toolchain is independently toggleable, so a job pulls in only what it needs
+  (e.g. prettier wants Node only). Requires the repo to be checked out first.
+
+inputs:
+  install-node:
+    description: Install Node via actions/setup-node and enable corepack.
+    default: "true"
+  node-version:
+    # Workflows run on 24 (the version yarn-project targets). Kept per-job overridable rather than
+    # forced equal so a job can pin a different major if it ever needs to.
+    description: Node major version to install when install-node is true.
+    default: "24"
+  install-aztec:
+    description: Install the Aztec toolchain (aztec, aztec-nargo, aztec-bb, aztec-txe, aztec-forge, aztec-cast, aztec-anvil) and add it to PATH.
+    default: "true"
+  aztec-version:
+    # Must equal AZTEC_TOOLCHAIN_VERSION in aztec-toolchain.sh (the bootstrap scripts enforce it with
+    # `aztec --version`) and match yarn-project/*/package.json (@aztec/* deps) and noir-projects/*/Nargo.toml tags.
+    description: Aztec toolchain version to install when install-aztec is true.
+    default: 5.2.0
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node ${{ inputs.node-version }}
+      if: inputs.install-node == 'true'
+      uses: actions/setup-node@v5
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Enable corepack
+      if: inputs.install-node == 'true'
+      shell: bash
+      run: corepack enable
+
+    - name: Restore aztec toolchain cache
+      if: inputs.install-aztec == 'true'
+      id: aztec-cache
+      uses: actions/cache@v5
+      with:
+        path: ~/.aztec
+        key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}
+
+    - name: Install aztec toolchain
+      if: inputs.install-aztec == 'true' && steps.aztec-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NON_INTERACTIVE: "1"
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: |
+        set -euo pipefail
+        curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+        if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+          echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+          ls -la "$HOME/.aztec" >&2 || true
+          ls -la "$HOME/.aztec/current/bin" >&2 || true
+          exit 1
+        fi
+
+    - name: Add aztec to PATH
+      # Versioned binaries live under ~/.aztec/versions/<v>/bin/ and are surfaced via
+      # ~/.aztec/current/bin/ (symlink to the active version). ~/.aztec/bin/ holds only aztec-up.
+      if: inputs.install-aztec == 'true'
+      shell: bash
+      run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+    - name: Verify aztec toolchain
+      # Confirms the toolchain resolves on PATH, including on the cache-hit path where the install
+      # step's existence check above is skipped.
+      if: inputs.install-aztec == 'true'
+      shell: bash
+      run: |
+        aztec --version
+        aztec-nargo --version
+        aztec-forge --version

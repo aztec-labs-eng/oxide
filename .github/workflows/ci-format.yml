@@ -1,0 +1,120 @@
+name: ci-format
+
+# Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
+# only pays for the dependency it needs (aztec-forge / aztec-nargo / yarn) and
+# the jobs run in parallel.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
+  push:
+    branches: [main, next]
+
+permissions: read-all
+
+concurrency:
+  group: ci-format-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  forge-fmt:
+    name: forge fmt --check
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: forge fmt --check
+        working-directory: l1-contracts
+        run: ./bootstrap.sh format --check
+
+  solhint:
+    name: solhint (l1-contracts)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up toolchain (node)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-aztec: "false"
+
+      - name: yarn install
+        working-directory: l1-contracts
+        run: yarn install --immutable
+
+      - name: solhint
+        working-directory: l1-contracts
+        run: ./bootstrap.sh lint
+
+  prettier:
+    name: prettier --check (yarn-project)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up toolchain (node)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-aztec: "false"
+
+      - name: Restore yarn cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn workspaces focus oxide-poc-yarn-project
+
+      - name: prettier --check
+        working-directory: yarn-project
+        run: ./bootstrap.sh format --check
+
+  nargo-fmt:
+    name: nargo fmt --check (noir-projects)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up toolchain (foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+
+      - name: nargo fmt --check
+        run: |
+          set -euo pipefail
+          for proj in noir-projects/*/; do
+            if [ -f "$proj/Nargo.toml" ]; then
+              echo "==> aztec-nargo fmt --check ($proj)"
+              (cd "$proj" && aztec-nargo fmt --check)
+            fi
+          done

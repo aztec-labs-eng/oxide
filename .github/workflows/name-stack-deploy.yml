@@ -109,10 +109,12 @@ jobs:
           corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/core-ref.json" \
             "$RUNNER_TEMP/name-stack/channel-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
-          echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
-          echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
-            "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
-          echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")" >> "$GITHUB_ENV"
+          {
+            echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")"
+            echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
+              "$RUNNER_TEMP/name-stack/selection.json")"
+            echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")"
+          } >> "$GITHUB_ENV"
           printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
             > "$RUNNER_TEMP/name-stack/resolver-backend.hcl"
       - name: Prepare pinned image and circuit inputs

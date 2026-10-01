@@ -1,0 +1,200 @@
+name: ci-required
+
+# umbrella check that goes green only once every
+# PR-validation check on the same SHA has gone green. List this single check
+# in branch protection on `main` and `next` to gate merges (in addition to the individual
+# checks, or eventually as the only required check once we've validated it).
+#
+# Implementation: a polling job that uses the GitHub checks API to inspect
+# every required check run on the PR head SHA. Skips missing checks that are
+# expected to be absent (path-filtered workflows like `ci-noir` and the
+# `lint-workflows` jobs).
+#
+# Deliberately excluded:
+#   - ci-required itself (self-deadlock).
+
+on:
+  pull_request:
+    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  push:
+    branches: [main, next]
+
+permissions:
+  checks: read
+  contents: read
+  statuses: read
+
+concurrency:
+  group: ci-required-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  required:
+    name: ci-required
+    # Draft validation is opt-in so work-in-progress PRs consume no runner minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    # Long-enough for the slowest required check (ci-e2e's build → matrix
+    # chain, 30m + 30m max) plus margin.
+    timeout-minutes: 60
+    steps:
+      - name: Wait for all required PR-validation checks
+        uses: actions/github-script@v9
+        with:
+          # github-script gives us a paginated octokit + core + context out of
+          # the box; no extra deps.
+          script: |
+            // Each entry is the `name` field of a check run as it appears in
+            // the GitHub API.
+            const REQUIRED = [
+              { name: 'forge fmt --check' },
+              { name: 'solhint (l1-contracts)' },
+              { name: 'prettier --check (yarn-project)' },
+              { name: 'nargo fmt --check (noir-projects)' },
+              { name: 'lint @oxide/* workspaces' },
+              { name: 'jest @oxide/* workspaces with a `test` script' },
+              { name: 'forge test + coverage (l1-contracts)' },
+              // ci-e2e: a build job bootstraps once, then lint, jest, and a
+              // suite matrix (one e2e file per shard) run on its output.
+              // The deploy tooling tests use a separate root workspace job.
+              // The build check must be listed too — a
+              // failed `build` skips every job after it, and a skipped check
+              // counts as passing, so without this a broken bootstrap would
+              // slip through.
+              { name: 'e2e build (bootstrap)' },
+              { name: 'deploy tooling tests' },
+              { name: 'e2e: account' },
+              { name: 'e2e: e2e_deposit_l1_operation_relayer' },
+              { name: 'e2e: e2e_l1_operation_relayer_submission' },
+              { name: 'e2e: e2e_l1_operation_refunds' },
+              { name: 'e2e: e2e_registration_relayer_submission' },
+              { name: 'e2e: e2e_update_metadata_sipa/current_schema' },
+              { name: 'e2e: e2e_update_metadata_sipa/v2_new_rollup' },
+              { name: 'e2e: e2e_update_metadata_sipa/v2_same_rollup' },
+              { name: 'e2e: e2e_fpc_funding' },
+              { name: 'e2e: e2e_deploy_l2' },
+              { name: 'e2e: e2e_oxide_portal/delegated_operations' },
+              { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
+              { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
+              { name: 'e2e: e2e_oxide_portal/deposit_spending' },
+              { name: 'e2e: e2e_oxide_portal/multi_operation' },
+              { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
+              { name: 'e2e: e2e_oxide_portal/two_signer_withdrawal' },
+              { name: 'e2e: e2e_frozen_notes_refund' },
+              { name: 'e2e: e2e_frozen_deposit_refund' },
+              { name: 'e2e: e2e_unprocessed_deposit_refund' },
+              { name: 'e2e: e2e_tipped_withdrawal/regular_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/refund_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/refund_prover_claim' },
+              { name: 'e2e: e2e_tipped_withdrawal/refunds' },
+              { name: 'e2e: e2e_swap_on_withdraw' },
+              { name: 'e2e: e2e_cctp_bridge_on_withdraw' },
+              { name: 'e2e: e2e_across_bridge_on_withdraw' },
+              { name: 'e2e: e2e_withdrawal_l1_operation_relayer/current_deployment' },
+              { name: 'e2e: e2e_withdrawal_l1_operation_relayer/historical_deployment' },
+              { name: 'e2e: e2e_withdrawal_relayer_economics' },
+              { name: 'e2e: e2e_epoch_proofs_relayer' },
+              { name: 'e2e: e2e_proof_validation/refund_proofs' },
+              { name: 'e2e: name_resolution' },
+              { name: 'e2e: resolver_service' },
+              { name: 'e2e: sipa_recovery' },
+              { name: 'e2e: escrow_recovery' },
+              { name: 'gitleaks scan' },
+              // Red on env-wide changes until the PR carries the `environment-breaking` label.
+              { name: 'deployment-env-wide change guard' },
+              // Path-filtered: only runs when `noir-projects/**` changes.
+              // Treat its absence on this SHA as a non-blocking skip.
+              { name: 'noir check + test', skipOk: true },
+              // Path-filtered: only runs when `.github/workflows/**` changes.
+              { name: 'actionlint', skipOk: true },
+              { name: 'top-level permissions declared', skipOk: true },
+            ];
+
+            const sha = context.payload.pull_request?.head?.sha ?? context.sha;
+            core.info(`Polling required checks on ${sha}`);
+
+            const POLL_INTERVAL_MS = 30_000;
+            const TIMEOUT_MS = 55 * 60 * 1000;
+            const startedAt = Date.now();
+
+            // Conclusions we accept as "passed".
+            const OK_CONCLUSIONS = new Set(['success', 'skipped', 'neutral']);
+
+            // Conclusions that record no verdict for this SHA, so a run carrying one never decides an entry
+            // while a run with a real conclusion is available.
+            const VERDICTLESS = new Set(['skipped', 'cancelled']);
+
+            while (true) {
+              const checks = await github.paginate(
+                github.rest.checks.listForRef,
+                {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  ref: sha,
+                  per_page: 100,
+                },
+              );
+
+              // For each required entry, find the LATEST matching check run by name.
+              // (A workflow can re-run; the API returns historical runs too.)
+              const states = REQUIRED.map((req) => {
+                const matches = checks.filter((c) => c.name === req.name);
+                if (matches.length === 0) {
+                  return { ...req, present: false };
+                }
+                matches.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+                // A workflow re-fired by an unrelated event skips its job, and the concurrency group
+                // cancels a run superseded by a newer one on the same SHA. Neither outcome is a verdict,
+                // so neither may overwrite a real conclusion already recorded here.
+                const decisive = matches.find((c) => !VERDICTLESS.has(c.conclusion));
+                if (decisive) {
+                  return { ...req, present: true, status: decisive.status, conclusion: decisive.conclusion };
+                }
+                // No verdict yet. A cancelled run means the run that superseded it has not registered its
+                // own check run yet, so hold the entry pending: the next poll picks the replacement up, and
+                // a cancellation that never gets replaced times the umbrella out instead of passing it.
+                if (matches.some((c) => c.conclusion === 'cancelled')) {
+                  return { ...req, present: true, status: 'awaiting_replacement', conclusion: null };
+                }
+                return { ...req, present: true, status: matches[0].status, conclusion: matches[0].conclusion };
+              });
+
+              const failed = states.filter(
+                (s) => s.present && s.status === 'completed' && !OK_CONCLUSIONS.has(s.conclusion),
+              );
+              if (failed.length > 0) {
+                const list = failed.map((s) => `  - ${s.name} (${s.conclusion})`).join('\n');
+                core.setFailed(`Required checks failed:\n${list}`);
+                return;
+              }
+
+              const pending = states.filter(
+                (s) => (s.present && s.status !== 'completed') || (!s.present && !s.skipOk),
+              );
+              if (pending.length === 0) {
+                core.info('All required checks passed.');
+                return;
+              }
+
+              const elapsed = Date.now() - startedAt;
+              if (elapsed > TIMEOUT_MS) {
+                const list = pending
+                  .map((s) => `  - ${s.name} (${s.present ? s.status : 'missing'})`)
+                  .join('\n');
+                core.setFailed(`Timed out after ${Math.round(elapsed / 1000)}s waiting on:\n${list}`);
+                return;
+              }
+
+              const pendingNames = pending
+                .map((s) => `${s.name}${s.present ? `(${s.status})` : '(missing)'}`)
+                .join(', ');
+              core.info(
+                `Pending: ${pendingNames}. Sleeping ${POLL_INTERVAL_MS / 1000}s ` +
+                  `(elapsed ${Math.round(elapsed / 1000)}s / ${TIMEOUT_MS / 1000}s).`,
+              );
+              await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+            }

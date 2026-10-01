@@ -1,0 +1,8 @@
+self-hosted-runner:
+  labels:
+    - enclave-builder
+    - nitro-builder
+    - nitro-builder-staging
+    - nitro-builder-prod
+
+config-variables: null
