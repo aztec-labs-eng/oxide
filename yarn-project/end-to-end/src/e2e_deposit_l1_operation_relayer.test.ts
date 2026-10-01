@@ -34,7 +34,6 @@ import {
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1/l1.js';
-import { FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -53,7 +52,6 @@ const SUBSIDY_MAX = 100n * 10n ** 18n;
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
-const TOKEN_DECIMALS = 18n;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 // TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
@@ -214,25 +212,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         abi: SIPAAbi,
         client: l1Client,
       }).read.DEPOSIT_FEE();
-      /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
-      const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
-        (gasUsed * gasPrice * FLOOR_CLEARING_ETH_USD * 10n ** TOKEN_DECIMALS) /
-        (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
-      /**
-       * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
-       * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote
-       * prices gas a notch under that same price, and the executor's own overhead is on top of what the deposit subsidy
-       * metered. `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
-       */
-      const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, gasPrice: bigint) => {
-        expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, gasPrice));
-      };
-
-      // The payout — the fee plus the subsidy — reached the relayer through the executor.
+      // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
+      // `e2e_deposit_relayer_economics` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
-      expectNotOverPaid(s1, receipt.gasUsed, receipt.effectiveGasPrice);
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
       expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_BUDGET - s1);
 
