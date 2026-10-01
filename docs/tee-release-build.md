@@ -36,8 +36,9 @@ bash tools/deploy/bash/tee/tee_release_finish.sh
 
 Use a clean committed checkout on the reviewed eight-core Linux x86_64 builder.
 The workflow needs Docker, Nitro CLI, AWS CLI, `jq`, GNU coreutils, Node 24,
-and Foundry `cast`. Approve the published host record through the separate
-[PCR0 workflow](tee-release-approval.md) before starting the host pool.
+and Foundry 1.7.1 `cast`, which it installs. Approve the published host record
+through the separate [PCR0 workflow](tee-release-approval.md) before starting
+the host pool.
 
 ## Service image records
 

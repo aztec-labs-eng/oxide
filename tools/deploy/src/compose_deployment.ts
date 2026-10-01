@@ -2,13 +2,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { createPublicClient, http, type Address } from 'viem';
 import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
   writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { parseCoreReceipt, requireSameBridge, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
 import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
-import { address, bytes32, castUint, cleanCommit, output, parseJson, record, requireValue, root, run,
+import { address, bytes32, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
@@ -462,7 +463,8 @@ async function liveRelayed(records: Records, rpc: string, node: ReturnType<typeo
     portal_address: records.core.portal.toLowerCase(),
   }, foundation, record(relayer.runtime, 'relayer runtime outputs'), 'submission');
   const minimum = BigInt(process.env.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI ?? defaultMinRelayerBalanceWei);
-  const balance = castUint(cast(rpc, ['balance', String(relayer.signerAddress)]));
+  const balance = await createPublicClient({ transport: http(rpc) })
+    .getBalance({ address: String(relayer.signerAddress).toLowerCase() as Address });
   if (balance < minimum) warnings.push('relayer-signer-low-balance');
 }
 

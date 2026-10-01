@@ -40,13 +40,6 @@ export function output(command: string, args: string[], cwd = root): string {
   return run(command, args, { cwd }).stdout.trim();
 }
 
-/** Parse a decoded `cast call` integer; newer Foundry appends a scientific hint such as `[1.821e9]`. */
-export function castUint(text: string): bigint {
-  const match = /^([0-9]+)(?:\s+\[[^\]]*\])?$/.exec(text.trim());
-  requireValue(match, `unexpected cast integer output: ${text}`);
-  return BigInt(match[1]!);
-}
-
 export function cleanCommit(): string {
   requireValue(!output('git', ['status', '--porcelain', '--untracked-files=all']), 'publish from a clean, committed source tree');
   const commit = output('git', ['rev-parse', 'HEAD']);

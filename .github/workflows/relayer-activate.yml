@@ -39,6 +39,8 @@ jobs:
         with:
           node-version: '24'
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_wrapper: false

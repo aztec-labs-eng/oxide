@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { createPublicClient, http, parseAbi, type Address } from 'viem';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
   publishCatalogJson, readCatalogPointer, writeCatalogPointer, type CatalogRef } from './catalog.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
@@ -9,11 +10,23 @@ import { requireSameBridge } from './core_receipt.js';
 import { bridgeAnchor, liveNamePreflight, nameStackAnchors, parseContractChoices, provisionedAnchors,
   readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack,
   resolverPins } from './name_stack_catalog.js';
-import { castUint, cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
+import { cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 
 export type Current = { ref: CatalogRef; receipt: Record<string, unknown>; etag: string };
+
+const activationAbi = parseAbi([
+  'struct K1Point { uint256 x; uint256 y; }',
+  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
+  'function balanceOf(address account) view returns (uint256)',
+]);
+
+/** The CCIP-Read URL template the smoke operator registers for a gateway. */
+export function operatorGatewayUrl(publicUrl: string): string {
+  return `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`;
+}
 
 export function readNameStackCurrent(bucket: string, environment: string, id: string): Current | undefined {
   const pointer = readCatalogPointer(bucket, environment, `deployments/name-stack/${id}/current.json`,
@@ -377,6 +390,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const contracts = record(provisioned.contracts, 'provisioned contracts');
   const runtime = record(provisioned.runtime, 'provisioned runtime');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const client = createPublicClient({ transport: http(rpc) });
   const publicUrl = stringField(runtime.public_url, 'public gateway URL');
   const proof = record(evidence.ccip, 'external CCIP proof');
   const url = stringField(proof.url, 'external CCIP URL');
@@ -406,11 +420,10 @@ export async function activateNameStack(args: string[]): Promise<void> {
     'operator transaction', /^0x[a-fA-F0-9]{64}$/), metadata);
   requireValue(String(operatorTx.from).toLowerCase() === operatorAddress.toLowerCase(),
     'operator transaction was not sent by the selected operator');
-  const operatorRecord = run('cast', ['call', metadata,
-    'getResolverOperator(address)((uint256,uint256,bytes32,string,address))', operatorAddress,
-    '--rpc-url', rpc]).stdout.trim().toLowerCase();
-  requireValue(operatorRecord.includes(publicUrl.toLowerCase()) &&
-    operatorRecord.includes(String(contracts.portalAddress).toLowerCase()),
+  const operatorRecord = await client.readContract({ address: metadata.toLowerCase() as Address, abi: activationAbi,
+    functionName: 'getResolverOperator', args: [operatorAddress.toLowerCase() as Address] });
+  requireValue(operatorRecord.url === operatorGatewayUrl(publicUrl) &&
+    operatorRecord.oxidePortal.toLowerCase() === String(contracts.portalAddress).toLowerCase(),
   'operator record does not use selected gateway and Portal');
   const deposit = record(evidence.fundedDeposit, 'funded-deposit exercise');
   const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
@@ -458,9 +471,9 @@ export async function activateNameStack(args: string[]): Promise<void> {
       'token balance block order is invalid');
     for (const point of ['before', 'after'] as const) {
       const block = stringField(balance[`${point}Block`], `${point} block`, /^[0-9]+$/);
-      const observed = run('cast', ['call', token, 'balanceOf(address)(uint256)', holder,
-        '--block', block, '--rpc-url', rpc]).stdout.trim();
-      requireValue(castUint(observed) === BigInt(String(balance[point])),
+      const observed = await client.readContract({ address: token.toLowerCase() as Address, abi: activationAbi,
+        functionName: 'balanceOf', args: [holder.toLowerCase() as Address], blockNumber: BigInt(block) });
+      requireValue(observed === BigInt(String(balance[point])),
         `token balance ${point} differs from on-chain history`);
     }
     if (holder.toLowerCase() === sipa.toLowerCase()) {

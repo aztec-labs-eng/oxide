@@ -63,6 +63,8 @@ jobs:
         run: bash tools/deploy/bash/bridge/select_bridge_backend.sh
 
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
 
       - name: Install Aztec 5.2.0 toolchain
         run: bash tools/deploy/bash/shared/install_aztec.sh

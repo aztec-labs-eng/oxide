@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { createPublicClient, http, parseAbi, type Address } from 'viem';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
   sha256, type CatalogRef } from './catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
-import { address, bytes32, castUint, cleanCommit, parseJson, record, requireValue,
+import { address, bytes32, cleanCommit, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -220,9 +221,12 @@ function equalHex(actual: string, expected: unknown, name: string): void {
   requireValue(actual.toLowerCase() === String(expected).toLowerCase(), `${name} differs from pinned inputs`);
 }
 
-function equalNumber(actual: string, expected: unknown, name: string): void {
-  requireValue(castUint(actual) === BigInt(String(expected)), `${name} differs from pinned inputs`);
+function equalNumber(actual: bigint | number, expected: unknown, name: string): void {
+  requireValue(BigInt(actual) === BigInt(String(expected)), `${name} differs from pinned inputs`);
 }
+
+const portalNumbers = parseAbi(['function ROLLUP_VERSION() view returns (uint256)',
+  'function FPC_FUNDING_CUT() view returns (uint256)']);
 
 export async function liveNamePreflight(resolved: ResolvedNameStack,
   fees: ContractChoices): Promise<Record<string, unknown>> {
@@ -230,7 +234,9 @@ export async function liveNamePreflight(resolved: ResolvedNameStack,
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
   requireValue(rpc.length > 0 && aztecUrl.length > 0, 'L1 and Aztec RPCs are required');
-  equalNumber(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim(), core.l1ChainId, 'L1 chain ID');
+  // Numbers are read through viem, which decodes them exactly; cast's display output is for people.
+  const client = createPublicClient({ transport: http(rpc) });
+  equalNumber(await client.getChainId(), core.l1ChainId, 'L1 chain ID');
   equalHex(run('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).stdout.trim(),
     core.l1GenesisHash, 'L1 genesis');
   const portal = core.portal;
@@ -244,8 +250,10 @@ export async function liveNamePreflight(resolved: ResolvedNameStack,
     ['OUTBOX()(address)', target.outbox, 'Portal Outbox'],
     ['$l2Portal()(bytes32)', core.token, 'Portal L2 token'],
   ] as [string, unknown, string][]) equalHex(cast(rpc, portal, signature), expected, name);
-  equalNumber(cast(rpc, portal, 'ROLLUP_VERSION()(uint256)'), core.rollupVersion, 'Portal rollup version');
-  equalNumber(cast(rpc, portal, 'FPC_FUNDING_CUT()(uint256)'), target.fpcFundingCut, 'Portal funding cut');
+  const portalNumber = (functionName: 'ROLLUP_VERSION' | 'FPC_FUNDING_CUT') =>
+    client.readContract({ address: portal.toLowerCase() as Address, abi: portalNumbers, functionName });
+  equalNumber(await portalNumber('ROLLUP_VERSION'), core.rollupVersion, 'Portal rollup version');
+  equalNumber(await portalNumber('FPC_FUNDING_CUT'), target.fpcFundingCut, 'Portal funding cut');
   requireValue(cast(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
   equalHex(run('cast', ['codehash', String(target.underlyingAddress), '--rpc-url', rpc]).stdout.trim(),
     target.underlyingCodeHash, 'underlying code hash');

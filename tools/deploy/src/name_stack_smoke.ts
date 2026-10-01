@@ -18,7 +18,7 @@ import { parseCoreReceipt, requireSameBridge } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
 import { parseContractChoices } from './name_stack_catalog.js';
-import { readNameStackCurrent } from './name_stack_receipt.js';
+import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
 
 // The activation smoke flow for a provisioned name stack. It produces the evidence that activate_name_stack checks:
 // a resolver operator record, a registered test name, a CCIP proof through the public gateway, and a funded deposit
@@ -166,8 +166,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   // The watcher's L2 account is both the operator record's L2 address and the test name's L2 recipient.
   const watcherL2 = stringField(record(provisioned.watcherAccount, 'watcher account').account, 'watcher L2 account',
     bytes32) as Hex;
-  const gatewayUrl = `${stringField(record(provisioned.runtime, 'runtime').public_url, 'public URL')
-    .replace(/\/+$/, '')}/{sender}/{data}.json`;
+  const gatewayUrl = operatorGatewayUrl(stringField(record(provisioned.runtime, 'runtime').public_url, 'public URL'));
   const rollupVersion = BigInt(core.rollupVersion);
   const registrationFunding = BigInt(choices.registrationMin) + BigInt(choices.registrationFee) +
     BigInt(choices.registrationDepositFee);

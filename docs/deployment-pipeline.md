@@ -10,7 +10,7 @@ The editable [Etherplan project](../etherplan/core/main.ethp), [variable declara
 
 ## Prepare
 
-Use Node 24 and Aztec 5.2.0. Start the local network with `aztec start --local-network`, then build and install:
+Use Node 24, Aztec 5.2.0, and Foundry 1.7.1, the release the workflows pin. Start the local network with `aztec start --local-network`, then build and install:
 
 ```sh
 corepack yarn install --immutable

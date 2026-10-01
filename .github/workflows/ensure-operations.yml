@@ -45,6 +45,8 @@ jobs:
         with:
           node-version: '24'
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
       - name: Select the AWS region of the environment
         run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
 
