@@ -6,17 +6,14 @@
 // the L2 nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-
-import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 
 import { jest } from '@jest/globals';
 
-import type { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
-import { logRefundGas } from './test_utils/refund_gas.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import type { DepositHandle, Portal } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { logRefundGas } from './test_utils/portal/refund_gas.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -39,13 +36,10 @@ describe('e2e_frozen_deposit_refund', () => {
   let bob: AztecAddress;
   let carol: AztecAddress;
 
-  // Deposit handles + their message secrets, captured in beforeAll and used by individual tests below.
-  let aliceDepositOnA: DepositResult;
-  let bobDepositOnA: DepositResult;
-  let carolDepositOnB: DepositResult;
-  let aliceSecret: Fr;
-  let bobSecret: Fr;
-  let carolSecret: Fr;
+  // Deposit handles, captured in beforeAll and used by individual tests below.
+  let aliceDepositOnA: DepositHandle;
+  let bobDepositOnA: DepositHandle;
+  let carolDepositOnB: DepositHandle;
 
   const logger = getLogger();
 
@@ -64,29 +58,26 @@ describe('e2e_frozen_deposit_refund', () => {
     ({ accounts } = rollupSetup.context);
     [alice, bob, carol] = accounts;
 
-    aliceSecret = Fr.random();
-    bobSecret = Fr.random();
-    carolSecret = Fr.random();
     logger.info('Alice deposits to portal A (will be spent)');
-    aliceDepositOnA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret);
+    aliceDepositOnA = await portalA.depositFor(alice, ALICE_DEPOSIT_AMOUNT);
     logger.info('Bob deposits to portal A (will be left unspent)');
-    bobDepositOnA = await portalA.deposit(bob, BOB_DEPOSIT_AMOUNT, bobSecret);
+    bobDepositOnA = await portalA.depositFor(bob, BOB_DEPOSIT_AMOUNT);
     logger.info('Carol deposits to portal B (will be left unspent)');
-    carolDepositOnB = await portalB.deposit(carol, CAROL_DEPOSIT_AMOUNT, carolSecret);
+    carolDepositOnB = await portalB.depositFor(carol, CAROL_DEPOSIT_AMOUNT);
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
     // frozen deposits the test is about. Alice's gets consumed below by her transfer.
     await rollupSetup.makeInboxMessageConsumable(
-      aliceDepositOnA.event!.messageKey,
-      bobDepositOnA.event!.messageKey,
-      carolDepositOnB.event!.messageKey,
+      aliceDepositOnA.messageKey,
+      bobDepositOnA.messageKey,
+      carolDepositOnB.messageKey,
     );
 
     logger.info(
       'Alice consumes her portal A deposit via a transfer (so her deposit-message nullifier lands in the L2 nullifier tree)',
     );
-    await portalA.storeDeposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret, aliceDepositOnA.event!.leafIndex);
+    await portalA.store(aliceDepositOnA);
     const aliceSpendReceipt = await portalA.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
 
     // Sanity: L1 escrow holds everything; the L2 spend consumed Alice's deposit message (its
@@ -114,10 +105,10 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecretSalt: bobSecret,
+          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.event!.messageKey,
-          messageLeafIndex: bobDepositOnA.event!.leafIndex,
+          messageKey: bobDepositOnA.messageKey,
+          messageLeafIndex: bobDepositOnA.messageLeafIndex,
         }),
       ).rejects.toThrow(/NotFrozen|Portal not frozen|zero archive root/);
 
@@ -144,10 +135,10 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalA.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        sharedSecretSalt: bobSecret,
+        sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
         l2Recipient: bob,
-        messageKey: bobDepositOnA.event!.messageKey,
-        messageLeafIndex: bobDepositOnA.event!.leafIndex,
+        messageKey: bobDepositOnA.messageKey,
+        messageLeafIndex: bobDepositOnA.messageLeafIndex,
       });
       await logRefundGas(
         rollupSetup.context.deployL1ContractsValues.l1Client,
@@ -175,10 +166,10 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecretSalt: bobSecret,
+          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.event!.messageKey,
-          messageLeafIndex: bobDepositOnA.event!.leafIndex,
+          messageKey: bobDepositOnA.messageKey,
+          messageLeafIndex: bobDepositOnA.messageLeafIndex,
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
@@ -192,22 +183,20 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'Alice cannot use frozen-deposit-refund because her deposit was already spent on L2',
     async () => {
-      // Alice's deposit was spent in the test setup — her deposit-message nullifier lives in the
-      // L2 nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion
-      // witness for that nullifier; the node can't produce one (it returns the leaf itself as the
-      // low-leaf, and the `nullifier < target` check the circuit/signer runs fails), so the
-      // helper rejects client-side — there's no proof an attacker could mint that the L1 verifier
-      // would accept.
+      // Alice's deposit was spent in the test setup, so the frozen nullifier tree holds her deposit
+      // nullifier. The node refuses to give a non-membership witness for it, so the refund stops
+      // before the TEE or the circuit sees it. The signer and circuit tests cover a claim that
+      // does not come from the node.
       await expect(
         portalA.refundFrozenDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          sharedSecretSalt: aliceSecret,
+          sharedSecretSalt: aliceDepositOnA.sharedSecretSalt,
           l2Recipient: alice,
-          messageKey: aliceDepositOnA.event!.messageKey,
-          messageLeafIndex: aliceDepositOnA.event!.leafIndex,
+          messageKey: aliceDepositOnA.messageKey,
+          messageLeafIndex: aliceDepositOnA.messageLeafIndex,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Cannot prove nullifier non-inclusion: nullifier \d+ already exists in the tree/);
 
       // No funds moved — Alice's L1 recipient is still empty.
       expect(await portalA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
@@ -230,10 +219,10 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalB.refundFrozenDeposit({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
-        sharedSecretSalt: carolSecret,
+        sharedSecretSalt: carolDepositOnB.sharedSecretSalt,
         l2Recipient: carol,
-        messageKey: carolDepositOnB.event!.messageKey,
-        messageLeafIndex: carolDepositOnB.event!.leafIndex,
+        messageKey: carolDepositOnB.messageKey,
+        messageLeafIndex: carolDepositOnB.messageLeafIndex,
       });
 
       expect(await portalB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(CAROL_DEPOSIT_AMOUNT);
@@ -254,10 +243,10 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
-          sharedSecretSalt: bobSecret,
+          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.event!.messageKey,
-          messageLeafIndex: bobDepositOnA.event!.leafIndex,
+          messageKey: bobDepositOnA.messageKey,
+          messageLeafIndex: bobDepositOnA.messageLeafIndex,
         }),
       ).rejects.toThrow();
     },

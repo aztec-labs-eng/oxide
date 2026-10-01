@@ -121,7 +121,7 @@ beforeEach(() => {
   storage = path.join(work, 's3');
   mkdirSync(storage);
   mkdirSync(path.join(repo, 'deploy'), { recursive: true });
-  for (const name of ['fleet-stage.sh', 'artifact-inputs.mjs']) {
+  for (const name of ['fleet-stage.sh', 'artifact-inputs.mjs', 'build-enclave.sh']) {
     copyFileSync(path.join(ROOT, 'deploy', name), path.join(repo, 'deploy', name));
   }
   put('.dockerignore', readFileSync(path.join(ROOT, '.dockerignore'), 'utf8'));

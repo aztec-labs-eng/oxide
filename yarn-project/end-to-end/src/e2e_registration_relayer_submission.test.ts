@@ -18,9 +18,9 @@ import {
   RegistrationControllerAbi,
   SIPAAbi,
   SIPAFactoryAbi,
+  SipaIntent,
   type UserRecordArg,
   accountPersonalSignHash,
-  buildNameClaimTypedData,
   buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -43,6 +43,7 @@ import {
   readAccountMetadataRegistry,
   readNameOf,
   readUserAddress,
+  signDomainAuth,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -76,12 +77,18 @@ import {
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
-import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
-import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
-import { Portal } from './test_utils/portal.js';
-import { PortalFactory } from './test_utils/portal_factory.js';
+import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import {
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1/l1.js';
+import { Portal } from './test_utils/portal/portal.js';
+import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
@@ -236,12 +243,10 @@ describe('e2e_registration_relayer_submission', () => {
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-        workerId: 'e2e-registration-relayer',
-        leaseTtlMs: 30_000,
         disableSubmission: false,
         allowUnprofitable: true,
         l1OperationsPollIntervalMs: 2_000,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
   }, TIMEOUT);
@@ -309,20 +314,14 @@ describe('e2e_registration_relayer_submission', () => {
 
     const nonce = nextDomainNonce++;
     const deadline = (await publicClient.getBlock()).timestamp + 3_600n;
-    const domainAuth = {
+    const domainAuth = await signDomainAuth(domainOwner, {
+      chainId: l1Client.chain.id,
+      nameRegistry,
+      nameHash,
+      userAddress: owner,
       nonce,
       deadline,
-      signature: await domainOwner.signTypedData(
-        buildNameClaimTypedData({
-          chainId: l1Client.chain.id,
-          nameRegistry,
-          nameHash,
-          userAddress: owner,
-          nonce,
-          deadline,
-        }),
-      ),
-    };
+    });
 
     // The r1 install: the controller rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
     const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));
@@ -351,6 +350,7 @@ describe('e2e_registration_relayer_submission', () => {
     const sweep = buildSipaDeployAndSweepOperation({
       sipa,
       sipaFactory,
+      intent: SipaIntent.Registration,
       deployArgs: {
         implementation: registrationImplementation.toString() as Address,
         intentHash,
@@ -389,16 +389,8 @@ describe('e2e_registration_relayer_submission', () => {
       broadcastL1Operation(broadcaster, fixture.operation),
     ]).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
-    const discovered = await retryUntil(
-      async () => {
-        relayer.assertHealthy();
-        return await relayer.store.getPendingL1Operation(operationId);
-      },
-      'registration L1 operation discovery from the L2 broadcast',
-      120,
-      1,
-    );
-    expect(discovered.target.toString().toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
+    const discovered = await relayer.waitForOperation(operationId);
+    expect(discovered.target.toString().toLowerCase()).toBe(depositSubsidy.toString().toLowerCase());
     return discovered;
   };
 
@@ -429,9 +421,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle carries the record, its signatures and the r1 install next to the deploy; it
-      // outgrows the 2k tier and rides the 4k one.
-      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_4k');
+      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
+      // the 2k tier.
+      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
 
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
@@ -550,22 +542,15 @@ describe('e2e_registration_relayer_submission', () => {
           args: [portal.token.address, l1Client.account.address, fixture.intentData, fixture.proofs],
         }),
       ).rejects.toThrow(/RegistrationController__FeeMismatch/);
-      await retryUntil(
-        async () => {
-          relayer.assertHealthy();
-          const row = await relayer.store.getPendingL1Operation(discovered.operationId);
-          return row?.lastReason === 'simulation_reverted' || row?.status === 'dropped' ? true : undefined;
-        },
-        'relayer evaluated the registration under the re-priced controller',
-        120,
-        1,
+      await relayer.waitForOperation(
+        discovered.operationId,
+        row => row.lastReason === 'simulation_reverted' || row.status === 'dropped',
       );
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the deploy leg
-      // the payer's first bundle carried would collide on the CREATE2 address; the settling operation is a bare
-      // sweep of the deployed SIPA. Its rebroadcast lets the relayer settle at the committed fee, and the funder
+      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the settling
+      // operation is a bare sweep. Its rebroadcast lets the relayer settle at the committed fee, and the funder
       // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({

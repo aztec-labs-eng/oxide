@@ -2,7 +2,6 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { FeeAssetHandlerAbi } from '@aztec/l1-artifacts/FeeAssetHandlerAbi';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
@@ -19,23 +18,15 @@ import {
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { type Address, type GetContractReturnType, type Hex, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import {
-  type AztecNodeRpcServer,
-  startAztecNodeRpcServer,
-  stopAztecNodeRpcServer,
-} from './test_utils/aztec_node_rpc.js';
-import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
-import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
+import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 /** Sepolia UniversalRouter, pinned in `FPCFunderTestnet`. The mock router is etched here. */
@@ -70,13 +61,7 @@ describe('e2e_fpc_funding', () => {
   let executor: Address;
   let relayerAddress: Address;
   let swapOutput: bigint;
-  let shutdownRelayer: AbortController;
-  let relayerPromise: Promise<void> | undefined;
-  let relayerError: unknown;
-  let nodeHttpServer: AztecNodeRpcServer | undefined;
-  let store: Awaited<ReturnType<typeof openSqliteStateStore>> | undefined;
-  let temporaryDirectory: string | undefined;
-  let previousRelayerPrivateKey: string | undefined;
+  let relayer: RelayerHarness | undefined;
 
   jest.setTimeout(TIMEOUT);
 
@@ -90,13 +75,7 @@ describe('e2e_fpc_funding', () => {
   afterAll(() => rollupSetup.teardown());
 
   beforeEach(async () => {
-    shutdownRelayer = new AbortController();
-    relayerPromise = undefined;
-    relayerError = undefined;
-    nodeHttpServer = undefined;
-    store = undefined;
-    temporaryDirectory = undefined;
-    previousRelayerPrivateKey = process.env[RELAYER_PRIVATE_KEY_ENV_VAR];
+    relayer = undefined;
 
     const { l1ContractAddresses, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
     const inputTokenAddress = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
@@ -137,62 +116,31 @@ describe('e2e_fpc_funding', () => {
     expect((await funder.read.inputToken()).toLowerCase()).toBe(inputToken.address.toLowerCase());
     executor = (await deployOperationExecutor(l1Client)).toString();
 
-    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-fpc-funding-e2e-'));
-    const statePath = path.join(temporaryDirectory, 'state.sqlite');
-    const deploymentEnvManifestPath = path.join(temporaryDirectory, 'deployment-env-manifest.json');
-    store = await openSqliteStateStore(statePath, {
-      chainId: BigInt(l1Client.chain.id),
-      portal: DUMMY_PORTAL,
-      l2Token: AztecAddress.ZERO.toString(),
-      rollupVersion: BigInt(rollupVersion),
-    });
-    nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
     const relayerPrivateKey = getL1PrivateKey(9);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
-    process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
-    await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-      portal: DUMMY_PORTAL,
-      rollupVersion: BigInt(rollupVersion),
-      operationExecutor: executor,
-      fpcFunder: funder.address,
-    });
-
-    const relayerConfig: RunConfig = {
-      deploymentEnvManifestUrl: deploymentEnvManifestPath,
-      portal: EthAddress.fromString(DUMMY_PORTAL),
-      readL1RpcUrl: getL1RpcUrl(rollupSetup),
-      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-      aztecNodeUrl: nodeHttpServer.url,
-      modes: ['fpc-funding'],
-      signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-      state: { backend: 'sqlite', sqlitePath: statePath },
-      workerId: 'e2e-fpc-funding-relayer',
-      leaseTtlMs: 30_000,
-      disableSubmission: false,
-      // Profit policy is not this test's subject.
-      allowUnprofitable: true,
-      fpcFundingPollIntervalMs: 2_000,
-    };
-    relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
-      relayerError = err;
+    relayer = await RelayerHarness.start({
+      rollupSetup,
+      tempDirPrefix: 'oxide-relayer-fpc-funding-e2e-',
+      relayerPrivateKey,
+      deployment: relayerDeploymentAt(DUMMY_PORTAL, rollupSetup, {
+        operationExecutor: executor,
+        fpcFunder: funder.address,
+      }),
+      config: {
+        readL1RpcUrl: getL1RpcUrl(rollupSetup),
+        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+        modes: ['fpc-funding'],
+        signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
+        disableSubmission: false,
+        // Profit policy is not this test's subject.
+        allowUnprofitable: true,
+        fpcFundingPollIntervalMs: 2_000,
+      },
     });
   });
 
   afterEach(async () => {
-    shutdownRelayer.abort();
-    await relayerPromise;
-    if (previousRelayerPrivateKey === undefined) {
-      delete process.env[RELAYER_PRIVATE_KEY_ENV_VAR];
-    } else {
-      process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = previousRelayerPrivateKey;
-    }
-    if (nodeHttpServer) {
-      await stopAztecNodeRpcServer(nodeHttpServer);
-    }
-    await store?.close();
-    if (temporaryDirectory) {
-      await rm(temporaryDirectory, { recursive: true, force: true });
-    }
+    await relayer?.stop();
   });
 
   it('relays a balance below the cap and credits the beneficiary on L2', async () => {
@@ -288,9 +236,7 @@ describe('e2e_fpc_funding', () => {
   async function waitForFunding(callNumber: number): Promise<FundingDeposit> {
     const event = await retryUntil(
       async () => {
-        if (relayerError) {
-          throw new Error('Relayer failed', { cause: relayerError });
-        }
+        relayer!.assertHealthy();
         return (await fundingEvents())[callNumber - 1];
       },
       `FPC funding call ${callNumber} from the relayer`,

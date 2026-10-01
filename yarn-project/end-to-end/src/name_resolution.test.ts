@@ -1,4 +1,3 @@
-import { startAnvil } from '@aztec/ethereum/test';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
@@ -21,19 +20,16 @@ import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
   type Hex,
   bytesToHex,
-  createPublicClient,
-  createWalletClient,
   decodeAbiParameters,
   encodeAbiParameters,
   encodeFunctionData,
-  http,
   keccak256,
   parseAbiParameters,
   toFunctionSelector,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -50,7 +46,7 @@ import {
   USER_PUBLIC_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
-} from './test_utils/name_resolution.js';
+} from './test_utils/resolver/name_resolution.js';
 import { bytes32, expectOffchainLookup } from './utils.js';
 
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
@@ -64,23 +60,22 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
 // testing production flow and a unit test.
 describe('name resolution', () => {
-  let rpcUrl: string;
-  let stopAnvil: () => Promise<void>;
+  let chain: L1Chain;
 
   beforeAll(async () => {
-    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0 }));
+    chain = await startL1Chain();
   });
 
   afterAll(async () => {
-    await stopAnvil?.();
+    await chain?.stop();
   });
 
   it('resolves a registered name with the real SIPA registry stack and resolver circuit proof', async () => {
     const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     const user = privateKeyToAccount(USER_PRIVATE_KEY);
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
-    const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
-    const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+    const { publicClient } = chain;
+    const deployerWallet = chain.walletFor(deployer);
 
     const {
       portalAddress,
@@ -112,7 +107,7 @@ describe('name resolution', () => {
     expect(offchainLookup.urls).toEqual([RESOLVER_URL]);
     expect(offchainLookup.callData).toBe(encodeResolve(NAME, resolveData));
     expect(offchainLookup.callbackFunction).toBe(toFunctionSelector('resolveWithProof(bytes,bytes)'));
-    expect(offchainLookup.extraData).toBe(encodeAbiParameters(parseAbiParameters('bytes32'), [NAME_HASH]));
+    expect(offchainLookup.extraData).toBe(encodeAbiParameters(parseAbiParameters('bytes32, bool'), [NAME_HASH, false]));
 
     const block = await publicClient.getBlock();
     const day = Number(block.timestamp / SECONDS_PER_DAY);

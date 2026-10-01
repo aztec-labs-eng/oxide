@@ -4,9 +4,7 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
 import { BlockNumber } from '@aztec/foundation/branded-types';
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import {
@@ -49,15 +47,23 @@ import {
   createWalletClient,
   decodeAbiParameters,
   decodeFunctionData,
+  decodeFunctionResult,
   encodeFunctionData,
+  getAddress,
   http,
   multicall3Abi,
   parseAbi,
   parseAbiParameters,
+  size,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  stopAztecNodeRpcServer,
+} from './test_utils/aztec_node_rpc.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -69,13 +75,15 @@ import {
   USER_PRIVATE_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
-} from './test_utils/name_resolution.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+} from './test_utils/resolver/name_resolution.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const ERC20_ABI = parseAbi([
   'function mint(address to, uint256 amount)',
   'function transfer(address to, uint256 amount) returns (bool)',
 ]);
+
+const MULTICHAIN_ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node, uint256 coinType) view returns (bytes)']);
 
 const TIMEOUT = 600_000;
 const POLL_INTERVAL_MS = 500;
@@ -100,7 +108,7 @@ describe('resolver service e2e', () => {
   let operationExecutor: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
-  let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
+  let nodeServer: AztecNodeRpcServer;
   let sdnServer: Server;
   let broadcasterAddress: AztecAddress;
 
@@ -144,8 +152,7 @@ describe('resolver service e2e', () => {
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
-    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
-    nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
+    nodeServer = await startAztecNodeRpcServer(rollupSetup);
 
     ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
@@ -212,7 +219,7 @@ describe('resolver service e2e', () => {
     // anvil automines hence we lower the poll interval from 12s to 0.5s in order to speed up the test
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = String(POLL_INTERVAL_MS);
     process.env.OXIDE_RESOLVER_SDN_URL = `http://127.0.0.1:${sdnPort}/SDN.XML`;
-    process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
+    process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = nodeServer.url;
     process.env.OXIDE_RESOLVER_BROADCASTER_ADDRESS = broadcaster.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
@@ -240,7 +247,9 @@ describe('resolver service e2e', () => {
 
   afterAll(async () => {
     await service?.stop();
-    nodeServer?.close();
+    if (nodeServer) {
+      await stopAztecNodeRpcServer(nodeServer);
+    }
     sdnServer?.close();
     await rollupSetup?.teardown();
   });
@@ -256,6 +265,19 @@ describe('resolver service e2e', () => {
     });
     const [sipa] = decodeAbiParameters(parseAbiParameters('address'), result);
     return sipa;
+  };
+
+  /** Resolves ENSIP-9 `addr(node, coinType)` and decodes the result as viem's `getEnsAddress` does. */
+  const resolveMultichainAddr = async (coinType: bigint): Promise<Hex> => {
+    const args = [NAME_HASH, coinType] as const;
+    const resolveData = encodeFunctionData({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args });
+    const result = await publicClient.readContract({
+      address: sipaResolverAddress,
+      abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+      functionName: 'resolve',
+      args: [NAME, resolveData],
+    });
+    return decodeFunctionResult({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args, data: result });
   };
 
   const mint = async (to: Address) => {
@@ -293,7 +315,7 @@ describe('resolver service e2e', () => {
         continue;
       }
       const tx = await node.getTxByHash(txHash);
-      for (const operation of tx ? extractL1Operations(tx, selector) : []) {
+      for (const operation of tx ? extractL1Operations(tx, selector, broadcasterAddress) : []) {
         found.push({ operation, txHash });
       }
     }
@@ -377,6 +399,29 @@ describe('resolver service e2e', () => {
       // The recipient's SIPA event was emitted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.privateLogs.length).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'resolves addr(node, 60) through the gateway to a SIPA that is broadcast once funded',
+    async () => {
+      const node = rollupSetup.context.aztecNode;
+      const resolved = await resolveMultichainAddr(60n);
+      expect(size(resolved)).toBe(20);
+      const sipa = getAddress(resolved);
+
+      const fromBlock = await node.getBlockNumber();
+      await mint(sipa);
+      await retryUntil(
+        async () => (await broadcastSipasSince(fromBlock)).includes(sipa.toLowerCase()),
+        'coin type 60 SIPA broadcast to L2',
+        120,
+        1,
+      );
+
+      const baseCoinType = 0x80000000n | 8453n;
+      expect(await resolveMultichainAddr(baseCoinType)).toBe('0x');
     },
     TIMEOUT,
   );

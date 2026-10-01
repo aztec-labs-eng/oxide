@@ -150,6 +150,7 @@ export {
   readNameOf,
   readRegistrationController,
   readUserAddress,
+  signDomainAuth,
   updateAccountMetadataRegistry,
   updateDomainOwner,
   updateRegistrationController,
@@ -228,12 +229,20 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
-export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  encodeDeployAndSweepForSubsidy,
+  encodeSweep,
+  encodeSweepForSubsidy,
+  getSipaSweeps,
+  readSipaPlumbing,
+} from './sipa.js';
+export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  decodeSipaSweepOperation,
+  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -241,6 +250,9 @@ export type {
   Aggregate3Call,
   BuildSipaDeployAndSweepOperationParams,
   BuildSipaSweepOperationParams,
+  SipaDeployCall,
+  SipaSweepTarget,
+  SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export * from './metadata_update.js';

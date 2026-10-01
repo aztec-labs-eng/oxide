@@ -90,14 +90,7 @@ else
     status=$?
     [ "$status" -eq 3 ] || die 'Cannot read the enclave cache.'
     log "Building enclave for inputs ${INPUT_HASH}."
-    LOCAL_IMAGE="oxide-tee-enclave:$(basename "$WORK" | tr '[:upper:]' '[:lower:]')"
-    IMAGE_TAG="$LOCAL_IMAGE" SKIP_EIF_BUILD=true bash "$WORK/enclave/enclave/build.sh" >&2
-    NITRO_IMAGE="oxide-nitro-builder:$(basename "$WORK" | tr '[:upper:]' '[:lower:]')"
-    docker build --platform linux/amd64 -q -f "$WORK/enclave/enclave/nitro-builder.Dockerfile" \
-      -t "$NITRO_IMAGE" "$WORK/enclave/enclave" >&2
-    docker run --rm --platform linux/amd64 -v /var/run/docker.sock:/var/run/docker.sock -v "$WORK":/out \
-      "$NITRO_IMAGE" build-enclave --docker-uri "$LOCAL_IMAGE" --output-file /out/oxide-tee.eif \
-      > "$WORK/measurements.json"
+    bash "$WORK/enclave/deploy/build-enclave.sh" "$WORK/enclave" "$WORK" >&2
     PCR0="$(jq -er '.Measurements.PCR0 | select(test("^[0-9a-fA-F]{96}$"))' "$WORK/measurements.json")"
     EIF_SHA="$(sha256sum "$WORK/oxide-tee.eif" | awk '{print $1}')"
     EIF_S3_KEY="artifacts/enclave/${EIF_SHA}/oxide-tee.eif"

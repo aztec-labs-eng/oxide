@@ -1,11 +1,10 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 
 import { jest } from '@jest/globals';
 
-import { Portal } from '../test_utils/portal.js';
-import { PortalFactory } from '../test_utils/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup_setup.js';
+import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 // The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.
 const TIMEOUT = 1_200_000;
@@ -23,8 +22,7 @@ describe('Deposit spending behavior', () => {
   const FIRST_TRANSFER = 120n;
 
   // Captured by the first test so the store-after-consume test can replay the exact same deposit.
-  let firstDepositSharedSecretSalt: Fr;
-  let firstDepositLeafIndex: bigint;
+  let firstDeposit: DepositHandle;
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -35,21 +33,13 @@ describe('Deposit spending behavior', () => {
   afterAll(() => rollupSetup.teardown());
 
   it('stores an unspent deposit', async () => {
-    const sharedSecretSalt = Fr.random();
-    const { event } = await portal.deposit(alice, FIRST_DEPOSIT, sharedSecretSalt);
-    await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeDeposit(alice, FIRST_DEPOSIT, sharedSecretSalt, event!.leafIndex);
-
-    firstDepositSharedSecretSalt = sharedSecretSalt;
-    firstDepositLeafIndex = event!.leafIndex;
+    firstDeposit = await portal.depositAndStore(alice, FIRST_DEPOSIT);
 
     expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT);
   });
 
   it('rejects storing the same deposit twice', async () => {
-    await expect(
-      portal.storeDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
-    ).rejects.toThrow(/deposit already stored/);
+    await expect(portal.store(firstDeposit)).rejects.toThrow(/deposit already stored/);
   });
 
   it('a spend consumes the stored deposit', async () => {
@@ -64,8 +54,6 @@ describe('Deposit spending behavior', () => {
   it('rejects storing an already-consumed deposit', async () => {
     // The message is still in the L1 -> L2 message tree (consumption only emits its nullifier),
     // so this fails on the nullifier check rather than on membership.
-    await expect(
-      portal.storeDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
-    ).rejects.toThrow(/deposit already spent/);
+    await expect(portal.store(firstDeposit)).rejects.toThrow(/deposit already spent/);
   });
 });

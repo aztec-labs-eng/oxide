@@ -40,6 +40,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_errors" {
   ok_actions          = [local.alarm_topic]
 }
 
+# Fires on one bad window and clears after six quiet windows, so an ongoing fault with light traffic stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-alb-5xx"
@@ -49,7 +50,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   dimensions          = { LoadBalancer = aws_lb.fleet.arn_suffix }
   statistic           = "Sum"
   period              = tonumber(local.fleet["alert-tee-failure-window-minutes"]) * 60
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   threshold           = tonumber(local.fleet["alert-tee-failure-count"])
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"

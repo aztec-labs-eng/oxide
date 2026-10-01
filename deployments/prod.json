@@ -58,7 +58,8 @@
     },
     "gatewayMemoryMb": 3008,
     "gatewayTimeoutSeconds": 29,
-    "gatewayConcurrency": 70,
+    "gatewayConcurrency": 100,
+    "gatewayProvisionedConcurrency": 14,
     "gatewayProverThreads": 2,
     "accountImage": {
       "kind": "source"
@@ -104,8 +105,8 @@
     "distributionId": "E2O1Q9LTGRX5ZD",
     "kmsKeyArn": "arn:aws:kms:us-east-1:432342420910:key/a59a7ce0-79d9-4fad-821b-cfe43ea7630b",
     "publicUrl": "https://d1ylrbyes5g693.cloudfront.net/prod.v4.json",
-    "resolverGatewayUrl": "https://d2902nmtt32eo8.cloudfront.net",
-    "accountServiceUrl": "http://52.87.84.180:8082",
+    "resolverGatewayUrl": "https://d2yb6xtgmawdj1.cloudfront.net",
+    "accountServiceUrl": "http://54.144.23.238:8082",
     "ensDomain": "zk.money",
     "ensRegistry": "0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e",
     "ensVersion": "v1"
@@ -132,7 +133,8 @@
       "deposits": {
         "approximateMinProfit": "100000000000000000",
         "max": "12000000000000000000",
-        "minFee": "250000000000000000"
+        "minFee": "250000000000000000",
+        "minCreditedAmount": "1000000000000000000"
       },
       "pricing": {
         "withdrawalSubsidyStartPriceWei": "130000000",
@@ -173,9 +175,9 @@
       },
       "fleet": {
         "instanceType": "c5.4xlarge",
-        "minCapacity": 2,
+        "minCapacity": 4,
         "maxSize": 6,
-        "routerCount": 2,
+        "routerCount": 4,
         "drainGraceSeconds": 240,
         "deregisterSettleSeconds": 30,
         "feeJuiceLowThreshold": 10,
@@ -189,6 +191,15 @@
         "registrar": {
           "kind": "source"
         }
+      },
+      "swapEscrowFactory": "0x03b21bba8e75a1bd0354c5ecbec078cf59c85343",
+      "relayer": {
+        "image": {
+          "kind": "source"
+        },
+        "modes": ["l1-operations", "fpc-funding"],
+        "allowUnprofitable": false,
+        "disableSubmission": true
       },
       "retired": false,
       "aztecNodeApiKey": {

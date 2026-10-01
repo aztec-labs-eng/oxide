@@ -154,6 +154,7 @@ resource "aws_cloudwatch_log_metric_filter" "rate_limiter_unavailable" {
   }
 }
 
+# Fires on one bad window and clears after 30 quiet minutes, so an ongoing fault stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   alarm_name        = "${local.function_name}-rate-limiter-unavailable"
   alarm_description = "The resolver gateway is refusing resolves because the rate-limiter store is unreachable (cache maintenance, or a persistent misconfiguration such as a stale AUTH token)."
@@ -162,7 +163,8 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   metric_name         = aws_cloudwatch_log_metric_filter.rate_limiter_unavailable.metric_transformation[0].name
   statistic           = "Sum"
   period              = 300
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   threshold           = var.rate_limiter_alarm_threshold
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
@@ -173,13 +175,15 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   tags = var.tags
 }
 
+# Fires on one bad window and clears after six quiet windows, so an ongoing fault with light traffic stays one Slack thread.
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_name        = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
   alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests, but includes a resolve addressed to a module this gateway does not answer for, which means the ENS record and the deployment disagree. Use the resolver outcome dashboard and Lambda logs to identify the dependency, proof, or record failure."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.failed_request_threshold
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 1
   treat_missing_data  = "notBreaching"
 
   metric_query {
@@ -295,7 +299,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_fee_juice_low" {
   comparison_operator = "LessThanThreshold"
   threshold           = var.fee_juice_low_threshold
   evaluation_periods  = 1
-  treat_missing_data  = "notBreaching"
+  # A gap in the balance gauge keeps the last state, so a gap cannot clear a low balance and post it again.
+  treat_missing_data = "ignore"
 
   metric_query {
     id          = "balance"
@@ -369,11 +374,35 @@ resource "aws_apigatewayv2_route" "routes" {
   target    = "integrations/${aws_apigatewayv2_integration.this.id}"
 }
 
+# One line per API request, so an operator can find a failed resolve by time and status. The format leaves out the
+# client IP and user agent: resolver logs carry no user identifiers.
+resource "aws_cloudwatch_log_group" "access" {
+  # checkov:skip=CKV_AWS_158:Access logs carry request IDs, routes, statuses and latencies only, so the default AWS-managed key is sufficient.
+  name              = "/oxide/${var.deployment_env_name}/resolver-gateway-access"
+  retention_in_days = var.log_retention_days
+  tags              = var.tags
+}
+
 resource "aws_apigatewayv2_stage" "default" {
-  # checkov:skip=CKV_AWS_401:Access logging needs a dedicated log-group + retention budget; deferred with the rest of this bootstrap's logging posture. The function's own log group is retained.
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
   auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.access.arn
+    format = jsonencode({
+      requestId          = "$context.requestId"
+      requestTime        = "$context.requestTime"
+      httpMethod         = "$context.httpMethod"
+      routeKey           = "$context.routeKey"
+      status             = "$context.status"
+      responseLength     = "$context.responseLength"
+      responseLatency    = "$context.responseLatency"
+      integrationStatus  = "$context.integrationStatus"
+      integrationLatency = "$context.integrationLatency"
+      errorMessage       = "$context.error.message"
+    })
+  }
 
   # The edge throttle is the outer cost cap: shed load 429s here for free rather than burning Lambda invocations.
   default_route_settings {
