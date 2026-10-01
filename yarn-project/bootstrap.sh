@@ -15,7 +15,10 @@
 #                                    keeps node_modules/ for fast iteration
 # Run `noir-projects/bootstrap.sh` first if the L2 contract source has changed.
 set -euo pipefail
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$ROOT/bootstrap_helpers.sh"
 
 function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
@@ -93,8 +96,16 @@ function format {
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
 function lint {
+  require_parallel
   local package_dirs=()
-  local failed=()
+  local jobs joblog failed=()
+
+  jobs="${LINT_JOBS:-2}"
+  if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    echo "LINT_JOBS must be a positive integer" >&2
+    return 1
+  fi
+  jobs="$(get_num_cpus_max "$jobs")"
 
   if [ "$#" -gt 0 ]; then
     for selector in "$@"; do
@@ -109,19 +120,36 @@ function lint {
       local location name
       location=$(echo "$line" | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
       name=$(echo "$line" | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p')
-      [ -n "$name" ] && package_dirs+=("$location")
+      if [ -n "$name" ]; then
+        package_dirs+=("$location")
+      fi
     done < <(yarn workspaces list --json)
   fi
 
-  for package_dir in "${package_dirs[@]}"; do
-    local pkg
-    pkg=$(node -p "require('./$package_dir/package.json').name")
-    echo "==> lint $pkg"
-    if ! NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint; then
-      failed+=("$pkg")
+  # Run each package's lint as its own GNU Parallel job (not a single combined
+  # `yarn workspaces foreach --parallel` run) so a failure in one package does not hide the others
+  # and we can tell which packages failed. `--joblog` records one exit code per job; clean it up on
+  # return. Run every job to completion (no `--halt`) so one failing package cannot stop the rest.
+  joblog="$(mktemp)"
+  trap 'rm -f "$joblog"' RETURN
+  export LINT_NODE_OPTIONS
+  parallel --will-cite --tag --line-buffer -j "$jobs" --joblog "$joblog" \
+    'cd {} && NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn run lint' ::: "${package_dirs[@]}" || true
+
+  # Column 1 of the joblog is the job's 1-based sequence number (matching the `:::` argument
+  # order above), column 7 is its exit code. A joblog with fewer rows than packages means
+  # GNU Parallel itself failed, so do not report success from an incomplete run.
+  if [ "$(awk 'NR>1' "$joblog" | wc -l)" -ne "${#package_dirs[@]}" ]; then
+    echo "lint did not run for every package (see output above)" >&2
+    return 1
+  fi
+  while read -r seq exitval; do
+    local package_dir="${package_dirs[$((seq - 1))]}"
+    if [ "$exitval" != "0" ]; then
       rm -f "$package_dir/.eslintcache"
+      failed+=("$package_dir")
     fi
-  done
+  done < <(awk 'NR>1 {print $1, $7}' "$joblog")
 
   if [ "${#failed[@]}" -gt 0 ]; then
     echo "lint failures in: ${failed[*]}" >&2
