@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { assertSimulateV1Supported, readPayoutToken, readUnderlyingToken } from './main.js';
+import { assertSimulateV1Supported, readUnderlyingToken, selectPayoutTokens } from './main.js';
 
 const READ_RPC_URL = 'https://eth-mainnet.example.com/v2/secret-api-key';
 
@@ -40,49 +40,54 @@ describe('assertSimulateV1Supported', () => {
   });
 });
 
-describe('readPayoutToken', () => {
-  const executor = EthAddress.random();
-  const asset = EthAddress.random();
-  const portalUnderlying = EthAddress.random();
+describe('selectPayoutTokens', () => {
+  const entryToken = EthAddress.random();
+  const dai = EthAddress.random();
+  const sUsds = EthAddress.random();
 
-  /** Answers `ASSET()` on the executor and `decimals()` on every other address. */
-  function fakeClient(decimals: number, executorAsset: EthAddress = asset) {
+  /** Answers `decimals()` from `decimalsOf`, 18 by default, and records each token it reads. */
+  function fakeClient(read: EthAddress[], decimalsOf: (token: EthAddress) => number = () => 18) {
     return {
       readContract: ({ address, functionName }: { address: string; functionName: string }) => {
-        if (EthAddress.fromString(address).equals(executor)) {
-          expect(functionName).toBe('ASSET');
-          return Promise.resolve(executorAsset.toString());
-        }
         expect(functionName).toBe('decimals');
-        expect(EthAddress.fromString(address).equals(executorAsset)).toBe(true);
-        return Promise.resolve(decimals);
+        const token = EthAddress.fromString(address);
+        read.push(token);
+        return Promise.resolve(decimalsOf(token));
       },
-    } as unknown as Parameters<typeof readPayoutToken>[0];
+    } as unknown as Parameters<typeof selectPayoutTokens>[0];
   }
 
-  it('returns an 18-decimal withdrawal executor asset', async () => {
-    await expect(readPayoutToken(fakeClient(18), executor)).resolves.toEqual(asset);
+  it('defaults to the token of the manifest entry and checks its decimals', async () => {
+    const read: EthAddress[] = [];
+    await expect(selectPayoutTokens(fakeClient(read), undefined, { token: entryToken })).resolves.toEqual([entryToken]);
+    expect(read).toEqual([entryToken]);
   });
 
-  it('returns the executor asset, not the portal underlying, when the two differ', async () => {
-    const portal = EthAddress.random();
-    const client = {
-      readContract: ({ address, functionName }: { address: string; functionName: string }) => {
-        if (functionName === 'decimals') {
-          return Promise.resolve(18);
-        }
-        const answer = EthAddress.fromString(address).equals(portal) ? portalUnderlying : asset;
-        return Promise.resolve(answer.toString());
-      },
-    } as unknown as Parameters<typeof readPayoutToken>[0];
-    const payoutToken = await readPayoutToken(client, executor);
-    expect(payoutToken).toEqual(asset);
-    expect(payoutToken.equals(portalUnderlying)).toBe(false);
+  it('takes the configured tokens in place of the entry token and checks the decimals of each', async () => {
+    const read: EthAddress[] = [];
+    await expect(selectPayoutTokens(fakeClient(read), [dai, sUsds], { token: entryToken })).resolves.toEqual([
+      dai,
+      sUsds,
+    ]);
+    expect(read).toEqual([dai, sUsds]);
   });
 
-  it('fails startup on a withdrawal executor asset with other decimals', async () => {
-    await expect(readPayoutToken(fakeClient(6), executor)).rejects.toThrow(
-      `withdrawal executor asset ${asset.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
+  it('fails startup when the entry token does not have 18 decimals', async () => {
+    await expect(
+      selectPayoutTokens(
+        fakeClient([], () => 6),
+        undefined,
+        { token: entryToken },
+      ),
+    ).rejects.toThrow(
+      `payout token ${entryToken.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
+    );
+  });
+
+  it('fails startup when one configured token does not have 18 decimals', async () => {
+    const decimalsOf = (token: EthAddress) => (token.equals(sUsds) ? 6 : 18);
+    await expect(selectPayoutTokens(fakeClient([], decimalsOf), [dai, sUsds], { token: entryToken })).rejects.toThrow(
+      `payout token ${sUsds.toString()} has 6 decimals`,
     );
   });
 });

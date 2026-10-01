@@ -11,7 +11,6 @@ import {
   MockPortalAbi,
   MockPortalBytecode,
   deployOperationExecutor,
-  deployPlainWithdrawalExecutor,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
@@ -63,9 +62,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
     portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token, BigInt(rollupVersion)]);
-    const plainWithdrawalExecutor = (
-      await deployPlainWithdrawalExecutor(l1Client, EthAddress.fromString(portal))
-    ).toString();
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
     relayer = await RelayerHarness.start({
@@ -73,8 +69,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
       tempDirPrefix: 'oxide-relayer-l1-op-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(portal, rollupSetup, {
+        token,
         broadcaster: broadcaster.address.toString(),
-        plainWithdrawalExecutor,
         operationExecutor: executor,
       }),
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.

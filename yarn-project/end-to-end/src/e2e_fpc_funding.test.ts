@@ -126,6 +126,7 @@ describe('e2e_fpc_funding', () => {
       tempDirPrefix: 'oxide-relayer-fpc-funding-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(DUMMY_PORTAL, rollupSetup, {
+        token: inputToken.address,
         operationExecutor: executor,
         fpcFunder: funder.address,
       }),

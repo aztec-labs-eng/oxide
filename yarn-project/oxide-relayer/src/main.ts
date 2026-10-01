@@ -1,7 +1,7 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
-import { OxidePortalContract, PlainWithdrawalExecutorAbi, depositTokensFor } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -12,7 +12,11 @@ import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
-import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
+import {
+  type DeploymentEnvManifestPublicConfig,
+  type ResolvedManifestDeployment,
+  resolveDeploymentEnvManifest,
+} from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
@@ -161,7 +165,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        const deploymentPayoutToken = await readPayoutToken(publicClient, publicConfig.plainWithdrawalExecutor);
+        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
         if (!opts.teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
@@ -171,8 +175,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           publicClient,
           store,
           broadcaster: publicConfig.broadcaster,
-          payoutToken: deploymentPayoutToken,
-          watchedTokens: depositTokensFor(chainId, deploymentPayoutToken),
+          payoutTokens,
+          watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
@@ -286,19 +290,17 @@ function rpcHost(url: string): string {
   return new URL(url).hostname;
 }
 
-/** Reads the asset of the deployment's withdrawal executor, the token the L1-operations worker is paid in. */
-export async function readPayoutToken(
+/**
+ * The tokens an L1-operations worker accepts as payout: the configured list, or else the token of the manifest entry.
+ */
+export async function selectPayoutTokens(
   client: Pick<PublicClient, 'readContract'>,
-  withdrawalExecutor: EthAddress,
-): Promise<EthAddress> {
-  const token = EthAddress.fromString(
-    await client.readContract({
-      address: withdrawalExecutor.toString(),
-      abi: PlainWithdrawalExecutorAbi,
-      functionName: 'ASSET',
-    }),
-  );
-  return assertPriceable(client, token, 'withdrawal executor asset');
+  configured: EthAddress[] | undefined,
+  deployment: Pick<DeploymentEnvManifestPublicConfig, 'token'>,
+): Promise<EthAddress[]> {
+  const tokens = configured ?? [deployment.token];
+  await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
+  return tokens;
 }
 
 /** Reads the portal underlying, the token prover tips and the prover subsidy are paid in. */

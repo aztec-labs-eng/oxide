@@ -29,7 +29,7 @@ export interface L1OperationRelayerConfig {
   publicClient: PublicClient;
   store: StateStore;
   broadcaster: AztecAddress;
-  payoutToken: EthAddress;
+  payoutTokens: EthAddress[];
   watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
@@ -73,7 +73,7 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       broadcaster: config.broadcaster,
-      payoutToken: config.payoutToken,
+      payoutTokens: config.payoutTokens,
       watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,

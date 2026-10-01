@@ -48,6 +48,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
+  'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
@@ -206,6 +207,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
     defaultValue: DEFAULT_MAX_FEE_HEADROOM_PERCENT,
     parseVal: value => parsePercent(value, 'L1 operations max fee headroom'),
+  },
+  {
+    flags: '--l1-operations-payout-tokens <addresses>',
+    description:
+      "comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the manifest entry's token",
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   },
   {
     flags: '--allow-unprofitable [value]',

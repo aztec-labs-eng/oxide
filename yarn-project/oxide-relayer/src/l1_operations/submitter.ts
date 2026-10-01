@@ -102,7 +102,7 @@ export interface L1OperationRunSummary {
  * Polls due L1 operations, simulates each through the executor, and submits the profitable ones.
  *
  * `weiToUSD` returns 18-decimal USD, which is a payout amount because the syncer stores only operations that pay out
- * in the executor's payout token, an 18-decimal USD stablecoin.
+ * in an accepted payout token, an 18-decimal USD stablecoin.
  */
 export class L1OperationSubmitter {
   private readonly log: Logger;

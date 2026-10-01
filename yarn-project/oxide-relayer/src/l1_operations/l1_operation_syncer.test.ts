@@ -142,7 +142,7 @@ function buildSyncer(
     node,
     store,
     broadcaster: BROADCASTER,
-    payoutToken: PAYOUT_TOKEN,
+    payoutTokens: [PAYOUT_TOKEN],
     watchedTokens: opts.watchedTokens ?? [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
@@ -247,6 +247,19 @@ describe('L1OperationSyncer', () => {
     },
   );
 
+  it('stores an operation that pays out in any accepted token', async () => {
+    await withStore(async store => {
+      const syncer = new L1OperationSyncer({
+        node: fakeNode(10, 4),
+        store,
+        broadcaster: BROADCASTER,
+        payoutTokens: [EthAddress.random(), PAYOUT_TOKEN],
+        watchedTokens: [WATCHED_TOKEN],
+      });
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+    });
+  });
+
   it('stores a Balance operation waiting when there is no balance watcher', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
@@ -254,7 +267,7 @@ describe('L1OperationSyncer', () => {
         node,
         store,
         broadcaster: BROADCASTER,
-        payoutToken: PAYOUT_TOKEN,
+        payoutTokens: [PAYOUT_TOKEN],
         watchedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });

@@ -51,6 +51,7 @@ Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are pr
 ## Broadcaster.nr
 
 Anyone can call the `broadcast` function on the `Broadcaster` contract with `(target, payoutToken, calldata, condition)`.
+Because the caller selects the `payoutToken`, a relayer may choose to accept only those operations that pay out in a token from its own approved list.
 The function has multiple versions for different calldata sizes.
 Every variant calls a public function with the data, but the public function never declares the arguments or emits them. Instead, it emits the smallest possible public log to signal that a broadcast happened.
 

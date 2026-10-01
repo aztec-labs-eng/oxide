@@ -143,7 +143,7 @@ describe('idle-cycle logging', () => {
         publicClient: unprofitableOperationClient(),
         store,
         broadcaster: BROADCASTER,
-        payoutToken: TOKEN,
+        payoutTokens: [TOKEN],
         watchedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
