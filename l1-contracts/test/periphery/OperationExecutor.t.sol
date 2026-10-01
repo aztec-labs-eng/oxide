@@ -98,6 +98,74 @@ contract OperationExecutorTest is Test {
     _executeCall(0);
   }
 
+  function _executeWithGasFloorCall(uint256 minPayout, uint256 gasUnits, uint256 tokenWeiPerEth)
+    internal
+    returns (uint256)
+  {
+    return executor.executeWithGasFloor(
+      address(operation),
+      abi.encodeCall(MockOperation.run, ()),
+      IERC20(address(token)),
+      minPayout,
+      gasUnits,
+      tokenWeiPerEth
+    );
+  }
+
+  function test_executeWithGasFloorPaysWhenPayoutCoversTheGasAtTheInclusionPrice() public {
+    vm.txGasPrice(10);
+
+    vm.prank(RELAYER);
+    uint256 payout = _executeWithGasFloorCall(0, REWARD / 10, 1e18);
+
+    assertEq(payout, REWARD);
+    assertEq(token.balanceOf(RELAYER), REWARD);
+  }
+
+  function test_executeWithGasFloorRevertsWhenTheInclusionPriceRisesAboveThePayout() public {
+    vm.txGasPrice(11);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.OperationExecutor__InsufficientPayout.selector, REWARD, REWARD * 11 / 10)
+    );
+    vm.prank(RELAYER);
+    _executeWithGasFloorCall(0, REWARD / 10, 1e18);
+  }
+
+  function test_executeWithGasFloorPaysWhenTheInclusionPriceFalls() public {
+    vm.txGasPrice(1);
+
+    vm.prank(RELAYER);
+    uint256 payout = _executeWithGasFloorCall(0, REWARD / 10, 1e18);
+
+    assertEq(payout, REWARD);
+  }
+
+  function test_executeWithGasFloorRoundsTheFloorUp() public {
+    vm.txGasPrice(10);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.OperationExecutor__InsufficientPayout.selector, REWARD, REWARD + 1));
+    vm.prank(RELAYER);
+    _executeWithGasFloorCall(0, REWARD / 10, 1e18 + 1);
+  }
+
+  function test_executeWithGasFloorKeepsTheHigherMinPayout() public {
+    vm.txGasPrice(1);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.OperationExecutor__InsufficientPayout.selector, REWARD, REWARD + 1));
+    vm.prank(RELAYER);
+    _executeWithGasFloorCall(REWARD + 1, REWARD / 10, 1e18);
+  }
+
+  function test_executeWithGasFloorWithoutGasUnitsChecksOnlyMinPayout() public {
+    vm.txGasPrice(1 ether);
+
+    vm.prank(RELAYER);
+    uint256 payout = _executeWithGasFloorCall(REWARD, 0, 1e18);
+
+    assertEq(payout, REWARD);
+  }
+
   function test_executeRevertsOnNestedExecutionAndRollsBackOuterOperation() public {
     ReentrantOperation reentrantOperation = new ReentrantOperation(executor, IERC20(address(token)));
 
