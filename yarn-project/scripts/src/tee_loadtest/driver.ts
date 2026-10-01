@@ -77,7 +77,7 @@ function summarize(step: StepSpec, samples: Sample[], shed: number, errorSamples
   };
 }
 
-async function classify(
+export async function classify(
   status: number,
   body: Buffer,
   open: PreparedRequest['open'],

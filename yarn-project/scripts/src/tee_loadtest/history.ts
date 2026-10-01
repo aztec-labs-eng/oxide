@@ -6,6 +6,10 @@ import {
   DomainSeparator,
   FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
+  MAX_L2_TO_L1_MSGS_PER_TX,
+  MAX_NOTE_HASHES_PER_TX,
+  MAX_NULLIFIERS_PER_TX,
+  MAX_PRIVATE_LOGS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec-labs/constants';
@@ -13,6 +17,7 @@ import { BlockNumber, SlotNumber, TreeLeafIndex } from '@aztec-labs/foundation/b
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import type { MembershipWitness } from '@aztec-labs/foundation/trees';
 import { EthAddress } from '@aztec-labs/stdlib/block';
+import { PrivateLog } from '@aztec-labs/stdlib/logs';
 import {
   AppendOnlyTreeSnapshot,
   NullifierLeaf,
@@ -170,6 +175,24 @@ const FILLER_SHAPES = [
   },
 ];
 
+/** Appends random note hashes, nullifiers, messages and private logs up to the maxima. The enclave skips them. */
+function padCreationTx(effect: TxEffect): TxEffect {
+  const pad = (fields: Fr[], max: number) => [
+    ...fields,
+    ...Array.from({ length: max - fields.length }, () => Fr.random()),
+  ];
+  return TxEffect.from({
+    ...effect,
+    noteHashes: pad(effect.noteHashes, MAX_NOTE_HASHES_PER_TX),
+    nullifiers: pad(effect.nullifiers, MAX_NULLIFIERS_PER_TX),
+    l2ToL1Msgs: pad(effect.l2ToL1Msgs, MAX_L2_TO_L1_MSGS_PER_TX),
+    privateLogs: [
+      ...effect.privateLogs,
+      ...Array.from({ length: MAX_PRIVATE_LOGS_PER_TX - effect.privateLogs.length }, () => PrivateLog.random()),
+    ],
+  });
+}
+
 export async function buildSpendHistory(args: {
   portalDomain: PortalDomain;
   creationTxs: number;
@@ -178,6 +201,8 @@ export async function buildSpendHistory(args: {
   targetBlobFields: number;
   /** Withdrawals the creation tx emits, so `signWithdrawalFinalization` has something to finalize. */
   withdrawalsInCreationTx?: number;
+  /** Pads every creation tx with random effects the enclave never reads, up to the protocol maxima it decodes. */
+  worstCaseCreationTx?: boolean;
 }): Promise<SpendHistory> {
   const { portalDomain } = args;
   const creationTee = new CreationTee();
@@ -219,7 +244,7 @@ export async function buildSpendHistory(args: {
       amounts: Array.from({ length: args.notesPerTx }, () => INPUT_UNIT_AMOUNT),
       withdrawals,
     });
-    txs.push(effect);
+    txs.push(args.worstCaseCreationTx ? padCreationTx(effect) : effect);
     createdWithdrawals.push(...txWithdrawals);
     notes.push(
       ...txNotes.map(note => ({

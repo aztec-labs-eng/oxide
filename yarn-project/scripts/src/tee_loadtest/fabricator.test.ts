@@ -79,6 +79,27 @@ describe('signTokenOperation classes', () => {
     expect(output.requiredNullifiers.length).toBe(2);
   }, 120_000);
 
+  it('signs the worst-case spend: 64 notes from a creation tx padded to the protocol maxima', async () => {
+    const history = await buildSpendHistory({
+      portalDomain,
+      creationTxs: 1,
+      notesPerTx: 64,
+      targetBlobFields: 24576,
+      worstCaseCreationTx: true,
+    });
+    const hint = history.hintsByTx[0].txEffect;
+    expect(hint.noteHashes).toHaveLength(64);
+    expect(hint.nullifiers).toHaveLength(64);
+    expect(hint.l2ToL1Msgs).toHaveLength(8);
+    expect(hint.privateLogs).toHaveLength(64);
+    const variant = await variantFor(
+      Array.from({ length: 64 }, (_, i) => i),
+      64,
+    );
+    const request = await assembleRequest({ kind: 'spend', ...history }, variant);
+    await expect(signViaCodec(request)).resolves.toBeDefined();
+  }, 120_000);
+
   it('rejects a spend whose creation attestation names another l1 portal', async () => {
     const foreignDomain = { ...portalDomain, l1Portal: EthAddress.fromField(new Fr(0xf00)) };
     const history = await spendHistory('spend', 0, foreignDomain);
