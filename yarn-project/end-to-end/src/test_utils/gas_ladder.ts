@@ -1,14 +1,15 @@
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
-import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-relayer/l1_operations/submitter.js';
+import { TestERC20Abi } from '@oxide/l1-contracts';
+import type { PendingL1Operation } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
-import { type Address, type Hex, decodeFunctionData, parseEventLogs, parseGwei } from 'viem';
+import { type Address, type Hex, hexToBigInt, parseGwei } from 'viem';
 
 import { type L1BaseFeeStep, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
-import { FEED_DECIMALS } from './l1/price_feed_stub.js';
+import { feedAnswer } from './l1/price_feed_stub.js';
+import { MAX_FEE_HEADROOM_BPS, type Settlement, expectSettlementPaysItsGas, readSettlement } from './l1/settlement.js';
 import type { RelayerDecision } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
@@ -18,16 +19,23 @@ import type { RollupSetup } from './rollup/rollup_setup.js';
  * a profitable relayer exists.
  *
  * The rungs cover the relayer profitability doc of 29 September 2026: a mainnet base fee of 1.3 to 2.4 gwei, and its
- * 5 gwei target. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
+ * 5 gwei target. A quiet rung below every subsidy's range shows what the user's share alone must cover. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
  * settlement's block: a rise raises the gas the relayer pays, and a fall lowers the subsidy the settlement earns.
  */
 export interface GasRung {
   name: string;
   baseFeeWei: bigint;
   step: L1BaseFeeStep;
+  /**
+   * The rung is below the range of every subsidy, so no subsidy pays and the user's share alone has to clear the floor.
+   * At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price, and the deposit
+   * subsidy's priced gas plus its margin is below the sweep fee.
+   */
+  belowSubsidyRange?: boolean;
 }
 
 export const GAS_LADDER: GasRung[] = [
+  { name: '0.02 gwei, below every subsidy', baseFeeWei: parseGwei('0.02'), step: 'hold', belowSubsidyRange: true },
   { name: '1 gwei', baseFeeWei: parseGwei('1'), step: 'hold' },
   { name: '2 gwei', baseFeeWei: parseGwei('2'), step: 'hold' },
   { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' },
@@ -45,10 +53,8 @@ export const LADDER_ETH_USD = 2_741n;
  */
 const GATE_ETH_USD = 1_000_000_000n;
 
-/** The relayer's fee ceiling is the fee it quotes plus this headroom, in basis points. */
-const MAX_FEE_HEADROOM_BPS = BigInt(Math.round(DEFAULT_MAX_FEE_HEADROOM_PERCENT * 100));
-
-const feedAnswer = (ethUsd: bigint) => ethUsd * 10n ** BigInt(FEED_DECIMALS);
+/** More than any one rung's subsidy. Each rung checks the pot still holds it, so the pot never binds. */
+export const RUNG_SUBSIDY_BOUND = 100n * 10n ** 18n;
 
 /** Defers every operation the relayer could settle, until the next rung lifts the gate. */
 export async function closeGate(rollupSetup: RollupSetup): Promise<void> {
@@ -62,7 +68,7 @@ export async function closeGate(rollupSetup: RollupSetup): Promise<void> {
  */
 export async function decideAtRung(
   rollupSetup: RollupSetup,
-  relayer: { waitForDecision(operationId: Hex, options: { after: number }): Promise<RelayerDecision> },
+  relayer: Pick<LadderRelayer, 'waitForDecision'>,
   operationId: Hex,
   rung: GasRung,
 ): Promise<{ decision: RelayerDecision; baseFeeWei: bigint }> {
@@ -77,83 +83,220 @@ export async function decideAtRung(
   }
 }
 
-/** What a settlement paid the relayer and what the relayer required of it, in token units pegged 1:1 to USD. */
-export interface LadderSettlement {
-  /** What the executor forwarded to the relayer: the user's fee or tip, and the subsidy. */
-  payout: bigint;
-  /** What the subsidy paid into the executor in the settlement. */
-  subsidyPaid: bigint;
-  /** The `minPayout` the relayer sent to the executor: its floor, priced from its quote before it settled. */
-  minPayout: bigint;
+/** The production relayer that a ladder runs against. */
+export interface LadderRelayer {
+  /** The relayer key's address, which receives the payouts. */
+  relayer: EthAddress;
+  executor: EthAddress;
+  store: { getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined> };
+  waitForDecision(operationId: Hex, options: { after: number }): Promise<RelayerDecision>;
+}
+
+/** An operation that a flow prepared: the relayer stores it, it is ready, and the gate defers it. */
+export interface PreparedOperation {
+  operationId: Hex;
+  /** The settlement tx, once the relayer settled the operation. */
+  settlementHash(): Promise<Hex>;
+}
+
+/** One kind of operation that a ladder runs at each rung: how to prepare it, and what bounds its subsidy. */
+export interface LadderFlow {
+  name: string;
+  /** The payout token. */
+  token: Address;
+  /** What the user pays the relayer through the executor: a tip or a sweep fee. */
+  share: bigint;
+  /** The subsidy that pays into the executor. */
+  subsidy: EthAddress;
+  /** What the subsidy's pot holds. */
+  potBalance(): Promise<bigint>;
+  /** Prepares one operation. It returns after the relayer stores the operation and the operation is ready. */
+  prepare(): Promise<PreparedOperation>;
+  /** Expects the subsidy to have paid no more in `settlement` than this flow's pricing allows. */
+  expectSubsidyBound(settlement: Settlement, ethUsdAnswer: bigint): Promise<void> | void;
+}
+
+/** What a ladder settlement must show beyond its payout. */
+interface SettlementExpectation {
+  step: L1BaseFeeStep;
+  /** Whether the subsidy pays a share. It pays none below its range. */
+  subsidy: 'pays' | 'none';
+  /** Whether to check the flow's subsidy bound. A case that prices the subsidy above the gas on purpose skips it. */
+  bound: boolean;
 }
 
 /**
- * Expects the settlement `hash` of a rung to pay the relayer through the executor, with a share from `subsidy`, and to
- * pay at least what its gas cost at {@link LADDER_ETH_USD}. The executor only enforces the `minPayout` the relayer
- * sends, so the cost check is what shows that the relayer priced that minimum from its real gas. For a `rise` or
- * `fall` rung, it first checks that the base fee moved between the block the relayer quoted and the block the
- * settlement landed in.
+ * Runs `rung` for one operation of `flow` and expects a profitable settlement (see {@link expectLadderSettlement}).
+ * `bound: false` skips the subsidy bound, for a case that prices the subsidy above the gas on purpose.
  */
-export async function expectProfitableSettlement(
-  l1Client: ExtendedViemWalletClient,
-  {
-    hash,
-    token,
-    executor,
-    subsidy,
-    relayer,
-    rung,
-  }: { hash: Hex; token: Address; executor: Address; subsidy: Address; relayer: EthAddress; rung: GasRung },
-): Promise<LadderSettlement> {
-  const receipt = await l1Client.getTransactionReceipt({ hash });
-  expect(receipt.status).toBe('success');
-  expect(receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
-  const tx = await l1Client.getTransaction({ hash });
+export async function settleAtRung(
+  rollupSetup: RollupSetup,
+  relayer: LadderRelayer,
+  flow: LadderFlow,
+  rung: GasRung,
+  { bound = true }: { bound?: boolean } = {},
+): Promise<Settlement> {
+  const { operationId, settlementHash } = await flow.prepare();
+  expect(await flow.potBalance()).toBeGreaterThan(RUNG_SUBSIDY_BOUND);
 
-  if (rung.step !== 'hold') {
-    // The fee ceiling is the quoted base fee plus the priority fee, plus the headroom, and the tx carries both.
-    const quotedBaseFee = (tx.maxFeePerGas! * 10_000n) / (10_000n + MAX_FEE_HEADROOM_BPS) - tx.maxPriorityFeePerGas!;
-    const { baseFeePerGas: includedBaseFee } = await l1Client.getBlock({ blockNumber: receipt.blockNumber });
-    const moved = rung.step === 'rise' ? includedBaseFee! > quotedBaseFee : includedBaseFee! < quotedBaseFee;
-    if (!moved) {
-      throw new Error(
-        `The ${rung.step} rung did not move the base fee: quoted at ${quotedBaseFee} wei, included at ` +
-          `${includedBaseFee} wei`,
-      );
-    }
+  const { decision, baseFeeWei } = await decideAtRung(rollupSetup, relayer, operationId, rung);
+  getLogger().info(`${flow.name} at ${rung.name}: the relayer decided ${decision} at a base fee of ${baseFeeWei} wei`);
+  expect(decision).toBe('executed');
+
+  const settlement = await readSettlement(
+    rollupSetup.context.deployL1ContractsValues.l1Client,
+    await settlementHash(),
+    {
+      token: flow.token,
+      executor: relayer.executor,
+      relayer: relayer.relayer,
+      subsidy: flow.subsidy,
+    },
+  );
+  await expectLadderSettlement(rollupSetup, relayer, flow, settlement, {
+    step: rung.step,
+    subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
+    bound,
+  });
+  return settlement;
+}
+
+/**
+ * Runs a funding recovery for one operation of `flow` at the held base fee of `rung`: with an empty pot the relayer
+ * defers the operation without spending an attempt or a transaction, and once the pot is funded again it settles the
+ * operation with a subsidy share. The base fee and the ETH/USD price stay the same from the empty pot to the
+ * settlement, so only the funding changes.
+ */
+export async function settleAfterRefill(
+  rollupSetup: RollupSetup,
+  relayer: LadderRelayer,
+  flow: LadderFlow,
+  rung: GasRung,
+  {
+    emptyPot,
+    refillPot,
+    bound = true,
+  }: {
+    emptyPot(): Promise<void>;
+    /** Funds the pot while the base fee is pinned, so its tx pays `PINNED_BASE_FEE_TX_FEES` (`l1/gas.ts`). */
+    refillPot(): Promise<void>;
+    bound?: boolean;
+  },
+): Promise<Settlement> {
+  const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+  const { operationId, settlementHash } = await flow.prepare();
+  const relayerAddress = relayer.relayer.toString() as Address;
+  const balanceOf = (owner: Address) =>
+    l1Client.readContract({ address: flow.token, abi: TestERC20Abi, functionName: 'balanceOf', args: [owner] });
+
+  await emptyPot();
+  expect(await flow.potBalance()).toBe(0n);
+  const stopHolding = await holdL1BaseFee(rollupSetup, rung.baseFeeWei, { step: 'hold' });
+  try {
+    const before = {
+      balance: await balanceOf(relayerAddress),
+      nonce: await l1Client.getTransactionCount({ address: relayerAddress }),
+    };
+    await setEthUsdPrice(rollupSetup, feedAnswer(LADDER_ETH_USD));
+    expect(await relayer.waitForDecision(operationId, { after: Date.now() })).toBe('unprofitable');
+    expect(await relayer.store.getPendingL1Operation(operationId)).toMatchObject({
+      status: 'pending',
+      lastReason: 'unprofitable',
+      attempts: 0,
+    });
+    expect({
+      balance: await balanceOf(relayerAddress),
+      nonce: await l1Client.getTransactionCount({ address: relayerAddress }),
+    }).toEqual(before);
+
+    await refillPot();
+    expect(await relayer.waitForDecision(operationId, { after: Date.now() })).toBe('executed');
+  } finally {
+    await stopHolding();
   }
 
-  const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input });
-  expect(functionName).toBe('execute');
-  const minPayout = args[3];
-
-  const transfers = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs }).filter(
-    log => log.address.toLowerCase() === token.toLowerCase(),
-  );
-  const sum = (from: Address, to: string) =>
-    transfers
-      .filter(
-        ({ args }) => args.from.toLowerCase() === from.toLowerCase() && args.to.toLowerCase() === to.toLowerCase(),
-      )
-      .reduce((total, { args }) => total + args.value, 0n);
-  const settlement = {
-    payout: sum(executor, relayer.toString()),
-    subsidyPaid: sum(subsidy, executor),
-    minPayout,
-  };
-  expect(settlement.subsidyPaid).toBeGreaterThan(0n);
-
-  // Wei times USD per ETH is the cost in the 18-decimal, USD-pegged token's base units.
-  const cost = receipt.gasUsed * receipt.effectiveGasPrice * LADDER_ETH_USD;
-  expect(settlement.payout).toBeGreaterThanOrEqual(cost);
+  const settlement = await readSettlement(l1Client, await settlementHash(), {
+    token: flow.token,
+    executor: relayer.executor,
+    relayer: relayer.relayer,
+    subsidy: flow.subsidy,
+  });
+  await expectLadderSettlement(rollupSetup, relayer, flow, settlement, { step: 'hold', subsidy: 'pays', bound });
   return settlement;
+}
+
+/**
+ * Expects a ladder settlement to show the rule's two sides at {@link LADDER_ETH_USD}.
+ *
+ * - Liveness: the relayer settled, and the payout covers both the `minPayout` that it sent and the gas that the
+ *   settlement used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the
+ *   rung is below its range.
+ * - No overpay: the subsidy's share stays within the flow's pricing.
+ *
+ * It also checks the conditions that the floor depends on. For a `rise` or `fall` rung, the base fee moved between the
+ * block that the relayer quoted and the block that included the settlement. The relayer bid anvil's suggested priority
+ * fee, so the recent tips were quiet and the floor depends only on the rung.
+ */
+export async function expectLadderSettlement(
+  rollupSetup: RollupSetup,
+  relayer: LadderRelayer,
+  flow: LadderFlow,
+  settlement: Settlement,
+  { step, subsidy, bound }: SettlementExpectation,
+): Promise<void> {
+  const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+  const ethUsdAnswer = feedAnswer(LADDER_ETH_USD);
+  getLogger().info(
+    `${flow.name}: settled at base fee ${settlement.baseFeePerGas} wei and priority fee ` +
+      `${settlement.tx.maxPriorityFeePerGas} wei, gas used ${settlement.receipt.gasUsed}; payout ${settlement.payout} ` +
+      `(share ${flow.share}, subsidy ${settlement.subsidyPaid}), minPayout ${settlement.minPayout}`,
+  );
+
+  expectSettlementPaysItsGas(settlement, relayer.relayer, ethUsdAnswer);
+  expect(settlement.payout).toBe(flow.share + settlement.subsidyPaid);
+  if (subsidy === 'pays') {
+    expect(settlement.subsidyPaid).toBeGreaterThan(0n);
+  } else {
+    expect(settlement.subsidyPaid).toBe(0n);
+  }
+
+  const quietTip = hexToBigInt(await l1Client.request({ method: 'eth_maxPriorityFeePerGas' }));
+  expect(settlement.tx.maxPriorityFeePerGas).toBe(quietTip);
+  if (step !== 'hold') {
+    expectBaseFeeMoved(settlement, step);
+  }
+
+  if (bound) {
+    await flow.expectSubsidyBound(settlement, ethUsdAnswer);
+  }
+}
+
+/**
+ * Expects the base fee of the block that included `settlement` to lie beyond the base fee that the relayer quoted, in
+ * the direction of `step`. The fee ceiling is `floor((quoted base fee + tip) * (1 + headroom))`, so the quoted base fee
+ * lies in a range of integers. A rise must be above that range, and a fall below it.
+ */
+function expectBaseFeeMoved(settlement: Settlement, step: Exclude<L1BaseFeeStep, 'hold'>): void {
+  const maxFeePerGas = settlement.tx.maxFeePerGas!;
+  const tip = settlement.tx.maxPriorityFeePerGas!;
+  const scale = 10_000n + MAX_FEE_HEADROOM_BPS;
+  const quotedAtLeast = (maxFeePerGas * 10_000n + scale - 1n) / scale - tip;
+  const quotedAtMost = ((maxFeePerGas + 1n) * 10_000n - 1n) / scale - tip;
+  const included = settlement.baseFeePerGas;
+  const moved = step === 'rise' ? included > quotedAtMost : included < quotedAtLeast;
+  if (!moved) {
+    throw new Error(
+      `The ${step} rung did not move the base fee: quoted at ${quotedAtLeast} to ${quotedAtMost} wei, included at ` +
+        `${included} wei`,
+    );
+  }
 }
 
 /**
  * Expects a settlement that only the subsidy made profitable: the user's `share` (a fee or a tip) is below the floor
  * the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
  */
-export function expectSettledOnTheSubsidy(settlement: LadderSettlement, share: bigint): void {
+export function expectSettledOnTheSubsidy(settlement: Settlement, share: bigint): void {
   expect(share).toBeLessThan(settlement.minPayout);
   expect(settlement.payout).toBe(share + settlement.subsidyPaid);
   expect(settlement.payout).toBeGreaterThanOrEqual(settlement.minPayout);
