@@ -9,6 +9,7 @@ import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
 import { parseHostRelease, requireHostCore } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 
 type Json = Record<string, unknown>;
 type Receipts = { core: CatalogRef; operations: CatalogRef; fleet: CatalogRef };
@@ -18,6 +19,7 @@ type Config = Json & {
   aws_region: string;
   state_bucket: string;
   catalog_bucket: string;
+  catalog_kms_key_arn: string;
   portal_address: string;
   receipts: Receipts;
   deployment_env_manifest_url?: string;
@@ -45,6 +47,7 @@ function configAt(file: string): Config {
   const aws_region = field(data.aws_region, 'AWS region', /^[a-z]{2}-[a-z]+-[0-9]$/);
   const state_bucket = field(data.state_bucket, 'state bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
   const catalog_bucket = field(data.catalog_bucket, 'catalog bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
+  const catalog_kms_key_arn = field(data.catalog_kms_key_arn, 'catalog KMS key', /^arn:aws:kms:/);
   const portal_address = field(data.portal_address, 'Portal', address).toLowerCase();
   const receipts = parseReceipts(data.receipts, environment);
   const deployment_env_manifest_url = data.deployment_env_manifest_url === undefined ? undefined :
@@ -59,7 +62,8 @@ function configAt(file: string): Config {
     'workflow relayer ID differs from config');
   requireValue(!process.env.AWS_REGION || process.env.AWS_REGION === aws_region,
     'AWS region differs from config');
-  return { ...data, environment, relayer_id, aws_region, state_bucket, catalog_bucket, portal_address, receipts,
+  return { ...data, environment, relayer_id, aws_region, state_bucket, catalog_bucket, catalog_kms_key_arn, portal_address,
+    receipts,
     ...(deployment_env_manifest_url ? { deployment_env_manifest_url } : {}) };
 }
 
@@ -259,7 +263,7 @@ export function prepareRelayer(args: string[]): void {
   const [configFile, out, coreFile, operationsFile, fleetFile, ...extra] = args;
   requireValue(configFile && out && coreFile && operationsFile && fleetFile && extra.length === 0,
     'usage: relayer_prepare CONFIG_JSON OUT_DIR CORE_REF OPERATIONS_REF FLEET_REF');
-  const environment = field(process.env.TARGET_ENVIRONMENT, 'TARGET_ENVIRONMENT');
+  const environment = deployEnvironment().name;
   const relayerId = field(process.env.RELAYER_ID, 'RELAYER_ID');
   const bucket = field(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const readRef = (file: string) => parseJson(readFileSync(file), file);
@@ -283,7 +287,8 @@ export function prepareRelayer(args: string[]): void {
   save(file, {
     environment, relayer_id: relayerId, aws_region: field(process.env.AWS_REGION, 'AWS_REGION'),
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
-    catalog_bucket: bucket, portal_address: core.portal.toLowerCase(), receipts: refs,
+    catalog_bucket: bucket, catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
+    portal_address: core.portal.toLowerCase(), receipts: refs,
     vpc_cidr: field(process.env.RELAYER_VPC_CIDR, 'RELAYER_VPC_CIDR'), availability_zones: zones,
     ami_id: field(process.env.RELAYER_AMI_ID, 'RELAYER_AMI_ID'), aztec_api_key_enabled: apiKey === 'true',
     allow_unprofitable: unprofitable === 'true',

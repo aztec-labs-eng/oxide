@@ -47,21 +47,29 @@ function requireMatch(value: unknown, pattern: RegExp, label: string): asserts v
   if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`invalid ${label}`);
 }
 
-export function parseHostRelease(raw: Buffer, expectedSha256: string): HostRelease {
+// The deployment environment this process serves, from the container environment.
+export function deploymentEnvironment(value = process.env.OXIDE_ENVIRONMENT): string {
+  requireMatch(value, /^[a-z][a-z0-9-]*$/, 'OXIDE_ENVIRONMENT');
+  return value;
+}
+
+export function parseHostRelease(raw: Buffer, expectedSha256: string, environment: string): HostRelease {
   requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed host release SHA256');
   if (createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
     throw new Error('host release differs from the reviewed SHA256');
   }
   const hostRelease: HostRelease = JSON.parse(raw.toString('utf8'));
-  if (hostRelease.schemaVersion !== 1 || hostRelease.environment !== 'dev') throw new Error('unsupported host release schema');
+  if (hostRelease.schemaVersion !== 1 || hostRelease.environment !== environment) {
+    throw new Error('unsupported host release schema or environment');
+  }
   requireMatch(hostRelease.hostReleaseId, /^enc-[a-z0-9-]{1,27}$/, 'host release ID');
   requireMatch(hostRelease.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
   requireMatch(hostRelease.eif?.sha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
-  if (hostRelease.eif.path !== `oxide-poc/dev/artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
+  if (hostRelease.eif.path !== `oxide-poc/${environment}/artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
     throw new Error('host EIF path is not content addressed');
   }
   requireMatch(hostRelease.core?.sha256, /^[a-f0-9]{64}$/, 'core SHA256');
-  if (!/^oxide-poc\/dev\/deployments\/bridge\/brg-[a-z0-9-]+\/[a-f0-9]{64}\.json$/.test(hostRelease.core.path)) {
+  if (!new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$`).test(hostRelease.core.path)) {
     throw new Error('invalid host core reference');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {

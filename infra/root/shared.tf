@@ -1,6 +1,6 @@
 resource "aws_ecr_repository" "tee_service" {
   for_each             = toset(["registrar", "router"])
-  name                 = "oxidepoc-tee-${each.key}-dev"
+  name                 = "oxidepoc-tee-${each.key}-${var.environment}"
   image_tag_mutability = "IMMUTABLE"
 
   encryption_configuration {
@@ -12,5 +12,5 @@ resource "aws_ecr_repository" "tee_service" {
 }
 
 resource "aws_sns_topic" "alerts" {
-  name = "oxidepoc-dev-alerts"
+  name = "oxidepoc-${var.environment}-alerts"
 }

@@ -9,7 +9,7 @@ import { PortalAdapter } from './portal.js';
 import { registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
-import { checkedNitroRoot, parseHostRelease, verifyHostAttestation } from './verification.js';
+import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -36,7 +36,7 @@ async function main(): Promise<void> {
     return value;
   };
   const hostReleaseSha256 = required('host-release-sha256');
-  const hostRelease = parseHostRelease(readFileSync(required('host-release')), hostReleaseSha256);
+  const hostRelease = parseHostRelease(readFileSync(required('host-release')), hostReleaseSha256, deploymentEnvironment());
   const releaseId = required('release-id');
   if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId)) throw new Error('invalid release ID');
   const instanceId = required('instance-id');

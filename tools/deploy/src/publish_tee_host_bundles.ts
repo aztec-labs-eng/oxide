@@ -5,13 +5,14 @@ import path from 'node:path';
 import { buildHostBundle } from './build_tee_host_bundle.js';
 import { catalogPath, publishCatalogBytes } from './catalog.js';
 import { cleanCommit, requireValue, run } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
 
 export async function publishHostBundles(args: string[]): Promise<void> {
   const [bucket, hostFile, proxyFile, ...extra] = args;
   requireValue(bucket && hostFile && proxyFile && extra.length === 0, 'usage: publish_tee_host_bundles BUCKET HOST_BUNDLE PROXY_BUNDLE');
   requireValue(bucketPattern.test(bucket), 'invalid S3 bucket');
-  const region = process.env.AWS_REGION ?? 'eu-west-2';
+  const environment = deployEnvironment().name;
   const sourceCommit = cleanCommit();
   const staging = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-publish-'));
   try {
@@ -27,9 +28,9 @@ export async function publishHostBundles(args: string[]): Promise<void> {
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  const hostRuntimeBundle = publishCatalogBytes(bucket, catalogPath('dev', 'artifacts/host/runtime'),
-    readFileSync(hostFile), digest => `${digest}/host-runtime.tar.gz`, region);
-  const proxyBundle = publishCatalogBytes(bucket, catalogPath('dev', 'artifacts/host/proxy'),
-    readFileSync(proxyFile), digest => `${digest}/proxy.bundle`, region);
+  const hostRuntimeBundle = publishCatalogBytes(bucket, catalogPath(environment, 'artifacts/host/runtime'),
+    readFileSync(hostFile), digest => `${digest}/host-runtime.tar.gz`);
+  const proxyBundle = publishCatalogBytes(bucket, catalogPath(environment, 'artifacts/host/proxy'),
+    readFileSync(proxyFile), digest => `${digest}/proxy.bundle`);
   console.log(JSON.stringify({ sourceCommit, hostRuntimeBundle, proxyBundle }, null, 2));
 }

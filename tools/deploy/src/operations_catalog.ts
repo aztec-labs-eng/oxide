@@ -9,6 +9,7 @@ import { parseCoreReceipt } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, hex40, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
 const checkpointedWaitMs = 10 * 60_000;
@@ -20,18 +21,19 @@ export async function publishOperations(args: string[]): Promise<void> {
     'usage: publish_operations CORE_REF BUCKET OPERATIONS_ID WORKSPACE BROADCASTER_SALT BROADCASTER_RESULT');
   requireValue(/^[a-z][a-z0-9-]*[a-z0-9]$/.test(id) && bytes32.test(salt),
     'invalid operations ID or Broadcaster salt');
-  const ref = parseCatalogRef(parseJson(readFileSync(coreRefFile), 'core ref'), 'dev', 'deployments/bridge/');
+  const environment = deployEnvironment().name;
+  const ref = parseCatalogRef(parseJson(readFileSync(coreRefFile), 'core ref'), environment, 'deployments/bridge/');
   const core = parseCoreReceipt(fetchCatalogJson(bucket, ref));
-  requireValue(core.schemaVersion === 3 && core.target && core.environment === 'dev',
-    'operations require a new dev core receipt with target reference');
-  requireValue(ref.path === catalogPath('dev',
+  requireValue(core.schemaVersion === 3 && core.target && core.environment === environment,
+    `operations require a ${environment} core receipt with target reference`);
+  requireValue(ref.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${ref.sha256}.json`), 'invalid core path');
   const target = record(fetchCatalogJson(bucket, core.target), 'target');
-  requireValue(target.environment === 'dev' && `brg-dev-${target.id}` === core.bridgeId &&
+  requireValue(target.environment === environment && `brg-${environment}-${target.id}` === core.bridgeId &&
     target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
     target.rollupVersion === core.rollupVersion && String(target.rollup).toLowerCase() === core.rollup.toLowerCase(),
   'operations target differs from core');
-  requireValue(workspace === `dev__${id}`, 'operations workspace differs from ID');
+  requireValue(workspace === `${environment}__${id}`, 'operations workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
   requireValue(rpc.length > 0 && aztecUrl.length > 0, 'L1 and Aztec RPCs are required');
@@ -90,11 +92,11 @@ export async function publishOperations(args: string[]): Promise<void> {
     (await getContractClassFromArtifact(artifactValue)).id.toString().toLowerCase() ===
       instance!.currentContractClassId.toString().toLowerCase(),
   'Broadcaster artifact differs from checkpointed contract class');
-  const artifact = publishCatalogFile(bucket, catalogPath('dev', 'artifacts/contracts/l2-broadcaster'),
+  const artifact = publishCatalogFile(bucket, catalogPath(environment, 'artifacts/contracts/l2-broadcaster'),
     artifactFile,
     digest => `${digest}/Broadcaster.json`);
   const receipt = {
-    schemaVersion: 1, stage: 'verified', environment: 'dev', operationsId: id,
+    schemaVersion: 1, stage: 'verified', environment, operationsId: id,
     bridgeId: core.bridgeId, target: core.target, l1ChainId: core.l1ChainId,
     l1GenesisHash: core.l1GenesisHash, rollup: core.rollup,
     sourceCommit: cleanCommit(),
@@ -102,6 +104,6 @@ export async function publishOperations(args: string[]): Promise<void> {
     broadcaster: { address: broadcasterAddress, classId: instance!.currentContractClassId.toString(),
       salt, artifact, verifiedAt: 'checkpointed', deployment: result },
   };
-  const published = publishCatalogJson(bucket, 'dev', `deployments/operations/${id}`, receipt);
+  const published = publishCatalogJson(bucket, environment, `deployments/operations/${id}`, receipt);
   console.log(JSON.stringify(published, null, 2));
 }

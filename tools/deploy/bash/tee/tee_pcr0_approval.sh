@@ -22,6 +22,7 @@ fleet_reference_file=
 }
 : "${L1_RPC_URL:?L1_RPC_URL is required}"
 : "${ENCLAVE_RELEASE_BUCKET:?ENCLAVE_RELEASE_BUCKET is required}"
+: "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
 fail() { echo "TEE PCR0 approval: $*" >&2; exit 1; }
 same_hex() { [[ ${1,,} == "${2,,}" ]]; }
@@ -34,14 +35,14 @@ trap 'rm -rf -- "$stage"' EXIT
 load_host() {
   cp "$reference_file" "$stage/reference.json"
   corepack yarn deploy fetch_catalog_object "$stage/reference.json" \
-    "$stage/host-release.json" "$ENCLAVE_RELEASE_BUCKET" dev
-  jq -e '.schemaVersion == 1 and .environment == "dev" and
+    "$stage/host-release.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
+  jq -e --arg env "$TARGET_ENVIRONMENT" '.schemaVersion == 1 and .environment == $env and
     (.hostReleaseId | test("^enc-[a-z0-9-]{1,27}$")) and
-    (.eif.path == ("oxide-poc/dev/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif"))' \
+    (.eif.path == ("oxide-poc/" + $env + "/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif"))' \
     "$stage/host-release.json" >/dev/null || fail 'invalid host release'
   jq '.core' "$stage/host-release.json" > "$stage/core-ref.json"
   corepack yarn deploy fetch_catalog_object "$stage/core-ref.json" \
-    "$stage/core.json" "$ENCLAVE_RELEASE_BUCKET" dev
+    "$stage/core.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
   jq -e --slurpfile core "$stage/core.json" '
     (.bridgeContext.PORTAL_ADDRESS | ascii_downcase) == ($core[0].portal | ascii_downcase) and
     .bridgeContext.L1_CHAIN_ID == ($core[0].l1ChainId | tostring) and
@@ -63,13 +64,13 @@ load_host() {
 # A verified fleet receipt proves a host from this release registered and answered a sealed request.
 load_fleet() {
   cp "$fleet_reference_file" "$stage/fleet-ref.json"
-  jq -e '.path | startswith("oxide-poc/dev/deployments/fleet/")' "$stage/fleet-ref.json" >/dev/null ||
-    fail 'fleet reference is not a fleet receipt'
+  jq -e --arg env "$TARGET_ENVIRONMENT" '.path | startswith("oxide-poc/" + $env + "/deployments/fleet/")' \
+    "$stage/fleet-ref.json" >/dev/null || fail 'fleet reference is not a fleet receipt'
   corepack yarn deploy fetch_catalog_object "$stage/fleet-ref.json" \
-    "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" dev
-  jq -e --slurpfile host "$stage/reference.json" --slurpfile core "$stage/core-ref.json" \
+    "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
+  jq -e --arg env "$TARGET_ENVIRONMENT" --slurpfile host "$stage/reference.json" --slurpfile core "$stage/core-ref.json" \
     --slurpfile manifest "$manifest" '
-    .schemaVersion == 1 and .environment == "dev" and
+    .schemaVersion == 1 and .environment == $env and
     .host == $host[0] and .core == $core[0] and .readiness.ready == true and
     .readiness.hostReleaseId == $manifest[0].hostReleaseId
   ' "$stage/fleet.json" >/dev/null || fail 'fleet is not ready on this host release'
@@ -91,7 +92,6 @@ inspect_portal() {
   [[ $owner =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'Portal has no valid owner'
   renounced=false
   [[ ${owner:2} =~ [1-9a-fA-F] ]] || renounced=true
-  [[ $renounced == false || $mode == renounce ]] || fail 'Portal has no valid owner'
   onchain_rollup=$(cast to-dec "$(read_portal 'ROLLUP_VERSION()')")
   [[ $onchain_rollup == "$rollup_version" ]] || fail 'Portal rollup version differs from manifest'
   rollup=$(read_portal 'ROLLUP()(address)')
@@ -104,6 +104,11 @@ inspect_portal() {
   same_hex "$l2_portal" "$l2_token" || fail 'Portal L2 recipient differs from manifest'
   approved=$(read_portal '$approvedTeePcr0(bytes32)(bool)' "$pcr0_hash")
   [[ $approved == true || $approved == false ]] || fail 'invalid PCR0 approval state'
+  # A renounced Portal approves nothing new, but a PCR0 it approved earlier stays approved.
+  if [[ $renounced == true && $mode != renounce ]]; then
+    [[ $approved == true ]] || fail 'Portal ownership is renounced; this PCR0 can no longer be approved'
+    [[ -z $transaction_hash ]] || fail 'Portal ownership is renounced; check the approval without a transaction hash'
+  fi
 }
 
 status=ready

@@ -21,7 +21,7 @@ import { PortalAdapter } from './portal.js';
 import { canResumeL1, registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
-import { checkedNitroRoot, parseHostRelease, verifyHostAttestation } from './verification.js';
+import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
 
 interface PinnedObject { path: string; sha256: string }
 interface ReleaseSource {
@@ -43,8 +43,8 @@ function int(name: string, fallback: number, min: number, max: number): number {
   return value;
 }
 
-async function pinnedObject(s3: S3Client, bucket: string, object: PinnedObject): Promise<Buffer> {
-  if (!object.path?.startsWith('oxide-poc/dev/') || !/^[a-f0-9]{64}$/.test(object.sha256)) {
+async function pinnedObject(s3: S3Client, bucket: string, environment: string, object: PinnedObject): Promise<Buffer> {
+  if (!object.path?.startsWith(`oxide-poc/${environment}/`) || !/^[a-f0-9]{64}$/.test(object.sha256)) {
     throw new Error('release object must have a catalog path and SHA256');
   }
   const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: object.path }));
@@ -67,6 +67,7 @@ function eventInstanceId(body: string | undefined): string | undefined {
 
 async function main(): Promise<void> {
   const s3 = new S3Client({});
+  const environment = deploymentEnvironment();
   const bucket = required('OXIDE_CATALOG_BUCKET');
   const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../certs/aws-nitro-root-g1.pem');
   const trustedRoot = checkedNitroRoot(readFileSync(rootPath));
@@ -80,8 +81,9 @@ async function main(): Promise<void> {
         releases.has(source.id) || groups.has(source.asgName)) {
       throw new Error('invalid or duplicate reviewed fleet release');
     }
-    const core = JSON.parse((await pinnedObject(s3, bucket, source.core)).toString('utf8'));
-    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, source.hostRelease), source.hostRelease.sha256);
+    const core = JSON.parse((await pinnedObject(s3, bucket, environment, source.core)).toString('utf8'));
+    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, environment, source.hostRelease),
+      source.hostRelease.sha256, environment);
     if (hostRelease.hostReleaseId !== source.id || hostRelease.core.path !== source.core.path ||
         hostRelease.core.sha256 !== source.core.sha256 ||
         (core.schemaVersion !== 2 && core.schemaVersion !== 3) || core.stage !== 'core' ||
@@ -92,10 +94,10 @@ async function main(): Promise<void> {
       throw new Error('host release and core receipt disagree');
     }
     if (core.l2Artifact?.path !==
-        `oxide-poc/dev/artifacts/contracts/l2-token/${core.l2Artifact?.sha256}/OxideToken.json`) {
+        `oxide-poc/${environment}/artifacts/contracts/l2-token/${core.l2Artifact?.sha256}/OxideToken.json`) {
       throw new Error('core receipt has an invalid L2 artifact path');
     }
-    const artifact = await pinnedObject(s3, bucket, core.l2Artifact);
+    const artifact = await pinnedObject(s3, bucket, environment, core.l2Artifact);
     const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
     await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
     releases.set(source.id, {

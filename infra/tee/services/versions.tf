@@ -1,11 +1,10 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10.0"
   required_providers {
     aws = { source = "hashicorp/aws", version = "~> 6.0" }
   }
+  # bucket, region and key come from apply_tee.sh as -backend-config values.
   backend "s3" {
-    bucket       = "oxidepoc-tee-tfstate-dev-537528034684"
-    region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
   }
@@ -13,21 +12,21 @@ terraform {
 
 provider "aws" {
   region              = var.aws_region
-  allowed_account_ids = ["537528034684"]
+  allowed_account_ids = [var.expected_account_id]
   default_tags {
-    tags = { Project = "oxide-tee", FleetId = var.fleet_id, ManagedBy = "terraform", Stack = "services" }
+    tags = { Project = "oxide-tee", FleetId = var.fleet_id, Environment = var.environment, ManagedBy = "terraform", Stack = "services" }
   }
 }
 
 data "aws_ssm_parameter" "tee_ingress_certificate_arn" {
-  name = "/oxide/dev/shared/tee/ingress-certificate-arn"
+  name = "/oxide/${var.environment}/shared/tee/ingress-certificate-arn"
 }
 
 data "terraform_remote_state" "platform" {
   backend = "s3"
   config = {
     bucket = var.platform_state_bucket
-    key    = "tee/dev/${var.fleet_id}/platform/terraform.tfstate"
+    key    = "tee/${var.environment}/${var.fleet_id}/platform/terraform.tfstate"
     region = var.aws_region
   }
 }
@@ -52,7 +51,7 @@ resource "terraform_data" "namespace" {
         try(local.hosts[release.id].hostReleaseId == release.id &&
           local.hosts[release.id].core == release.core &&
           contains([2, 3], local.cores[release.id].schemaVersion) &&
-        local.cores[release.id].environment == "dev", false)
+        local.cores[release.id].environment == var.environment, false)
       ])
       error_message = "Host, core, and ASG identities must agree."
     }

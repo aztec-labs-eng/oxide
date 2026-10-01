@@ -10,6 +10,7 @@ import { parseHostRelease, requireHostCore, type HostRelease } from './host_rele
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, castUint, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
 import { requireRelayerRunning } from './relayer.js';
 import { awsJson } from './s3.js';
@@ -490,7 +491,7 @@ function s3Catalog(bucket: string): Catalog & { pointer(prefix: string): Catalog
     current: prefix => pointer(prefix)?.ref,
     pointer,
     list: prefix => {
-      const listed = awsJson('eu-west-2', ['list-objects-v2', '--bucket', bucket, '--prefix', prefix]);
+      const listed = awsJson(deployEnvironment().region, ['list-objects-v2', '--bucket', bucket, '--prefix', prefix]);
       requireValue(listed.IsTruncated !== true, `too many objects under ${prefix}`);
       return (Array.isArray(listed.Contents) ? listed.Contents : [])
         .map(item => stringField(record(item, 'S3 object').Key, 'S3 key'));
@@ -507,7 +508,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
   requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket,
     'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET CORE_REF FLEET_REF ' +
     '[RELAYER_REF [NAME_STACK_REF]]');
-  const environment = process.env.TARGET_ENVIRONMENT ?? 'dev';
+  const environment = deployEnvironment().name;
   const request = parseRequest(deploymentId, type, refFiles.map(file => parseJson(readFileSync(file), file)),
     environment);
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);

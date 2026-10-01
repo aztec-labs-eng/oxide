@@ -97,6 +97,7 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
       env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_CATALOG: catalog,
         TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-dev-cust-006', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
         AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
+        RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test',
         RELAYER_VPC_CIDR: '10.42.0.0/16', RELAYER_AVAILABILITY_ZONES: '["eu-west-2a","eu-west-2b"]',
         RELAYER_AMI_ID: 'ami-0abc123', RELAYER_AZTEC_API_KEY_ENABLED: 'true',
         RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: '', ...extra },

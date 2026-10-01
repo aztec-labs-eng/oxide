@@ -5,7 +5,7 @@
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
 fleet by ID. For a first deployment, pass the four catalog references from
 the core, host, registrar, and router publishers. Each reference is
-`{path,sha256}` under `oxide-poc/dev/`; the private bucket is the
+`{path,sha256}` under `oxide-poc/<environment>/`; the private bucket is the
 `RELEASE_BUCKET` input that `infra/root` exports to SSM. The helper downloads and checks the records, requires
 the host to name the selected core, and writes temporary Terraform inputs.
 There is no checked-in fleet selection.
@@ -14,7 +14,8 @@ Local commands use the same inputs:
 
 ```sh
 export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2 TARGET_ENVIRONMENT=dev
-source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
+  TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
 export TEE_CORE_REFERENCE=$(jq -c . core-ref.json)
 export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
 export TEE_REGISTRAR_REFERENCE=$(jq -c . registrar-ref.json)

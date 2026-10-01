@@ -1,14 +1,13 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10.0"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
   }
+  # bucket, region and key come from apply_tee.sh as -backend-config values.
   backend "s3" {
-    bucket       = "oxidepoc-tee-tfstate-dev-537528034684"
-    region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
   }
@@ -16,13 +15,14 @@ terraform {
 
 provider "aws" {
   region              = var.aws_region
-  allowed_account_ids = ["537528034684"]
+  allowed_account_ids = [var.expected_account_id]
   default_tags {
     tags = {
-      Project   = "oxide-tee"
-      FleetId   = var.fleet_id
-      ManagedBy = "terraform"
-      Stack     = "platform"
+      Project     = "oxide-tee"
+      FleetId     = var.fleet_id
+      Environment = var.environment
+      ManagedBy   = "terraform"
+      Stack       = "platform"
     }
   }
 }

@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $# -eq 2 ]] || { echo 'usage: etherplan_backend_config PROJECT WORKSPACE' >&2; exit 2; }
 project=$1
 workspace=$2
-backend_environment=${ETHERPLAN_BACKEND_ENVIRONMENT:-$workspace}
+backend_environment=${TARGET_ENVIRONMENT:-$workspace}
 [[ $project =~ ^[a-z][a-z0-9-]*$ && $workspace =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ &&
    $backend_environment =~ ^[a-z][a-z0-9-]*$ ]] || {
   echo 'Invalid Etherplan project, workspace, or backend environment' >&2

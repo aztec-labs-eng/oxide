@@ -29,7 +29,7 @@ if (args[0] === 'sts') {
   try {
     return spawnSync(process.execPath, [resolver, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...overrides },
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TARGET_ENVIRONMENT: 'dev', ...overrides },
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -57,5 +57,5 @@ test('rejects a foreign AMI', () => {
 test('rejects credentials for another account', () => {
   const result = run([], { FAKE_ACCOUNT: '111122223333' });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /must target dev account/);
+  assert.match(result.stderr, /expected 537528034684 for dev/);
 });

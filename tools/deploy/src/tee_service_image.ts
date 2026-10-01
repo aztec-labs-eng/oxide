@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { publishCatalogJson } from './catalog.js';
 
 type Service = 'registrar' | 'router';
@@ -98,8 +99,7 @@ export function publishTeeServiceImage(args: string[]): void {
   const [receiptFile, repositoryArg, tagArg, ...extra] = args;
   requireValue(receiptFile && repositoryArg && tagArg && extra.length === 0,
     'usage: publish_tee_service_image BUILD_RECEIPT_FILE ECR_REPOSITORY_URI TAG');
-  const region = process.env.AWS_REGION ?? 'eu-west-2';
-  requireValue(region === 'eu-west-2', 'the first fleet is scoped to eu-west-2');
+  const { region } = deployEnvironment();
   const tag = stringField(tagArg, 'ECR image tag', /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/);
   const repository = ecrRepository(repositoryArg, region);
   const receipt = parseBuildReceipt(parseJson(readFileSync(receiptFile), 'TEE service image build receipt'));
@@ -146,14 +146,14 @@ export function publishServiceRecord(args: string[]): void {
   const sourceCommit = stringField(image.sourceCommit, 'sourceCommit', hex40);
   const digestImage = stringField(image.image, 'ECR image', /@sha256:[a-f0-9]{64}$/);
   requireValue(sourceCommit === cleanCommit(), 'service image source differs from checkout');
-  const repository = ecrRepository(stringField(image.repository, 'ECR repository'),
-    process.env.AWS_REGION ?? 'eu-west-2');
+  const { name: environment, region } = deployEnvironment();
+  const repository = ecrRepository(stringField(image.repository, 'ECR repository'), region);
   const tag = stringField(image.tag, 'ECR tag');
-  const remote = remoteImage(process.env.AWS_REGION ?? 'eu-west-2', repository.name, tag);
+  const remote = remoteImage(region, repository.name, tag);
   requireValue(remote && digestImage === `${repository.uri}@${remote.digest}`,
     'ECR digest differs from image receipt');
-  const ref = publishCatalogJson(bucket, 'dev', `deployments/service/${service}`, {
-    schemaVersion: 1, environment: 'dev', service, sourceCommit, image: digestImage,
+  const ref = publishCatalogJson(bucket, environment, `deployments/service/${service}`, {
+    schemaVersion: 1, environment, service, sourceCommit, image: digestImage,
   });
   console.log(JSON.stringify(ref, null, 2));
 }

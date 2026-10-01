@@ -1,5 +1,6 @@
 // Shared reader for the deployment input catalog (infra/root/env.json) and its SSM parameters.
-// Values live at /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
+// The catalog holds one block of facts per environment (account, region, zone, domain) and the list
+// of inputs. Values live at /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
 // /oxide/<environment>/deploy/<stack-id>/<NAME>.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -21,11 +22,18 @@ export function entryFor(name) {
   return entry;
 }
 
-export function environmentPrefix(environment) {
+// The facts block for one environment: accountId, region, profile, rootStateBucket, hostedZoneId, domain.
+export function environmentFacts(environment) {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
   }
-  if (!catalog.environments[environment]) throw new Error(`env.json has no environment ${environment}`);
+  const facts = catalog.environments[environment];
+  if (!facts) throw new Error(`env.json has no environment ${environment}`);
+  return facts;
+}
+
+export function environmentPrefix(environment) {
+  environmentFacts(environment);
   return catalog.prefix.replace('{environment}', environment);
 }
 
@@ -49,26 +57,25 @@ export function parameterPath(environment, stack, name) {
   return stack ? `${prefix}/${stack}/${name}` : `${prefix}/${name}`;
 }
 
-export function aws(args) {
+export function aws(environment, args) {
   return JSON.parse(execFileSync('aws', [
-    ...args, '--region', catalog.region, '--output', 'json', '--no-cli-pager',
+    ...args, '--region', environmentFacts(environment).region, '--output', 'json', '--no-cli-pager',
   ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
 }
 
 export function checkAccount(environment) {
-  environmentPrefix(environment);
-  const expected = catalog.environments[environment].accountId;
-  const actual = aws(['sts', 'get-caller-identity']).Account;
+  const expected = environmentFacts(environment).accountId;
+  const actual = aws(environment, ['sts', 'get-caller-identity']).Account;
   if (actual !== expected) {
     throw new Error(`AWS credentials point to account ${actual}, expected ${expected} for ${environment}`);
   }
 }
 
-export function getParameters(paths) {
+export function getParameters(environment, paths) {
   const found = new Map();
   const unique = [...new Set(paths)];
   for (let index = 0; index < unique.length; index += 10) {
-    const result = aws(['ssm', 'get-parameters', '--with-decryption', '--names', ...unique.slice(index, index + 10)]);
+    const result = aws(environment, ['ssm', 'get-parameters', '--with-decryption', '--names', ...unique.slice(index, index + 10)]);
     for (const parameter of result.Parameters ?? []) found.set(parameter.Name, parameter);
   }
   return found;
@@ -93,7 +100,7 @@ export function resolve(environment, stack, names) {
     ...(stack ? [parameterPath(environment, stack, candidate)] : []),
     parameterPath(environment, undefined, candidate),
   ]);
-  const found = getParameters(names.flatMap(candidates));
+  const found = getParameters(environment, names.flatMap(candidates));
   const values = new Map();
   const missing = [];
   for (const name of names) {

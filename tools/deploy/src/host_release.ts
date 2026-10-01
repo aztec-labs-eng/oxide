@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogJson, fileSha256, parseCatalogRef, publishCatalogJson, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern, parseBridgeContext, parseMeasurements, type BridgeContext, type Measurements } from './release_schema.js';
 
 export type HostRelease = {
@@ -61,7 +62,7 @@ export function publishHostRelease(args: string[]): void {
   requireValue(directory && bucket && extra.length === 0, 'usage: publish_host_release RELEASE_DIR BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const read = (name: string): unknown => parseJson(readFileSync(path.join(directory, name)), name);
-  const environment = 'dev';
+  const environment = deployEnvironment().name;
   const coreRef = parseCatalogRef(read('core-ref.json'), environment, 'deployments/bridge/');
   const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
   const eif = parseCatalogRef(read('eif-ref.json'), environment, 'artifacts/host/eif/');

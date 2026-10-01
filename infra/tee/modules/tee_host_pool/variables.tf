@@ -6,6 +6,10 @@ variable "fleet_id" {
   type = string
 }
 
+variable "environment" {
+  type = string
+}
+
 variable "subnet_ids" {
   type = list(string)
   validation {
@@ -31,7 +35,7 @@ variable "release" {
       can(regex("^enc-[a-z0-9-]{1,27}$", var.release.id)) &&
       can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.bucket)) &&
       can(regex("^ami-[a-f0-9]{8,17}$", var.release.ami_id)) &&
-      var.release.host_ref.path == "oxide-poc/dev/deployments/host/${var.release.id}/${var.release.host_ref.sha256}.json"
+      var.release.host_ref.path == "oxide-poc/${var.environment}/deployments/host/${var.release.id}/${var.release.host_ref.sha256}.json"
     )
     error_message = "Invalid host release selection."
   }

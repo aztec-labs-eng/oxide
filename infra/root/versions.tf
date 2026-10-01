@@ -10,13 +10,13 @@ terraform {
 }
 
 provider "aws" {
-  region              = var.aws_region
-  allowed_account_ids = [var.expected_account_id]
+  region              = local.aws_region
+  allowed_account_ids = [local.expected_account_id]
 
   default_tags {
     tags = {
       Project     = "oxidepoc"
-      Environment = "dev"
+      Environment = var.environment
       ManagedBy   = "terraform"
       Stack       = "root"
     }
@@ -26,12 +26,12 @@ provider "aws" {
 provider "aws" {
   alias               = "use1"
   region              = "us-east-1"
-  allowed_account_ids = [var.expected_account_id]
+  allowed_account_ids = [local.expected_account_id]
 
   default_tags {
     tags = {
       Project     = "oxidepoc"
-      Environment = "dev"
+      Environment = var.environment
       ManagedBy   = "terraform"
       Stack       = "root"
     }

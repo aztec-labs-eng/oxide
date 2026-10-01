@@ -1,9 +1,9 @@
 # Shared TEE host AMI
 
-`infra/root` defines one shared dev-account TEE **host** AMI. The Image Builder
+`infra/root` defines one shared TEE **host** AMI per environment. The Image Builder
 component installs stable host tools, bakes and tests an AL2023 x86_64 image,
 and exposes its AMI ID as the `tee_host_ami_id` Terraform output and the SSM
-String parameter `/oxide/dev/shared/tee-host/ami`. The builder is implemented
+String parameter `/oxide/<environment>/shared/tee-host/ami`. The builder is implemented
 and was applied in the dev account on 2026-09-28. Its current output is
 `ami-054baa8294b59c26a`; the Image Builder test passed and the SSM read-back
 matched. It has not been smoke-tested on a real enclave-capable instance.
@@ -49,12 +49,12 @@ and SSM parameter. It does not automatically deregister older EC2 AMIs.
 After applying, read back and validate the SSM value:
 
 ```sh
-AWS_PROFILE=zkmoney-dev node infra/tee/resolve_host_ami.mjs
+AWS_PROFILE=zkmoney-dev TARGET_ENVIRONMENT=dev node infra/tee/resolve_host_ami.mjs
 ```
 
 This read-back matters because AWS validates SSM `aws:ec2:image` values
 asynchronously. The resolver checks the caller account and confirms the AMI is
-private, available, x86_64, and owned by the dev account in `eu-west-2`.
+private, available, x86_64, and owned by the environment's account in its region.
 The TEE release workflow always reads this SSM value and passes the validated
 ID to `prepare_lock --ami-id`. For a manual reviewed rollback, an operator can
 pass a historical ID to `resolve_host_ami.mjs --ami-id`; it performs the same

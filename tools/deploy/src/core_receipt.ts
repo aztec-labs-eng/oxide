@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogBytes, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
 import { awsJson } from './s3.js';
 
@@ -164,11 +165,11 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   const [file, bucket, ...extra] = args;
   requireValue(file && bucket && extra.length === 0, 'usage: publish_core_receipt CORE_JSON RELEASES_BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
-  const region = process.env.AWS_REGION ?? 'eu-west-2';
-  requireValue(region === 'eu-west-2', 'dev releases bucket must be in eu-west-2');
+  const { name: environment, region } = deployEnvironment();
   const sourceCommit = cleanCommit();
   const bytes = readFileSync(requireIgnoredOutput(file));
   const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
+  requireValue(receipt.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(receipt.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
   requireValue(receipt.workspace === `${receipt.environment}__${receipt.bridgeId}`, 'core workspace differs from bridge identity');
   const remoteTarget = fetchCatalogBytes(bucket, receipt.target);
@@ -193,7 +194,7 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
     console.log(JSON.stringify(ref, null, 2));
     return;
   }
-  const ref = publishCatalogBytes(bucket, base.slice(0, -1), bytes, digest => `${digest}.json`, region);
+  const ref = publishCatalogBytes(bucket, base.slice(0, -1), bytes, digest => `${digest}.json`);
   readRef(bucket, ref);
   console.log(JSON.stringify(ref, null, 2));
 }
@@ -202,10 +203,8 @@ export async function fetchCoreReceipt(args: string[]): Promise<void> {
   const [referenceFile, outputFile, expectedBucket, ...extra] = args;
   requireValue(referenceFile && outputFile && expectedBucket && extra.length === 0,
     'usage: fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET');
-  const region = process.env.AWS_REGION ?? 'eu-west-2';
-  requireValue(region === 'eu-west-2', 'dev releases bucket must be in eu-west-2');
-  const ref = parseCatalogRef(parseJson(readFileSync(referenceFile), 'core receipt reference'), 'dev',
-    'deployments/bridge/');
+  const ref = parseCatalogRef(parseJson(readFileSync(referenceFile), 'core receipt reference'),
+    deployEnvironment().name, 'deployments/bridge/');
   const { bytes } = readRef(expectedBucket, ref);
   const destination = requireIgnoredOutput(outputFile);
   mkdirSync(path.dirname(destination), { recursive: true });

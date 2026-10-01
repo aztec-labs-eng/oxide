@@ -12,6 +12,8 @@ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const prefix = 'oxide-poc/dev/';
 const id = 'flt-dev-test';
 const hostId = 'enc-dev-test-001';
+const devAccount = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../infra/root/env.json', import.meta.url)),
+  'utf8')).environments.dev.accountId;
 
 const fakeAws = `#!/usr/bin/env node
 import { createHash } from 'node:crypto';
@@ -91,13 +93,16 @@ test('first fleet uses exact records and only advances current after readiness',
   const output = path.join(directory, 'output');
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
     FAKE_S3_MAP: mapFile, TEE_CORE_REFERENCE: JSON.stringify(core), TEE_HOST_REFERENCE: JSON.stringify(host),
-    TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar), TEE_ROUTER_REFERENCE: JSON.stringify(router) };
+    TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar), TEE_ROUTER_REFERENCE: JSON.stringify(router),
+    TEE_STATE_BUCKET: 'test-state-bucket', ALERTS_TOPIC_ARN: 'arn:aws:sns:eu-west-2:000000000000:alerts',
+    RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test' };
   const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
   const prepared = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(prepared.status, 0, prepared.stderr);
   const vars = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
   assert.equal(vars.releases[0].host_release.path, host.path);
   assert.equal(vars.registrar_image.endsWith(`@sha256:${'1'.repeat(64)}`), true);
+  assert.equal(vars.expected_account_id, devAccount);
 
   env.TEE_ROUTER_REFERENCE = JSON.stringify(registrar);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /wrong component/);
@@ -155,6 +160,7 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(hostPlan.status, 0, hostPlan.stderr);
   const releaseVars = JSON.parse(readFileSync(path.join(output, 'releases.tfvars.json'), 'utf8'));
   assert.equal(releaseVars.host_id, hostId);
+  assert.equal(releaseVars.expected_account_id, devAccount);
   assert.deepEqual(releaseVars.hosts, { [hostId]: { ref: host, ami_id: 'ami-1234abcd' } });
   const nextServices = JSON.parse(readFileSync(path.join(output, 'services-outputs.json'), 'utf8'));
   nextServices.router_image = tfOutput(`123456789012.dkr.ecr.eu-west-2.amazonaws.com/router@sha256:${'3'.repeat(64)}`);

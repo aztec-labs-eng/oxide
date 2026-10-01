@@ -1,6 +1,17 @@
-variable "aws_region" {
-  type    = string
-  default = "eu-west-2"
+variable "aws_region" { type = string }
+variable "environment" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be a lowercase deployment environment name."
+  }
+}
+variable "expected_account_id" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
 }
 variable "fleet_id" {
   type = string
@@ -9,10 +20,7 @@ variable "fleet_id" {
     error_message = "fleet_id must be 2-16 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit."
   }
 }
-variable "platform_state_bucket" {
-  type    = string
-  default = "oxidepoc-tee-tfstate-dev-537528034684"
-}
+variable "platform_state_bucket" { type = string }
 variable "router_image" {
   type = string
   validation {
@@ -29,17 +37,28 @@ variable "registrar_image" {
 }
 variable "router_version" { type = string }
 variable "registrar_version" { type = string }
-variable "public_zone_id" {
-  type    = string
-  default = "Z01715522FIDASW0IGSKG"
+variable "public_zone_id" { type = string }
+# Fleet routers answer at <fleet_id>.<domain>; the ingress certificate is the wildcard for it.
+variable "domain" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]+$", var.domain))
+    error_message = "domain must be a DNS name."
+  }
 }
 variable "alarm_topic_arn" {
-  type    = string
-  default = "arn:aws:sns:eu-west-2:537528034684:oxidepoc-dev-alerts"
+  type = string
+  validation {
+    condition     = startswith(var.alarm_topic_arn, "arn:aws:sns:")
+    error_message = "alarm_topic_arn must be an SNS topic ARN."
+  }
 }
 variable "release_artifact_kms_key_arns" {
-  type    = set(string)
-  default = ["arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"]
+  type = set(string)
+  validation {
+    condition     = alltrue([for arn in var.release_artifact_kms_key_arns : startswith(arn, "arn:aws:kms:")])
+    error_message = "release_artifact_kms_key_arns must be KMS key ARNs."
+  }
 }
 
 variable "router_ip_budget_mb" {
@@ -99,8 +118,8 @@ variable "releases" {
       length(distinct([for release in var.releases : release.asg_name])) == length(var.releases) &&
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
-        release.host_release.path == "oxide-poc/dev/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        can(regex("^oxide-poc/dev/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
+        release.host_release.path == "oxide-poc/${var.environment}/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
+        can(regex("^oxide-poc/${var.environment}/deployments/bridge/brg-[a-z0-9-]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
         endswith(release.core.path, "/${release.core.sha256}.json")
       ])
     )

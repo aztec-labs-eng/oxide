@@ -26,7 +26,7 @@ data "aws_s3_object" "core" {
 
 locals {
   platform    = data.terraform_remote_state.platform.outputs
-  domain_name = "${var.fleet_id}.oxide.dev.zk.money"
+  domain_name = "${var.fleet_id}.${var.domain}"
   cores       = { for id, object in data.aws_s3_object.core : id => jsondecode(base64decode(object.body_base64)) }
   hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   releases_json = jsonencode([for release in var.releases : {
@@ -186,6 +186,7 @@ resource "aws_ecs_task_definition" "registrar" {
     portMappings = [{ containerPort = 8081, protocol = "tcp" }]
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
+      { name = "OXIDE_ENVIRONMENT", value = var.environment },
       { name = "OXIDE_FLEET_RELEASES_JSON", value = local.releases_json },
       { name = "OXIDE_CATALOG_BUCKET", value = var.catalog_bucket },
       { name = "OXIDE_FLEET_CLAIM_TABLE", value = aws_dynamodb_table.claims.name },

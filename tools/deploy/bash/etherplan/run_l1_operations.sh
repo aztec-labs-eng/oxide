@@ -13,7 +13,11 @@ shift 3
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 workspace=$(bash "$root/tools/deploy/bash/etherplan/etherplan_workspace.sh" "$environment" "$operations_id")
 
-export ETHERPLAN_BACKEND_ENVIRONMENT=$environment
+[[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$environment" ]] || {
+  echo "TARGET_ENVIRONMENT $TARGET_ENVIRONMENT differs from $environment" >&2
+  exit 2
+}
+export TARGET_ENVIRONMENT=$environment
 export ETHERPLAN_REQUIRE_BACKEND=1
 exec bash "$root/tools/deploy/bash/etherplan/run_etherplan.sh" \
   "$phase" "$root/etherplan/l1-operations" "$workspace" "$@" \

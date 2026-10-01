@@ -16,7 +16,7 @@ output "state_kms_key_arn" {
 
 output "etherplan_backend" {
   value = {
-    region        = var.aws_region
+    region        = local.aws_region
     tableName     = aws_dynamodb_table.etherplan.name
     bucket        = aws_s3_bucket.this["etherplan"].id
     kmsKeyId      = aws_kms_key.etherplan.arn
@@ -37,11 +37,11 @@ output "tee_service_ecr_repositories" {
 }
 
 output "parent_zone_id" {
-  value = data.aws_route53_zone.dev.zone_id
+  value = data.aws_route53_zone.parent.zone_id
 }
 
 output "manifest_base_url" {
-  value = "https://${var.manifest_hostname}/"
+  value = "https://${local.manifest_hostname}/"
 }
 
 output "manifest_s3_prefix" {
@@ -66,5 +66,5 @@ output "alerts_topic_arn" {
 
 output "tee_host_ami_id" {
   value       = local.tee_host_ami_id
-  description = "Current shared TEE parent-host AMI in eu-west-2."
+  description = "Current shared TEE parent-host AMI in the environment's region."
 }

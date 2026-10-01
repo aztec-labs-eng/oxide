@@ -1,6 +1,6 @@
-# One eu-west-2 certificate serves the HTTPS ALBs of all dev TEE fleets.
+# One regional certificate serves the HTTPS ALBs of every TEE fleet in the environment.
 resource "aws_acm_certificate" "tee_ingress" {
-  domain_name       = "*.oxide.dev.zk.money"
+  domain_name       = "*.${local.manifest_hostname}"
   validation_method = "DNS"
 
   lifecycle {
@@ -27,7 +27,7 @@ resource "aws_acm_certificate_validation" "tee_ingress" {
 }
 
 resource "aws_ssm_parameter" "tee_ingress_certificate_arn" {
-  name  = "/oxide/dev/shared/tee/ingress-certificate-arn"
+  name  = "/oxide/${var.environment}/shared/tee/ingress-certificate-arn"
   type  = "String"
   value = aws_acm_certificate_validation.tee_ingress.certificate_arn
 }

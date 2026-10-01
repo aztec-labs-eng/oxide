@@ -1,9 +1,11 @@
-# Oxide POC dev account root
+# Oxide POC environment root
 
-This Terraform root defines the durable AWS substrate for Oxide POC in the
-`zkmoney-dev` account (`537528034684`, `eu-west-2`). It reads the existing
-public `dev.zk.money` hosted zone and owns records for
-`oxide.dev.zk.money` and certificate validation for the shared TEE wildcard.
+This Terraform root defines the durable AWS substrate for one Oxide POC
+environment. The environment's account, region, AWS profile, root state bucket,
+hosted zone and domain are its block in `env.json`; `dev` is the `zkmoney-dev`
+account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`. The root reads
+the existing public hosted zone and owns records for the domain and certificate
+validation for the shared TEE wildcard.
 It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
 create GitHub roles.
@@ -32,8 +34,8 @@ repository does not manage the bucket or its access policy.
 | Registrar/router ECR repositories | The two TEE service images published by the current release workflow. Resolver and relayer foundations create their own repositories. |
 | CloudFront, OAC, ACM, Route 53 | HTTPS delivery for `oxide.dev.zk.money` from only the releases bucket's `manifest/` prefix. The ACM certificate lives in `us-east-1`. |
 | SNS topic | An alarm destination ARN for the downstream roots. A subscription is needed before notifications reach an operator. |
-| Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/dev/shared/tee-host/ami`. |
-| Shared TEE ingress certificate and SSM parameter | A DNS-validated eu-west-2 ACM certificate for `*.oxide.dev.zk.money`, published at `/oxide/dev/shared/tee/ingress-certificate-arn`. |
+| Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/<environment>/shared/tee-host/ami`. |
+| Shared TEE ingress certificate and SSM parameter | A DNS-validated regional ACM certificate for the domain wildcard, published at `/oxide/<environment>/shared/tee/ingress-certificate-arn`. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.
@@ -76,11 +78,10 @@ resolver, relayer, and TEE share Terraform state:
   from `etherplan_backend`. The dev Sepolia deployment policy uses 12 canonical
   block confirmations; the Terraform output leaves this chain-specific value
   as a review placeholder.
-- Deployment workflows load `releases_bucket`, the relayer and resolver state
-  buckets, the TEE ECR repositories, and `alerts_topic_arn` from SSM. After
-  every apply, run `AWS_PROFILE=zkmoney-dev node infra/root/scripts/export_outputs.mjs dev`
-  to copy them there. TEE services also need `releases_kms_key_arn` for access
-  to reviewed release objects.
+- Deployment workflows load `releases_bucket`, the three state buckets, the TEE
+  ECR repositories, `alerts_topic_arn`, and `releases_kms_key_arn` from SSM.
+  After every apply, run `node infra/root/scripts/export_outputs.mjs dev` to copy
+  them there.
 
 Each TEE services root reads the shared certificate ARN from SSM and creates
 its own one-label hostname, such as `flt-dev-cust-003.oxide.dev.zk.money`.
@@ -110,7 +111,7 @@ After an apply, verify the SSM handoff using the same account and region checks
 as release preparation:
 
 ```sh
-AWS_PROFILE=zkmoney-dev node infra/tee/resolve_host_ami.mjs
+TARGET_ENVIRONMENT=dev node infra/tee/resolve_host_ami.mjs
 ```
 
 The SSM parameter uses `aws:ec2:image`, whose validation is asynchronous, so
@@ -120,8 +121,15 @@ Image Builder image resource does not deregister the EC2 AMI.
 
 ## Local review without AWS resource changes
 
-Initialize the checked-in S3 backend with `AWS_PROFILE=zkmoney-dev terraform
-init`, then run `terraform plan`. A plan reads the account, hosted zone, and
+Run Terraform through the wrapper, which takes the state bucket, region and
+profile from the environment's `env.json` block and sets `var.environment`:
+
+```sh
+infra/root/scripts/root_terraform.sh dev init
+infra/root/scripts/root_terraform.sh dev plan
+```
+
+A plan reads the account, hosted zone, and
 remote state and uses an S3 `.tflock` object, but does not create managed
 resources. Save plan files outside version control. Review any proposed changes
 before another apply.
@@ -185,8 +193,20 @@ addresses and can invalidate a deployment's existing owner or deployer
 assumptions.
 
 Entries of kind `root-output` come from this root's Terraform outputs. Run
-`AWS_PROFILE=zkmoney-dev node infra/root/scripts/export_outputs.mjs dev` after every
-apply to copy them into SSM.
+`node infra/root/scripts/export_outputs.mjs dev` after every apply to copy them
+into SSM.
+
+## Setting up a new environment
+
+1. Add its block to `env.json`: account ID, region, AWS profile, root state
+   bucket, hosted zone ID, and domain.
+2. Create the root state bucket by hand, as was done for `dev`.
+3. `infra/root/scripts/root_terraform.sh <env> init`, then `plan` and `apply`.
+4. `node infra/root/scripts/export_outputs.mjs <env>` and
+   `node infra/root/scripts/seed_env.mjs <env>`.
+5. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
+6. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN`; every workflow
+   then runs against it by name.
 
 The stacks' own Secrets Manager secrets, listed in
 `infra/{relayer,resolver,tee}/env.json`, are never seeded by hand. Each deploy

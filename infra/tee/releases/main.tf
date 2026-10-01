@@ -20,7 +20,7 @@ data "terraform_remote_state" "platform" {
   backend = "s3"
   config = {
     bucket = var.platform_state_bucket
-    key    = "tee/dev/${var.fleet_id}/platform/terraform.tfstate"
+    key    = "tee/${var.environment}/${var.fleet_id}/platform/terraform.tfstate"
     region = var.aws_region
   }
 }
@@ -36,12 +36,12 @@ resource "terraform_data" "release_gate" {
     precondition {
       condition = try(
         local.hosts[each.key].schemaVersion == 1 &&
-        local.hosts[each.key].environment == "dev" &&
+        local.hosts[each.key].environment == var.environment &&
         local.hosts[each.key].hostReleaseId == each.key &&
         startswith(each.key, "enc-${substr(var.fleet_id, 4, length(var.fleet_id) - 4)}-") &&
-        local.hosts[each.key].eif.path == "oxide-poc/dev/artifacts/host/eif/${local.hosts[each.key].eif.sha256}/oxide.eif" &&
-        local.hosts[each.key].hostRuntimeBundle.path == "oxide-poc/dev/artifacts/host/runtime/${local.hosts[each.key].hostRuntimeBundle.sha256}/host-runtime.tar.gz" &&
-        local.hosts[each.key].proxyBundle.path == "oxide-poc/dev/artifacts/host/proxy/${local.hosts[each.key].proxyBundle.sha256}/proxy.bundle" &&
+        local.hosts[each.key].eif.path == "oxide-poc/${var.environment}/artifacts/host/eif/${local.hosts[each.key].eif.sha256}/oxide.eif" &&
+        local.hosts[each.key].hostRuntimeBundle.path == "oxide-poc/${var.environment}/artifacts/host/runtime/${local.hosts[each.key].hostRuntimeBundle.sha256}/host-runtime.tar.gz" &&
+        local.hosts[each.key].proxyBundle.path == "oxide-poc/${var.environment}/artifacts/host/proxy/${local.hosts[each.key].proxyBundle.sha256}/proxy.bundle" &&
         can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR0)) &&
         can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR1)) &&
       can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR2)), false)
@@ -56,6 +56,7 @@ module "host_pool" {
 
   name              = "oxide-tee-${var.fleet_id}"
   fleet_id          = var.fleet_id
+  environment       = var.environment
   subnet_ids        = data.terraform_remote_state.platform.outputs.host_subnet_ids
   security_group_id = data.terraform_remote_state.platform.outputs.host_security_group_id
   host_proxy_port   = data.terraform_remote_state.platform.outputs.host_proxy_port

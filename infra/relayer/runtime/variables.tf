@@ -30,8 +30,11 @@ variable "catalog_bucket" {
   }
 }
 variable "catalog_kms_key_arn" {
-  type    = string
-  default = "arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"
+  type = string
+  validation {
+    condition     = startswith(var.catalog_kms_key_arn, "arn:aws:kms:")
+    error_message = "catalog_kms_key_arn must be a KMS key ARN."
+  }
 }
 variable "receipts" {
   description = "Content-addressed core, operations, and fleet catalog references the relayer serves."

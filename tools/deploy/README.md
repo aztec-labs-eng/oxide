@@ -125,7 +125,7 @@ reviewing a changed backend target. Init needs `ETH_RPC_URL`, AWS credentials
 with initializer permissions, and the same variable arguments as plan. Existing
 local state, journal, or recovery plans in that workspace must be removed
 separately if they are disposable; the helper does not migrate them. For an ID-scoped workspace such as
-`dev__alpha`, set `ETHERPLAN_BACKEND_ENVIRONMENT=dev` to use
+`dev__alpha`, set `TARGET_ENVIRONMENT=dev` to use
 `etherplan/backends/dev.json` while keeping state and journals separate. Use
 `tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT DEPLOYMENT_ID` to derive
 the workspace consistently. Remote apply uses

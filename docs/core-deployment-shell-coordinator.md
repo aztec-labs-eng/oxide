@@ -6,7 +6,7 @@ OxidePortal to that token. Run it from the repository root through the deploy
 CLI:
 
     corepack yarn deploy deploy_bridge local
-    ETHERPLAN_BACKEND_ENVIRONMENT=staging BRIDGE_ID=brg-001 \
+    TARGET_ENVIRONMENT=staging BRIDGE_ID=brg-001 \
       corepack yarn deploy deploy_bridge staging__brg-001 --var-file path/to/core.ethpvars
 
 ## Inputs

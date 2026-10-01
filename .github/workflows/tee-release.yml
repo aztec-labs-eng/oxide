@@ -25,7 +25,6 @@ jobs:
       run:
         shell: bash
     env:
-      AWS_REGION: ${{ vars.AWS_REGION }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       CORE_RECEIPT_REFERENCE: ${{ inputs.core_receipt_reference }}
       EXPECTED_DOCKER_VERSION: '25.0.16'
@@ -40,10 +39,13 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Load deployment settings
         run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL

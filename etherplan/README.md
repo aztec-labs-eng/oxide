@@ -15,7 +15,7 @@ For a remote backend, fill in `backends/dev.json`, `backends/staging.json`, or
 `backends/prod.json`. Each file holds the AWS region, DynamoDB table, S3 plan
 bucket, symmetric KMS key ARN, and confirmation count. The helper normally
 selects the file by workspace. For a deployment workspace such as `dev__alpha`,
-set `ETHERPLAN_BACKEND_ENVIRONMENT=dev` to reuse `backends/dev.json`. The helper
+set `TARGET_ENVIRONMENT=dev` to reuse `backends/dev.json`. The helper
 adds the spec directory as `scope.project`, uses the full workspace as
 `scope.environment`, and defaults `scope.label` to `main`. AWS credentials
 come from the runner environment. The `REPLACE_` placeholders prevent a remote

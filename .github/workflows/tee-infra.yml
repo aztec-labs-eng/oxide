@@ -57,8 +57,6 @@ jobs:
       run:
         shell: bash
     env:
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       STACK_ID: ${{ inputs.fleet_id }}
       TEE_FLEET_ID: ${{ inputs.fleet_id }}
@@ -73,13 +71,18 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Load deployment settings
-        run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+        run: >-
+          node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+          TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
 
       - name: Install deployment tools
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools

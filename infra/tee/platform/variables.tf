@@ -1,9 +1,16 @@
-variable "aws_region" {
-  type    = string
-  default = "eu-west-2"
+variable "aws_region" { type = string }
+variable "environment" {
+  type = string
   validation {
-    condition     = var.aws_region == "eu-west-2"
-    error_message = "The first TEE fleet is scoped to eu-west-2."
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be a lowercase deployment environment name."
+  }
+}
+variable "expected_account_id" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
   }
 }
 

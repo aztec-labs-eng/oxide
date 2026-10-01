@@ -83,11 +83,11 @@ test('every secret a stack seeds from its deploy job has a catalog input', () =>
   }
 });
 
-test('workflows take only the role and region from GitHub and load catalog names', () => {
+test('workflows take only the deployment role from GitHub and load catalog names', () => {
   for (const { file, text } of workflows) {
     const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
     for (const reference of references) {
-      assert.ok(['vars.AWS_DEPLOYMENT_ROLE_ARN', 'vars.AWS_REGION'].includes(reference), `${file} reads ${reference}`);
+      assert.equal(reference, 'vars.AWS_DEPLOYMENT_ROLE_ARN', `${file} reads ${reference}`);
     }
   }
   assert.ok(loaded.length > 0, 'no workflow loads deployment inputs');

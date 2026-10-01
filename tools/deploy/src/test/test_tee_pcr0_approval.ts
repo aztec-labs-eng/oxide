@@ -112,7 +112,7 @@ function fixture(t: TestContext) {
   const invoke = (mode: string, extra: string[] = [], overrides: Record<string, string> = {}) =>
     spawnSync('bash', [script, mode, reference, ...extra], { encoding: 'utf8', env: {
       ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-      AWS_REGION: 'eu-west-2', ENCLAVE_RELEASE_BUCKET: 'test-bucket', L1_RPC_URL: 'http://fake.invalid',
+      AWS_REGION: 'eu-west-2', TARGET_ENVIRONMENT: 'dev', ENCLAVE_RELEASE_BUCKET: 'test-bucket', L1_RPC_URL: 'http://fake.invalid',
       AZTEC_NODE_URL: 'http://fake-aztec.invalid',
       OWNER_KEYSTORE: path.join(directory, 'owner.json'),
       OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
@@ -160,6 +160,25 @@ test('approval checks the signer, receipt, calldata, event, and readback', t => 
   const recovery = f.invoke('approve', [txHash]);
   assert.equal(recovery.status, 0, recovery.stderr);
   assert.equal(JSON.parse(recovery.stdout).transactionHash, txHash);
+  assert.equal(readFileSync(f.sendLog, 'utf8'), 'send\n');
+});
+
+test('a renounced Portal still reports a PCR0 it approved earlier', t => {
+  const f = fixture(t);
+  const renounced = { FAKE_OWNER: `0x${'0'.repeat(40)}` };
+  const unapproved = f.invoke('simulate', [], renounced);
+  assert.notEqual(unapproved.status, 0);
+  assert.match(unapproved.stderr, /this PCR0 can no longer be approved/);
+
+  assert.equal(f.invoke('approve').status, 0);
+  for (const mode of ['simulate', 'approve']) {
+    const result = f.invoke(mode, [], renounced);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).status, 'alreadyApproved');
+  }
+  const recovery = f.invoke('approve', [txHash], renounced);
+  assert.notEqual(recovery.status, 0);
+  assert.match(recovery.stderr, /without a transaction hash/);
   assert.equal(readFileSync(f.sendLog, 'utf8'), 'send\n');
 });
 

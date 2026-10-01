@@ -49,7 +49,7 @@ function fixture() {
   writeFileSync(hostPath, JSON.stringify(host));
   const hostSha = hash(readFileSync(hostPath));
   const descriptor = {
-    schemaVersion: 3, awsRegion: 'eu-west-2', releaseId,
+    schemaVersion: 3, environment: 'dev', awsRegion: 'eu-west-2', releaseId,
     catalogBucket: 'test-bucket',
     hostRelease: { path: `oxide-poc/dev/deployments/host/${releaseId}/${hostSha}.json`, sha256: hostSha },
     hostProxyPort: 3000, enclaveCpuCount: 2, enclaveMemoryMiB: 2048,

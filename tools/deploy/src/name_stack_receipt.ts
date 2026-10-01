@@ -8,6 +8,7 @@ import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { liveNamePreflight, nameStackAnchors, parseContractChoices, provisionedAnchors, readContractProfile,
   requireStoredAnchors, requireUnchangedContracts, resolveNameStack, resolverPins } from './name_stack_catalog.js';
 import { castUint, cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 
 export type Current = { ref: CatalogRef; receipt: Record<string, unknown>; etag: string };
@@ -75,7 +76,7 @@ function bootstrapRef(bucket: string, environment: string, id: string,
   foundation: Record<string, unknown>): CatalogRef {
   const prefix = catalogPath(environment, `deployments/name-stack/${id}/bootstrap/`);
   const listing = record(parseJson(run('aws', ['s3api', 'list-objects-v2', '--bucket', bucket,
-    '--prefix', prefix, '--region', 'eu-west-2', '--output', 'json', '--no-cli-pager']).stdout,
+    '--prefix', prefix, '--region', deployEnvironment().region, '--output', 'json', '--no-cli-pager']).stdout,
   'bootstrap receipts'), 'bootstrap receipts');
   requireValue(listing.IsTruncated !== true, 'too many bootstrap receipts');
   const matches = (Array.isArray(listing.Contents) ? listing.Contents : [])

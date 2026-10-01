@@ -3,9 +3,12 @@ import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, write
 import os from 'node:os';
 import path from 'node:path';
 import { hex64, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { awsJson } from './s3.js';
 
 export type CatalogRef = { path: string; sha256: string };
+
+const region = (): string => deployEnvironment().region;
 
 const catalogPathPattern = /^oxide-poc\/([a-z][a-z0-9-]*)\/[A-Za-z0-9/._-]+$/;
 
@@ -49,11 +52,11 @@ export function fileSha256(file: string): string {
   return fileDigest(file).hex;
 }
 
-export function fetchCatalogBytes(bucket: string, ref: CatalogRef, region = 'eu-west-2'): Buffer {
+export function fetchCatalogBytes(bucket: string, ref: CatalogRef): Buffer {
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-catalog-'));
   const file = path.join(temporary, 'object');
   try {
-    awsJson(region, ['get-object', '--bucket', bucket, '--key', ref.path, file]);
+    awsJson(region(), ['get-object', '--bucket', bucket, '--key', ref.path, file]);
     const bytes = readFileSync(file);
     requireValue(sha256(bytes) === ref.sha256, `catalog SHA256 mismatch: ${ref.path}`);
     return bytes;
@@ -62,24 +65,24 @@ export function fetchCatalogBytes(bucket: string, ref: CatalogRef, region = 'eu-
   }
 }
 
-export function fetchCatalogJson(bucket: string, ref: CatalogRef, region = 'eu-west-2'): unknown {
-  return parseJson(fetchCatalogBytes(bucket, ref, region), ref.path);
+export function fetchCatalogJson(bucket: string, ref: CatalogRef): unknown {
+  return parseJson(fetchCatalogBytes(bucket, ref), ref.path);
 }
 
 export function publishCatalogBytes(bucket: string, keyPrefix: string, bytes: Buffer,
-  filename: (digest: string) => string, region = 'eu-west-2'): CatalogRef {
+  filename: (digest: string) => string): CatalogRef {
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-catalog-'));
   const file = path.join(temporary, 'object');
   try {
     writeFileSync(file, bytes);
-    return publishCatalogFile(bucket, keyPrefix, file, filename, region);
+    return publishCatalogFile(bucket, keyPrefix, file, filename);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
 }
 
 export function publishCatalogFile(bucket: string, keyPrefix: string, file: string,
-  filename: (digest: string) => string, region = 'eu-west-2'): CatalogRef {
+  filename: (digest: string) => string): CatalogRef {
   const digest = fileDigest(file);
   const ref = { path: `${keyPrefix}/${filename(digest.hex)}`, sha256: digest.hex };
   parseCatalogRef(ref, keyPrefix.split('/')[1]!);
@@ -88,16 +91,16 @@ export function publishCatalogFile(bucket: string, keyPrefix: string, file: stri
     const contentType = ref.path.endsWith('.json') ? ['--content-type', 'application/json'] : [];
     const result = run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', ref.path,
       '--body', file, ...contentType, '--checksum-sha256', digest.base64, '--if-none-match', '*',
-      '--region', region, '--no-cli-pager'], { allowFailure: true });
+      '--region', region(), '--no-cli-pager'], { allowFailure: true });
     if (result.error) throw result.error;
     if (result.status !== 0 && !/PreconditionFailed|412/.test(result.stderr)) {
       throw new Error(result.stderr.trim());
     }
-    const head = awsJson(region, ['head-object', '--bucket', bucket, '--key', ref.path,
+    const head = awsJson(region(), ['head-object', '--bucket', bucket, '--key', ref.path,
       '--checksum-mode', 'ENABLED']);
     requireValue(head.ChecksumSHA256 === digest.base64, `catalog object changed: ${ref.path}`);
     const downloaded = path.join(temporary, 'download');
-    awsJson(region, ['get-object', '--bucket', bucket, '--key', ref.path, downloaded]);
+    awsJson(region(), ['get-object', '--bucket', bucket, '--key', ref.path, downloaded]);
     requireValue(fileDigest(downloaded).hex === digest.hex, 'catalog publication failed');
     requireValue(fileDigest(file).hex === digest.hex, 'source file changed during publication');
     return ref;
@@ -121,7 +124,7 @@ export function readCatalogPointer(bucket: string, environment: string, key: str
   try {
     const file = path.join(temporary, 'current.json');
     const result = run('aws', ['s3api', 'get-object', '--bucket', bucket, '--key', catalogPath(environment, key),
-      '--region', 'eu-west-2', '--output', 'json', '--no-cli-pager', file], { allowFailure: true });
+      '--region', region(), '--output', 'json', '--no-cli-pager', file], { allowFailure: true });
     if (result.error) throw result.error;
     if (result.status !== 0) {
       requireValue(/NoSuchKey|Not Found|404/.test(result.stderr), `cannot read catalog pointer: ${result.stderr}`);
@@ -145,7 +148,7 @@ export function writeCatalogPointer(bucket: string, environment: string, key: st
     run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', catalogPath(environment, key),
       '--body', file, '--content-type', 'application/json',
       ...(previous ? ['--if-match', previous.etag] : ['--if-none-match', '*']),
-      '--region', 'eu-west-2', '--no-cli-pager']);
+      '--region', region(), '--no-cli-pager']);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }

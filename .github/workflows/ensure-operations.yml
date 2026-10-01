@@ -33,10 +33,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     env:
-      AWS_REGION: ${{ vars.AWS_REGION }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       STACK_ID: ${{ inputs.operations_id }}
-      ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       AZTEC_LOCAL: 'false'
       L2_BROADCASTER_SALT: ${{ inputs.broadcaster_salt }}
@@ -47,10 +45,13 @@ jobs:
         with:
           node-version: '24'
       - uses: foundry-rs/foundry-toolchain@v1
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
       - name: Load deployment settings
         run: >-
           node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET

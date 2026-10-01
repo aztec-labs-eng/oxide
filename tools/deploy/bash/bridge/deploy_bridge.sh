@@ -13,11 +13,11 @@ if [[ $# -gt 0 && $1 != --* ]]; then
 fi
 [[ $workspace =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || usage
 if [[ -n ${BRIDGE_ID:-} ]]; then
-  : "${ETHERPLAN_BACKEND_ENVIRONMENT:?ETHERPLAN_BACKEND_ENVIRONMENT is required with BRIDGE_ID}"
+  : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required with BRIDGE_ID}"
   expected_workspace=$(bash "$(dirname "${BASH_SOURCE[0]}")/../etherplan/etherplan_workspace.sh" \
-    "$ETHERPLAN_BACKEND_ENVIRONMENT" "$BRIDGE_ID")
+    "$TARGET_ENVIRONMENT" "$BRIDGE_ID")
   [[ $workspace == "$expected_workspace" ]] || {
-    echo 'Core workspace does not match ETHERPLAN_BACKEND_ENVIRONMENT and BRIDGE_ID' >&2
+    echo 'Core workspace does not match TARGET_ENVIRONMENT and BRIDGE_ID' >&2
     exit 2
   }
 fi

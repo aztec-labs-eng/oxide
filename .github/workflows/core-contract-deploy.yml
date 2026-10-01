@@ -27,7 +27,6 @@ jobs:
     timeout-minutes: 180
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
-      ETHERPLAN_BACKEND_ENVIRONMENT: ${{ inputs.environment }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       TARGET_FILE: ${{ inputs.target_file }}
     steps:
@@ -40,10 +39,13 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Install Yarn dependencies
         run: corepack yarn install --immutable

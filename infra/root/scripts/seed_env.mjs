@@ -16,8 +16,8 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import {
-  aws, catalog, checkAccount, checkStackId, defaultsOf, entryFor, environmentPrefix, parameterPath, parametersOf,
-  stackKind,
+  aws, catalog, checkAccount, checkStackId, defaultsOf, entryFor, environmentFacts, environmentPrefix, parameterPath,
+  parametersOf, stackKind,
 } from './deploy_env.mjs';
 
 const usage = 'usage: node infra/root/scripts/seed_env.mjs ENVIRONMENT [--stack STACK_ID] [--rotate NAME]...';
@@ -32,7 +32,7 @@ while (args.length) {
   else throw new Error(usage);
 }
 if (!environment || environment.startsWith('--')) throw new Error(usage);
-process.env.AWS_PROFILE ||= 'zkmoney-dev';
+process.env.AWS_PROFILE ||= environmentFacts(environment).profile;
 const kind = stack && stackKind(stack);
 checkAccount(environment);
 
@@ -48,7 +48,7 @@ for (const entry of rotated) {
   if (!selected.includes(entry)) throw new Error(`${label(entry)} cannot be rotated ${stack ? `for ${stack}` : 'here'}`);
 }
 
-const existing = new Map(aws([
+const existing = new Map(aws(environment, [
   'ssm', 'describe-parameters', '--parameter-filters',
   `Key=Name,Option=BeginsWith,Values=${environmentPrefix(environment)}/`,
 ]).Parameters.map(parameter => [parameter.Name, parameter]));
@@ -71,7 +71,7 @@ function put(entry, name, value, overwrite) {
     Description: 'Oxide deployment input', Overwrite: overwrite,
   }), { mode: 0o600 });
   try {
-    aws(['ssm', 'put-parameter', '--cli-input-json', `file://${input}`]);
+    aws(environment, ['ssm', 'put-parameter', '--cli-input-json', `file://${input}`]);
   } finally {
     rmSync(input, { force: true });
   }

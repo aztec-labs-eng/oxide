@@ -18,8 +18,11 @@ registrar_count=${5:-0}
 [[ $phase == all || $phase == plan || $phase == apply-plan || $phase == outputs ]] || usage
 [[ $registrar_count == 0 || $registrar_count == 1 ]] || usage
 [[ $stage == services || $registrar_count == 0 ]] || usage
+: "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
+: "${TEE_STATE_BUCKET:?TEE_STATE_BUCKET is required}"
 
 root=$(cd "$(dirname "$0")/../../../.." && pwd -P)
+region=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' "$root/infra/root/env.json")
 project="$root/infra/tee/$stage"
 mkdir -p "$output_dir"
 output_dir=$(cd "$output_dir" && pwd -P)
@@ -38,13 +41,13 @@ plan="$output_dir/$name.tfplan"
 plan_input_sha="$output_dir/$name.plan-input-sha256"
 
 IFS= read -r fleet_id < "$identity"
-state_key="tee/dev/$fleet_id/$stage/terraform.tfstate"
+state_key="tee/$TARGET_ENVIRONMENT/$fleet_id/$stage/terraform.tfstate"
 inputs_sha=$(cat "$identity" "$vars" | shasum -a 256 | cut -d ' ' -f 1)
 
 export TF_DATA_DIR="$output_dir/.terraform-$stage"
 export TF_IN_AUTOMATION=1
 terraform -chdir="$project" init -reconfigure -input=false \
-  -backend-config="key=$state_key"
+  -backend-config="bucket=$TEE_STATE_BUCKET" -backend-config="region=$region" -backend-config="key=$state_key"
 
 if [[ $phase == outputs ]]; then
   terraform -chdir="$project" output -json > "$output_dir/$stage-outputs.json"

@@ -23,25 +23,27 @@ function matches(value, pattern, name) {
 function loadDescriptor() {
   const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'));
   if (descriptor.schemaVersion !== 3) fail('unsupported release descriptor schema');
+  matches(descriptor.environment, /^[a-z][a-z0-9-]*$/, 'environment');
+  const prefix = `oxide-poc/${descriptor.environment}/`;
   matches(descriptor.awsRegion, /^[a-z]{2}-[a-z]+-[0-9]$/, 'awsRegion');
   matches(descriptor.catalogBucket, /^[a-z0-9][a-z0-9.-]+$/, 'catalogBucket');
   matches(descriptor.releaseId, /^enc-[a-z0-9-]{1,27}$/, 'releaseId');
-  checkRef(descriptor.hostRelease, 'deployments/host/');
+  checkRef(prefix, descriptor.hostRelease, 'deployments/host/');
   if (sha256(hostReleasePath) !== descriptor.hostRelease.sha256) fail('host release SHA256 mismatch');
   const host = JSON.parse(fs.readFileSync(hostReleasePath, 'utf8'));
-  if (host.schemaVersion !== 1 || host.environment !== 'dev' ||
+  if (host.schemaVersion !== 1 || host.environment !== descriptor.environment ||
       host.hostReleaseId !== descriptor.releaseId ||
-      descriptor.hostRelease.path !== `oxide-poc/dev/deployments/host/${descriptor.releaseId}/${descriptor.hostRelease.sha256}.json`) {
+      descriptor.hostRelease.path !== `${prefix}deployments/host/${descriptor.releaseId}/${descriptor.hostRelease.sha256}.json`) {
     fail('invalid host release identity');
   }
   matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
-  checkRef(host.core, 'deployments/bridge/');
-  for (const [name, prefix, filename] of [
+  checkRef(prefix, host.core, 'deployments/bridge/');
+  for (const [name, kind, filename] of [
     ['eif', 'artifacts/host/eif/', 'oxide.eif'],
     ['hostRuntimeBundle', 'artifacts/host/runtime/', 'host-runtime.tar.gz'],
     ['proxyBundle', 'artifacts/host/proxy/', 'proxy.bundle'],
   ]) {
-    checkRef(host[name], prefix);
+    checkRef(prefix, host[name], kind);
     if (!host[name].path.endsWith(`/${host[name].sha256}/${filename}`)) fail(`invalid ${name} path`);
   }
   for (const pcr of ['PCR0', 'PCR1', 'PCR2']) {
@@ -58,11 +60,11 @@ function loadDescriptor() {
   if (descriptor.enclaveCpuCount < 2 || descriptor.enclaveMemoryMiB < 512) fail('invalid enclave allocation');
   return { ...descriptor, ...host };
 }
-function checkRef(ref, prefix) {
+function checkRef(prefix, ref, kind) {
   if (!ref || typeof ref !== 'object') fail('missing catalog reference');
   matches(ref.path, /^[A-Za-z0-9/._-]+$/, 'catalog path');
   matches(ref.sha256, /^[a-f0-9]{64}$/, 'catalog SHA256');
-  if (!ref.path.startsWith(`oxide-poc/dev/${prefix}`) || ref.path.includes('..')) {
+  if (!ref.path.startsWith(`${prefix}${kind}`) || ref.path.includes('..')) {
     fail('catalog reference has wrong path');
   }
 }

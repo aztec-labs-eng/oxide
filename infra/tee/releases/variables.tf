@@ -1,6 +1,17 @@
-variable "aws_region" {
-  type    = string
-  default = "eu-west-2"
+variable "aws_region" { type = string }
+variable "environment" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be a lowercase deployment environment name."
+  }
+}
+variable "expected_account_id" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
 }
 variable "fleet_id" {
   type = string
@@ -9,10 +20,7 @@ variable "fleet_id" {
     error_message = "Invalid fleet ID."
   }
 }
-variable "platform_state_bucket" {
-  type    = string
-  default = "oxidepoc-tee-tfstate-dev-537528034684"
-}
+variable "platform_state_bucket" { type = string }
 variable "catalog_bucket" { type = string }
 variable "host_id" { type = string }
 variable "hosts" {
@@ -23,7 +31,7 @@ variable "hosts" {
   validation {
     condition = contains(keys(var.hosts), var.host_id) && alltrue([for id, host in var.hosts :
       can(regex("^enc-[a-z0-9-]{1,27}$", id)) &&
-      host.ref.path == "oxide-poc/dev/deployments/host/${id}/${host.ref.sha256}.json" &&
+      host.ref.path == "oxide-poc/${var.environment}/deployments/host/${id}/${host.ref.sha256}.json" &&
       can(regex("^[a-f0-9]{64}$", host.ref.sha256)) &&
       can(regex("^ami-[a-f0-9]{8,17}$", host.ami_id))
     ])
@@ -43,6 +51,9 @@ variable "enclave_memory_mib" {
   default = 12288
 }
 variable "artifact_kms_key_arn" {
-  type    = string
-  default = "arn:aws:kms:eu-west-2:537528034684:key/54d34137-ce43-4a18-9815-7a26f814d578"
+  type = string
+  validation {
+    condition     = startswith(var.artifact_kms_key_arn, "arn:aws:kms:")
+    error_message = "artifact_kms_key_arn must be a KMS key ARN."
+  }
 }

@@ -3,6 +3,7 @@ import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { catalogPath, publishCatalogBytes } from './catalog.js';
 import { requireValue, run } from './lib/commands.js';
+import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
 
 export async function publishL2TokenArtifact(args: string[]): Promise<void> {
@@ -12,10 +13,9 @@ export async function publishL2TokenArtifact(args: string[]): Promise<void> {
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   requireValue(/^0x[0-9a-f]{64}$/.test(expectedClassId), 'invalid expected L2 token class ID');
 
-  const region = process.env.AWS_REGION ?? 'eu-west-2';
-  requireValue(region === 'eu-west-2', 'TEE releases are scoped to eu-west-2');
+  const { name: environment, accountId } = deployEnvironment();
   const account = run('aws', ['sts', 'get-caller-identity', '--query', 'Account', '--output', 'text']).stdout.trim();
-  requireValue(account === '537528034684', `unexpected AWS account ${account}`);
+  requireValue(account === accountId, `AWS account ${account} is not the ${environment} account ${accountId}`);
 
   const bytes = readFileSync(file);
   const artifact = loadContractArtifact(JSON.parse(bytes.toString('utf8')) as NoirCompiledContract);
@@ -23,7 +23,7 @@ export async function publishL2TokenArtifact(args: string[]): Promise<void> {
   const classId = (await getContractClassFromArtifact(artifact)).id.toString();
   requireValue(classId === expectedClassId, `artifact class ID ${classId} differs from ${expectedClassId}`);
 
-  const ref = publishCatalogBytes(bucket, catalogPath('dev', 'artifacts/contracts/l2-token'),
-    bytes, digest => `${digest}/OxideToken.json`, region);
+  const ref = publishCatalogBytes(bucket, catalogPath(environment, 'artifacts/contracts/l2-token'),
+    bytes, digest => `${digest}/OxideToken.json`);
   console.log(JSON.stringify({ ...ref, classId }, null, 2));
 }

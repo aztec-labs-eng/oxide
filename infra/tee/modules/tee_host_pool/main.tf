@@ -2,6 +2,7 @@ locals {
   pool_name = "${var.name}-${var.release.id}"
   bootstrap = {
     schemaVersion    = 3
+    environment      = var.environment
     awsRegion        = data.aws_region.current.region
     releaseId        = var.release.id
     catalogBucket    = var.release.bucket

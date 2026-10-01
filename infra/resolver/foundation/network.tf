@@ -39,11 +39,16 @@ resource "aws_eip" "nat" {
   domain = "vpc"
   tags   = { Name = "${local.name}-nat" }
 }
-resource "aws_nat_gateway" "dev" {
+resource "aws_nat_gateway" "resolver" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
   depends_on    = [aws_internet_gateway.resolver]
   tags          = { Name = "${local.name}-nat" }
+}
+# The gateway was first declared under the label "dev"; existing state follows the rename.
+moved {
+  from = aws_nat_gateway.dev
+  to   = aws_nat_gateway.resolver
 }
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.resolver.id
@@ -66,7 +71,7 @@ resource "aws_route_table" "service" {
 resource "aws_route" "service" {
   route_table_id         = aws_route_table.service.id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.dev.id
+  nat_gateway_id         = aws_nat_gateway.resolver.id
 }
 resource "aws_route_table_association" "service" {
   count          = 2
