@@ -26,3 +26,5 @@ runtime_generations = ["next"]
 
 # The portal token symbol that the L1 observer reads from the token contract.
 l1_observer_token_symbol = "TST"
+
+global_otel_endpoint = "https://otel.aztec-labs.com"

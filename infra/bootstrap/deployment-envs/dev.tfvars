@@ -13,3 +13,5 @@ slack_channel_id   = "C0BUU4DFEH2"
 
 svc_host_instance_type = "t3.2xlarge"
 runtime_generations    = ["next"]
+
+global_otel_endpoint = "https://otel.aztec-labs.com"
