@@ -14,9 +14,9 @@ import { FEED_DECIMALS } from './price_feed_stub.js';
  * its gas target lowers the base fee by up to 12.5%.
  *
  * With `mine`, this also mines empty blocks so that the relayer's next quote uses only `wei` and anvil's suggested
- * tip. The relayer prices gas as the base fee of the latest block plus a tip, and the tip is the largest of anvil's
- * suggestion and the tips paid in the last `HISTORICAL_BLOCK_COUNT` blocks. The last mined block carries `wei`, and
- * the blocks before it pay no tips.
+ * tip. The relayer prices gas as the base fee of the latest block plus anvil's `eth_maxPriorityFeePerGas`, which follows
+ * the tips paid in recent blocks and is {@link QUIET_PRIORITY_FEE_PER_GAS} when they pay none. The last mined block
+ * carries `wei`, and the `HISTORICAL_BLOCK_COUNT` blocks up to it pay no tips.
  */
 export async function setNextL1BaseFee(
   rollupSetup: RollupSetup,
@@ -32,6 +32,9 @@ export async function setNextL1BaseFee(
     await eth.evmMine();
   }
 }
+
+/** Anvil's `eth_maxPriorityFeePerGas` when recent blocks pay no tips, as on a quiet mainnet: 1 gwei. */
+export const QUIET_PRIORITY_FEE_PER_GAS = 10n ** 9n;
 
 /** How often `holdL1BaseFee` looks for a new L1 block. */
 const HOLD_POLL_MS = 100;

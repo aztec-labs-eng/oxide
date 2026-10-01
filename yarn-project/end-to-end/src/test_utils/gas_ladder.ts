@@ -5,9 +5,9 @@ import { TestERC20Abi } from '@oxide/l1-contracts';
 import type { PendingL1Operation } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
-import { type Address, type Hex, hexToBigInt, parseGwei } from 'viem';
+import { type Address, type Hex, parseGwei } from 'viem';
 
-import { type L1BaseFeeStep, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
+import { type L1BaseFeeStep, QUIET_PRIORITY_FEE_PER_GAS, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
 import { feedAnswer } from './l1/price_feed_stub.js';
 import { MAX_FEE_HEADROOM_BPS, type Settlement, expectSettlementPaysItsGas, readSettlement } from './l1/settlement.js';
 import type { RelayerDecision } from './relayer_harness.js';
@@ -153,7 +153,7 @@ export async function settleAtRung(
       subsidy: flow.subsidy,
     },
   );
-  await expectLadderSettlement(rollupSetup, relayer, flow, settlement, {
+  await expectLadderSettlement(relayer, flow, settlement, {
     step: rung.step,
     subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
     bound,
@@ -221,7 +221,7 @@ export async function settleAfterRefill(
     relayer: relayer.relayer,
     subsidy: flow.subsidy,
   });
-  await expectLadderSettlement(rollupSetup, relayer, flow, settlement, { step: 'hold', subsidy: 'pays', bound });
+  await expectLadderSettlement(relayer, flow, settlement, { step: 'hold', subsidy: 'pays', bound });
   return settlement;
 }
 
@@ -234,17 +234,15 @@ export async function settleAfterRefill(
  * - No overpay: the subsidy's share stays within the flow's pricing.
  *
  * It also checks the conditions that the floor depends on. For a `rise` or `fall` rung, the base fee moved between the
- * block that the relayer quoted and the block that included the settlement. The relayer bid anvil's suggested priority
- * fee, so the recent tips were quiet and the floor depends only on the rung.
+ * block that the relayer quoted and the block that included the settlement. The relayer bid the quiet tip, so recent
+ * blocks paid no tips and the floor depends only on the rung.
  */
 export async function expectLadderSettlement(
-  rollupSetup: RollupSetup,
   relayer: LadderRelayer,
   flow: LadderFlow,
   settlement: Settlement,
   { step, subsidy, bound }: SettlementExpectation,
 ): Promise<void> {
-  const { l1Client } = rollupSetup.context.deployL1ContractsValues;
   const ethUsdAnswer = feedAnswer(LADDER_ETH_USD);
   getLogger().info(
     `${flow.name}: settled at base fee ${settlement.baseFeePerGas} wei and priority fee ` +
@@ -260,8 +258,7 @@ export async function expectLadderSettlement(
     expect(settlement.subsidyPaid).toBe(0n);
   }
 
-  const quietTip = hexToBigInt(await l1Client.request({ method: 'eth_maxPriorityFeePerGas' }));
-  expect(settlement.tx.maxPriorityFeePerGas).toBe(quietTip);
+  expect(settlement.tx.maxPriorityFeePerGas).toBe(QUIET_PRIORITY_FEE_PER_GAS);
   if (step !== 'hold') {
     expectBaseFeeMoved(settlement, step);
   }
