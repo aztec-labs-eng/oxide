@@ -1,6 +1,6 @@
 # TEE host and service releases
 
-A new deployment starts with a checked-in `deployments/targets/<bridge-id>.json`.
+A new deployment starts with a checked-in bridge seed, `deployments/seeds/<bridge-id>.json`.
 The core workflow publishes the L2 token artifact and a core receipt. Every
 catalog reference is `{path,sha256}`; `path` begins with `oxide-poc/dev/` and
 is read from the private releases bucket configured for the job. Readers hash

@@ -9,14 +9,19 @@ import path from 'node:path';
 import { type DeploymentReceiptPaths, readDeploymentReceipts } from './deployment_receipts.js';
 
 const hash = 'a'.repeat(64);
-const target = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-006/${hash}.json`, sha256: hash };
+const chain = {
+  l1ChainId: 11155111,
+  l1GenesisHash: '0x' + '99'.padStart(64, '0'),
+  rollupVersion: '1821665230',
+  rollup: '0x' + 'aa'.padStart(40, '0'),
+};
 const core = {
   stage: 'core',
+  environment: 'dev',
   bridgeId: 'brg-dev-cust-006',
-  target,
+  ...chain,
   portal: '0x1111111111111111111111111111111111111111',
   token: '0x' + '22'.padStart(64, '0'),
-  rollupVersion: '1821665230',
   proverSubsidy: '0x3333333333333333333333333333333333333333',
   withdrawalSubsidy: '0x4444444444444444444444444444444444444444',
   plainWithdrawalExecutor: '0x5555555555555555555555555555555555555555',
@@ -24,8 +29,8 @@ const core = {
 };
 const operations = {
   stage: 'verified',
-  bridgeId: 'brg-dev-cust-006',
-  target,
+  environment: 'dev',
+  ...chain,
   executor: { address: '0x7777777777777777777777777777777777777777' },
   broadcaster: { address: '0x' + '88'.padStart(64, '0') },
 };
@@ -47,12 +52,13 @@ describe('readDeploymentReceipts', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function write(values: { core?: object; operations?: object; fleetCore?: object } = {}) {
-    const coreBytes = JSON.stringify(values.core ?? core);
+  async function write(values: { core?: Record<string, unknown>; operations?: object; fleetCore?: object } = {}) {
+    const coreValue = values.core ?? core;
+    const coreBytes = JSON.stringify(coreValue);
     const coreSha256 = createHash('sha256').update(coreBytes).digest('hex');
     const fleet = {
       core: values.fleetCore ?? {
-        path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${coreSha256}.json`,
+        path: `oxide-poc/dev/deployments/bridge/${String(coreValue.bridgeId)}/${coreSha256}.json`,
         sha256: coreSha256,
       },
       readiness: { ready: true },
@@ -89,10 +95,22 @@ describe('readDeploymentReceipts', () => {
     expect(deployment.publicConfig.withdrawalSubsidy.equals(EthAddress.ZERO)).toBe(true);
   });
 
-  it('rejects an operations receipt for another bridge', async () => {
-    await write({ operations: { ...operations, bridgeId: 'brg-dev-cust-005' } });
+  it('serves one operations pair to every bridge on its chain', async () => {
+    for (const bridgeId of ['brg-dev-cust-006', 'brg-dev-cust-007']) {
+      await write({ core: { ...core, bridgeId } });
+      await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: bridgeId });
+    }
+  });
 
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt belongs to another bridge/);
+  it('rejects an operations receipt on another chain or environment', async () => {
+    await write({ operations: { ...operations, rollupVersion: '1' } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt is on another chain/);
+
+    await write({ operations: { ...operations, rollup: '0x' + 'bb'.padStart(40, '0') } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt is on another chain/);
+
+    await write({ operations: { ...operations, environment: 'staging' } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt belongs to another environment/);
   });
 
   it('accepts a fleet on an earlier core revision of the same bridge', async () => {

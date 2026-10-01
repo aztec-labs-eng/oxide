@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { coreAnchorSha256, parseCoreFacts } from '../core_receipt.js';
+import { root } from '../lib/commands.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 // Serves s3api get-object from FAKE_CATALOG/<key>; a missing key reports NoSuchKey.
@@ -28,6 +29,9 @@ writeFileSync(outfile, readFileSync(file));
 console.log(JSON.stringify({ ETag: '"etag"' }));
 `;
 
+const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
+const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
+  rollup: chain.rollup };
 const zero64 = (digit: string) => `0x${digit.repeat(64)}`;
 const portal = `0x${'2'.repeat(40)}`;
 const token = zero64('3');
@@ -48,14 +52,10 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     return ref;
   };
 
-  const target = { id: 'cust-006', environment: 'dev', chainId: 11155111, genesisHash: zero64('4'),
-    rollupVersion: '1821665230', rollup: `0x${'5'.repeat(40)}` };
-  const targetRef = publish('deployments/targets/brg-dev-cust-006', target);
+  const seedRef = publish('deployments/seeds/brg-dev-cust-006', {});
   const facts = {
     stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
-    workspace: 'dev__brg-dev-cust-006', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
-    target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
-    rollupVersion: target.rollupVersion, rollup: target.rollup, portal, token,
+    workspace: 'dev__brg-dev-cust-006', sourceCommit: 'a'.repeat(40), seed: seedRef, ...onChain, portal, token,
     proverSubsidy: `0x${'6'.repeat(40)}`, withdrawalSubsidy: null, withdrawalPriceFeed: null,
     plainWithdrawalExecutor: `0x${'7'.repeat(40)}`, fpcFunder: `0x${'8'.repeat(40)}`,
     certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
@@ -82,17 +82,16 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
     measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
-      ROLLUP_VERSION: target.rollupVersion },
+    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: String(chain.chainId), L2_TOKEN_ADDRESS: token,
+      ROLLUP_VERSION: chain.rollupVersion },
   });
   const fleet = { environment: 'dev', fleetId: 'flt-dev-cust-006', core: coreRef,
     host: hostRef, readiness: { ready: true },
     outputs: { services: { router_url: 'https://router.dev.example' } } };
   const fleetRef = publish('deployments/fleet/flt-dev-cust-006', fleet);
-  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-006',
-    bridgeId: 'brg-dev-cust-006', target: targetRef, executor: { address: `0x${'9'.repeat(40)}` },
-    broadcaster: { address: zero64('2') } };
-  const operationsRef = publish('deployments/operations/ops-dev-006', operations);
+  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-001', ...onChain,
+    executor: { address: `0x${'9'.repeat(40)}` }, broadcaster: { address: zero64('2') } };
+  const operationsRef = publish('deployments/operations/ops-dev-001', operations);
 
   const prepare = (refs: { core: unknown; operations: unknown; fleet: unknown }, extra: Record<string, string> = {}) => {
     for (const [name, ref] of Object.entries(refs)) writeFileSync(path.join(work, `${name}-ref.json`), JSON.stringify(ref));
@@ -133,10 +132,18 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   assert.equal(belowCost.status, 0, belowCost.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
-  const otherOperations = publish('deployments/operations/ops-dev-005', { ...operations, bridgeId: 'brg-dev-cust-005' });
-  const crossBridge = prepare({ core: coreRef, operations: otherOperations, fleet: fleetRef });
-  assert.notEqual(crossBridge.status, 0);
-  assert.match(crossBridge.stderr, /relayer operations differ from core target/);
+  // The operations pair belongs to the chain, not to a bridge; a pair on another rollup does not serve.
+  const otherRollup = publish('deployments/operations/ops-dev-002', { ...operations, operationsId: 'ops-dev-002',
+    rollup: `0x${'5'.repeat(40)}` });
+  const otherChain = prepare({ core: coreRef, operations: otherRollup, fleet: fleetRef });
+  assert.notEqual(otherChain.status, 0);
+  assert.match(otherChain.stderr, /relayer operations pair is on another chain/);
+  const offChainFacts = { ...facts, rollup: `0x${'5'.repeat(40)}` };
+  const offChainCore = publish('deployments/bridge/brg-dev-cust-006', { ...offChainFacts,
+    anchorSha256: coreAnchorSha256(parseCoreFacts(offChainFacts)), previous: null, retiredExecutors: [] });
+  const offChain = prepare({ core: offChainCore, operations: operationsRef, fleet: fleetRef });
+  assert.notEqual(offChain.status, 0);
+  assert.match(offChain.stderr, /relayer core receipt was deployed on another chain/);
 
   // A fleet keeps the core revision its host was built with: another revision of the bridge serves, another bridge not.
   const anchor = coreAnchorSha256(parseCoreFacts(facts));

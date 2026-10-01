@@ -9,7 +9,7 @@ import { parseCoreReceipt, requireSameBridge, type CoreReceipt } from './core_re
 import { parseHostRelease, requireHostBridge } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 
 type Json = Record<string, unknown>;
 type Receipts = { core: CatalogRef; operations: CatalogRef; fleet: CatalogRef };
@@ -212,19 +212,14 @@ function metric(config: RelayerHost, instance: string, name: string, statistic: 
 
 type Resolved = { core: CoreReceipt; operations: Json; fleet: Json };
 
-// Fetches the three receipts by hash and requires that they describe one target, core, and fleet.
+// Fetches the three receipts by hash and requires that they describe one chain, core, and fleet.
 function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
   const core = parseCoreReceipt(fetchCatalogJson(bucket, refs.core));
-  requireValue(core.target && core.environment === environment &&
+  requireValue(core.environment === environment &&
     refs.core.path === catalogPath(environment, `deployments/bridge/${core.bridgeId}/${refs.core.sha256}.json`),
   'relayer core receipt is invalid');
-  const target = record(fetchCatalogJson(bucket, core.target), 'remote target');
-  requireValue(core.target.sha256 === core.targetSha256 &&
-    target.environment === environment && `brg-${environment}-${target.id}` === core.bridgeId &&
-    target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
-    target.rollupVersion === core.rollupVersion &&
-    String(target.rollup).toLowerCase() === core.rollup.toLowerCase(),
-  'relayer target differs from core receipt');
+  const chain = environmentChain(environment);
+  requireChain(chain, core, 'relayer core receipt was deployed on another chain');
   const fleet = record(fetchCatalogJson(bucket, refs.fleet), 'fleet receipt');
   requireValue(fleet.environment === environment &&
     fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true, 'relayer fleet is not ready');
@@ -237,10 +232,10 @@ function resolveReceipts(bucket: string, environment: string, refs: Receipts): R
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet services');
   field(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   const operations = record(fetchCatalogJson(bucket, refs.operations), 'operations receipt');
-  requireValue(operations.stage === 'verified' && operations.environment === environment &&
-    operations.bridgeId === core.bridgeId &&
-    JSON.stringify(operations.target) === JSON.stringify(core.target),
-  'relayer operations differ from core target');
+  requireValue(operations.stage === 'verified' && operations.environment === environment,
+    'relayer operations receipt is not a verified operations pair');
+  // An operations pair serves its environment's chain, so any bridge on that chain can use it.
+  requireChain(chain, operations, 'relayer operations pair is on another chain');
   return { core, operations, fleet };
 }
 

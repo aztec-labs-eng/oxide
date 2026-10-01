@@ -11,6 +11,13 @@ host release, and its anchors no longer include the host release or source
 commit. The PCR0 check has moved to the deployment composer. Passages below
 that describe a host-release input record the original plan.
 
+Update 2026-10-01: the target record is gone. The chain identity is the
+environment's `chain` in `infra/root/env.json`, and the core receipt names a
+bridge seed (`seed: {path, sha256}`) that holds only the bridge's parameters.
+The operations receipt records the chain, not a bridge or target, so any
+bridge on the chain can share it. Passages below about the target and a
+target-scoped operations pair record the original plan.
+
 ## Boundary and order
 
 ```text

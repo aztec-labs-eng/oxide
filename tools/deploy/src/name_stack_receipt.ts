@@ -187,7 +187,6 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
     selection.anchorsSha256 === nameStackAnchors(bridgeAnchor(resolved.core), operationsRef, choices,
       resolverPins()) &&
-    JSON.stringify(selection.target) === JSON.stringify(resolved.core.target) &&
     JSON.stringify(selection.resolverPin) === JSON.stringify(resolverPins()),
   'selection differs from prepared artifacts or upstream records');
   const previous = readNameStackCurrent(bucket, environment, id);
@@ -267,7 +266,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   }));
   const receipt = { stage: 'provisioned', environment, namestackId: id,
     anchorsSha256: selection.anchorsSha256, bridge: bridgeAnchor(resolved.core),
-    core: coreRef, target: resolved.core.target, operations: operationsRef,
+    core: coreRef, operations: operationsRef,
     sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
     accountFactoryPins, resolverPin: resolverPins(),
     contracts, image: imageRef, foundation, runtime,
@@ -458,7 +457,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const balances = deposit.balances;
   requireValue(Array.isArray(balances) && balances.length >= 2, 'missing funded-deposit token balance evidence');
   const token = stringField(deposit.token, 'deposit token', /^0x[a-fA-F0-9]{40}$/);
-  requireValue(token.toLowerCase() === String(resolved.target.underlyingAddress).toLowerCase(),
+  requireValue(token.toLowerCase() === resolved.seed.underlyingAddress.toLowerCase(),
     'funded-deposit token differs from Portal underlying');
   const holders = new Set(balances.map(value =>
     stringField(record(value, 'balance').address, 'balance holder', /^0x[a-fA-F0-9]{40}$/).toLowerCase()));

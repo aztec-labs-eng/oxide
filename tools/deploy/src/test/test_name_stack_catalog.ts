@@ -1,24 +1,28 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { coreAnchorSha256, parseCoreFacts, parseCoreReceipt } from '../core_receipt.js';
+import { root } from '../lib/commands.js';
 import { nameStackAnchors, parseContractChoices, parseContractProfileText, provisionedAnchors,
   readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack } from '../name_stack_catalog.js';
+
+const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
 
 const hash = 'a'.repeat(64);
 const ref = (part: string) => ({ path: `oxide-poc/dev/${part}/${hash}.json`, sha256: hash });
 const coreRef = ref('deployments/bridge/brg-dev-cust-005');
-const targetRef = ref('deployments/targets/brg-dev-cust-005');
+const seedRef = ref('deployments/seeds/brg-dev-cust-005');
 const operationsRef = ref('deployments/operations/ops-dev-005');
 const portal = `0x${'1'.repeat(40)}`;
 const token = `0x${'2'.repeat(64)}`;
-const rollup = `0x${'3'.repeat(40)}`;
-const target = { id: 'cust-005', environment: 'dev', chainId: 11155111,
-  genesisHash: `0x${'4'.repeat(64)}`, rollupVersion: '1', rollup,
-  underlyingAddress: `0x${'5'.repeat(40)}`, fpcFundingCut: '1' };
+const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
+  rollup: chain.rollup };
+const seed = { underlyingAddress: `0x${'5'.repeat(40)}`, underlyingCodeHash: token, subsidyOwner: portal,
+  rate: '1', globalLimit: '1000', fpcFundingCut: '1', withdrawalSubsidyEnabled: false,
+  withdrawalPriceFeedAddress: null, withdrawalPriceFeedCodeHash: null };
 const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
-  workspace: 'dev__brg-dev-cust-005', sourceCommit: 'b'.repeat(40), targetSha256: hash,
-  target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
-  rollupVersion: target.rollupVersion, rollup, portal, token,
+  workspace: 'dev__brg-dev-cust-005', sourceCommit: 'b'.repeat(40), seed: seedRef, ...onChain, portal, token,
   proverSubsidy: `0x${'6'.repeat(40)}`, withdrawalSubsidy: null, withdrawalPriceFeed: null,
   plainWithdrawalExecutor: `0x${'8'.repeat(40)}`, fpcFunder: `0x${'9'.repeat(40)}`,
   certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
@@ -36,9 +40,7 @@ const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
     sha256: hash, classId: token } };
 const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
 const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-const operations = { stage: 'verified', environment: 'dev',
-  operationsId: 'ops-dev-005', bridgeId: 'brg-dev-cust-005', target: targetRef,
-  l1ChainId: target.chainId, l1GenesisHash: target.genesisHash, rollup,
+const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-005', ...onChain,
   executor: { address: `0x${'7'.repeat(40)}`, codeHash: token },
   broadcaster: { address: token, classId: token, verifiedAt: 'checkpointed',
     artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${hash}/Broadcaster.json`,
@@ -55,15 +57,24 @@ const provisioned = () => {
   return receipt;
 };
 
-test('name stack resolves one linked target from its core and rejects a cross-bridge operations pair', () => {
+test('name stack takes its chain from the environment and accepts any operations pair on it', () => {
   const objects = new Map<string, unknown>([[coreRef.path, core],
-    [targetRef.path, target], [operationsRef.path, operations]]);
+    [seedRef.path, seed], [operationsRef.path, operations]]);
   const fetch = (reference: { path: string }) => objects.get(reference.path);
   const resolved = resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch);
   assert.equal(resolved.core.bridgeId, 'brg-dev-cust-005');
-  objects.set(operationsRef.path, { ...operations, bridgeId: 'brg-dev-other' });
+  assert.equal(resolved.chain.registryAddress, chain.registryAddress);
+  assert.equal(resolved.seed.underlyingAddress, seed.underlyingAddress);
+  objects.set(operationsRef.path, { ...operations, rollup: `0x${'3'.repeat(40)}` });
   assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
-    /operations pair belongs to another target/);
+    /operations pair is on another chain/);
+  objects.set(operationsRef.path, { ...operations, environment: 'staging' });
+  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
+    /not a verified operations pair/);
+  objects.set(operationsRef.path, operations);
+  objects.set(seedRef.path, { ...seed, rollup: chain.rollup });
+  assert.throws(() => resolveNameStack(coreRef, operationsRef, 'dev', 'ns-dev-005', fetch),
+    /bridge seed has fields it must not carry: rollup/);
 });
 
 test('anchors pin the bridge, operations pair, contract choices and resolver pins only', () => {

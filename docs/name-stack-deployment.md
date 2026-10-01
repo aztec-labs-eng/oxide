@@ -1,7 +1,8 @@
 # Name stack deployment and output receipt
 
 The name stack consumes two catalog references: a core receipt and a verified
-operations receipt. The core receipt supplies the target. Each reference is
+operations receipt. The core receipt names the bridge seed, and the chain comes
+from the environment's `chain` in `infra/root/env.json`. Each reference is
 `{path, sha256}` and every fetched object is checked against its digest. The
 preflight checks the live Portal, L2 token, and operations contracts before an
 apply. No operator-authored name-stack spec is published.
@@ -13,9 +14,10 @@ the fleet's host release.
 
 ## Inputs
 
-1. Run the core deployment for a fresh target and publish its core receipt.
-2. Run `ensure-operations.yml` for the same target. It publishes the verified
-   OperationExecutor and Broadcaster receipt.
+1. Run the core deployment for a fresh bridge seed and publish its core receipt.
+2. Use an operations pair on the environment's chain, or run
+   `ensure-operations.yml` to publish a new verified OperationExecutor and
+   Broadcaster receipt. One pair can serve every bridge on the chain.
 3. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`,
    `core_path`, `core_sha256`, `operations_path`, `operations_sha256`, and a
    `stage`.
@@ -105,7 +107,6 @@ includes:
   "anchorsSha256": "<sha256 of bridge, operations, contract choices and resolver pins>",
   "bridge": { "bridgeId": "<bridge ID>", "anchorSha256": "<core anchorSha256>" },
   "core": { "path": "<core revision key>", "sha256": "<sha256>" },
-  "target": { "path": "<target key>", "sha256": "<sha256>" },
   "operations": { "path": "<operations receipt key>", "sha256": "<sha256>" },
   "contractProfileSha256": "<sha256 of checked-in Etherplan profile>",
   "accountFactoryPins": {

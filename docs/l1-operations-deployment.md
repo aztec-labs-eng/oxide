@@ -28,9 +28,12 @@ corepack yarn deploy run_etherplan verify etherplan/l1-operations local
 
 Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and `operations_id` are examples.
 
-For a persistent target, give the operations pair its own `operations_id`. It
-can be reused by a bridge, name stack, relayer, and resolver, so its ID should
-not be derived from `bridge_id`. For example, after filling in
+For a persistent environment, give the operations pair its own `operations_id`.
+A pair belongs to its environment's chain, not to a bridge: neither contract
+knows about one, so every bridge, name stack, relayer, and resolver on that
+chain can use the same pair, and its ID is not derived from a `bridge_id`.
+Relayers that share a pair see each other's broadcasts and can execute them.
+For example, after filling in
 `etherplan/backends/dev.json` and preparing reviewed `.ethpvars`:
 
 ```sh
@@ -42,11 +45,13 @@ corepack yarn deploy run_l1_operations verify dev ops-001 --var-file path/to/ope
 The helper selects the dev backend settings and scopes the executor's remote
 state and journal to `dev__ops-001`. Use the same `operations_id` in the
 reviewed record for the separately deployed Broadcaster. For a persistent
-dev target, `ensure-operations.yml` now runs these L1 steps together with
+environment, `ensure-operations.yml` runs these L1 steps together with
 the L2 Broadcaster deployment and publishes a verified operations receipt
-under `deployments/operations/<operations_id>/`. Dispatch it with a core receipt
-reference for the bridge, `operations_id`, and reviewed Broadcaster
-salt. The receipt pins the core target reference, executor creation proof
+under `deployments/operations/<operations_id>/`. Dispatch it with the
+environment, `operations_id`, and reviewed Broadcaster salt. It takes the
+chain from the environment's `chain` in `infra/root/env.json` and checks the
+L1 RPC and Aztec node against it. The receipt pins that chain (chain ID,
+genesis hash, rollup and rollup version), executor creation proof
 and live code hash, Broadcaster artifact, salt, class ID, address, and
 checkpointed readback. Pass its `{path, sha256}` reference to the name stack
 and relayer workflows.

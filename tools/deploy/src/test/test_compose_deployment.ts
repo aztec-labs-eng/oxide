@@ -14,7 +14,9 @@ type Ref = { path: string; sha256: string };
 const hex = (digit: string, length: number) => `0x${digit.repeat(length)}`;
 const portal = hex('1', 40);
 const token = hex('2', 64);
-const rollup = hex('3', 40);
+const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
+const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
+  rollup: chain.rollup };
 
 // An in-memory catalog whose objects are content addressed like the real one.
 function fixture() {
@@ -35,15 +37,14 @@ function fixture() {
     current: prefix => pointers.get(prefix),
   };
 
-  const target = { environment: 'dev', id: 'cust-007', chainId: 11155111, genesisHash: hex('4', 64),
-    rollupVersion: '1821665230', rollup, underlyingAddress: hex('5', 40), registryAddress: hex('6', 40),
-    inbox: hex('7', 40), outbox: hex('8', 40) };
-  const targetRef = add('deployments/targets/brg-dev-cust-007', target);
+  const seedRef = add('deployments/seeds/brg-dev-cust-007', { underlyingAddress: hex('5', 40),
+    underlyingCodeHash: hex('6', 64), subsidyOwner: hex('7', 40), rate: '1', globalLimit: '1000',
+    fpcFundingCut: '1', withdrawalSubsidyEnabled: false, withdrawalPriceFeedAddress: null,
+    withdrawalPriceFeedCodeHash: null });
   const artifactSha = 'e'.repeat(64);
   const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
-    workspace: 'dev__brg-dev-cust-007', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
-    target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
-    rollupVersion: target.rollupVersion, rollup, portal, token, proverSubsidy: hex('9', 40),
+    workspace: 'dev__brg-dev-cust-007', sourceCommit: 'a'.repeat(40), seed: seedRef, ...onChain,
+    portal, token, proverSubsidy: hex('9', 40),
     withdrawalSubsidy: null, withdrawalPriceFeed: null, plainWithdrawalExecutor: hex('a', 40),
     fpcFunder: hex('b', 40), certManager: hex('c', 40), nitroValidator: hex('d', 40),
     frozenNotesRefundVerifier: hex('e', 40), frozenDepositRefundVerifier: hex('f', 40),
@@ -73,8 +74,8 @@ function fixture() {
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
     measurements: { PCR0: 'AB'.repeat(48), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: '11155111', L2_TOKEN_ADDRESS: token,
-      ROLLUP_VERSION: target.rollupVersion } });
+    bridgeContext: { PORTAL_ADDRESS: portal, L1_CHAIN_ID: String(chain.chainId), L2_TOKEN_ADDRESS: token,
+      ROLLUP_VERSION: chain.rollupVersion } });
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = add('deployments/service/registrar', { service: 'registrar',
     image: image('registrar') });
@@ -86,10 +87,10 @@ function fixture() {
     readiness: { ready: true } });
   const fleetRef = add('deployments/fleet/flt-dev-cust-007', fleetRecord('https://flt-dev-cust-007.example'));
   current('deployments/fleet/flt-dev-cust-007', fleetRef);
-  const operationsRef = add('deployments/operations/ops-dev-007', { stage: 'verified',
-    environment: 'dev', bridgeId: 'brg-dev-cust-007', target: targetRef,
+  const operations = { stage: 'verified', environment: 'dev', operationsId: 'ops-dev-001', ...onChain,
     executor: { address: hex('B', 40), codeHash: hex('b', 64) },
-    broadcaster: { address: hex('c', 64), classId: hex('d', 64) } });
+    broadcaster: { address: hex('c', 64), classId: hex('d', 64) } };
+  const operationsRef = add('deployments/operations/ops-dev-001', operations);
   const relayer = { stage: 'verified', environment: 'dev', relayerId: 'rly-dev-cust-007',
     core: coreRef, operations: operationsRef, fleet: fleetRef, signerAddress: hex('C', 40),
     foundation: { aws_region: 'eu-west-2' }, runtime: { portal_address: portal },
@@ -103,7 +104,7 @@ function fixture() {
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
   const provisionedRef = add('deployments/name-stack/ns-dev-007', { stage: 'provisioned',
-    namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, target: targetRef, contracts,
+    namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, contracts,
     accountFactoryPins: { factory: hex('0', 39) + '8' }, runtime: { public_url: 'https://ns-dev-007.example/' } });
   const nameStackRef = add('deployments/name-stack/ns-dev-007', { stage: 'activated',
     environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
@@ -111,7 +112,8 @@ function fixture() {
   current('deployments/name-stack/ns-dev-007', nameStackRef);
   const request: ComposeRequest = { deploymentId: 'dep-dev-007', deploymentType: 'oxide-full', core: coreRef,
     fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
-  return { objects, catalog, add, current, request, core, relayer, fleetRecord, coreRef, fleetRef, relayerRef };
+  return { objects, catalog, add, current, request, core, operations, relayer, fleetRecord, coreRef, fleetRef,
+    relayerRef };
 }
 
 const live = { portalOwner: hex('9', 40), warnings: [] };
@@ -188,6 +190,24 @@ test('catalog checks reject records that do not form one deployment', () => {
   unsigned.current('deployments/relayer/rly-dev-cust-007', unsignedRef);
   assert.throws(() => resolveRecords({ ...unsigned.request, deploymentType: 'oxide-relayed', relayer: unsignedRef,
     nameStack: undefined }, 'dev', unsigned.catalog), /relayer signer address/);
+
+  // An operations pair belongs to the chain: one on another rollup cannot serve this bridge.
+  const elsewhere = fixture();
+  const otherPair = elsewhere.add('deployments/operations/ops-dev-002', { ...elsewhere.operations,
+    operationsId: 'ops-dev-002', rollup: hex('3', 40) });
+  const otherPairRelayer = elsewhere.add('deployments/relayer/rly-dev-cust-007',
+    { ...elsewhere.relayer, operations: otherPair });
+  elsewhere.current('deployments/relayer/rly-dev-cust-007', otherPairRelayer);
+  assert.throws(() => resolveRecords({ ...elsewhere.request, deploymentType: 'oxide-relayed',
+    relayer: otherPairRelayer, nameStack: undefined }, 'dev', elsewhere.catalog), /operations pair is on another chain/);
+
+  const offChain = fixture();
+  const offChainFacts = { ...offChain.core, rollup: hex('3', 40) };
+  const offChainCore = offChain.add('deployments/bridge/brg-dev-cust-007', { ...offChainFacts,
+    anchorSha256: coreAnchorSha256(parseCoreFacts(offChainFacts)) });
+  offChain.current('deployments/bridge/brg-dev-cust-007', offChainCore);
+  assert.throws(() => resolveRecords({ ...offChain.request, core: offChainCore }, 'dev', offChain.catalog),
+    /core receipt was deployed on another chain than the environment/);
 
   const provisioning = fixture();
   const provisioned = provisioning.add('deployments/name-stack/ns-dev-007',

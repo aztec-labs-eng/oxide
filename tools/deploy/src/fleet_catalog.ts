@@ -5,7 +5,7 @@ import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
   publishCatalogJson, sha256, type CatalogRef } from './catalog.js';
 import { parseHostRelease, requireHostCore } from './host_release.js';
 import { parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
 
 type Selection = {
@@ -95,16 +95,7 @@ function validateSelection(bucket: string, selection: Selection): {
     core.environment === environment && core.bridgeId === bridgeId &&
     coreRef.path === catalogPath(environment, `deployments/bridge/${bridgeId}/${coreRef.sha256}.json`),
     'core receipt does not belong to fleet');
-  const targetRef = parseCatalogRef(core.target, environment, `deployments/targets/${bridgeId}/`);
-  requireValue(targetRef.path === catalogPath(environment,
-    `deployments/targets/${bridgeId}/${targetRef.sha256}.json`) &&
-    targetRef.sha256 === core.targetSha256, 'fleet core target reference is invalid');
-  const target = record(fetchCatalogJson(bucket, targetRef), 'remote target');
-  requireValue(target.environment === environment && `brg-${environment}-${target.id}` === bridgeId &&
-    target.chainId === core.l1ChainId && target.genesisHash === core.l1GenesisHash &&
-    target.rollupVersion === core.rollupVersion &&
-    String(target.rollup).toLowerCase() === String(core.rollup).toLowerCase(),
-  'fleet core target identity differs from receipt');
+  requireChain(environmentChain(environment), core, 'fleet core receipt was deployed on another chain');
   const artifact = parseCatalogRef(core.l2Artifact, environment, 'artifacts/contracts/l2-token/');
   requireValue(artifact.path === catalogPath(environment,
     `artifacts/contracts/l2-token/${artifact.sha256}/OxideToken.json`), 'invalid L2 artifact path');

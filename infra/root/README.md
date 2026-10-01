@@ -2,8 +2,11 @@
 
 This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
-hosted zone and domain are its block in `env.json`; `dev` is the `zkmoney-dev`
-account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`. The root reads
+hosted zone, domain and chain are its block in `env.json`; `dev` is the `zkmoney-dev`
+account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
+`chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
+rollup, Inbox and Outbox) is the identity every unit of the environment deploys
+against; Terraform here does not read it. The root reads
 the existing public hosted zone and owns records for the domain and certificate
 validation for the shared TEE wildcard.
 It does not create or
@@ -199,7 +202,7 @@ into SSM.
 ## Setting up a new environment
 
 1. Add its block to `env.json`: account ID, region, AWS profile, root state
-   bucket, hosted zone ID, and domain.
+   bucket, hosted zone ID, domain, and chain.
 2. Create the root state bucket by hand, as was done for `dev`.
 3. `infra/root/scripts/root_terraform.sh <env> init`, then `plan` and `apply`.
 4. `node infra/root/scripts/export_outputs.mjs <env>` and

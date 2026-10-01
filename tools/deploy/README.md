@@ -181,7 +181,7 @@ can be redirected to a file. Build logs go to stderr.
 The [name-stack workflow](../../docs/name-stack-deployment.md) resolves the
 host and operations receipts, then composes the three Etherplan projects with
 resolver foundation, image publication, runtime, startup, and separate
-activation. Its catalog commands include `publish_target`, `publish_operations`,
+activation. Its catalog commands include `publish_seed`, `publish_operations`,
 `prepare_name_stack`, `review_name_stack_plan`,
 `publish_name_stack_plan`, `publish_name_stack_image`,
 `publish_name_stack_provisioned`, `verify_name_stack_current`, and

@@ -130,7 +130,7 @@ core plan left that subsidy disabled.
 
 The executor and subsidies of a deployed bridge can be replaced in place; see
 [Core revisions](deployment-composition.md#core-revisions). Commit the
-contract change and rerun the core workflow with the same target file:
+contract change and rerun the core workflow with the same seed file:
 
 1. When the executor changes, drain it first. Stop withdrawals toward the
    old executor and wait until the relayer has finalized every pending
@@ -158,11 +158,15 @@ No step needs the Portal owner, so a renounced Portal is revised the same way.
 
 The [core deployment workflow](../.github/workflows/core-contract-deploy.yml)
 has only a `workflow_dispatch` trigger. Select **Deploy core contracts and L2
-token**, enter a checked-in filename under `deployments/targets`, and choose its
-GitHub deployment environment. For `brg-dev-cust-001.json` and `dev`, the target
-ID `cust-001` derives bridge ID `brg-dev-cust-001` and Etherplan workspace
-`dev__brg-dev-cust-001`. The file's environment must match the selected
-environment. The workflow reads the shared `etherplan/backends/dev.json`
+token**, enter a checked-in bridge seed filename under `deployments/seeds`, and
+choose its GitHub deployment environment. The filename is the bridge ID:
+`brg-dev-cust-008.json` deploys bridge `brg-dev-cust-008` in Etherplan workspace
+`dev__brg-dev-cust-008`, and its `brg-<environment>-` prefix must match the
+selected environment. The seed holds only the bridge's own parameters: the
+underlying token and its code hash, the subsidy owner, rate, global limit, FPC
+funding cut and withdrawal subsidy feed. The chain (chain ID, genesis hash,
+Registry, rollup, Inbox and Outbox) comes from the environment's `chain` block
+in [`infra/root/env.json`](../infra/root/env.json). The workflow reads the shared `etherplan/backends/dev.json`
 settings; the distinct workspace isolates the bridge's remote state and
 journal. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` (the role
 every workflow assumes through OIDC) and `AWS_REGION`. The job loads these
@@ -197,21 +201,21 @@ Secrets:
 | `PORTAL_OWNER_KEYSTORE_PASSWORD` | Password for that keystore |
 
 The workflow requires a clean committed checkout, then calls
-[the target preparer](../tools/deploy/prepare_core_target.mjs) to validate the
-checked-in JSON and write `main.ethpvars` under ignored
+[the input preparer](../tools/deploy/prepare_core_inputs.mjs) to validate the
+seed, combine it with the environment chain and write `main.ethpvars` under ignored
 `dist/core-deployment/<environment>/<bridge-id>/`. That file contains the non-salt core variables plus
 `bridge_id`. The two owner addresses come from the environment's SSM inputs;
 `PORTAL_OWNER` also becomes Etherplan's planning owner. For a local run,
 build the deploy tools, set `PORTAL_OWNER`, `CORE_CLAIM_FPC_CLASS_ID`,
 and `CORE_CLAIM_FPC_PASSWORD_HASH`, then run
-`node tools/deploy/prepare_core_target.mjs brg-dev-cust-001.json dev
-dist/core-deployment/dev/brg-dev-cust-001/main.ethpvars`. The entrypoint checks the target's Sepolia genesis hash
+`node tools/deploy/prepare_core_inputs.mjs brg-dev-cust-008.json dev
+dist/core-deployment/dev/brg-dev-cust-008/main.ethpvars`. The entrypoint checks the environment's genesis hash
 against the L1 RPC before deployment.
 The [deployment entrypoint](../tools/deploy/bash/bridge/deploy_bridge_contracts.sh)
 creates temporary keystore and password files for `cast`, removes them when
 the step ends, and passes `main.ethpvars` to `deploy_bridge`. It checks
 that the workspace matches the selected environment and derived bridge ID.
-It adds the clean Git SHA, target file SHA256, and rollup version to `core.json`,
+It adds the clean Git SHA, the published seed reference, and rollup version to `core.json`,
 then publishes the receipt to the releases bucket at
 `deployments/<environment>/bridge/<bridge-id>/<receipt-sha256>.json`. The
 workflow uploads both `core.json` and its exact `{bucket,key,versionId,sha256}`
@@ -229,12 +233,12 @@ remote backend and archives plans in S3. The workflow uploads the saved plan
 even after failure. To resume an interrupted apply, restore that plan artifact
 to `.etherplan/<workspace>/plan.json` in the core spec directory and run the
 `apply` phase with the same spec inputs; review the remote status and chain first.
-The target preparer derives the L2 FPC beneficiary from the class ID, private
+The input preparer derives the L2 FPC beneficiary from the class ID, private
 password hash, and a stable public salt derived from `bridge_id`. It also derives
 the L2 token salt from that same ID with a separate fixed domain. The deployment
 receipt publishes both salts and the beneficiary; the password hash remains secret.
-Its Sepolia network pins were checked against the published staging v4 manifest
-and read from Sepolia. Its withdrawal feed is the ETH/USD feed used by the v12
+The dev chain pins were checked against the published staging v4 manifest
+and read from Sepolia. The dev seed's withdrawal feed is the ETH/USD feed used by the v12
 WithdrawalSubsidy, with the current runtime hash pinned; check that its data
 remains fresh at deployment time. The rate, global limit, and FPC cut use the v12 Portal values as provisional
 dev settings. Etherplan 0.0.8-beta uses `bridge_id`
@@ -242,4 +246,4 @@ as the core project's salt mixer; the generated file contains no L1 salts.
 Changing that ID changes every derived L1 salt and predicted address. An
 existing workspace deployed with explicit salts will report salt conflicts
 if changed to derived salts. The manual `deploy_bridge` command still
-accepts `L2_DEPLOYMENT_SALT`, while the target-file workflow derives it.
+accepts `L2_DEPLOYMENT_SALT`, while the seed workflow derives it.

@@ -26,7 +26,7 @@ further records with it through its references.
 
 | Type | Receipts chosen | Records reached through references | Evidence that exists only on chain |
 | --- | --- | --- | --- |
-| `oxide-bridge` | core, fleet | target and L2 token artifact (from core); host release, registrar and router records (from fleet) | PCR0 approval |
+| `oxide-bridge` | core, fleet | bridge seed and L2 token artifact (from core); host release, registrar and router records (from fleet) | PCR0 approval |
 | `oxide-relayed` | the above, plus a relayer | operations pair (from relayer) | none |
 | `oxide-full` | the above, plus a name stack | provisioned receipt, image record, bootstrap record (from name stack) | none |
 
@@ -53,8 +53,9 @@ Second, live state changes after a receipt is written.
    and it passes `parseCoreReceipt`. That parser requires stage `core`, a
    checkpointed L2 token, an initialized Portal, every field in
    [Receipt additions](#receipt-additions), and an `anchorSha256` that
-   matches the receipt's fixed fields. The target agrees with the core on
-   chain ID, genesis hash, rollup and rollup version.
+   matches the receipt's fixed fields. The core's chain ID, genesis hash,
+   rollup and rollup version are the environment's `chain` in
+   `infra/root/env.json`.
 2. **Core revision:** the core reference is the bridge's `current.json`
    revision. Every revision of a bridge has the same Portal and fixed fields
    ([Core revisions](#core-revisions)), so the bridge ID and the Portal stay
@@ -71,7 +72,8 @@ Second, live state changes after a receipt is written.
    exist, and their images are the images the fleet applied.
 7. *Live* **Portal:** its code hash equals `core.portalDeployment.codeHash`,
    `$initialized` is true, and `$l2Portal` is the token. The Portal's
-   getters (underlying, Registry, Rollup, Inbox, Outbox) match the target.
+   getters match the seed's underlying and the environment chain's
+   Registry, Rollup, Inbox and Outbox.
    Its CertManager, NitroValidator and three refund verifier getters match
    the core receipt. The L2 token is live and points at the Portal. The
    periphery the revision names runs the code its `peripheryDeployment`
@@ -100,9 +102,10 @@ Every `oxide-bridge` check applies, plus the following.
 
 **Errors:**
 
-10. **Operations receipt:** it has a matching hash and stage `verified`. It
-    has the same target reference as the core, and `bridgeId` equal to the
-    core's.
+10. **Operations receipt:** it has a matching hash, stage `verified`, and the
+    entry's environment. Its chain ID, genesis hash, rollup and rollup
+    version are the environment chain's. A pair belongs to its chain, not
+    to a bridge, so several bridges can share one.
 11. **Relayer receipt:** it has a matching hash, stage `verified` and
     `readiness.submission`. `relayer.core` is exactly the entry's core
     revision, because the relayer runs on its periphery addresses.
@@ -131,9 +134,8 @@ Every `oxide-relayed` check applies, plus the following.
 16. **Name-stack receipt:** it has a matching hash, stage `activated`, and is
     that name stack's `current.json` revision. The provisioned receipt it
     names has a matching hash, and `contracts.portalAddress` is the Portal.
-17. **Name-stack anchors:** the name stack's operations and target
-    references are the entry's, and its core references are revisions of
-    the entry's bridge.
+17. **Name-stack anchors:** the name stack's operations reference is the
+    entry's, and its core references are revisions of the entry's bridge.
 18. **Name-stack relayer:** `nameStack.relayer` is a revision of the entry's
     relayer ID. The name stack does not name a host release. The PCR0 check
     runs against the fleet's host (check 8).
@@ -223,7 +225,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
 | `gitSha` | The composer's source commit; see decision 5 |
 | `deployedAt`, `updatedAt` | Composer |
 | `chainId` | Core `l1ChainId`, as a string |
-| `token` | Target `underlyingAddress` |
+| `token` | Seed `underlyingAddress` |
 | `portal` | Core `portal` |
 | `portalOwner` | Live read |
 | `l2Token` | Core `token` |
@@ -307,7 +309,7 @@ A bridge's core receipt has revisions, so its periphery contracts can be
 replaced in place. The Portal and everything it was constructed with are
 fixed for the life of the bridge: the FPC funder, CertManager,
 NitroValidator, the three refund verifiers and their keys, the token, the
-target and the rollup. `anchorSha256` hashes these fixed fields, and every
+seed and the chain. `anchorSha256` hashes these fixed fields, and every
 revision of a bridge has the same value. The executor, the prover subsidy,
 the withdrawal subsidy and its price feed are the periphery. They only point
 at the Portal, so a new revision may redeploy them. A different value for a
@@ -332,9 +334,10 @@ only the periphery may `deploy`. A run against a renounced Portal plans with
 `portalOwnerRenounced`, so the owner check expects the zero address.
 
 Units that use only the Portal keep the revision they were built with: the
-host release and fleet, the name stack (whose identity hashes the bridge ID
-and `anchorSha256`, not a core reference) and the operations pair. The
-composer and the relayer compare them by bridge (`requireSameBridge`). The
+host release and fleet, and the name stack (whose identity hashes the bridge
+ID and `anchorSha256`, not a core reference). The composer and the relayer
+compare them by bridge (`requireSameBridge`). The operations pair names no
+bridge, so a core revision leaves it alone. The
 relayer is the one unit that uses the periphery, so a new revision redeploys
 it in place on the same relayer ID, and the composer requires it to be on
 the current revision.

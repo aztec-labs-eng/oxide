@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the target's Etherplan workspace and select its backend region.
+# Validate the bridge's Etherplan workspace and select its backend region.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../.."
@@ -12,7 +12,7 @@ workspace=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh \
   "$TARGET_ENVIRONMENT" "$BRIDGE_ID")
 
 [[ $workspace == "$WORKSPACE" ]] || {
-  echo 'Target workspace does not match its environment and bridge ID' >&2
+  echo 'Core workspace does not match its environment and bridge ID' >&2
   exit 2
 }
 

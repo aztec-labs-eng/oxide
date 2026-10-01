@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { root } from '../lib/commands.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
 const bucket = 'oxidepoc-releases-dev-test';
-const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-dev-cust-005/';
+const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-dev-cust-008/';
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
@@ -60,10 +61,10 @@ function fixture(t: { after(fn: () => void): void }) {
   writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
   writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
   const mapFile = path.join(fake, 'objects.json');
-  const targetBytes = readFileSync(path.join(root, 'deployments/targets/brg-dev-cust-005.json'));
-  const targetSha = createHash('sha256').update(targetBytes).digest('hex');
-  const targetRef = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-005/${targetSha}.json`, sha256: targetSha };
-  writeFileSync(mapFile, JSON.stringify({ [targetRef.path]: targetBytes.toString('base64') }));
+  const seedBytes = readFileSync(path.join(root, 'deployments/seeds/brg-dev-cust-008.json'));
+  const seedSha = createHash('sha256').update(seedBytes).digest('hex');
+  const seedRef = { path: `oxide-poc/dev/deployments/seeds/brg-dev-cust-008/${seedSha}.json`, sha256: seedSha };
+  writeFileSync(mapFile, JSON.stringify({ [seedRef.path]: seedBytes.toString('base64') }));
   const objects = (): Record<string, string> => JSON.parse(readFileSync(mapFile, 'utf8'));
   const stored = (key: string): Record<string, unknown> =>
     JSON.parse(Buffer.from(objects()[key]!, 'base64').toString('utf8'));
@@ -80,12 +81,10 @@ function fixture(t: { after(fn: () => void): void }) {
     return invoke('publish_core_receipt', [candidate, bucket], commit, dirty);
   };
   const receipt = {
-    stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
-    workspace: 'dev__brg-dev-cust-005', sourceCommit: 'a'.repeat(40),
-    targetSha256: targetSha, target: targetRef, l1ChainId: 11155111,
-    l1GenesisHash: '0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9',
-    rollupVersion: '1821665230',
-    rollup: '0xD73A91bdcF6891C7642F3e460036e1ef2CC23178', portal: `0x${'2'.repeat(40)}`,
+    stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-008',
+    workspace: 'dev__brg-dev-cust-008', sourceCommit: 'a'.repeat(40),
+    seed: seedRef, l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash,
+    rollupVersion: chain.rollupVersion, rollup: chain.rollup, portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`, proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null, withdrawalPriceFeed: null,
     plainWithdrawalExecutor: `0x${'e'.repeat(40)}`, fpcFunder: `0x${'f'.repeat(40)}`,
@@ -141,6 +140,16 @@ test('a bridge publishes its first core revision once and reruns reuse it', t =>
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, new RegExp(field));
   }
+  // The receipt must record its environment's chain.
+  for (const field of [['rollup', `0x${'9'.repeat(40)}`], ['rollupVersion', '1'], ['l1ChainId', 1]] as const) {
+    const elsewhere = publish({ ...rerun, [field[0]]: field[1] }, rerun.sourceCommit);
+    assert.notEqual(elsewhere.status, 0);
+    assert.match(elsewhere.stderr, /core receipt chain differs from the environment chain/);
+  }
+  const missingSeed = publish({ ...rerun, seed: { path: rerun.seed.path.replace(rerun.seed.sha256, '0'.repeat(64)),
+    sha256: '0'.repeat(64) } }, rerun.sourceCommit);
+  assert.notEqual(missingSeed.status, 0);
+  assert.match(missingSeed.stderr, /NoSuchKey|get-object/);
   const dirty = publish(rerun, rerun.sourceCommit, true);
   assert.notEqual(dirty.status, 0);
   assert.match(dirty.stderr, /clean, committed source tree/);
@@ -160,7 +169,7 @@ test('a bridge publishes its first core revision once and reruns reuse it', t =>
 
 test('a periphery change publishes a revision that keeps the fixed facts and retires the old executor', t => {
   const { output, stored, invoke, publish, receipt, rerun } = fixture(t);
-  const none = invoke('core_current', [bucket, 'brg-dev-cust-005', output], receipt.sourceCommit);
+  const none = invoke('core_current', [bucket, 'brg-dev-cust-008', output], receipt.sourceCommit);
   assert.equal(none.status, 0, none.stderr);
   assert.equal(existsSync(path.join(output, 'current-core-ref.json')), false);
 
@@ -186,7 +195,7 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const repeat = publish(revised, rerun.sourceCommit);
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.deepEqual(JSON.parse(repeat.stdout), ref);
-  const current = invoke('core_current', [bucket, 'brg-dev-cust-005', output], rerun.sourceCommit);
+  const current = invoke('core_current', [bucket, 'brg-dev-cust-008', output], rerun.sourceCommit);
   assert.equal(current.status, 0, current.stderr);
   assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-core-ref.json'), 'utf8')), ref);
   assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-core.json'), 'utf8')), revision);
@@ -203,7 +212,7 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
       l2Deployment: field === 'portal' ? { ...revised.l2Deployment, portal: value } : revised.l2Deployment },
     rerun.sourceCommit);
     assert.notEqual(fixed.status, 0);
-    assert.match(fixed.stderr, new RegExp(`${field} is fixed for brg-dev-cust-005`));
+    assert.match(fixed.stderr, new RegExp(`${field} is fixed for brg-dev-cust-008`));
   }
   const newClass = publish({ ...revised, l2Artifact: { ...revised.l2Artifact, classId: `0x${'b'.repeat(64)}` },
     l2Deployment: { ...revised.l2Deployment, classId: `0x${'b'.repeat(64)}` } }, rerun.sourceCommit);

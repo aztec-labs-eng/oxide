@@ -52,11 +52,12 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
     if (core.stage !== 'core') {
       throw new Error('core receipt has the wrong stage');
     }
-    if (operations.stage !== 'verified' || operations.bridgeId !== label) {
-      throw new Error('operations receipt belongs to another bridge');
+    if (operations.stage !== 'verified' || operations.environment !== core.environment) {
+      throw new Error('operations receipt belongs to another environment');
     }
-    if (JSON.stringify(operations.target) !== JSON.stringify(core.target)) {
-      throw new Error('operations receipt names another target');
+    // An operations pair serves its environment's chain, so any bridge on that chain can use it.
+    if (!sameChain(operations, core)) {
+      throw new Error('operations receipt is on another chain');
     }
     if (object(fleet, 'fleet', 'readiness').ready !== true) {
       throw new Error('fleet receipt is not ready');
@@ -91,6 +92,17 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
   } catch (err: unknown) {
     throw new Error(`deployment receipts for ${label}: ${message(err)}`);
   }
+}
+
+/** Whether two receipts record the same L1 and Aztec rollup. */
+function sameChain(a: Json, b: Json): boolean {
+  const lower = (value: unknown) => String(value).toLowerCase();
+  return (
+    a.l1ChainId === b.l1ChainId &&
+    lower(a.l1GenesisHash) === lower(b.l1GenesisHash) &&
+    a.rollupVersion === b.rollupVersion &&
+    lower(a.rollup) === lower(b.rollup)
+  );
 }
 
 function parse(kind: string, path: string, bytes: Buffer): Json {

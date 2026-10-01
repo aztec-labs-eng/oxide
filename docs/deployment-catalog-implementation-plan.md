@@ -6,7 +6,8 @@ the current live fleet do not need conversion.
 
 ## End state
 
-The checked-in `deployments/targets/<bridge-id>.json` starts a new deployment.
+A checked-in bridge seed, `deployments/seeds/<bridge-id>.json`, starts a new
+deployment on its environment's chain (`infra/root/env.json`).
 After contract deployment, S3 is the catalog for cross-workflow inputs and
 outputs. Workflows may use temporary local JSON files while they run, but no
 workflow relies on a checked-in fleet selection or a GitHub artifact from a
@@ -59,7 +60,7 @@ the first deployment.
 
 | Stage | Input | Output |
 | --- | --- | --- |
-| Core contracts | Checked-in target and deployment secrets | L2 token artifact and core receipt |
+| Core contracts | Checked-in seed, environment chain and deployment secrets | L2 token artifact and core receipt |
 | Host build | Core receipt `{path, sha256}` | EIF, runtime, proxy, and one host release reference |
 | Service build | `registrar`, `router`, or `both` | Selected ECR digest(s) and one S3 record per image |
 | PCR0 approval | Host release `{path, sha256}` | On-chain approval and transaction evidence; no additional catalog JSON |

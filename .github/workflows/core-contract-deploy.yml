@@ -3,12 +3,12 @@ name: Deploy core contracts and L2 token
 on:
   workflow_dispatch:
     inputs:
-      target_file:
-        description: Filename under deployments/targets
+      seed_file:
+        description: Bridge seed filename under deployments/seeds
         required: true
         type: string
       environment:
-        description: GitHub deployment environment matching the target file
+        description: GitHub deployment environment matching the seed file
         required: true
         type: environment
 
@@ -28,12 +28,12 @@ jobs:
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      TARGET_FILE: ${{ inputs.target_file }}
+      SEED_FILE: ${{ inputs.seed_file }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Select the bridge as the input stack
-        run: echo "STACK_ID=${TARGET_FILE%.json}" >> "$GITHUB_ENV"
+        run: echo "STACK_ID=${SEED_FILE%.json}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
@@ -53,7 +53,7 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
-      - name: Prepare core target
+      - name: Prepare core inputs
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh \
             PORTAL_OWNER CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_PASSWORD_HASH
@@ -69,11 +69,11 @@ jobs:
       - name: Install Aztec 5.2.0 toolchain
         run: bash tools/deploy/bash/shared/install_aztec.sh
 
-      - name: Publish immutable target
+      - name: Publish immutable seed
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh CORE_RELEASE_BUCKET=RELEASE_BUCKET
-          corepack yarn deploy publish_target "$TARGET_FILE" "$TARGET_ENVIRONMENT" "$CORE_RELEASE_BUCKET" \
-            "$CORE_TARGET_SHA256" > "$CORE_OUTPUT_DIR/target-ref.json"
+          corepack yarn deploy publish_seed "$SEED_FILE" "$CORE_RELEASE_BUCKET" "$CORE_SEED_SHA256" \
+            > "$CORE_OUTPUT_DIR/seed-ref.json"
 
       - name: Deploy core and bind token
         run: |
@@ -92,7 +92,7 @@ jobs:
           path: |
             ${{ env.CORE_OUTPUT_DIR }}/core.json
             ${{ env.CORE_OUTPUT_DIR }}/core-ref.json
-            ${{ env.CORE_OUTPUT_DIR }}/target-ref.json
+            ${{ env.CORE_OUTPUT_DIR }}/seed-ref.json
             ${{ env.CORE_OUTPUT_DIR }}/l2-artifact-ref.json
             ${{ env.CORE_OUTPUT_DIR }}/portal-deployment.json
             ${{ env.CORE_OUTPUT_DIR }}/deployment-plan.json

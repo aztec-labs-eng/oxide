@@ -11,9 +11,10 @@ import { parseHostRelease, requireHostBridge, type HostRelease } from './host_re
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentChain, requireChain, type ChainIdentity } from './lib/environment.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
 import { requireRelayerRunning } from './relayer.js';
+import { parseSeed, type BridgeSeed } from './seed_catalog.js';
 
 // The deployment composer: see docs/deployment-composition.md.
 
@@ -108,7 +109,8 @@ export type Records = {
   request: ComposeRequest;
   environment: string;
   core: CoreReceipt;
-  target: Json;
+  chain: ChainIdentity;
+  seed: BridgeSeed;
   fleetId: string;
   fleet: Json;
   host: HostRelease;
@@ -166,11 +168,9 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
   const core = parseCoreReceipt(catalog.fetch(request.core));
   requireValue(core.environment === environment && request.core.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${request.core.sha256}.json`), 'core reference differs from its receipt');
-  const target = record(catalog.fetch(core.target), 'target');
-  requireValue(target.environment === environment && `brg-${environment}-${target.id}` === core.bridgeId &&
-    target.chainId === core.l1ChainId && equalHex(target.genesisHash, core.l1GenesisHash) &&
-    target.rollupVersion === core.rollupVersion && equalHex(target.rollup, core.rollup),
-  'target differs from core receipt');
+  const chain = environmentChain(environment);
+  requireChain(chain, core, 'core receipt was deployed on another chain than the environment');
+  const seed = parseSeed(catalog.fetch(core.seed));
   requireValue(sameRef(request.core, catalog.current(catalogPath(environment, `deployments/bridge/${core.bridgeId}/`))),
     'core reference is not the bridge\'s current revision');
 
@@ -196,7 +196,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     requireValue(image.service === name && image.image === services[`${name}_image`],
       `${name} record differs from the image the fleet applied`);
   }
-  const records: Records = { request, environment, core, target, fleetId, fleet, host };
+  const records: Records = { request, environment, core, chain, seed, fleetId, fleet, host };
   if (!request.relayer) return records;
 
   const relayerId = unitId(request.relayer, environment, 'relayer');
@@ -213,9 +213,10 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     'relayer reference is not the relayer\'s current revision');
   const operationsRef = parseCatalogRef(relayer.operations, environment, 'deployments/operations/');
   const operations = record(catalog.fetch(operationsRef), 'operations receipt');
-  requireValue(operations.stage === 'verified' &&
-    operations.environment === environment && operations.bridgeId === core.bridgeId &&
-    sameRef(operations.target, core.target), 'operations pair belongs to another target');
+  requireValue(operations.stage === 'verified' && operations.environment === environment,
+    'operations receipt is not a verified operations pair');
+  // An operations pair serves its environment's chain, so any bridge on that chain can use it.
+  requireChain(chain, operations, 'operations pair is on another chain');
   stringField(record(operations.executor, 'executor').address, 'executor address', address);
   stringField(record(operations.broadcaster, 'broadcaster').address, 'Broadcaster address', bytes32);
   const relayerFleetRef = parseCatalogRef(relayer.fleet, environment, `deployments/fleet/${fleetId}/`);
@@ -241,8 +242,8 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     provisioned.namestackId === nameStackId, 'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
-  requireValue(sameRef(provisioned.operations, operationsRef) && sameRef(provisioned.target, core.target) &&
-    sameRef(nameStack.operations, operationsRef), 'name stack anchors differ from the entry');
+  requireValue(sameRef(provisioned.operations, operationsRef) && sameRef(nameStack.operations, operationsRef),
+    'name stack anchors differ from the entry');
   for (const ref of [provisioned.core, nameStack.core]) {
     requireSameBridge(catalog.fetch, parseCatalogRef(ref, environment, 'deployments/bridge/'), request.core,
       'name stack serves another bridge');
@@ -259,7 +260,7 @@ export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string 
 
 // Parses the records into the type's full list of flat fields.
 export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): Entry {
-  const { core, target, fleet, host } = records;
+  const { core, seed, fleet, host } = records;
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet service outputs');
   const bridge: BridgeEntry = {
     deploymentId: records.request.deploymentId,
@@ -270,7 +271,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     deployedAt: meta.deployedAt,
     updatedAt: meta.updatedAt,
     chainId: String(core.l1ChainId),
-    token: stringField(target.underlyingAddress, 'target underlying', address),
+    token: seed.underlyingAddress,
     portal: core.portal,
     portalOwner: live.portalOwner,
     l2Token: core.token,
@@ -383,7 +384,7 @@ function terraformOutputs(values: Json): Json {
 // Checks 7 to 9, the periphery and the bridge warnings.
 async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>,
   warnings: string[]): Promise<string> {
-  const { core, target, host, fleet } = records;
+  const { core, chain, seed, host, fleet } = records;
   requireValue(cast(rpc, ['chain-id']) === String(core.l1ChainId), 'L1 RPC chain differs from core receipt');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), core.l1GenesisHash, 'L1 genesis');
   const portal = core.portal;
@@ -391,11 +392,11 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
   requireValue(call(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
   for (const [signature, expected, name] of [
     ['$l2Portal()(bytes32)', core.token, 'Portal L2 token'],
-    ['UNDERLYING()(address)', target.underlyingAddress, 'Portal underlying'],
-    ['REGISTRY()(address)', target.registryAddress, 'Portal Registry'],
-    ['ROLLUP()(address)', target.rollup, 'Portal Rollup'],
-    ['INBOX()(address)', target.inbox, 'Portal Inbox'],
-    ['OUTBOX()(address)', target.outbox, 'Portal Outbox'],
+    ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
+    ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
+    ['ROLLUP()(address)', chain.rollup, 'Portal Rollup'],
+    ['INBOX()(address)', chain.inbox, 'Portal Inbox'],
+    ['OUTBOX()(address)', chain.outbox, 'Portal Outbox'],
     ['TEE_CERT_MANAGER()(address)', core.certManager, 'Portal CertManager'],
     ['TEE_NITRO_VALIDATOR()(address)', core.nitroValidator, 'Portal NitroValidator'],
     ['FROZEN_NOTES_REFUND_VERIFIER()(address)', core.frozenNotesRefundVerifier, 'frozen-notes verifier'],
@@ -439,7 +440,7 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
   }
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push('portal-frozen');
-  const canonical = call(rpc, String(target.registryAddress), 'getCanonicalRollup()(address)');
+  const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
   if (!equalHex(canonical, core.rollup)) warnings.push('rollup-not-canonical');
   return stringField(call(rpc, portal, 'owner()(address)'), 'Portal owner', address);
 }

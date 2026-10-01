@@ -2,7 +2,7 @@
 set -euo pipefail
 
 for name in WORKSPACE TARGET_ENVIRONMENT BRIDGE_ID CORE_VARS_FILE CORE_OUTPUT_DIR \
-  CORE_RELEASE_BUCKET CORE_TARGET_SHA256 CORE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
+  CORE_RELEASE_BUCKET CORE_SEED_SHA256 CORE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
   CORE_FPC_BENEFICIARY CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_SALT ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
   ETHERPLAN_MAX_SPEND_WEI L2_TOKEN_NAME L2_TOKEN_SYMBOL L2_TOKEN_DECIMALS \
   L2_DEPLOYMENT_SALT AZTEC_LOCAL; do
@@ -27,15 +27,15 @@ source_commit=$(git -C "$repo_root" rev-parse HEAD)
   echo 'Core source commit differs from workflow commit' >&2
   exit 2
 }
-[[ $CORE_TARGET_SHA256 =~ ^[a-f0-9]{64}$ && $CORE_ROLLUP_VERSION =~ ^(0|[1-9][0-9]*)$ ]] || {
-  echo 'Invalid core target hash or rollup version' >&2
+[[ $CORE_SEED_SHA256 =~ ^[a-f0-9]{64}$ && $CORE_ROLLUP_VERSION =~ ^(0|[1-9][0-9]*)$ ]] || {
+  echo 'Invalid core seed hash or rollup version' >&2
   exit 2
 }
-[[ -f "$CORE_OUTPUT_DIR/target-ref.json" ]] || {
-  echo 'Publish the remote target before deploying core contracts' >&2
+[[ -f "$CORE_OUTPUT_DIR/seed-ref.json" ]] || {
+  echo 'Publish the bridge seed before deploying core contracts' >&2
   exit 2
 }
-jq -e --arg sha "$CORE_TARGET_SHA256" '.sha256 == $sha' "$CORE_OUTPUT_DIR/target-ref.json" >/dev/null
+jq -e --arg sha "$CORE_SEED_SHA256" '.sha256 == $sha' "$CORE_OUTPUT_DIR/seed-ref.json" >/dev/null
 [[ $CORE_OUTPUT_DIR == dist/core-deployment/* || $CORE_OUTPUT_DIR == .context/* ]] || {
   echo 'CORE_OUTPUT_DIR must be under dist/core-deployment or .context' >&2
   exit 2
@@ -56,7 +56,7 @@ for name in CORE_FPC_BENEFICIARY CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_SALT; do
 done
 actual_genesis_hash=$(cast block 0 --field hash --rpc-url "$L1_RPC_URL")
 [[ ${actual_genesis_hash,,} == "${EXPECTED_L1_GENESIS_HASH,,}" ]] || {
-  echo 'L1 RPC genesis block does not match the selected target' >&2
+  echo 'L1 RPC genesis block does not match the environment chain' >&2
   exit 2
 }
 
@@ -129,20 +129,19 @@ jq -e --slurpfile result "$core_result_file" '
 ' "$CORE_OUTPUT_DIR/verified-plan.json" > "$CORE_OUTPUT_DIR/periphery-deployment.json"
 
 jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
-    --arg sourceCommit "$source_commit" --arg targetSha256 "$CORE_TARGET_SHA256" \
+    --arg sourceCommit "$source_commit" \
     --arg rollupVersion "$CORE_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
     --arg beneficiary "$CORE_FPC_BENEFICIARY" \
     --arg classId "$CORE_CLAIM_FPC_CLASS_ID" --arg salt "$CORE_CLAIM_FPC_SALT" \
     --slurpfile portalDeployment "$CORE_OUTPUT_DIR/portal-deployment.json" \
     --slurpfile peripheryDeployment "$CORE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$CORE_OUTPUT_DIR/l2-artifact-ref.json" \
-    --slurpfile target "$CORE_OUTPUT_DIR/target-ref.json" \
+    --slurpfile seed "$CORE_OUTPUT_DIR/seed-ref.json" \
     'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and
       .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
     . + {stage: "core", environment: $environment,
-      sourceCommit: $sourceCommit, targetSha256: $targetSha256,
-      target: $target[0],
+      sourceCommit: $sourceCommit, seed: $seed[0],
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,
       portalDeployment: $portalDeployment[0], peripheryDeployment: $peripheryDeployment[0], l2Artifact: $l2Artifact[0],
       claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt}}' \

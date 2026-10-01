@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Turn one checked-in target into ignored deploy inputs and job environment.
+# Turn one checked-in bridge seed and its environment's chain into ignored deploy inputs and job environment.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../.."
 
-: "${TARGET_FILE:?TARGET_FILE is required}"
+: "${SEED_FILE:?SEED_FILE is required}"
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
-[[ $TARGET_FILE =~ ^[a-z0-9-]+\.json$ ]] || {
-  echo 'TARGET_FILE must be a JSON filename under deployments/targets' >&2
+[[ $SEED_FILE =~ ^[a-z0-9-]+\.json$ ]] || {
+  echo 'SEED_FILE must be a JSON filename under deployments/seeds' >&2
   exit 2
 }
 [[ ${#TARGET_ENVIRONMENT} -ge 2 && ${#TARGET_ENVIRONMENT} -le 16 &&
@@ -17,12 +17,12 @@ cd "$(dirname "$0")/../../../.."
   exit 2
 }
 
-output_dir="dist/core-deployment/$TARGET_ENVIRONMENT/${TARGET_FILE%.json}"
+output_dir="dist/core-deployment/$TARGET_ENVIRONMENT/${SEED_FILE%.json}"
 mkdir -p "$output_dir"
 
-node tools/deploy/prepare_core_target.mjs \
-  "$TARGET_FILE" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
-  > "$output_dir/target.json"
+node tools/deploy/prepare_core_inputs.mjs \
+  "$SEED_FILE" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
+  > "$output_dir/inputs.json"
 
 if [[ -n ${GITHUB_ENV:-} ]]; then
   jq -er --arg output_dir "$output_dir" '
@@ -32,7 +32,7 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
       ETHERPLAN_OWNER: .owner,
       EXPECTED_L1_GENESIS_HASH: .genesisHash,
       CORE_ROLLUP_VERSION: .rollupVersion,
-      CORE_TARGET_SHA256: .targetSha256,
+      CORE_SEED_SHA256: .seedSha256,
       CORE_OUTPUT_DIR: $output_dir,
       CORE_VARS_FILE: .varFile,
       CORE_FPC_BENEFICIARY: .fpcBeneficiary,
@@ -43,9 +43,9 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
     | to_entries[]
     | if (.value | type == "string" and (test("[\r\n]") | not))
       then "\(.key)=\(.value)"
-      else error("Invalid core target environment value")
+      else error("Invalid core input environment value")
       end
-  ' "$output_dir/target.json" >> "$GITHUB_ENV"
+  ' "$output_dir/inputs.json" >> "$GITHUB_ENV"
 fi
 
-printf 'Prepared %s\n' "$output_dir/target.json"
+printf 'Prepared %s\n' "$output_dir/inputs.json"

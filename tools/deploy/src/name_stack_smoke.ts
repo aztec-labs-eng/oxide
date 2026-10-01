@@ -19,6 +19,7 @@ import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
 import { parseContractChoices } from './name_stack_catalog.js';
 import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
+import { parseSeed } from './seed_catalog.js';
 
 // The activation smoke flow for a provisioned name stack. It produces the evidence that activate_name_stack checks:
 // a resolver operator record, a registered test name, a CCIP proof through the public gateway, and a funded deposit
@@ -139,7 +140,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const choices = parseContractChoices(provisioned.contractChoices);
   const core = parseCoreReceipt(fetchCatalogJson(bucket, parseCatalogRef(provisioned.core, environment,
     'deployments/bridge/')));
-  const target = record(fetchCatalogJson(bucket, core.target), 'target');
+  const seed = parseSeed(fetchCatalogJson(bucket, core.seed));
   const operations = record(fetchCatalogJson(bucket, parseCatalogRef(provisioned.operations, environment,
     'deployments/operations/')), 'operations receipt');
   const relayerRef: CatalogRef = parseCatalogRef(parseJson(readFileSync(relayerFile), relayerFile), environment,
@@ -152,7 +153,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     'deployments/bridge/'), parseCatalogRef(provisioned.core, environment, 'deployments/bridge/'),
   'relayer serves another bridge than the name stack');
   const a = {
-    token: stringField(target.underlyingAddress, 'underlying', address) as Address,
+    token: seed.underlyingAddress as Address,
     portal: contract('portalAddress'), factory: contract('sipaFactoryAddress'),
     nameRegistry: contract('nameRegistryAddress'), metadata: contract('accountMetadataRegistryAddress'),
     registrationSipa: contract('registrationSIPAAddress'), resolver: contract('resolverAddress'),
@@ -170,7 +171,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const rollupVersion = BigInt(core.rollupVersion);
   const registrationFunding = BigInt(choices.registrationMin) + BigInt(choices.registrationFee) +
     BigInt(choices.registrationDepositFee);
-  requireValue(depositAmount > BigInt(choices.depositFee) + BigInt(String(target.fpcFundingCut)),
+  requireValue(depositAmount > BigInt(choices.depositFee) + BigInt(seed.fpcFundingCut),
     'the smoke deposit does not cover the deposit fee and FPC cut');
 
   const rpc = env('ETH_RPC_URL');

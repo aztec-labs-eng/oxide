@@ -1,4 +1,4 @@
-name: Ensure target operations pair
+name: Ensure environment operations pair
 
 on:
   workflow_dispatch:
@@ -7,12 +7,6 @@ on:
         required: true
         type: environment
       operations_id:
-        required: true
-        type: string
-      core_path:
-        required: true
-        type: string
-      core_sha256:
         required: true
         type: string
       broadcaster_salt:
@@ -66,18 +60,13 @@ jobs:
           corepack yarn deploy setup_l1_dependencies
           corepack yarn deploy build_l1_operation_executor_contract
           corepack yarn deploy build_l2_broadcaster
-      - name: Validate target and prepare L1 variables
-        env:
-          CORE_PATH: ${{ inputs.core_path }}
-          CORE_SHA256: ${{ inputs.core_sha256 }}
+      - name: Prepare L1 variables from the environment chain
         run: |
           set -euo pipefail
           [[ $OPERATIONS_ID =~ ^[a-z][a-z0-9-]*[a-z0-9]$ ]]
           [[ $L2_BROADCASTER_SALT =~ ^0x[[:xdigit:]]{64}$ ]]
           mkdir -p dist/operations
-          jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" '{path: $path, sha256: $sha256}' > dist/operations/core-ref.json
-          corepack yarn deploy fetch_core_receipt dist/operations/core-ref.json dist/operations/core.json "$RELEASE_BUCKET"
-          jq -r '"chainId = \(.l1ChainId)"' dist/operations/core.json > dist/operations/operations.ethpvars
+          jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/operations/operations.ethpvars
           echo "OPERATIONS_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$OPERATIONS_ID")" >> "$GITHUB_ENV"
       - name: Ensure L1 executor
         run: |
@@ -102,7 +91,7 @@ jobs:
           source tools/deploy/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
           corepack yarn deploy deploy_l2_broadcaster > dist/operations/broadcaster.json
       - name: Publish verified operations receipt
-        run: corepack yarn deploy publish_operations dist/operations/core-ref.json "$RELEASE_BUCKET" "$OPERATIONS_ID" "$OPERATIONS_WORKSPACE" "$L2_BROADCASTER_SALT" dist/operations/broadcaster.json > dist/operations/operations-ref.json
+        run: corepack yarn deploy publish_operations "$RELEASE_BUCKET" "$OPERATIONS_ID" "$OPERATIONS_WORKSPACE" "$L2_BROADCASTER_SALT" dist/operations/broadcaster.json > dist/operations/operations-ref.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

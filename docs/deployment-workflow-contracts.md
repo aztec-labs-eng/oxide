@@ -18,16 +18,17 @@ request or choose what other units to deploy.
 
 | Term | Meaning |
 | --- | --- |
-| Environment | Operational scope: AWS account/region, secrets, state backend, signer and approval policy. `staging` is an example. |
-| Chain target | The on-chain network pair: L1 chain ID and genesis, Aztec Registry, rollup version and verified Rollup/Inbox/Outbox addresses, plus the Aztec network identity. RPC URLs are connectivity, not identity. A different rollup is a different target. |
+| Environment | Operational scope: AWS account/region, secrets, state backend, signer and approval policy, and the one chain it deploys to. `staging` is an example. |
+| Chain | The environment's on-chain network pair: L1 chain ID and genesis, Aztec Registry, rollup version and verified Rollup/Inbox/Outbox addresses. It is the `chain` block of the environment in `infra/root/env.json`. RPC URLs are connectivity, not identity. A different rollup is a different chain, so moving to it changes the environment's chain. |
+| Bridge seed | One bridge's own parameters: underlying token and code hash, subsidy owner, rate, global limit, FPC funding cut and withdrawal subsidy feed. It is checked in as `deployments/seeds/<bridge ID>.json`. |
 | Unit ID | Stable identity of one bridge, fleet, relayer or name stack within an environment. Its state keys and receipts are derived from this ID, not a composition name. |
 | Desired revision | Version of the concrete inputs for that unit. Changing a mutable input creates a new revision; changing an immutable anchor requires a new unit ID. |
 | Receipt | Immutable evidence of what a unit workflow actually built, applied and verified. A dependent workflow consumes a receipt, not an address copied into a request. |
 
-A request may select a registered chain target. The target record pins the
-chain facts above; a workflow rechecks them against the RPCs before using an
-upstream receipt. Multiple bridges and complete stacks can share one target.
-An environment can contain multiple targets.
+The environment pins the chain facts above. Each receipt records the chain it
+was deployed against, and a workflow checks both the receipt and its RPCs
+against the environment's chain before using an upstream receipt. Multiple
+bridges and complete stacks share the environment's chain.
 
 ## Common workflow interface
 
@@ -53,7 +54,7 @@ The workflow loads and validates those objects, rather than trusting copied
 Portal addresses in the invocation. The same interface can use local fixture
 URIs during direct development runs.
 
-The common spec contains `environmentId`, `chainTargetId`, `unitId`,
+The common spec contains `environmentId` (which fixes the chain), `unitId`,
 `desiredRevision`, a pinned build/profile revision, public salts allocated
 once where needed, deployment parameters, secret **references**, and backend
 state keys.
@@ -75,7 +76,7 @@ verified receipts. Save and check the exact plan at each stage before apply.
 
 ## Bridge workflow
 
-**Input:** target receipt; underlying token address/code/decimals; Portal
+**Input:** the environment chain and a bridge seed; underlying token address/code/decimals; Portal
 economics, caps and temporary owner; trust-set choice; optional FPC funding
 choice; persistent subsidy owner and prover subsidy salt; optional withdrawal
 subsidy choice, salt, and pinned ETH/USD feed; contract and L2 Token salts;
@@ -84,10 +85,10 @@ keys. A reused trust set is an explicit receipt reference. Otherwise the bridge
 workflow creates the CertManager, NitroValidator and refund verifier set that
 it needs.
 
-**Work:** verify target and underlying; build/pin Solidity, Noir and refund
+**Work:** verify the chain and underlying; build/pin Solidity, Noir and refund
 artifacts; plan/apply the L1 contracts; deploy and verify the universal L2
 Token; call `Portal.initialize` once; build and measure the EIF against that
-Portal/Token/target tuple; review and approve the selected PCR0; read back
+Portal/Token/chain tuple; review and approve the selected PCR0; read back
 approval, Token binding and current owner. Ownership renunciation is an
 optional step of the approval workflow, run once a fleet is ready on the
 approved release. The core L1 plan also
@@ -98,7 +99,7 @@ only part of this sequence; the [local deployment guide](deployment-pipeline.md)
 and [PCR0 preflight](tee-release-approval.md) show the current seams.
 
 **Verified receipt:** Portal and Token addresses, trust/verifier addresses,
-underlying, target, plain withdrawal executor, prover subsidy, optional
+underlying, seed and chain, plain withdrawal executor, prover subsidy, optional
 withdrawal subsidy and feed pin, FPC choice, exact EIF lock and PCR0, all
 creation/initialization/approval proofs and Portal owner readback. An optional
 renunciation record in the approval run artifact holds the owner transaction and
@@ -163,7 +164,7 @@ Portal needs a different relayer ID and state identity.
 
 ## Name-stack workflow
 
-**Current input:** a core receipt reference (which names the target), an
+**Current input:** a core receipt reference (which names the bridge seed), an
 operations-pair receipt for the watcher, a stable
 name-stack ID, and an environment. A checked-in Etherplan profile supplies
 reviewed constructor parameters for that environment and ID. The GitHub
@@ -197,12 +198,13 @@ records intact; migrating names and switching clients is a separate decision.
 ## Shared operations pair
 
 The L1 `OperationExecutor` and L2 `Broadcaster` are consumed by both relayer
-and resolver watcher. They need an independent target-scoped ID, state and
+and resolver watcher. They need an independent environment-scoped ID, state and
 receipt even if operators never see a separate top-level workflow. Provide a
 reusable `ensure-operations` step or callable workflow that either verifies a
 named existing pair or creates a new one with its own L1/L2 salts. A full-stack
 request can allocate one pair and pass the same receipt to relayer and name
-stack. A standalone name-stack request may create its own pair. The
+stack. The pair records the chain, not a bridge, so later bridges on the
+chain can reuse it. The
 [operations deployment guide](l1-operations-deployment.md) covers both
 contracts. This is the cross-workflow dependency the four-unit design must
 make explicit.
@@ -220,7 +222,7 @@ request is submitted through an eventual CLI/API; GitHub Actions can execute
 the request ID and pinned revision. The unit workflows should not depend on
 which submission UI is chosen.
 
-For `full-stack`, a new target-scoped operations pair and bridge can run their
+For `full-stack`, a new environment-scoped operations pair and bridge can run their
 independent early stages, then the fleet uses the approved bridge, the
 relayer uses bridge + fleet + operations, and the name stack uses bridge +
 operations. A name stack cannot be requested without a bridge. A bridge-only

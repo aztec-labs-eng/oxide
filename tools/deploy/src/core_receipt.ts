@@ -3,8 +3,9 @@ import path from 'node:path';
 import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogJson, readCatalogPointer, sha256,
   writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
+import { parseSeed } from './seed_catalog.js';
 
 const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
@@ -26,8 +27,7 @@ export type CoreFacts = {
   bridgeId: string;
   workspace: string;
   sourceCommit: string;
-  targetSha256: string;
-  target: CatalogRef;
+  seed: CatalogRef;
   l1ChainId: number;
   l1GenesisHash: string;
   rollupVersion: string;
@@ -61,9 +61,9 @@ export type CoreReceipt = CoreFacts & {
   retiredExecutors: RetiredExecutor[];
 };
 
-// A bridge's fixed identity: the Portal, everything constructed into it, the token and the target. Every revision of
-// a bridge has the same values, so they hash to the same anchorSha256.
-const fixedFields = ['environment', 'bridgeId', 'workspace', 'targetSha256', 'target', 'l1ChainId', 'l1GenesisHash',
+// A bridge's fixed identity: its seed and chain, the Portal, everything constructed into it, and the token. Every
+// revision of a bridge has the same values, so they hash to the same anchorSha256.
+const fixedFields = ['environment', 'bridgeId', 'workspace', 'seed', 'l1ChainId', 'l1GenesisHash',
   'rollupVersion', 'rollup', 'portal', 'token', 'fpcFunder', 'certManager', 'nitroValidator',
   'frozenNotesRefundVerifier', 'frozenDepositRefundVerifier', 'unprocessedDepositRefundVerifier',
   'frozenNotesRefundVkSha256', 'frozenDepositRefundVkSha256', 'unprocessedDepositRefundVkSha256', 'claimFpc',
@@ -118,11 +118,9 @@ export function parseCoreFacts(value: unknown): CoreFacts {
   requireValue(initialization.action === 'initialized' || initialization.action === 'reused',
     'Portal initialization was not verified');
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
-  const targetSha256 = stringField(r.targetSha256, 'targetSha256', hex64);
-  const target = parseCatalogRef(r.target, environment, `deployments/targets/${bridgeId}/`);
-  requireValue(target.path === catalogPath(environment,
-    `deployments/targets/${bridgeId}/${target.sha256}.json`), 'invalid target catalog path');
-  requireValue(target.sha256 === targetSha256, 'target reference differs from targetSha256');
+  const seed = parseCatalogRef(r.seed, environment, `deployments/seeds/${bridgeId}/`);
+  requireValue(seed.path === catalogPath(environment, `deployments/seeds/${bridgeId}/${seed.sha256}.json`),
+    'invalid seed catalog path');
   const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
   requireValue((periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
     'withdrawal subsidy deployment proof differs from withdrawalSubsidy');
@@ -132,8 +130,7 @@ export function parseCoreFacts(value: unknown): CoreFacts {
     bridgeId,
     workspace: stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
-    targetSha256,
-    target,
+    seed,
     l1ChainId: r.l1ChainId as number,
     l1GenesisHash: stringField(r.l1GenesisHash, 'l1GenesisHash', bytes32),
     rollupVersion: stringField(r.rollupVersion, 'rollupVersion', decimal),
@@ -223,14 +220,8 @@ function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; raw: 
   const raw = record(parseJson(bytes, 'core receipt'), 'core receipt');
   const receipt = parseCoreReceipt(raw);
   validateRef(ref, receipt);
-  const target = record(parseJson(fetchCatalogBytes(bucket, receipt.target), 'remote target'), 'remote target');
-  requireValue(target.environment === receipt.environment &&
-    `brg-${receipt.environment}-${target.id}` === receipt.bridgeId &&
-    target.chainId === receipt.l1ChainId &&
-    String(target.genesisHash).toLowerCase() === receipt.l1GenesisHash.toLowerCase() &&
-    target.rollupVersion === receipt.rollupVersion &&
-    String(target.rollup).toLowerCase() === receipt.rollup.toLowerCase(),
-  'remote target differs from core receipt');
+  requireChain(environmentChain(receipt.environment), raw,
+    'core receipt was deployed on another chain than its environment');
   return { receipt, raw, bytes };
 }
 
@@ -260,21 +251,19 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   const [file, bucket, ...extra] = args;
   requireValue(file && bucket && extra.length === 0, 'usage: publish_core_receipt CORE_JSON RELEASES_BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
-  const environment = deployEnvironment().name;
+  const env = deployEnvironment();
+  const environment = env.name;
   const sourceCommit = cleanCommit();
   const raw = record(parseJson(readFileSync(requireIgnoredOutput(file)), 'core receipt'), 'core receipt');
   const facts = parseCoreFacts(raw);
   requireValue(facts.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(facts.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
   requireValue(facts.workspace === `${facts.environment}__${facts.bridgeId}`, 'core workspace differs from bridge identity');
-  const remoteTarget = fetchCatalogBytes(bucket, facts.target);
-  requireValue(remoteTarget.equals(readFileSync(path.join(root, 'deployments/targets', `${facts.bridgeId}.json`))),
-    'remote target differs from checked-in target');
-  const target = record(parseJson(remoteTarget, 'target'), 'target');
-  requireValue(target.environment === facts.environment && `brg-${facts.environment}-${target.id}` === facts.bridgeId &&
-    target.chainId === facts.l1ChainId && target.genesisHash === facts.l1GenesisHash &&
-    target.rollupVersion === facts.rollupVersion && String(target.rollup).toLowerCase() === facts.rollup.toLowerCase(),
-    'target identity differs from core receipt');
+  const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
+  requireValue(remoteSeed.equals(readFileSync(path.join(root, 'deployments/seeds', `${facts.bridgeId}.json`))),
+    'remote seed differs from checked-in seed');
+  parseSeed(parseJson(remoteSeed, 'bridge seed'));
+  requireChain(env.chain, raw, 'core receipt chain differs from the environment chain');
   const current = readCoreCurrent(bucket, environment, facts.bridgeId);
   let revision: Json;
   if (!current) {

@@ -25,7 +25,7 @@ import { publishResolverImage } from './publish_resolver_image.js';
 import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, prepareRelayer, publishDeployedRelayer, publishRelayerImage, publishVerifiedRelayer, restartRelayer, startRelayer, writeRelayerCurrentRefs } from './relayer.js';
 import { publishHostBundles } from './publish_tee_host_bundles.js';
 import { publishL2TokenArtifact } from './publish_l2_token_artifact.js';
-import { publishTarget } from './target_catalog.js';
+import { publishSeed } from './seed_catalog.js';
 import { checkResolverWatcherAccount } from './check_resolver_watcher_account.js';
 import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './review_name_stack_plan.js';
 import { prepareNameStack } from './name_stack_catalog.js';
@@ -66,7 +66,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   name_stack_smoke: nameStackSmoke,
   publish_tee_host_bundles: publishHostBundles,
   publish_l2_token_artifact: publishL2TokenArtifact,
-  publish_target: publishTarget,
+  publish_seed: publishSeed,
   check_resolver_watcher_account: checkResolverWatcherAccount,
   review_name_stack_plan: reviewNameStackPlan,
   verify_name_stack_repeat_plan: verifyNameStackRepeatPlan,

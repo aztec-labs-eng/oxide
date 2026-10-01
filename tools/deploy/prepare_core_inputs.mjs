@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { claimFpcSalt, deriveClaimFpcAddress } from './dist/derive_claim_fpc_address.js';
+import { deriveL2TokenSalt } from './dist/derive_l2_token_salt.js';
+import { environmentChain } from './dist/lib/environment.js';
+import { parseSeed, seedBridgeId } from './dist/seed_catalog.js';
+
+// Core Etherplan inputs: the environment's chain from infra/root/env.json and the bridge's seed.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const [filename, environment, outputFile, ...extra] = process.argv.slice(2);
+if (!filename || !environment || !outputFile || extra.length) {
+  console.error('usage: node tools/deploy/prepare_core_inputs.mjs SEED_FILENAME ENVIRONMENT OUTPUT_FILE');
+  process.exit(2);
+}
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function required(value, name, pattern) {
+  if (typeof value !== 'string' || !pattern.test(value)) fail(`Invalid or missing ${name}`);
+  return value;
+}
+
+const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
+const address = /^0x[a-fA-F0-9]{40}$/;
+const bytes32 = /^0x[a-fA-F0-9]{64}$/;
+
+try {
+  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim()) {
+    fail('Core deployment requires a clean, committed source tree');
+  }
+  const destination = path.resolve(outputFile);
+  if (!destination.startsWith(`${root}${path.sep}`)) fail('Generated core variables must be inside the repository');
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--', destination], { cwd: root, stdio: 'ignore' });
+  } catch {
+    fail('Generated core variables must be in a gitignored directory');
+  }
+  if (environment.length < 2 || environment.length > 16 || !label.test(environment)) fail('Invalid environment');
+
+  const bridgeId = seedBridgeId(filename, environment);
+  const seedBytes = readFileSync(path.join(root, 'deployments/seeds', filename));
+  const seedSha256 = createHash('sha256').update(seedBytes).digest('hex');
+  const seed = parseSeed(JSON.parse(seedBytes.toString('utf8')));
+  const chain = environmentChain(environment);
+  const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
+  const claimFpcClassId = required(process.env.CORE_CLAIM_FPC_CLASS_ID, 'CORE_CLAIM_FPC_CLASS_ID', bytes32);
+  const passwordHash = required(process.env.CORE_CLAIM_FPC_PASSWORD_HASH, 'CORE_CLAIM_FPC_PASSWORD_HASH', bytes32);
+  const claimFpcSaltValue = claimFpcSalt(bridgeId);
+  const l2TokenSalt = deriveL2TokenSalt(bridgeId);
+  const fpcBeneficiary = await deriveClaimFpcAddress({
+    classId: claimFpcClassId, passwordHash, salt: claimFpcSaltValue,
+  });
+
+  const fields = [
+    ['bridge_id', bridgeId],
+    ['chainId', chain.chainId],
+    ['registryAddress', chain.registryAddress],
+    ['registryCodeHash', chain.registryCodeHash],
+    ['underlyingAddress', seed.underlyingAddress],
+    ['underlyingCodeHash', seed.underlyingCodeHash],
+    ['owner', owner],
+    ['subsidyOwner', seed.subsidyOwner],
+    ['rollupVersion', chain.rollupVersion],
+    ['rollup', chain.rollup],
+    ['inbox', chain.inbox],
+    ['outbox', chain.outbox],
+    ['rate', seed.rate],
+    ['globalLimit', seed.globalLimit],
+    ['fpcBeneficiary', fpcBeneficiary],
+    ['fpcFundingCut', seed.fpcFundingCut],
+    ['withdrawalSubsidyEnabled', seed.withdrawalSubsidyEnabled],
+  ];
+  if (seed.withdrawalSubsidyEnabled) {
+    fields.push(
+      ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
+      ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
+    );
+  }
+
+  const contents = fields.map(([name, value]) =>
+    `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
+  mkdirSync(path.dirname(destination), { recursive: true });
+  writeFileSync(destination, contents, { mode: 0o600 });
+  console.log(JSON.stringify({ filename, environment, bridgeId, workspace: `${environment}__${bridgeId}`,
+    owner, genesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion, seedSha256,
+    varFile: destination, fpcBeneficiary,
+    claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt }));
+} catch (error) {
+  console.error(`prepare_core_inputs: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 2;
+}

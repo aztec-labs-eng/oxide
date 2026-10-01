@@ -12,8 +12,10 @@ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const prefix = 'oxide-poc/dev/';
 const id = 'flt-dev-test';
 const hostId = 'enc-dev-test-001';
-const devAccount = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../infra/root/env.json', import.meta.url)),
-  'utf8')).environments.dev.accountId;
+const dev = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../infra/root/env.json', import.meta.url)),
+  'utf8')).environments.dev;
+const devAccount = dev.accountId;
+const chain = dev.chain;
 
 const fakeAws = `#!/usr/bin/env node
 import { createHash } from 'node:crypto';
@@ -65,13 +67,9 @@ test('first fleet uses exact records and only advances current after readiness',
   const artifactSha = hash(artifactBytes);
   const artifact = { path: `${prefix}artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`, sha256: artifactSha };
   objects[artifact.path] = artifactBytes.toString('base64');
-  const target = add('deployments/targets/brg-dev-test/$sha.json', {
-    environment: 'dev', id: 'test', chainId: 1, genesisHash: `0x${'3'.repeat(64)}`,
-    rollupVersion: '0', rollup: `0x${'4'.repeat(40)}`,
-  });
   const coreFields = { stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
-    target, targetSha256: target.sha256, l1GenesisHash: `0x${'3'.repeat(64)}`, rollup: `0x${'4'.repeat(40)}`,
-    token: `0x${'2'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact };
+    l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
+    rollup: chain.rollup, token: `0x${'2'.repeat(64)}`, l2Artifact: artifact };
   const core = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
   const host = add(`deployments/host/${hostId}/$sha.json`, {
     environment: 'dev', hostReleaseId: hostId, core,
@@ -80,8 +78,8 @@ test('first fleet uses exact records and only advances current after readiness',
     hostRuntimeBundle: { path: `${prefix}artifacts/host/runtime/${'d'.repeat(64)}/host-runtime.tar.gz`, sha256: 'd'.repeat(64) },
     proxyBundle: { path: `${prefix}artifacts/host/proxy/${'e'.repeat(64)}/proxy.bundle`, sha256: 'e'.repeat(64) },
     measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: { PORTAL_ADDRESS: `0x${'1'.repeat(40)}`, L1_CHAIN_ID: '1',
-      L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: '0' },
+    bridgeContext: { PORTAL_ADDRESS: `0x${'1'.repeat(40)}`, L1_CHAIN_ID: String(chain.chainId),
+      L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: chain.rollupVersion },
   });
   const image = (name: 'registrar' | 'router', digest: string) => add(`deployments/service/${name}/$sha.json`, {
     environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
@@ -114,6 +112,12 @@ test('first fleet uses exact records and only advances current after readiness',
   writeFileSync(mapFile, JSON.stringify(objects));
   env.TEE_CORE_REFERENCE = JSON.stringify(changedCore);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /different core receipt/);
+  const otherChain = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}`,
+    rollup: `0x${'4'.repeat(40)}` });
+  writeFileSync(mapFile, JSON.stringify(objects));
+  env.TEE_CORE_REFERENCE = JSON.stringify(otherChain);
+  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /fleet core receipt was deployed on another chain/);
   env.TEE_CORE_REFERENCE = JSON.stringify(core);
   const tampered = { ...objects, [host.path]: Buffer.from('{}').toString('base64') };
   writeFileSync(mapFile, JSON.stringify(tampered));

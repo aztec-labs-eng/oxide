@@ -13,7 +13,8 @@ dependency order: TEE releases, services, platform, then any applied resolver
 and relayer runtime/foundation roots. Preserve the root bucket, keys, ECR,
 certificates, and other root resources. Historical on-chain contracts remain.
 
-Create and commit a fresh `deployments/targets/<bridge-id>.json`. Use clean
+Create and commit a fresh bridge seed, `deployments/seeds/<bridge-id>.json`, and
+check the environment's `chain` in `infra/root/env.json`. Use clean
 checkouts for core and host builds. Keep generated JSON and logs in ignored
 `dist/` or `.context/`. Check the dev AWS account, region, SSM secrets,
 Etherplan backend, releases bucket, ECR repositories, host AMI, and ingress
