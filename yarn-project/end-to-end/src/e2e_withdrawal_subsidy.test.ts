@@ -184,8 +184,9 @@ describe('e2e_withdrawal_subsidy', () => {
       expect(await subsidy.read.$flowPricing([WITHDRAWAL_FLOW])).toEqual([LADDER_START_PRICE_WEI, LADDER_POT]);
       expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBe(LADDER_POT);
 
-      // The Aztec L1 deploy pays tips of about 50 gwei, and every later sender bids at least the recent tip. Blocks
-      // with no tips bring every bid back to anvil's 1 gwei suggestion, as on a quiet mainnet.
+      // The Aztec L1 deploy pays tips of about 50 gwei. The relayer bids the lowest tip in the latest block, and the
+      // sequencer bids the largest tip of the last blocks. Blocks with no tips bring both back to 1 gwei, as on a quiet
+      // mainnet.
       await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
     }, TIMEOUT);
 

@@ -15,9 +15,9 @@ import { FEED_DECIMALS } from './price_feed_stub.js';
  *
  * With `mine`, this also mines empty blocks so that the next L1 transactions use only `wei` and anvil's minimum tip.
  * The relayer prices gas as the base fee of the latest block plus `eth_maxPriorityFeePerGas`. Anvil answers with the
- * lowest tip paid in the latest block, and 1 gwei at least, so an empty latest block gives 1 gwei. The sequencer's
- * `L1TxUtils` takes the largest of that answer and the tips paid in the last `HISTORICAL_BLOCK_COUNT` blocks. The last
- * mined block carries `wei`, and the blocks before it pay no tips.
+ * lowest tip paid in the latest block, and {@link QUIET_PRIORITY_FEE_PER_GAS} at least, so an empty latest block gives
+ * that tip. The sequencer's `L1TxUtils` takes the largest of that answer and the tips paid in the last
+ * `HISTORICAL_BLOCK_COUNT` blocks. The last mined block carries `wei`, and the blocks before it pay no tips.
  */
 export async function setNextL1BaseFee(
   rollupSetup: RollupSetup,
@@ -33,6 +33,9 @@ export async function setNextL1BaseFee(
     await eth.evmMine();
   }
 }
+
+/** Anvil's `eth_maxPriorityFeePerGas` when the latest block pays no tips, as on a quiet mainnet: 1 gwei. */
+export const QUIET_PRIORITY_FEE_PER_GAS = 10n ** 9n;
 
 /** How often `holdL1BaseFee` looks for a new L1 block. */
 const HOLD_POLL_MS = 100;

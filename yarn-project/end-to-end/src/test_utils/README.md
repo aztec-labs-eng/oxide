@@ -67,7 +67,7 @@ The deposit subsidy pays nothing for a fee below `minFee` or a credit below `min
 
 - The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
 - The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
-- Tips start quiet, at anvil's 1 gwei suggestion, and every settlement asserts that the relayer bid it. The Aztec L1 deploy pays tips of about 50 gwei, and every later sender bids at least the recent tip. So a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
+- Tips start quiet. The relayer bids anvil's `eth_maxPriorityFeePerGas`, which is the lowest tip paid in the latest block and 1 gwei when it pays none (`QUIET_PRIORITY_FEE_PER_GAS`). Every settlement asserts that the relayer bid it. The Aztec L1 deploy pays tips of about 50 gwei, so a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
 - The rollup's L1 runs Prague, which has no P-256 precompile. So a metadata update signs with the owner's bootstrap key, not with a passkey.
 - USDC and USDT deposits swap only on mainnet (chain id 1), so the ladders do not cover them.
 - To add a rung, add it to `GAS_LADDER`. Every flow runs it. To add a kind of operation, add a `LadderFlow`.
