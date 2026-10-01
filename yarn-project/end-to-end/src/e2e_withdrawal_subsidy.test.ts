@@ -34,7 +34,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
  * What the withdrawal subsidy pays the relayer: the subsidy comes on top of the processor tip, and it pays for no more
  * gas than the settlement used.
  */
-describe('e2e_withdrawal_relayer_economics', () => {
+describe('e2e_withdrawal_subsidy', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let broadcaster: BroadcasterContract;

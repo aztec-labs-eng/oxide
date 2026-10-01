@@ -35,7 +35,7 @@ Every relayer suite runs at the production profit floor. `allowUnprofitable` is 
 
 - An **economics suite** sits near the floor and asserts what the relayer is paid against what its gas costs:
   - `e2e_relayer_floor` checks the relayer's floor, which is the same code for every L1 operation. It settles an operation only when the payout covers its floor, defers a short one without charging an attempt, and settles it when the condition comes back down.
-  - `e2e_withdrawal_relayer_economics` checks what the withdrawal subsidy pays: the subsidy comes on top of the tip, and it pays for no more gas than the settlement used.
+  - `e2e_withdrawal_subsidy` checks what the withdrawal subsidy pays: the subsidy comes on top of the tip, and it pays for no more gas than the settlement used.
 - A **functional suite** checks a flow, such as a deposit or a registration. The floor is on, but it does not decide the result, and the suite asserts no payout against gas. The suite clears the floor in one of two ways:
   - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission`, `e2e_update_metadata_sipa/*` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. In these suites, only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change. `SwapEscrow` and `FPCFunderDAI` also read the feed for their swap min-out, so a suite that runs them keeps a real price.
   - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*`, `e2e_swap_on_withdraw` and `e2e_l1_operation_relayer_submission`.
