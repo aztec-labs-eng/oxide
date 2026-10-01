@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, sha256, type CatalogRef } from './catalog.js';
 import { readCore, type CoreReceipt } from './core_receipt.js';
-import { parseHostRelease, requireHostCore } from './host_release.js';
+import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
 import { parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
@@ -21,7 +21,7 @@ type Selection = {
   amiId: string | null;
   // The current revision when the rollout was prepared, or null for a first rollout.
   previous: CatalogRef | null;
-  previousHost: { id: string; ref: CatalogRef; core: CatalogRef; amiId: string } | null;
+  previousHost: { id: string; ref: CatalogRef; amiId: string } | null;
   changes: { first: boolean; core: boolean; host: boolean; services: boolean };
 };
 
@@ -36,8 +36,9 @@ export type FleetReceipt = UnitRecord<FleetBody>;
 
 const amiPattern = /^ami-[a-f0-9]{8,17}$/;
 
-// A fleet is fixed to its bridge: it depends on the bridge by identity, and keeps the core revision its host
-// release was built with.
+// A fleet is fixed to its bridge: it depends on the bridge by identity, so any revision of the bridge serves. The
+// services root and the registrar get each host release's own core revision, whose L2 artifact the enclave was
+// built with.
 export const fleetUnit: UnitSpec<FleetBody> = {
   kind: 'fleet',
   stages: ['ready'],
@@ -91,7 +92,7 @@ function selected(environment: string, id: string, current: Current<FleetBody> |
   const amiId = prior && !hostChanged ? prior.amiId : null;
   const previousHost = prior && hostChanged ? {
     id: stringField(prior.outputs.releases.host_id, 'previous host ID', /^enc-[a-z0-9-]{1,27}$/),
-    ref: prior.host, core: prior.requires.core!.ref, amiId: prior.amiId,
+    ref: prior.host, amiId: prior.amiId,
   } : null;
   return { environment, fleetId: id, core, host,
     services: { registrar, router }, amiId, previous: current?.ref ?? null, previousHost,
@@ -100,7 +101,7 @@ function selected(environment: string, id: string, current: Current<FleetBody> |
 }
 
 function validateSelection(store: Store, bucket: string, selection: Selection): {
-  core: CoreReceipt; host: ReturnType<typeof parseHostRelease>;
+  core: CoreReceipt; host: HostRelease; previousHost: HostRelease | null;
   services: Record<'registrar' | 'router', Record<string, unknown>>; requires: Requires;
 } {
   const { fleetId: id, environment, core: coreRef, host: hostRef } = selection;
@@ -110,12 +111,14 @@ function validateSelection(store: Store, bucket: string, selection: Selection): 
   const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
   requireValue(hostRef.path === catalogPath(environment,
     `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`), 'invalid host release path');
-  requireHostCore(host, core, coreRef);
+  // Both hosts were built for this bridge; each keeps the core revision it was built with.
+  requireHostBridge(host, core, coreRef);
+  let previousHost: HostRelease | null = null;
   if (selection.previousHost) {
-    const previous = parseHostRelease(fetchCatalogJson(bucket, selection.previousHost.ref), environment);
-    const previousCore = readCore(store, selection.previousHost.core);
-    requireValue(previous.hostReleaseId === selection.previousHost.id, 'previous host identity differs from verified fleet');
-    requireHostCore(previous, previousCore, selection.previousHost.core);
+    previousHost = parseHostRelease(fetchCatalogJson(bucket, selection.previousHost.ref), environment);
+    requireValue(previousHost.hostReleaseId === selection.previousHost.id,
+      'previous host identity differs from verified fleet');
+    requireHostBridge(previousHost, core, coreRef);
   }
   const services = {} as Record<'registrar' | 'router', Record<string, unknown>>;
   for (const name of ['registrar', 'router'] as const) {
@@ -127,7 +130,7 @@ function validateSelection(store: Store, bucket: string, selection: Selection): 
       /@sha256:[a-f0-9]{64}$/.test(String(image.image)), `invalid ${name} image record`);
     services[name] = image;
   }
-  return { core, host, services, requires: { core: dependency('identity', coreRef, core) } };
+  return { core, host, previousHost, services, requires: { core: dependency('identity', coreRef, core) } };
 }
 
 function resolveAmi(selection: Selection): string {
@@ -166,10 +169,12 @@ export function prepareFleet(args: string[]): void {
   if (stage === 'platform') {
     vars = common;
   } else if (stage === 'services') {
-    const releases = [{ id: records.host.hostReleaseId, host_release: selection.host, core: selection.core }];
-    if (selection.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
+    // Each host pool runs on the core revision its release was built with; the registrar reads that revision.
+    const releases = [{ id: records.host.hostReleaseId, host_release: selection.host,
+      core: records.host.requires.core.ref }];
+    if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
       releases.push({ id: selection.previousHost.id,
-        host_release: selection.previousHost.ref, core: selection.previousHost.core });
+        host_release: selection.previousHost.ref, core: records.previousHost.requires.core.ref });
     }
     vars = {
       ...common, catalog_bucket: bucket, platform_state_bucket: stateBucket(),
@@ -227,7 +232,7 @@ export function publishFleet(args: string[]): void {
   'fleet readiness does not match selected service revisions');
   requireValue(platform.fleet_id === id && services.fleet_id === id && releases.fleet_id === id,
     'Terraform outputs disagree on fleet ID');
-  requireValue(JSON.stringify(services.core_ref) === JSON.stringify(selection.core) &&
+  requireValue(JSON.stringify(services.core_ref) === JSON.stringify(records.host.requires.core.ref) &&
     JSON.stringify(services.host_ref) === JSON.stringify(selection.host) &&
     JSON.stringify(releases.host_ref) === JSON.stringify(selection.host) &&
     services.registrar_image === records.services.registrar.image &&

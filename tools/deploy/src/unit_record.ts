@@ -133,6 +133,15 @@ export function requireDependency(requires: Requires, role: string, kind: UnitKi
   return upstream;
 }
 
+// Fails unless the revision `ref`, whose record is `upstream`, serves the dependency a unit recorded: the same
+// revision for an exact pin, the same kind, ID and anchor for an identity pin. A check compares what a unit
+// recorded with the revision a request chose; nothing reads the upstream's current pointer for it.
+export function requireSatisfied(dep: Dependency | undefined, ref: CatalogRef, upstream: UnitIdentity,
+  message: string): void {
+  requireValue(dep !== undefined && (dep.pin === 'exact' ? sameRef(dep.ref, ref) : sameIdentity(dep, upstream)),
+    message);
+}
+
 export function anchorSha256<B>(spec: UnitSpec<B>, body: B, requires: Requires): string {
   return canonicalSha256({ fixed: spec.fixed(body), upstream: Object.fromEntries(spec.anchoredBy.map(role => {
     const upstream = requires[role];
@@ -145,18 +154,21 @@ function body(value: Json): Json {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !envelopeFields.includes(key)));
 }
 
+// Checks one recorded dependency, `what` being its name in messages, such as requires.core.
+export function parseDependency(value: unknown, environment: string, what: string): Dependency {
+  const upstream = record(value, what);
+  requireValue((unitKinds as unknown[]).includes(upstream.kind), `${what} names an unknown unit kind`);
+  const kind = upstream.kind as UnitKind;
+  const { ref, id } = parseRevisionRef(upstream.ref, environment, kind, `${what}.ref`);
+  requireValue(upstream.id === id, `${what}.ref is not a revision of ${String(upstream.id)}`);
+  requireValue(upstream.pin === 'exact' || upstream.pin === 'identity', `${what}.pin must be exact or identity`);
+  const anchor = stringField(upstream.anchorSha256, `${what}.anchorSha256`, hex64);
+  return { kind, id, anchorSha256: anchor, pin: upstream.pin, ref };
+}
+
 function parseRequires(value: unknown, environment: string): Requires {
-  return Object.fromEntries(Object.entries(record(value, 'requires')).map(([role, item]) => {
-    const upstream = record(item, `requires.${role}`);
-    requireValue((unitKinds as unknown[]).includes(upstream.kind), `requires.${role} names an unknown unit kind`);
-    const kind = upstream.kind as UnitKind;
-    const { ref, id } = parseRevisionRef(upstream.ref, environment, kind, `requires.${role}.ref`);
-    requireValue(upstream.id === id, `requires.${role}.ref is not a revision of ${String(upstream.id)}`);
-    requireValue(upstream.pin === 'exact' || upstream.pin === 'identity',
-      `requires.${role}.pin must be exact or identity`);
-    const anchor = stringField(upstream.anchorSha256, `requires.${role}.anchorSha256`, hex64);
-    return [role, { kind, id, anchorSha256: anchor, pin: upstream.pin, ref }];
-  }));
+  return Object.fromEntries(Object.entries(record(value, 'requires')).map(([role, item]) =>
+    [role, parseDependency(item, environment, `requires.${role}`)]));
 }
 
 // Checks a unit record, and that `ref`, when given, is where its content lives.

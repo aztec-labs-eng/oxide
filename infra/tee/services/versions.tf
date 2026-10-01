@@ -51,9 +51,12 @@ resource "terraform_data" "namespace" {
       error_message = "Services fleet_id must match the selected platform state."
     }
     precondition {
+      # Each release runs on the core revision its host was built with, a revision of the bridge the host depends on.
       condition = alltrue([for release in var.releases :
         try(local.hosts[release.id].hostReleaseId == release.id &&
-          local.hosts[release.id].core == release.core &&
+          local.hosts[release.id].requires.core.ref == release.core &&
+          local.cores[release.id].id == local.hosts[release.id].requires.core.id &&
+          local.cores[release.id].anchorSha256 == local.hosts[release.id].requires.core.anchorSha256 &&
         local.cores[release.id].environment == var.environment, false)
       ])
       error_message = "Host and core identities must agree."

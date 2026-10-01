@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { bridgeUnit } from '../core_receipt.js';
 import { stringField } from '../lib/commands.js';
 import { canonicalSha256, dependency, parseRevisionRef, planRevision, publishRevision, readCurrent, readRecord,
-  readRequired, unitDirectory, type Store, type UnitSpec } from '../unit_record.js';
+  readRequired, requireSatisfied, unitDirectory, type Store, type UnitSpec } from '../unit_record.js';
 import { addCore, memoryStore, portal, type TestCatalog } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -140,6 +140,24 @@ test('a dependency names a revision of its unit and the identity it had', () => 
   const badRef = store.add('deployments/relayer/rly-001', { ...store.read(ref.path),
     requires: { core: { ...value.requires.core, id: 'brg-002' } } });
   assert.throws(() => readRecord(store, testUnit, badRef), /requires.core.ref is not a revision of brg-002/);
+});
+
+test('an exact dependency is satisfied by its revision alone, an identity one by any revision of its unit', () => {
+  const { store, core } = fixture();
+  const record = store.read(core.ref.path) as never;
+  const revision = store.addRecord(bridgeUnit, 'brg-001', { ...store.read(core.ref.path), stage: 'core', requires: {},
+    proverSubsidy: `0x${'8'.repeat(40)}` }, { previous: core.ref });
+  const revised = store.read(revision.path) as never;
+  const other = addCore(store, 'brg-002', { workspace: 'dev__brg-002' });
+  const exact = dependency('exact', core.ref, record);
+  const identity = dependency('identity', core.ref, record);
+  requireSatisfied(exact, core.ref, record, 'exact');
+  assert.throws(() => requireSatisfied(exact, revision, revised, 'exact moved'), /exact moved/);
+  requireSatisfied(identity, core.ref, record, 'identity');
+  requireSatisfied(identity, revision, revised, 'identity revision');
+  assert.throws(() => requireSatisfied(identity, other.ref, store.read(other.ref.path) as never, 'other bridge'),
+    /other bridge/);
+  assert.throws(() => requireSatisfied(undefined, core.ref, record, 'missing'), /missing/);
 });
 
 test('the canonical hash ignores key order and hex case', () => {

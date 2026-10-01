@@ -23,7 +23,7 @@ const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal
 function fixture() {
   const store = memoryStore();
   const { ref: coreRef, candidate: core } = addCore(store, 'brg-007');
-  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease('enc-007-abc', coreRef));
+  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', coreRef));
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = store.add('deployments/service/registrar', { service: 'registrar',
     image: image('registrar') });

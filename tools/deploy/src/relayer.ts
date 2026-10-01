@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type CatalogRef } from './catalog.js';
 import { channelUnit, type ChannelReceipt } from './channel_catalog.js';
-import { readCore, requireSameBridge, type CoreReceipt } from './core_receipt.js';
+import { readCore, type CoreReceipt } from './core_receipt.js';
 import { fleetUnit, type FleetReceipt } from './fleet_catalog.js';
 import { parseHostRelease, requireHostBridge } from './host_release.js';
 
@@ -13,7 +13,8 @@ import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, r
 import { deployEnvironment, environmentName } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
 import { dependency, parseRevisionRef, publishRevision, readCurrent, readRecord, requireAnchor, requireDependency,
-  s3Store, sameRef, type Current, type Requires, type Store, type UnitRecord, type UnitSpec } from './unit_record.js';
+  requireSatisfied, s3Store, sameRef, type Current, type Requires, type Store, type UnitRecord,
+  type UnitSpec } from './unit_record.js';
 
 type Json = Record<string, unknown>;
 type Receipts = { core: CatalogRef; channel: CatalogRef; fleet: CatalogRef };
@@ -253,10 +254,10 @@ type Resolved = { core: CoreReceipt; channel: ChannelReceipt; fleet: FleetReceip
 function resolveReceipts(store: Store, refs: Receipts): Resolved {
   const core = readCore(store, refs.core);
   const fleet = readRecord(store, fleetUnit, refs.fleet);
-  // The fleet keeps the core revision its host release was built with; the relayer runs on the current one.
-  requireSameBridge(store, fleet.requires.core!.ref, refs.core, 'relayer fleet serves another bridge');
+  // The fleet and its host depend on the bridge by identity; the relayer runs on the revision it was given.
+  requireSatisfied(fleet.requires.core, refs.core, core, 'relayer fleet serves another bridge');
   const host = parseHostRelease(store.fetch(fleet.host), store.environment);
-  requireHostBridge(host, core, refs.core, store);
+  requireHostBridge(host, core, refs.core);
   field(fleet.outputs.services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   const channel = readRecord(store, channelUnit, refs.channel);
   return { core, channel, fleet, requires: { core: dependency('exact', refs.core, core),

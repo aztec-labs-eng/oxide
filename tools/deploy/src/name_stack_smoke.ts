@@ -14,7 +14,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
 import { channelUnit } from './channel_catalog.js';
-import { bridgeUnit, requireSameBridge } from './core_receipt.js';
+import { bridgeUnit } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
 import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
@@ -147,7 +147,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const relayer = readRecord(store, relayerUnit, relayerRef);
   requireValue(relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
     'relayer is not verified for the name stack channel');
-  requireSameBridge(store, relayer.requires.core!.ref, provisioned.requires.core!.ref,
+  requireValue(sameIdentity(relayer.requires.core, provisioned.requires.core),
     'relayer serves another bridge than the name stack');
   const a = {
     token: seed.underlyingAddress as Address,

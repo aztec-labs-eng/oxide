@@ -61,7 +61,10 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   assert.equal(first.status, 0, first.stderr);
   const ref = JSON.parse(first.stdout);
   const host = JSON.parse(readFileSync(path.join(release, 'host-release.json'), 'utf8'));
-  assert.deepEqual(host.core, core);
+  assert.deepEqual(host.requires.core.ref, core);
+  assert.equal(host.requires.core.pin, 'identity');
+  assert.equal(host.requires.core.id, 'brg-001');
+  assert.equal('core' in host, false);
   assert.equal('amiId' in host, false);
   assert.equal(host.eif.sha256, hash(eif));
   assert.deepEqual(JSON.parse(publish().stdout), ref);

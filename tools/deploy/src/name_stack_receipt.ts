@@ -6,8 +6,6 @@ import { createPublicClient, http, parseAbi, type Address } from 'viem';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
   publishCatalogJson, type CatalogRef } from './catalog.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
-import { requireSameBridge } from './core_receipt.js';
-import { fleetUnit } from './fleet_catalog.js';
 import { liveNamePreflight, nameStackAnchor, nameStackUnit, parseContractChoices, readContractProfile,
   requireUnchangedContracts, resolveNameStack, resolverPins, type NameStackBody,
   type NameStackReceipt } from './name_stack_catalog.js';
@@ -15,8 +13,8 @@ import { cleanCommit, parseJson, record, requireValue, run, stringField } from '
 import { deployEnvironment } from './lib/environment.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { relayerUnit } from './relayer.js';
-import { dependency, parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, sameIdentity, sameRef,
-  type Current as UnitCurrent, type Store } from './unit_record.js';
+import { dependency, parseRevisionRef, publishRevision, readCurrent, readRecord, requireSatisfied, s3Store,
+  sameIdentity, sameRef, type Current as UnitCurrent, type Store } from './unit_record.js';
 
 export type Current = UnitCurrent<NameStackBody>;
 
@@ -329,8 +327,9 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const relayerRef = parseRevisionRef(parseJson(readFileSync(relayerFile), 'relayer reference'),
     environment, 'relayer').ref;
   if (current.record.stage === 'activated') {
-    requireValue(sameRef(current.record.requires.relayer?.ref, relayerRef),
-      'name stack is already activated with another relayer revision');
+    // The activation depends on its relayer by identity: a redeployed relayer with the same ID still serves.
+    requireSatisfied(current.record.requires.relayer, relayerRef, readRecord(store, relayerUnit, relayerRef),
+      'name stack is already activated with another relayer');
     await verifyCurrentNameStack([bucket, environment, id]);
     return;
   }
@@ -345,12 +344,10 @@ export async function activateNameStack(args: string[]): Promise<void> {
     'provisioned anchors differ from selected inputs');
   await liveNamePreflight(resolved, choices);
   const relayer = readRecord(store, relayerUnit, relayerRef);
+  // The relayer serves this bridge and channel. Its fleet is its own dependency, checked when it published.
   requireValue(relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
     'relayer is not verified for the provisioned channel');
-  requireSameBridge(store, relayer.requires.core!.ref, coreRef, 'relayer serves another bridge');
-  const fleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
-  // Any fleet for this bridge will do: the name stack does not depend on which host release it runs.
-  requireSameBridge(store, fleet.requires.core!.ref, coreRef, 'relayer fleet serves another bridge');
+  requireValue(sameIdentity(relayer.requires.core, provisioned.requires.core), 'relayer serves another bridge');
   const evidence = record(parseJson(readFileSync(evidenceFile), 'activation smoke evidence'),
     'activation smoke evidence');
   requireValue(JSON.stringify(evidence.provisioned) ===

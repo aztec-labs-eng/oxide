@@ -9,7 +9,8 @@ import { createHash, X509Certificate } from 'node:crypto';
 export interface HostRelease {
   environment: string;
   hostReleaseId: string;
-  core: { path: string; sha256: string };
+  // The bridge the enclave was built for, by identity, and the core revision it was built with.
+  requires: { core: { kind: string; id: string; pin: string; ref: { path: string; sha256: string }; anchorSha256: string } };
   sourceCommit: string;
   eif: { path: string; sha256: string };
   measurements: { PCR0: string; PCR1: string; PCR2: string };
@@ -74,9 +75,13 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
   if (hostRelease.eif.path !== `oxide-poc/${environment}/artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
     throw new Error('host EIF path is not content addressed');
   }
-  requireMatch(hostRelease.core?.sha256, /^[a-f0-9]{64}$/, 'core SHA256');
+  const core = hostRelease.requires?.core;
+  requireMatch(core?.ref?.sha256, /^[a-f0-9]{64}$/, 'core SHA256');
+  requireMatch(core.anchorSha256, /^[a-f0-9]{64}$/, 'core anchor');
   // The bridge ID grammar of tools/deploy/src/lib/unit_id.ts.
-  if (!new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$`).test(hostRelease.core.path)) {
+  if (core.kind !== 'bridge' || core.pin !== 'identity' ||
+      !new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$`).test(core.ref.path) ||
+      core.ref.path !== `oxide-poc/${environment}/deployments/bridge/${core.id}/${core.ref.sha256}.json`) {
     throw new Error('invalid host core reference');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {

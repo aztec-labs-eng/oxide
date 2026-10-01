@@ -6,7 +6,7 @@ import { createPublicClient, http, type Address } from 'viem';
 import { type CatalogRef } from './catalog.js';
 import { channelUnit, type ChannelReceipt } from './channel_catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { bridgeUnit, readCore, requireSameBridge, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
+import { bridgeUnit, readCore, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
 import { fleetUnit, type FleetReceipt } from './fleet_catalog.js';
 import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
@@ -19,7 +19,7 @@ import { requireCurrentNameStack } from './name_stack_receipt.js';
 import { relayerUnit, requireRelayerRunning, type RelayerReceipt } from './relayer.js';
 import { parseSeed, type BridgeSeed } from './seed_catalog.js';
 import { dependency, parseRevisionRef, planRevision, publishRevision, readCurrent, readRecord,
-  requireCurrentRevision, s3Store, sameIdentity, sameRef, type Candidate, type Current, type Requires, type Store,
+  requireCurrentRevision, requireSatisfied, s3Store, type Candidate, type Current, type Requires, type Store,
   type UnitSpec } from './unit_record.js';
 
 // The deployment composer: see docs/deployment-composition.md.
@@ -158,11 +158,11 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
   const fleetId = fleet.id;
-  // The fleet keeps the core revision its host release was built with; any revision of this bridge serves.
-  requireSameBridge(store, fleet.requires.core!.ref, request.core, 'fleet serves another bridge');
+  // The fleet and its host depend on the bridge by identity: any revision of this bridge serves.
+  requireSatisfied(fleet.requires.core, request.core, core, 'fleet serves another bridge');
   requireCurrentRevision(store, fleetUnit, fleetId, request.fleet, 'fleet reference is not the fleet\'s current revision');
   const host = parseHostRelease(store.fetch(fleet.host), environment);
-  requireHostBridge(host, core, request.core, store);
+  requireHostBridge(host, core, request.core);
   const services = fleet.outputs.services;
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   for (const name of ['registrar', 'router'] as const) {
@@ -176,15 +176,17 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   const relayer = readRecord(store, relayerUnit, request.relayer);
   const relayerId = relayer.id;
   requireValue(relayer.stage === 'verified', 'relayer receipt is not a verified submitting relayer');
-  // The relayer uses the periphery addresses, so it must run on the current core revision itself.
-  requireValue(sameRef(relayer.requires.core!.ref, request.core), 'relayer serves another core revision');
+  // The relayer uses the periphery addresses, so its core dependency is exact: this very revision.
+  requireSatisfied(relayer.requires.core, request.core, core, 'relayer serves another core revision');
   requireValue(equalHex(record(relayer.runtime, 'relayer runtime').portal_address, core.portal),
     'relayer serves another Portal');
   requireCurrentRevision(store, relayerUnit, relayerId, request.relayer,
     'relayer reference is not the relayer\'s current revision');
   const channel = readRecord(store, channelUnit, relayer.requires.channel!.ref);
+  // The relayer's router URL is fixed for its fleet ID, and must be the one this entry's fleet serves.
+  requireSatisfied(relayer.requires.fleet, request.fleet, fleet, 'relayer takes its enclave URL from another fleet');
   const relayerFleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
-  requireValue(relayerFleet.id === fleetId && relayerFleet.outputs.services.router_url === services.router_url,
+  requireValue(relayerFleet.outputs.services.router_url === services.router_url,
     'relayer takes its enclave URL from another router');
   Object.assign(records, { relayer, channel });
   if (!request.nameStack) return records;
@@ -199,12 +201,11 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
-  requireValue(sameIdentity(nameStack.requires.channel, channel) && sameIdentity(provisioned.requires.channel, channel),
+  // The activated revision shares the provisioned revision's anchor, so its dependencies speak for both.
+  requireSatisfied(nameStack.requires.core, request.core, core, 'name stack serves another bridge');
+  requireSatisfied(nameStack.requires.channel, relayer.requires.channel!.ref, channel,
     'name stack anchors differ from the entry');
-  for (const ref of [provisioned.requires.core!.ref, nameStack.requires.core!.ref]) {
-    requireSameBridge(store, ref, request.core, 'name stack serves another bridge');
-  }
-  requireValue(nameStack.requires.relayer!.id === relayerId, 'name stack was activated with another relayer');
+  requireSatisfied(nameStack.requires.relayer, request.relayer, relayer, 'name stack was activated with another relayer');
   return Object.assign(records, { nameStackId, nameStack, provisioned });
 }
 

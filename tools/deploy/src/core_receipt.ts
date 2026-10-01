@@ -6,7 +6,7 @@ import { deployEnvironment, environmentChain, environmentName, requireChain } fr
 import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
 import { parseSeed, seedFile } from './seed_catalog.js';
-import { parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, sameRef, type Store, type UnitRecord,
+import { parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, type Store, type UnitRecord,
   type UnitSpec } from './unit_record.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
@@ -197,14 +197,6 @@ export const bridgeUnit: UnitSpec<CoreBody & { retiredExecutors: RetiredExecutor
 
 export function readCore(store: Store, ref: unknown): CoreReceipt {
   return readRecord(store, bridgeUnit, ref);
-}
-
-// Fails unless both references are revisions of one bridge, whichever periphery each names. Units that use only the
-// Portal pin the revision they were built with and are compared this way; the relayer pins the current one exactly.
-export function requireSameBridge(store: Store, a: CatalogRef, b: CatalogRef, message: string): void {
-  if (sameRef(a, b)) return;
-  const [first, second] = [a, b].map(ref => readCore(store, ref));
-  requireValue(first!.id === second!.id && first!.anchorSha256 === second!.anchorSha256, message);
 }
 
 function requireIgnoredOutput(file: string): string {

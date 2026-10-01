@@ -89,13 +89,15 @@ function fixture(t: TestContext) {
   writeFileSync(path.join(bin, 'node'), fakeNode, { mode: 0o755 });
 
   const commit = 'a'.repeat(40);
-  const core = Buffer.from(JSON.stringify({ stage: 'core',
+  const anchor = 'c'.repeat(64);
+  const core = Buffer.from(JSON.stringify({ kind: 'bridge', id: 'brg-001', stage: 'core', anchorSha256: anchor,
     portal, token: `0x${'7'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0' }));
   const coreSha = createHash('sha256').update(core).digest('hex');
   const coreRef = { path: `oxide-poc/dev/deployments/bridge/brg-001/${coreSha}.json`, sha256: coreSha };
   const eifSha = 'b'.repeat(64);
   const host = Buffer.from(JSON.stringify({ environment: 'dev',
-    hostReleaseId: 'enc-001-001', core: coreRef, sourceCommit: commit,
+    hostReleaseId: 'enc-001-001', sourceCommit: commit,
+    requires: { core: { kind: 'bridge', id: 'brg-001', pin: 'identity', ref: coreRef, anchorSha256: anchor } },
     eif: { path: `oxide-poc/dev/artifacts/host/eif/${eifSha}/oxide.eif`, sha256: eifSha },
     bridgeContext: { PORTAL_ADDRESS: portal, L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
       L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },

@@ -202,12 +202,13 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
   return catalog.addRecord(channelUnit, id, channelCandidate(overrides));
 }
 
-// A host release built against `coreRef`, for the Portal and token `coreCandidate` uses.
-export function hostRelease(id: string, coreRef: CatalogRef, values: { portal?: string; token?: string } = {}) {
+// A host release built against `coreRef` in `catalog`, for the Portal and token `coreCandidate` uses.
+export function hostRelease(catalog: TestCatalog, id: string, coreRef: CatalogRef,
+  values: { portal?: string; token?: string } = {}) {
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   return {
-    environment: 'dev', hostReleaseId: id, core: coreRef,
+    environment: 'dev', hostReleaseId: id, requires: { core: dependsOn(catalog, 'identity', coreRef) },
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),

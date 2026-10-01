@@ -18,7 +18,7 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const catalog = fakeAws(work);
   const { ref: coreRef, seedRef, candidate } = addCore(catalog, 'brg-006');
-  const hostRef = catalog.add('deployments/host/enc-006-abc', hostRelease('enc-006-abc', coreRef));
+  const hostRef = catalog.add('deployments/host/enc-006-abc', hostRelease(catalog, 'enc-006-abc', coreRef));
   const image = (name: string) => catalog.add(`deployments/service/${name}`, { service: name });
   const services = { registrar: image('registrar'), router: image('router') };
   const fleetCandidate = (core: typeof coreRef) => ({ stage: 'ready',

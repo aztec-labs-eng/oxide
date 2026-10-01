@@ -20,7 +20,7 @@ test('first fleet uses exact records and only advances current after readiness',
   const artifact = catalog.addBytes('artifacts/contracts/l2-token', Buffer.from('token artifact'), 'OxideToken.json');
   const l2Artifact = { ...artifact, classId: hex('7', 64) };
   const { ref: core, seedRef } = addCore(catalog, 'brg-001', { l2Artifact });
-  const host = catalog.add(`deployments/host/${hostId}`, hostRelease(hostId, core));
+  const host = catalog.add(`deployments/host/${hostId}`, hostRelease(catalog, hostId, core));
   const image = (name: 'registrar' | 'router', digest: string) => catalog.add(`deployments/service/${name}`, {
     environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
     image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
@@ -51,7 +51,18 @@ test('first fleet uses exact records and only advances current after readiness',
     portal: hex('9', 40), l2Deployment: { address: hex('2', 64), portal: hex('9', 40), verifiedAt: 'checkpointed',
       classId: hex('7', 64) } }), { current: false });
   env.TEE_CORE_REFERENCE = JSON.stringify(changedCore);
-  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /different core receipt/);
+  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /host release was built for another bridge/);
+  // Any revision of the fleet's bridge serves; the services root still gets the core the host was built with.
+  const periphery = catalog.addRecord(bridgeUnit, 'brg-001', coreCandidate('brg-001', seedRef, { l2Artifact,
+    proverSubsidy: hex('8', 40) }), { current: false });
+  env.TEE_CORE_REFERENCE = JSON.stringify(periphery);
+  const revised = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
+  assert.equal(revised.status, 0, revised.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8')).releases[0].core, core);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).core, periphery);
+  env.TEE_CORE_REFERENCE = JSON.stringify(core);
+  assert.equal(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').status, 0);
   const otherChain = catalog.add('deployments/bridge/brg-001', { ...catalog.read(core.path),
     rollup: hex('4', 40) });
   env.TEE_CORE_REFERENCE = JSON.stringify(otherChain);

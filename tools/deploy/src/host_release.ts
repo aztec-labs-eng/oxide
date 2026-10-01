@@ -1,16 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fileSha256, parseCatalogRef, publishCatalogJson, type CatalogRef } from './catalog.js';
-import { readCore, requireSameBridge, type CoreReceipt } from './core_receipt.js';
+import { readCore, type CoreReceipt } from './core_receipt.js';
 import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern, parseBridgeContext, parseMeasurements, type BridgeContext, type Measurements } from './release_schema.js';
-import { s3Store, sameRef, type Store } from './unit_record.js';
+import { dependency, parseDependency, requireDependency, requireSatisfied, s3Store, type Dependency } from './unit_record.js';
 
 export type HostRelease = {
   environment: string;
   hostReleaseId: string;
-  core: CatalogRef;
+  // The host release is an artifact, not a unit, but it depends on a bridge: the Portal, token and chain built into
+  // the enclave are the bridge's fixed values, so any revision of the bridge serves. `ref` is the revision it was
+  // built with, whose L2 artifact the registrar hands its enclaves.
+  requires: { core: Dependency };
   sourceCommit: string;
   builder: Record<string, unknown>;
   dockerImageId: string;
@@ -25,7 +28,9 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   const r = record(value, 'host release');
   requireValue(r.environment === environment, 'host release belongs to another environment');
   const hostReleaseId = stringField(r.hostReleaseId, 'hostReleaseId', /^enc-[a-z0-9-]{1,27}$/);
-  const core = parseCatalogRef(r.core, environment, 'deployments/bridge/');
+  const requires = { core: parseDependency(record(r.requires, 'host release requires').core, environment,
+    'requires.core') };
+  requireDependency(requires, 'core', 'bridge', 'identity');
   const eif = parseCatalogRef(r.eif, environment, 'artifacts/host/eif/');
   const hostRuntimeBundle = parseCatalogRef(r.hostRuntimeBundle, environment, 'artifacts/host/runtime/');
   const proxyBundle = parseCatalogRef(r.proxyBundle, environment, 'artifacts/host/proxy/');
@@ -35,7 +40,7 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   requireValue(proxyBundle.path === catalogPath(environment,
     `artifacts/host/proxy/${proxyBundle.sha256}/proxy.bundle`), 'invalid proxy path');
   return {
-    environment, hostReleaseId, core,
+    environment, hostReleaseId, requires,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     builder: record(r.builder, 'builder'),
     dockerImageId: stringField(r.dockerImageId, 'dockerImageId', /^sha256:[a-f0-9]{64}$/),
@@ -44,19 +49,10 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   };
 }
 
-// The host release was built against exactly this core revision, as the fleet and its registrar require.
-export function requireHostCore(host: HostRelease, core: CoreReceipt, coreRef: CatalogRef): void {
-  requireValue(sameRef(host.core, coreRef), 'host release names a different core receipt');
-  requireHostContext(host, core);
-}
-
-// The host release was built against some revision of this core's bridge; `core` is the revision `coreRef` names.
-export function requireHostBridge(host: HostRelease, core: CoreReceipt, coreRef: CatalogRef, store: Store): void {
-  requireSameBridge(store, host.core, coreRef, 'host release was built for another bridge');
-  requireHostContext(host, core);
-}
-
-function requireHostContext(host: HostRelease, core: CoreReceipt): void {
+// The host release was built for this bridge, of which `core`, the revision `coreRef` names, is one revision: the
+// Portal, chain, token and rollup version built into the enclave are the bridge's fixed values.
+export function requireHostBridge(host: HostRelease, core: CoreReceipt, coreRef: CatalogRef): void {
+  requireSatisfied(host.requires.core, coreRef, core, 'host release was built for another bridge');
   requireValue(host.hostReleaseId.startsWith(`enc-${core.id.slice(4)}-`), 'host release ID differs from core bridge');
   requireValue(host.bridgeContext.PORTAL_ADDRESS.toLowerCase() === core.portal.toLowerCase(),
     'host Portal differs from core receipt');
@@ -84,14 +80,14 @@ export function publishHostRelease(args: string[]): void {
   const host: HostRelease = parseHostRelease({
     environment,
     hostReleaseId: readFileSync(path.join(directory, 'enclave-id'), 'utf8').trim(),
-    core: coreRef, sourceCommit,
+    requires: { core: dependency('identity', coreRef, core) }, sourceCommit,
     builder: read('../enclave-release/first/builder.json'),
     dockerImageId: readFileSync(path.join(directory, '../enclave-release/first/image.id'), 'utf8').trim(),
     eif, measurements: read('../enclave-release/first/measurements.json'),
     bridgeContext: read('../enclave-release/first/context.json'),
     hostRuntimeBundle: bundles.hostRuntimeBundle, proxyBundle: bundles.proxyBundle,
   }, environment);
-  requireHostCore(host, core, coreRef);
+  requireHostBridge(host, core, coreRef);
   const built = path.join(directory, '../enclave-release/first/oxide.eif');
   requireValue(fileSha256(built) === host.eif.sha256, 'EIF reference differs from built bytes');
   requireValue(fileSha256(path.join(directory, 'host-runtime.tar.gz')) === host.hostRuntimeBundle.sha256,

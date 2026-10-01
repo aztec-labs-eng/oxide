@@ -84,9 +84,12 @@ async function main(): Promise<void> {
     const core = JSON.parse((await pinnedObject(s3, bucket, environment, source.core)).toString('utf8'));
     const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, environment, source.hostRelease),
       source.hostRelease.sha256, environment);
-    if (hostRelease.hostReleaseId !== source.id || hostRelease.core.path !== source.core.path ||
-        hostRelease.core.sha256 !== source.core.sha256 ||
-        core.stage !== 'core' ||
+    // The fleet hands each host pool the core revision its release was built with.
+    const hostCore = hostRelease.requires.core;
+    if (hostRelease.hostReleaseId !== source.id || hostCore.ref.path !== source.core.path ||
+        hostCore.ref.sha256 !== source.core.sha256 ||
+        core.kind !== 'bridge' || core.stage !== 'core' || core.id !== hostCore.id ||
+        core.anchorSha256 !== hostCore.anchorSha256 ||
         hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== core.portal.toLowerCase() ||
         hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== core.token.toLowerCase() ||
         hostRelease.bridgeContext.L1_CHAIN_ID !== String(core.l1ChainId) ||
