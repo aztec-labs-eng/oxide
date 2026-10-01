@@ -41,7 +41,7 @@ Every relayer suite runs at the production profit floor. `allowUnprofitable` is 
   - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission`, `e2e_update_metadata_sipa/*` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. In these suites, only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change. `SwapEscrow` and `FPCFunderDAI` also read the feed for their swap min-out, so a suite that runs them keeps a real price.
   - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*`, `e2e_swap_on_withdraw` and `e2e_l1_operation_relayer_submission`.
 
-`l1/settlement.ts` reads a settlement: its fees, the payout, the subsidy's share and the `minPayout` that the relayer sent. `expectSettlementPaysItsGas` checks that the payout covers both the floor and the gas.
+`l1/settlement.ts` reads a settlement: its fees, the payout, the subsidy's share and the floor that the executor enforced, which is the relayer's gas units at the settlement's gas price. `expectSettlementPaysItsGas` checks that the payout covers both the floor and the gas.
 
 In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, defers it, or defers it and then settles it when the condition comes back down.
 
@@ -55,15 +55,15 @@ The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient su
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `settleAtRung` runs one operation at one rung. Every settlement shows the rule's two sides:
 
-- **Liveness:** the relayer settles, and the payout covers both the `minPayout` that it sent and the gas that the settlement used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
-- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for at most its modeled gas, and the modeled gas is at most the gas used. The deposit subsidy pays at most the gas cost plus its margin, less the sweep fee.
+- **Liveness:** the relayer settles, and the payout covers both the floor that the executor enforced and the gas that the settlement used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
+- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for at most its modeled gas, and the modeled gas is at most the gas used. The deposit subsidy pays at most the settlement's gas cost plus its profit, which is at most the sweep fee, less the sweep fee.
 
 Each ladder also has two cases at one condition:
 
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`settleAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer settles the operation. The base fee and the price stay the same throughout.
 
-The deposit subsidy pays nothing for a fee below `minFee` or a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
+The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
 
 - The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
 - The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
