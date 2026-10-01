@@ -452,8 +452,10 @@ export async function startRelayer(args: string[]): Promise<void> {
   state(ctx, 'runtime');
   const instance = field(outputValue(outputs(ctx, 'runtime'), 'instance_id'), 'instance ID', instancePattern);
   await waitHost(ctx.config, instance);
+  // The host reads its release only on service start, so a redeploy onto a running relayer must restart it.
   await ssm(ctx.config, instance, ['set -e', 'mountpoint -q /var/lib/oxide-relayer',
-    'systemctl enable --now oxide-relayer.service', 'systemctl is-active --quiet oxide-relayer.service']);
+    'systemctl enable oxide-relayer.service', 'systemctl restart oxide-relayer.service',
+    'systemctl is-active --quiet oxide-relayer.service']);
   console.log('Relayer service started on ' + instance);
 }
 
