@@ -1,0 +1,353 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxide.aztec-labs/deployment-env-manifest.schema.json",
+  "title": "Oxide deployment-env manifest (schema 4)",
+  "description": "Shape of `<deployment-env>.v4.json`, the one document a deployment env publishes to its CloudFront-fronted deployment-env-manifest bucket. `deployments` lists every supported deployment of the env as one self-contained entry keyed by `portal`. An entry carries every chain handle and endpoint it was built against; a later env-layer redeploy never rewrites an old entry. Membership means supported: an entry is a valid consumer pin, a migration source and a relayer watch target; retirement removes the entry.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schemaVersion",
+    "deployments"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "description": "Document shape. Readers reject any other value.",
+      "const": "4"
+    },
+    "deployments": {
+      "description": "Every supported deployment, one entry per portal. No two entries share a portal (compared lowercase) or a label.",
+      "type": "array",
+      "items": {
+        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "portal",
+          "label",
+          "deployedAt",
+          "updatedAt",
+          "gitSha",
+          "rollupVersion",
+          "chainId",
+          "l2Token",
+          "enclaveUrl",
+          "pcr0",
+          "frozenNotesRefundVerifier",
+          "frozenDepositRefundVerifier",
+          "unprocessedDepositRefundVerifier",
+          "frozenNotesRefundVkSha256",
+          "frozenDepositRefundVkSha256",
+          "unprocessedDepositRefundVkSha256",
+          "operationExecutor",
+          "fpcFunder",
+          "fpcBeneficiary",
+          "fpcBeneficiarySalt",
+          "nameRegistry",
+          "accountMetadataRegistry",
+          "sipaFactory",
+          "sipaResolver",
+          "token",
+          "resolverProofVerifier",
+          "zkTranscriptLib",
+          "certManager",
+          "nitroValidator",
+          "accountFactory",
+          "entryPoint",
+          "paymaster",
+          "ensDomain",
+          "ensNode",
+          "resolverGatewayUrl",
+          "accountServiceUrl",
+          "namePortal"
+        ],
+        "properties": {
+          "portal": {
+            "description": "L1 OxidePortal address. The identity of the deployment and the key of this list; unique, compared lowercase.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "label": {
+            "description": "Name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. One portal per label.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "deployedAt": {
+            "description": "ISO-8601 UTC time of the first publish of this portal. Never changes.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "description": "ISO-8601 UTC time of the last write to this entry (republish or endpoint patch).",
+            "type": "string",
+            "format": "date-time"
+          },
+          "gitSha": {
+            "description": "Full 40-char commit SHA the deploy ran from.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "rollupVersion": {
+            "description": "Aztec rollup version the portal + L2 token are bound to.",
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "chainId": {
+            "description": "L1 chain id the env's contracts are deployed on.",
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "depositGateway": {
+            "description": "RETIRED. L1 DepositGateway a pre-purge deployment routed its SIPA sweeps through. The writer no longer produces it and a new entry never gains one; a stored entry keeps its value through a republish. A SIPA now settles straight into `portal`.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "l2Token": {
+            "description": "L2 OxideToken AztecAddress (32 bytes).",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
+          "l2Broadcaster": {
+            "description": "L2 Broadcaster AztecAddress (32 bytes) resolver-service enqueues L1 operations through. Not required, so entries published before the rename from `l2SipaBroadcaster` stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
+          "l2SipaBroadcaster": {
+            "description": "RETIRED. L2 SIPABroadcaster AztecAddress (32 bytes) an entry published before the contract was renamed `Broadcaster` carries. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
+          "enclaveUrl": {
+            "description": "Public TEE proxy /rpc endpoint for this version's enclave.",
+            "type": "string",
+            "format": "uri"
+          },
+          "pcr0": {
+            "description": "Enclave PCR0 (SHA-384, 48 bytes) measured on the Nitro host.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{96}$"
+          },
+          "frozenNotesRefundVerifier": {
+            "description": "L1 frozen-notes refund Honk verifier.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "frozenDepositRefundVerifier": {
+            "description": "L1 frozen-deposit refund Honk verifier.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "unprocessedDepositRefundVerifier": {
+            "description": "L1 unprocessed-deposit refund Honk verifier.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "frozenNotesRefundVkSha256": {
+            "description": "SHA-256 of the frozen-notes refund circuit VK the on-chain verifier was generated from.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "frozenDepositRefundVkSha256": {
+            "description": "SHA-256 of the frozen-deposit refund circuit VK the on-chain verifier was generated from.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "unprocessedDepositRefundVkSha256": {
+            "description": "SHA-256 of the unprocessed-deposit refund circuit VK the on-chain verifier was generated from.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "depositSubsidy": {
+            "description": "L1 Atlatl DepositSubsidy paired with this version's SIPA deposits — the subsidy budget the relayer's deposit sweeps top up from. Not required, so entries published before the rename from `depositSubsidyManager` stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "depositSubsidyManager": {
+            "description": "RETIRED. L1 DepositSubsidyManager an entry published before the contract was renamed `DepositSubsidy` carries. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "withdrawalSubsidy": {
+            "description": "WithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "proverSubsidy": {
+            "description": "ProverSubsidy paired with this version's portal — the fixed-profit budget consulted while processing early prover tip claims. It pays from its own reserve, separate from the withdrawal subsidy. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "plainWithdrawalExecutor": {
+            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it. Not required, so entries that predate the withdrawal executor stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "operationExecutor": {
+            "description": "L1 OperationExecutor relayers default their l1-operations mode to.; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "fpcFunder": {
+            "description": "L1 FPCFunder the portal skims its FPC funding cut to; anyone can call its swapAndDepositAsFeeJuice() to convert the balance into fee juice.; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "firstProverProofSubmitter": {
+            "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the portal. Not required, so entries that predate it stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "depositSIPAImplementation": {
+            "description": "L1 DepositSIPA implementation serving this deployment's `portal`. A deposit SIPA address commits to it, and it fixes which Portal that SIPA settles into and the sweep fee it pays. Recorded per deployment because each deployment brings its own Portal; blessed on the entry's `sipaFactory`, which files it under that portal, write-once, and never unblesses it — so an earlier deployment's implementation stays sweepable. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "registrationSIPAImplementation": {
+            "description": "L1 RegistrationSIPA implementation serving this deployment's `portal` — the deposit implementation's sibling, cloned by a registration-by-deposit SIPA. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "updateMetadataSIPAImplementation": {
+            "description": "L1 UpdateMetadataSIPA implementation for this pool. Absent on legacy deployments.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "relayerAddress": {
+            "description": "L1 EOA this version's relayer signs with. Operators fund this address to keep the relayer solvent. Not required, so history entries that predate it stay valid; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "fpcBeneficiary": {
+            "description": "bytes32 L2 address the version's FPCFunder deposits fee juice to.; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
+          "fpcBeneficiarySalt": {
+            "description": "ClaimFPC deploy salt `fpcBeneficiary` was derived with. The wallet team deploys ClaimFPC at this salt and rederives the address from it, so the pair must be read together.; every new publish carries it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$"
+          },
+          "swapEscrowFactory": {
+            "description": "L1 SwapEscrowFactory wallets route swap-on-withdraw through (the withdrawal burns to a counterfactual escrow and broadcasts `deploy` as an L1 operation for this version's OperationExecutor). Optional: absent means the version offers no swap-on-withdraw; when present it is a live, non-zero contract.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "nameRegistry": {
+            "description": "L1 NameRegistry — permanent name store and pointer root.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "accountMetadataRegistry": {
+            "description": "L1 AccountMetadataRegistry — replaceable per-user metadata and resolver-operator store the NameRegistry points at.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "registrationController": {
+            "description": "L1 RegistrationController the env layer blessed on the registry at publish time; the wallet reads it from the entry. Absent on an env that recorded none.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "sipaFactory": {
+            "description": "L1 SIPAFactory — permanent CREATE2 deployer every SIPA address commits to, and the register of blessed intent implementations. Env-level: it constructs no implementation, so it predates every rollup version and each version's deploy adds its own `depositSIPAImplementation` / `registrationSIPAImplementation` pair to the set.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "sipaResolver": {
+            "description": "L1 Resolver — the latest CCIP resolution module (`NameRegistry.resolver`).",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "namePortal": {
+            "description": "L1 NamePortal — relays a registered name to an L2 recipient (`RegistrationController.NAME_PORTAL`). The zero address until the env deploys one; frozen once set.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "pool": {
+            "description": "RETIRED. The first name of the contract deposits routed through before a SIPA settled straight into `portal`, later renamed `depositGateway`. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "depositFeeStore": {
+            "description": "Retired. L1 DepositFeeStore an entry published before the sweep fee moved onto the intent implementation carries. Nothing writes it and nothing reads it; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "token": {
+            "description": "Shared L1 portal underlying (TestERC20) — the default SIPA deposit asset.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "resolverProofVerifier": {
+            "description": "L1 resolver-proof Honk verifier the SIPAResolver was bound to.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "zkTranscriptLib": {
+            "description": "L1 ZKTranscriptLib library the resolver-proof verifier links (recorded for source verification).",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "certManager": {
+            "description": "Shared L1 CertManager backing enclave attestation.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "nitroValidator": {
+            "description": "Shared L1 NitroValidator backing enclave attestation.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "accountFactory": {
+            "description": "L1 OxideAccountFactory.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "entryPoint": {
+            "description": "ERC-4337 v0.8 EntryPoint the Paymaster is bound to.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "paymaster": {
+            "description": "L1 OxidePaymaster.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "ensDomain": {
+            "description": "ENS name the SIPAResolver wildcard-resolves (e.g. `oxide.eth`). Empty until ENS is wired.",
+            "type": "string"
+          },
+          "ensNode": {
+            "description": "ENS namehash of `ensDomain`. Empty until ENS is wired.",
+            "type": "string",
+            "pattern": "^(0x[0-9a-fA-F]{64})?$"
+          },
+          "resolverGatewayUrl": {
+            "description": "Public CCIP gateway URL template stored in the resolver record (`https://host/{sender}/{data}.json`). Empty until the resolver service is provisioned.",
+            "type": "string"
+          },
+          "accountServiceUrl": {
+            "description": "Public account-service base URL (EIP-fronted, plain HTTP — testnet posture). Empty until provisioned.",
+            "type": "string"
+          },
+          "sipaRecoveryProtocol": {
+            "type": "string",
+            "enum": [
+              "legacy-eoa",
+              "account"
+            ]
+          },
+          "environmentGeneration": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "withdrawalProtocol": {
+            "type": "string",
+            "enum": [
+              "legacy",
+              "l1-operation"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

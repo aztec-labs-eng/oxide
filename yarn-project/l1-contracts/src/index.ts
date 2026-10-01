@@ -7,6 +7,10 @@ export {
   FrozenDepositRefundVerifierBytecode,
   UnprocessedDepositRefundVerifierAbi,
   UnprocessedDepositRefundVerifierBytecode,
+  MockCertManagerAbi,
+  MockCertManagerBytecode,
+  MockNitroValidatorAbi,
+  MockNitroValidatorBytecode,
   TestERC20Abi,
   TestERC20Bytecode,
   NitroValidatorAbi,
@@ -25,6 +29,8 @@ export {
   PlainWithdrawalExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
+  TestCertManagerAbi,
+  TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type PortalRefundVerifiers,
@@ -60,6 +66,12 @@ export {
   EntryPointBytecode,
   OxidePaymasterAbi,
   OxidePaymasterBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
+  MockVerifierAbi,
+  MockVerifierBytecode,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
@@ -86,8 +98,12 @@ export {
   SIPAResolverBytecode,
   OperationExecutorAbi,
   OperationExecutorBytecode,
+  MockOperationAbi,
+  MockOperationBytecode,
   FPCFunderTestnetAbi,
   FPCFunderTestnetBytecode,
+  MockSwapRouterAbi,
+  MockSwapRouterBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';
@@ -95,6 +111,8 @@ export {
   deployContract,
   deployEntryPoint,
   deployOxidePaymaster,
+  deployMockPortal,
+  deployMockLegacyDepositPool,
   deployOxideAccountFactory,
   deployNameRegistry,
   deployAccountMetadataRegistry,
@@ -211,12 +229,20 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
-export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  encodeDeployAndSweepForSubsidy,
+  encodeSweep,
+  encodeSweepForSubsidy,
+  getSipaSweeps,
+  readSipaPlumbing,
+} from './sipa.js';
+export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  decodeSipaSweepOperation,
+  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -224,8 +250,20 @@ export type {
   Aggregate3Call,
   BuildSipaDeployAndSweepOperationParams,
   BuildSipaSweepOperationParams,
+  SipaDeployCall,
+  SipaSweepTarget,
+  SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
+export {
+  encodeEscrowRecoverERC20,
+  encodeEscrowRecoverETH,
+  escrowERC20RecoveryDigest,
+  escrowETHRecoveryDigest,
+  findEscrowExecutionTx,
+} from './escrow.js';
 export * from './swap_on_withdraw.js';
+export * from './cctp_bridge_on_withdraw.js';
+export * from './across_bridge_on_withdraw.js';
 export * from './metadata_update.js';
 export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
 export {

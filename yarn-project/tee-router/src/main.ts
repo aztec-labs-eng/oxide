@@ -39,7 +39,7 @@ const MB = 1024 * 1024;
 
 // Endpoint and version arrive through the standard OTel env vars set by the deploy
 // (OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, OTEL_RESOURCE_ATTRIBUTES=service.version=<v>). Locally nothing
-// is set and telemetry is a no-op. The collector stamps the deployment environment authoritatively.
+// is set and telemetry is a no-op. The collector inserts the deployment environment.
 const telemetryClient = await initTelemetry({ serviceName: 'oxide-tee-router' });
 
 const dynamodb = new DynamoDBClient({});

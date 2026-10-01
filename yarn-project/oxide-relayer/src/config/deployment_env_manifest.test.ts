@@ -48,6 +48,11 @@ const serve =
   () =>
     Promise.resolve(new Response(JSON.stringify({ schemaVersion: '4', deployments })));
 
+const resolve = (deployments: unknown[]) =>
+  resolveDeploymentEnvManifest({ deploymentEnvManifestUrl: MANIFEST_URL, current, fetch: serve(deployments) });
+
+const selectionFields = ['label', 'portal', 'rollupVersion', 'withdrawalProtocol'];
+
 describe('resolveDeploymentEnvManifest', () => {
   it('selects other L1-operation deployments on the receipt rollup and skips the receipt deployment', async () => {
     const manifest = await resolveDeploymentEnvManifest({
@@ -85,6 +90,85 @@ describe('resolveDeploymentEnvManifest', () => {
 
     expect(manifest.historical).toEqual([]);
     expect(manifest.unreadable).toEqual([expect.stringMatching(/v10.*fpcFunder missing/)]);
+  });
+
+  it('rejects an unsupported schema before selecting deployments', async () => {
+    await expect(
+      resolveDeploymentEnvManifest({
+        deploymentEnvManifestUrl: MANIFEST_URL,
+        current,
+        fetch: () => Promise.resolve(new Response(JSON.stringify({ schemaVersion: '3', deployments: [] }))),
+      }),
+    ).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
+  });
+
+  it('rejects duplicate portals regardless of case, naming both entries', async () => {
+    const portal = address('8');
+    const upper = portal.toUpperCase().replace('0X', '0x');
+    await expect(resolve([entry('v11', portal), entry('v12', upper)])).rejects.toThrow(
+      `has two deployments with portal ${portal}: v11:${portal} and v12:${upper}`,
+    );
+  });
+
+  it('rejects duplicate labels, naming both entries', async () => {
+    await expect(resolve([entry('v11', address('8')), entry('v11', address('9'))])).rejects.toThrow(
+      `has two deployments with label v11: v11:${address('8')} and v11:${address('9')}`,
+    );
+  });
+
+  it.each([false, true])('selects by rollup and portal regardless of label or order (reversed=%s)', async reverse => {
+    const entries = [
+      entry('z-receipt', address('1')),
+      entry('unrelated-label', address('8')),
+      entry('a-new', address('9'), { rollupVersion: '99' }),
+    ];
+    const result = await resolve(reverse ? entries.reverse() : entries);
+    expect(result.historical.map(deployment => deployment.publicConfig.portal.toString())).toEqual([address('8')]);
+  });
+
+  it.each([undefined, 'legacy', 'unknown'])(
+    'ignores protocol %s while retaining L1-operation deployments',
+    async withdrawalProtocol => {
+      const result = await resolve([
+        entry('old', address('8'), { withdrawalProtocol }),
+        entry('compatible', address('9')),
+      ]);
+      expect(result.historical.map(deployment => deployment.label)).toEqual(['compatible']);
+    },
+  );
+
+  it.each(Object.keys(entry('v11', address('8'))).filter(field => !selectionFields.includes(field)))(
+    'reports a watched entry without %s and continues with other entries',
+    async field => {
+      const older: Record<string, unknown> = entry('older', address('8'));
+      delete older[field];
+      const result = await resolve([older, entry('other', address('9'))]);
+      expect(result.historical.map(deployment => deployment.label)).toEqual(['other']);
+      expect(result.unreadable).toEqual([expect.stringMatching(new RegExp(`deployment ${address('8')} \\(older\\): ${field} missing`))]);
+    },
+  );
+
+  it('reports a malformed watched contract address without discarding other deployments', async () => {
+    const result = await resolve([
+      entry('bad', address('8'), { operationExecutor: 'garbage' }),
+      entry('good', address('9')),
+    ]);
+    expect(result.historical.map(deployment => deployment.label)).toEqual(['good']);
+    expect(result.unreadable).toEqual([expect.stringMatching(/deployment .* \(bad\): operationExecutor "garbage": /)]);
+  });
+
+  it('ignores incomplete entries on other rollups or protocols', async () => {
+    const result = await resolve([
+      { label: 'legacy', portal: address('8'), rollupVersion: '7', withdrawalProtocol: 'legacy' },
+      { label: 'different-rollup', portal: address('9'), rollupVersion: '8', withdrawalProtocol: 'l1-operation' },
+    ]);
+    expect(result).toEqual({ historical: [], unreadable: [] });
+  });
+
+  it('accepts future fields on watched entries', async () => {
+    const result = await resolve([entry('newer', address('8'), { futureContract: address('a') })]);
+    expect(result.historical.map(deployment => deployment.label)).toEqual(['newer']);
+    expect(result.unreadable).toEqual([]);
   });
 });
 

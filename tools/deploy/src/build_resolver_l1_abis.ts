@@ -3,8 +3,8 @@ import path from 'node:path';
 import { buildRun, noArgs, requireValue, root } from './lib/commands.js';
 import { checkContractConstants } from './check_contract_constants.js';
 
-// These are the L1 contracts exported by the production TypeScript package.
-// Test fixtures are intentionally absent from this release input list.
+// These are the L1 contracts exported by the TypeScript package's barrel (yarn-project/l1-contracts/src/artifacts.ts).
+// The list must cover every `./abis/<Name>.js` the barrel re-exports, test fixtures included, or `build:release` fails.
 const contracts = [
   'CertManager',
   'FrozenNotesRefundVerifier',
@@ -38,6 +38,11 @@ const contracts = [
   'FPCFunderDAI',
   'SwapEscrow',
   'SwapEscrowFactory',
+  'EscrowBase',
+  'CCTPBridgeEscrow',
+  'CCTPBridgeEscrowFactory',
+  'AcrossBridgeEscrow',
+  'AcrossBridgeEscrowFactory',
   'OxideAccount',
   'OxideAccountFactory',
   'EntryPoint',
@@ -45,6 +50,20 @@ const contracts = [
   'ResolverVerifier',
   'ZKTranscriptLib',
   'ResolverRelationsLib',
+  // Test fixtures the barrel re-exports for end-to-end tests.
+  'MockCertManager',
+  'MockNitroValidator',
+  'TestCertManager',
+  'MockPortal',
+  'MockLegacyDepositPool',
+  'MockVerifier',
+  'MockV3Aggregator',
+  'MockOperation',
+  'MockSwapRouter',
+  'MockUniversalRouter',
+  'MockCurve3Pool',
+  'MockTokenMessengerV2',
+  'MockAcrossSpokePool',
 ] as const;
 
 const artifactOverrides: Partial<Record<(typeof contracts)[number], string>> = {

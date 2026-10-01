@@ -1,0 +1,73 @@
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+
+import { readFileSync } from 'node:fs';
+
+import { parseExecutorCall } from './executor_call.js';
+import { recipientKeysFor } from './recipient_keys.js';
+
+/**
+ * Frozen-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message WAS absorbed into a
+ * proven L2 block before the freeze but was never spent on L2. Reconstructs the deposit message from the
+ * residual JSON `ops:deposit-only` recorded, builds the TEE-signed finalisation + `frozen_deposit_refund`
+ * Noir proof, and submits `OxidePortal.refundFrozenDeposit` to return `amount` to `<l1-recipient>`.
+ *
+ * Usage: ops:refund-frozen-deposit <recipient-alias> <l1-recipient> <residual-json>
+ */
+async function main() {
+  const alias = process.argv[2];
+  const l1RecipientStr = process.argv[3];
+  const residualFile = process.argv[4];
+  if (!alias || !l1RecipientStr || !residualFile) {
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:refund-frozen-deposit <recipient-alias> <l1-recipient> <residual-json>',
+    );
+  }
+  const l1Recipient = EthAddress.fromString(l1RecipientStr);
+  const residual = JSON.parse(readFileSync(residualFile, 'utf8'));
+
+  const { accounts, node, teeSigner, portal, l2Token } = await setupContext({
+    aliases: [alias],
+    tee: true,
+    portal: true,
+    l2Token: true,
+  });
+
+  if (!(await portal.isFrozen())) {
+    throw new Error(
+      `Portal ${portal.address} is not frozen; the frozen-deposit refund is only available after freeze.`,
+    );
+  }
+
+  const l2Recipient = accounts[alias].address;
+  if (AztecAddress.fromStringUnsafe(residual.recipient).toString() !== l2Recipient.toString()) {
+    throw new Error(`Residual recipient ${residual.recipient} != loaded ${alias} address ${l2Recipient.toString()}`);
+  }
+  const recipient = await recipientKeysFor(loadAccount(alias));
+
+  const amount = BigInt(residual.amount);
+  console.log(`Refunding frozen deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
+
+  const { txHash } = await l1Ops.refundFrozenDeposit(
+    { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
+    {
+      executorCall: parseExecutorCall(process.argv, l1Recipient),
+      amount,
+      sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
+      ...recipient,
+      messageKey: Fr.fromString(residual.messageKey),
+      messageLeafIndex: BigInt(residual.messageLeafIndex),
+    },
+    { waitForReceipt: true },
+  );
+  console.log(`Done. L1 refundFrozenDeposit tx: ${txHash}`);
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

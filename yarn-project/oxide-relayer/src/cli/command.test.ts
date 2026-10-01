@@ -36,16 +36,34 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['l1-operations', 'fpc-funding']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
+    expect(config.disableExecution).toBe(false);
     expect(config.l1OperationsSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each(['--worker-id', '--lease-ttl-ms', '--sqlite-path', '--predicate-base-url', '--predicate-timeout-ms'])(
-    'rejects removed option %s',
-    async flag => {
-      await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
-    },
-  );
+  it.each([
+    '--worker-id',
+    '--lease-ttl-ms',
+    '--sqlite-path',
+    '--predicate-base-url',
+    '--predicate-timeout-ms',
+    '--l1-operations-max-retries',
+  ])('rejects removed option %s', async flag => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+  });
+
+  it('starts with the removed max retries env var of an older configuration, and uses the max pending age', async () => {
+    const config = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES: '10' });
+
+    expect(config.l1OperationsSubmission).toEqual(expect.objectContaining({ maxPendingAgeMs: 72 * 60 * 60_000 }));
+    expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
+  });
+
+  it('reads the max pending age in seconds', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-pending-age-seconds', '3600'], {});
+
+    expect(config.l1OperationsSubmission?.maxPendingAgeMs).toBe(3_600_000);
+  });
 
   it('accepts the SQLite backend and rejects unsupported backends', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
@@ -267,6 +285,24 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
+  it('rejects disabled submission with epoch proofs', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
+    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
+  });
+
+  it('accepts watch-only operation discovery and rejects modes that could send or fake-send', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], { DISABLE_EXECUTION: 'true' });
+    expect(config.disableExecution).toBe(true);
+    expect(config.disableSubmission).toBe(false);
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--disable-submission'], {}),
+    ).rejects.toThrow(/cannot run with --disable-submission/);
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--modes', 'l1-operations,fpc-funding'], {}),
+    ).rejects.toThrow(/supports only l1-operations/);
+  });
+
   it('rejects the removed deposits mode and its flags', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
       /invalid relayer mode 'deposits'/,
@@ -298,9 +334,9 @@ describe('createCliProgram', () => {
     expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
-  it('omits the L1 operation submission policy when submission is disabled', async () => {
+  it('keeps the L1 operation submission policy when submission is disabled', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'l1-operations', '--disable-submission'], {});
-    expect(config.l1OperationsSubmission).toBeUndefined();
+    expect(config.l1OperationsSubmission).toBeDefined();
   });
 
   it('parses the unprofitable opt-in', async () => {
@@ -369,33 +405,38 @@ describe('createCliProgram', () => {
     );
   });
 
-  it('defaults the L1 priority fee floor and accepts CLI/env overrides', async () => {
+  it('leaves the L1 max fee per gas unset by default and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.l1MinPriorityFeeGwei).toBe(0.1);
+    expect(defaults.l1MaxFeePerGasGwei).toBeUndefined();
 
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '2.5'], {});
-    expect(fromFlag.l1MinPriorityFeeGwei).toBe(2.5);
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-max-fee-per-gas-gwei', '80'], {});
+    expect(fromFlag.l1MaxFeePerGasGwei).toBe(80);
 
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.25' });
-    expect(fromEnv.l1MinPriorityFeeGwei).toBe(0.25);
-  });
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI: '12.5' });
+    expect(fromEnv.l1MaxFeePerGasGwei).toBe(12.5);
 
-  it('rejects a non-positive or non-numeric L1 priority fee floor', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0'], {})).rejects.toThrow(
-      /positive decimal gwei/,
-    );
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', 'fast'], {})).rejects.toThrow(
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-max-fee-per-gas-gwei', '0'], {})).rejects.toThrow(
       /positive decimal gwei/,
     );
   });
 
-  it('rejects an L1 priority fee floor that rounds down to no tip at all', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0.0000000001'], {})).rejects.toThrow(
-      /at least one wei/,
-    );
+  it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(6.25);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', '12.5'], {});
+    expect(fromFlag.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(12.5);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT: '0',
+    });
+    expect(fromEnv.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(0);
+  });
+
+  it.each(['-1', 'fast', '6.255'])('rejects L1 operations max fee headroom %s', async value => {
     await expect(
-      parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.0000000001' }),
-    ).rejects.toThrow(/at least one wei/);
+      parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', value], {}),
+    ).rejects.toThrow(/non-negative percentage/);
   });
 
   it('defaults the L1 operations poll interval and accepts CLI/env overrides', async () => {

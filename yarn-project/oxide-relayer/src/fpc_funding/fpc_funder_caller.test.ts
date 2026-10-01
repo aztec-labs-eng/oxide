@@ -4,13 +4,12 @@ import type { Logger } from '@aztec/foundation/log';
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import { type Hex, decodeFunctionData } from 'viem';
+import { type Hex, type PublicClient, decodeFunctionData, maxUint256 } from 'viem';
 
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import { LogRecorder } from '../log_recorder.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
-import { FpcFunderCaller } from './fpc_funder_caller.js';
+import { FpcFunderCaller, type FpcFunderCallerConfig } from './fpc_funder_caller.js';
 
 const SENDER = EthAddress.random();
 const FUNDER = EthAddress.random();
@@ -36,6 +35,7 @@ function buildCaller(
     quote?: () => Promise<{ result: bigint }>;
     allowUnprofitable?: boolean;
     gasLimit?: bigint;
+    maxFeePerGasCap?: bigint;
     logger?: Logger;
   } = {},
 ) {
@@ -49,39 +49,46 @@ function buildCaller(
     return Promise.reject(new Error(`unexpected read ${args.functionName}`));
   });
 
-  const sendTransactionWithGasPrice = jest.fn((_request: unknown, _gas: unknown, _fee: unknown) =>
-    Promise.resolve({ txHash: `0x${'11'.repeat(32)}` as Hex, state: { id: 0, nonce: 0 }, settled: Promise.resolve() }),
+  const sendTransactionWithGasPrice = jest.fn((_request: unknown) =>
+    Promise.resolve({ txHash: `0x${'11'.repeat(32)}` as Hex, nonce: 0, settled: Promise.resolve() }),
   );
 
-  const l1TxUtils = {
-    sendTransactionWithGasPrice,
-    estimateGas: jest.fn(() => Promise.resolve(overrides.gasLimit ?? 100_000n)),
-    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
-    getSenderAddress: () => SENDER,
-    client: { readContract, simulateContract },
-  } as unknown as RelayerL1TxUtils;
+  const estimateGas = jest.fn((_args: unknown) => Promise.resolve(overrides.gasLimit ?? 100_000n));
+
+  const client = {
+    readContract,
+    simulateContract,
+    estimateGas,
+    estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
+  } as unknown as PublicClient;
+  const l1TxQueue = {
+    address: SENDER.toString(),
+    enqueue: (submit: (send: unknown) => Promise<unknown>) => submit(sendTransactionWithGasPrice),
+    maxFeePerGasCap: overrides.maxFeePerGasCap,
+  } as unknown as FpcFunderCallerConfig['l1TxQueue'];
 
   const caller = FpcFunderCaller.create({
     fpcFunder: FUNDER,
     executor: EXECUTOR,
-    l1TxUtils,
+    client,
+    l1TxQueue,
     priceOracle: identityOracle,
     allowUnprofitable: overrides.allowUnprofitable ?? false,
     logger: overrides.logger,
   });
 
-  return { caller, readContract, simulateContract, sendTransactionWithGasPrice, l1TxUtils };
+  return { caller, readContract, simulateContract, estimateGas, sendTransactionWithGasPrice };
 }
 
 describe('FpcFunderCaller', () => {
   it('skips without estimating when the simulation reverts (below the fundable minimum)', async () => {
-    const { caller, sendTransactionWithGasPrice, l1TxUtils } = buildCaller({
+    const { caller, sendTransactionWithGasPrice, estimateGas } = buildCaller({
       quote: () => Promise.reject(new Error('FPCFunder__BalanceBelowMinimum')),
     });
 
     await caller.runOnce();
 
-    expect((l1TxUtils.estimateGas as jest.Mock).mock.calls).toHaveLength(0);
+    expect(estimateGas).not.toHaveBeenCalled();
     expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
   });
 
@@ -96,10 +103,7 @@ describe('FpcFunderCaller', () => {
       expect.objectContaining({ address: EXECUTOR.toString(), functionName: 'execute' }),
     );
     expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
-    const [request, gasConfig] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [
-      { to: string; data: Hex },
-      { gasLimit: bigint },
-    ];
+    const [request] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [{ to: string; data: Hex; gas: bigint }];
     expect(request.to).toBe(EXECUTOR.toString());
     const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data });
     expect(decoded.functionName).toBe('execute');
@@ -108,18 +112,28 @@ describe('FpcFunderCaller', () => {
     expect(decodeFunctionData({ abi: IFPCFunderAbi, data: innerData }).functionName).toBe('swapAndDepositAsFeeJuice');
     expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
     expect(minPayout).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
-    expect(gasConfig.gasLimit).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
+    expect(request.gas).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
   });
 
   it('estimates gas against a zero floor', async () => {
-    const { caller, l1TxUtils } = buildCaller();
+    const { caller, estimateGas } = buildCaller();
 
     await caller.runOnce();
 
-    const estimateCalls = (l1TxUtils.estimateGas as jest.Mock).mock.calls as unknown as [string, { data: Hex }][];
+    const estimateCalls = estimateGas.mock.calls as unknown as [{ data: Hex }][];
     expect(estimateCalls).toHaveLength(1);
-    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateCalls[0][1].data });
+    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateCalls[0][0].data });
     expect((decoded.args as [string, Hex, string, bigint])[3]).toBe(0n);
+  });
+
+  it('gives the sender a balance in the quote and the gas estimate, so an unfunded key can simulate', async () => {
+    const { caller, simulateContract, estimateGas } = buildCaller();
+
+    await caller.runOnce();
+
+    const override = { stateOverride: [{ address: SENDER.toString(), balance: maxUint256 }] };
+    expect(simulateContract).toHaveBeenCalledWith(expect.objectContaining(override));
+    expect(estimateGas).toHaveBeenCalledWith(expect.objectContaining(override));
   });
 
   it('defers when the bounty is below the gas floor', async () => {
@@ -131,6 +145,22 @@ describe('FpcFunderCaller', () => {
     await caller.runOnce();
 
     expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+  });
+
+  it('defers when the max fee per gas is above the cap, even with allowUnprofitable', async () => {
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 0n, allowUnprofitable: true });
+
+    await caller.runOnce();
+
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+  });
+
+  it('submits when the max fee per gas equals the cap', async () => {
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 1n });
+
+    await caller.runOnce();
+
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
   });
 
   it('logs the balance and the minimum once, then at debug while both hold', async () => {

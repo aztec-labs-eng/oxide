@@ -63,6 +63,7 @@ function aztecNodeApiKeyFromEnv(): string | undefined {
 
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
+  const disableExecution = opts.disableExecution ?? false;
   const privateKeyEnvVar = opts.privateKeyEnv!;
   const stateBackend = opts.stateBackend!;
   if (stateBackend !== 'sqlite') {
@@ -70,10 +71,19 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  if (disableExecution && disableSubmission) {
+    throw new Error('--disable-execution cannot run with --disable-submission');
+  }
+  if (disableExecution && modes.some(mode => mode !== 'l1-operations')) {
+    throw new Error('--disable-execution supports only l1-operations mode');
+  }
+  // only the first prover can claim tips.
+  if (disableSubmission && modes.includes('epoch-proofs')) {
+    throw new Error('epoch-proofs mode cannot run with --disable-submission');
+  }
   const prover = toProverRunConfig(opts, modes);
 
-  const l1OperationsSubmission =
-    modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
+  const l1OperationsSubmission = modes.includes('l1-operations') ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
     receipts: {
@@ -84,7 +94,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     deploymentEnvManifestUrl: opts.deploymentEnvManifest,
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
-    l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
+    l1MaxFeePerGasGwei: opts.l1MaxFeePerGasGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
     ...prover,
@@ -103,6 +113,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
+    disableExecution,
     allowUnprofitable: opts.allowUnprofitable!,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
@@ -139,7 +150,8 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
-    maxRetries: opts.l1OperationsMaxRetries!,
+    maxPendingAgeMs: opts.l1OperationsMaxPendingAgeSeconds! * 1000,
+    maxFeeHeadroomPercent: opts.l1OperationsMaxFeeHeadroomPercent!,
   };
 }
 

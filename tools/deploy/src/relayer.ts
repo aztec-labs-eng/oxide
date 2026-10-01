@@ -504,7 +504,7 @@ export async function requireRelayerRunning(config: RelayerHost, foundation: Jso
     'test "$(cat /run/oxide-relayer/image-uri)" = ' + JSON.stringify(image),
     'test "$(cat /run/oxide-relayer/portal-address)" = ' + JSON.stringify(config.portal_address),
     'systemctl start oxide-relayer-probe.service'];
-  if (mode === 'submission') commands.push('grep -qx DISABLE_SUBMISSION=false /run/oxide-relayer/runtime.env');
+  if (mode === 'submission') commands.push('grep -qx DISABLE_EXECUTION=false /run/oxide-relayer/runtime.env');
   await ssm(config, instance, commands);
   const start = new Date(Date.now() - 120_000).toISOString();
   const maxAge = typeof config.cursor_age_alarm_seconds === 'number' ?
