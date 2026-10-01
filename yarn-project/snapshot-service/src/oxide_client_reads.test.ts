@@ -1,13 +1,13 @@
 // The oxide-client flows that read a checkpoint or frozen archive, run offline against a snapshot. The snapshot is
 // pinned at its tip, so there is no block after the frozen tip, as on a chain that stopped at the freeze.
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
-import { TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { memoizeNodeReads } from '@oxide/oxide-client/node_read_memo.js';
 import { produceArchivedTxEffectsHints } from '@oxide/oxide-client/produce_tx_effects_hints.js';
 import { markConstrained } from '@oxide/oxide-lib/constrained.js';
 import { verifyArchiveMembership, verifyTxEffectsTreeMembership } from '@oxide/oxide-lib/membership.js';
+import { computeTxEffectLeafFromHint, toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 
@@ -52,8 +52,8 @@ describe('oxide-client archive reads against a snapshot', () => {
 
     await verifyArchiveMembership(await tip.hash(), hints.archiveMembershipWitness, root);
     expect(hints.txEffectsHints.txBlockHeader).toEqual(tip.header);
-    expect(hints.txEffectsHints.txBlobFields).toEqual(tip.body.txEffects[1].toBlobFields());
-    const leaf = await TxEffect.fromBlobFields(hints.txEffectsHints.txBlobFields).computeTxEffectsTreeLeaf();
+    expect(hints.txEffectsHints.txEffect).toEqual(await toTxEffectHintData(tip.body.txEffects[1]));
+    const leaf = await computeTxEffectLeafFromHint(hints.txEffectsHints.txEffect);
     await verifyTxEffectsTreeMembership(
       leaf,
       hints.txEffectsHints.leafIndex,

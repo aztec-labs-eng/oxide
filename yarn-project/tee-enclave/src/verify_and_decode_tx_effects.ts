@@ -1,19 +1,19 @@
-import { decodeTxBlobData } from '@aztec-labs/blob-lib/encoding';
 import type { Fr } from '@aztec-labs/foundation/curves/bn254';
-import { type BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/constrained.js';
 import { verifyBlockHeaderInArchive, verifyTxEffectsTreeMembership } from '@oxide/oxide-lib/membership.js';
+import { type TeeTxEffect, computeTxEffectLeafFromHint, decodeTxEffectHint } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
- * Proves that the tx was included in the chain at anchor block or one of its ancestors, and returns its effects
- * decoded from the blob fields the block's tx effects tree commits to.
+ * Proves that the tx was included in the chain at anchor block or one of its ancestors, and returns the effects the
+ * enclave reads, as the block's tx effects tree commits to them.
  */
 export async function verifyAndDecodeTxEffectsAtAnchor(
   hints: TxEffectsAtAnchorHints,
   anchorBlockHeader: Constrained<BlockHeader>,
-): Promise<Constrained<TxEffect>> {
+): Promise<Constrained<TeeTxEffect>> {
   const archiveRoot = derive(anchorBlockHeader, h => h.lastArchive.root);
 
   // 1. Verify that the block in which the tx was included is either the anchor block or is one of the anchor block's
@@ -43,18 +43,18 @@ export async function verifyAndDecodeTxEffectsAtAnchor(
     }
   }
 
-  // 2. Decode the tx's blob fields and prove their leaf is in the block's tx effects tree.
+  // 2. Decode the tx's effects and prove their leaf is in the block's tx effects tree.
   return verifyTxEffectInBlock(hints.txEffectsHints, txBlockHeader);
 }
 
 /**
- * Proves that the tx was included in a block whose hash is a leaf of the given archive root, and returns its effects
- * decoded from the blob fields the block's tx effects tree commits to, along with the constrained block header.
+ * Proves that the tx was included in a block whose hash is a leaf of the given archive root, and returns the effects
+ * the enclave reads, as the block's tx effects tree commits to them, along with the constrained block header.
  */
 export async function verifyAndDecodeArchivedTxEffects(
   hints: ArchivedTxEffectsHints,
   archiveRoot: Constrained<Fr>,
-): Promise<{ txEffect: Constrained<TxEffect>; txBlockHeader: Constrained<BlockHeader> }> {
+): Promise<{ txEffect: Constrained<TeeTxEffect>; txBlockHeader: Constrained<BlockHeader> }> {
   const txBlockHeader = await verifyBlockHeaderInArchive(
     hints.txEffectsHints.txBlockHeader,
     hints.archiveMembershipWitness,
@@ -64,25 +64,20 @@ export async function verifyAndDecodeArchivedTxEffects(
   return { txEffect, txBlockHeader };
 }
 
-/** Decodes the tx's blob fields and proves the leaf recomputed from them is under the block's tx effects tree root. */
+/** Decodes the tx effect hint and proves the leaf recomputed from it is under the block's tx effects tree root. */
 export async function verifyTxEffectInBlock(
   hints: TxEffectsHints,
   txBlockHeader: Constrained<BlockHeader>,
-): Promise<Constrained<TxEffect>> {
-  let txEffect: TxEffect;
+): Promise<Constrained<TeeTxEffect>> {
+  let txEffect: TeeTxEffect;
   try {
-    const txBlobData = decodeTxBlobData(hints.txBlobFields);
-    const declared = txBlobData.txStartMarker.numBlobFields;
-    if (declared !== hints.txBlobFields.length) {
-      throw new Error(`tx start marker declares ${declared} fields, got ${hints.txBlobFields.length}`);
-    }
-    txEffect = TxEffect.fromTxBlobData(txBlobData);
+    txEffect = decodeTxEffectHint(hints.txEffect);
   } catch (err) {
-    throw new Error(`Failed to decode tx blob fields: ${err instanceof Error ? err.message : err}`);
+    throw new Error(`Failed to decode tx effect hint: ${err instanceof Error ? err.message : err}`);
   }
 
   // Never accept a leaf from the caller: with variable-depth paths an internal node would pass as a leaf.
-  const leaf = await txEffect.computeTxEffectsTreeLeaf();
+  const leaf = await computeTxEffectLeafFromHint(hints.txEffect);
   await verifyTxEffectsTreeMembership(
     leaf,
     hints.leafIndex,

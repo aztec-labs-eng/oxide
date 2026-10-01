@@ -5,11 +5,13 @@ import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseid
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { RevertCode } from '@aztec-labs/stdlib/avm';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, GlobalVariables, TxEffect, computeTxEffectMembershipWitness } from '@aztec-labs/stdlib/tx';
 
 import { testConstrained } from '@oxide/oxide-lib/constrained.js';
-import { type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib/types.js';
+import { type TeeTxEffect, toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
+import { type TxEffectHintData, type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib/types.js';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -38,17 +40,14 @@ const FULL_TX_SHAPE = {
   numNullifiers: 2,
   numL2ToL1Msgs: 1,
   numPublicDataWrites: 1,
-  numPrivateLogs: 1,
+  numPrivateLogs: 2,
   numPublicCallsPerTx: 1,
   numPublicLogsPerCall: 1,
   numContractClassLogs: 1,
 };
 
-/** A block of random txs whose header commits to their tx effects tree, with the hints for the tx at `txIndex`. */
-async function makeBlock(numTxs: number, txIndex: number, shape: Parameters<typeof TxEffect.random>[0] = {}) {
-  const txs = await Promise.all(
-    Array.from({ length: numTxs }, () => TxEffect.random({ maxEffects: 2, numPublicCallsPerTx: 0, ...shape })),
-  );
+/** A block of txs whose header commits to their tx effects tree, with the hints for the tx at `txIndex`. */
+async function makeBlockOf(txs: TxEffect[], txIndex: number) {
   const witness = await computeTxEffectMembershipWitness(txs, txIndex);
   const txBlockHeader = BlockHeader.empty({
     txEffectsTreeRoot: witness.root,
@@ -56,11 +55,28 @@ async function makeBlock(numTxs: number, txIndex: number, shape: Parameters<type
   });
   const hints: TxEffectsHints = {
     txBlockHeader,
-    txBlobFields: txs[txIndex].toBlobFields(),
+    txEffect: await toTxEffectHintData(txs[txIndex]),
     leafIndex: witness.leafIndex,
     siblingPath: witness.siblingPath.toFields(),
   };
   return { txs, hints };
+}
+
+async function makeBlock(numTxs: number, txIndex: number, shape: Parameters<typeof TxEffect.random>[0] = {}) {
+  const txs = await Promise.all(
+    Array.from({ length: numTxs }, () => TxEffect.random({ maxEffects: 2, numPublicCallsPerTx: 0, ...shape })),
+  );
+  return makeBlockOf(txs, txIndex);
+}
+
+function expectSameEffect(actual: TeeTxEffect, expected: TxEffect) {
+  expect(actual.txHash).toEqual(expected.txHash);
+  expect(actual.noteHashes).toEqual(expected.noteHashes);
+  expect(actual.nullifiers).toEqual(expected.nullifiers);
+  expect(actual.l2ToL1Msgs).toEqual(expected.l2ToL1Msgs);
+  expect(actual.privateLogs.map(log => log.toBlobFields())).toEqual(
+    expected.privateLogs.map(log => log.toBlobFields()),
+  );
 }
 
 function verifyAtAnchor(hints: TxEffectsHints) {
@@ -74,6 +90,10 @@ function verifyInBlock(hints: TxEffectsHints) {
   return verifyTxEffectInBlock(hints, testConstrained(hints.txBlockHeader));
 }
 
+function withEffect(hints: TxEffectsHints, patch: Partial<TxEffectHintData>): TxEffectsHints {
+  return { ...hints, txEffect: { ...hints.txEffect, ...patch } };
+}
+
 describe('tx effects tree proof', () => {
   it.each([
     { numTxs: 1, txIndex: 0 },
@@ -83,15 +103,19 @@ describe('tx effects tree proof', () => {
   ])('verifies tx $txIndex of a $numTxs-tx block at the anchor', async ({ numTxs, txIndex }) => {
     const { txs, hints } = await makeBlock(numTxs, txIndex);
     const parsed = await TxEffectsHintsSchema.parseAsync(JSON.parse(jsonStringify(hints)));
-    const effect = await verifyAtAnchor(parsed);
-    expect(effect.toBuffer()).toEqual(txs[txIndex].toBuffer());
+    expectSameEffect(await verifyAtAnchor(parsed), txs[txIndex]);
   });
 
   it('verifies a tx with every effect category populated', async () => {
     const { txs, hints } = await makeBlock(3, 1, FULL_TX_SHAPE);
     const parsed = await TxEffectsHintsSchema.parseAsync(JSON.parse(jsonStringify(hints)));
-    const effect = await verifyAtAnchor(parsed);
-    expect(effect.toBuffer()).toEqual(txs[1].toBuffer());
+    expectSameEffect(await verifyAtAnchor(parsed), txs[1]);
+  });
+
+  it('verifies a reverted tx', async () => {
+    const reverted = TxEffect.from({ ...(await TxEffect.random(FULL_TX_SHAPE)), revertCode: RevertCode.fromNumber(1) });
+    const { txs, hints } = await makeBlockOf([await TxEffect.random(), reverted], 1);
+    expectSameEffect(await verifyAtAnchor(hints), txs[1]);
   });
 
   it('verifies effects through both archive-proof entry points', async () => {
@@ -109,13 +133,13 @@ describe('tx effects tree proof', () => {
       },
       testConstrained(anchorBlockHeader),
     );
-    expect(atAnchor.toBuffer()).toEqual(txs[2].toBuffer());
+    expectSameEffect(atAnchor, txs[2]);
 
     const archived = await verifyAndDecodeArchivedTxEffects(
       { archiveMembershipWitness: proof.witness, txEffectsHints: hints },
       testConstrained(proof.root),
     );
-    expect(archived.txEffect.toBuffer()).toEqual(txs[2].toBuffer());
+    expectSameEffect(archived.txEffect, txs[2]);
     expect(archived.txBlockHeader).toBe(hints.txBlockHeader);
   });
 
@@ -148,62 +172,54 @@ describe('tx effects tree proof', () => {
     await expect(verifyInBlock(hints)).rejects.toThrow('tx effects tree leaf');
   });
 
-  it('rejects a tampered field in every effect category', async () => {
-    const { txs, hints } = await makeBlock(2, 0, FULL_TX_SHAPE);
-    const tx = txs[0];
-    // Offsets into the tx blob fields: start marker, tx hash, fee, then the categories in blob order.
-    const noteHashes = 3;
-    const nullifiers = noteHashes + tx.noteHashes.length;
-    const l2ToL1Msgs = nullifiers + tx.nullifiers.length;
-    const publicDataWrites = l2ToL1Msgs + tx.l2ToL1Msgs.length;
-    const privateLogs = publicDataWrites + 2 * tx.publicDataWrites.length;
-    const publicLogs = privateLogs + tx.privateLogs.reduce((acc, log) => acc + 1 + log.emittedLength, 0);
-    const contractClassLog = hints.txBlobFields.length - 1;
-    const offsets = {
-      txHash: 1,
-      transactionFee: 2,
-      noteHashes,
-      nullifiers,
-      l2ToL1Msgs,
-      publicDataWrites,
-      privateLogFields: privateLogs + 1,
-      publicLogs,
-      contractClassLog,
+  it('rejects a tampered scalar, field or opaque category hash', async () => {
+    const { hints } = await makeBlock(2, 0, FULL_TX_SHAPE);
+    const e = hints.txEffect;
+    const bump = (f: Fr) => f.add(Fr.ONE);
+    const tampered: Record<string, Partial<TxEffectHintData>> = {
+      txStartMarker: { txStartMarker: bump(e.txStartMarker) },
+      txHash: { txHash: bump(e.txHash) },
+      transactionFee: { transactionFee: bump(e.transactionFee) },
+      noteHashes: { noteHashes: [bump(e.noteHashes[0]), ...e.noteHashes.slice(1)] },
+      nullifiers: { nullifiers: [bump(e.nullifiers[0]), ...e.nullifiers.slice(1)] },
+      l2ToL1Msgs: { l2ToL1Msgs: [bump(e.l2ToL1Msgs[0]), ...e.l2ToL1Msgs.slice(1)] },
+      privateLogs: {
+        privateLogs: [
+          [e.privateLogs[0][0], bump(e.privateLogs[0][1]), ...e.privateLogs[0].slice(2)],
+          ...e.privateLogs.slice(1),
+        ],
+      },
+      publicDataWritesHash: { publicDataWritesHash: bump(e.publicDataWritesHash) },
+      publicLogsHash: { publicLogsHash: bump(e.publicLogsHash) },
+      contractClassLogHash: { contractClassLogHash: bump(e.contractClassLogHash) },
     };
-    expect(publicLogs).toBeLessThan(contractClassLog);
     const accepted: string[] = [];
-    for (const [category, offset] of Object.entries(offsets)) {
-      const tampered = { ...hints, txBlobFields: [...hints.txBlobFields] };
-      tampered.txBlobFields[offset] = tampered.txBlobFields[offset].add(Fr.ONE);
-      await verifyInBlock(tampered).then(
-        () => accepted.push(category),
+    for (const [name, patch] of Object.entries(tampered)) {
+      await verifyInBlock(withEffect(hints, patch)).then(
+        () => accepted.push(name),
         () => undefined,
       );
     }
     expect(accepted).toEqual([]);
   });
 
-  it('rejects a tampered start marker', async () => {
+  it('rejects counts that disagree with the start marker', async () => {
     const { hints } = await makeBlock(2, 0, FULL_TX_SHAPE);
-    const tampered = { ...hints, txBlobFields: [...hints.txBlobFields] };
-    tampered.txBlobFields[0] = tampered.txBlobFields[0].add(Fr.ONE);
-    await expect(verifyInBlock(tampered)).rejects.toThrow();
+    const e = hints.txEffect;
+    await expect(verifyInBlock(withEffect(hints, { nullifiers: e.nullifiers.slice(1) }))).rejects.toThrow(
+      'Failed to decode tx effect hint: nullifiers',
+    );
+    await expect(verifyInBlock(withEffect(hints, { privateLogs: [...e.privateLogs, [Fr.ONE]] }))).rejects.toThrow(
+      'Failed to decode tx effect hint: privateLogs',
+    );
+    await expect(verifyInBlock(withEffect(hints, { txStartMarker: Fr.random() }))).rejects.toThrow(
+      'invalid tx start marker',
+    );
   });
 
-  it('rejects trailing and missing fields', async () => {
-    const { hints } = await makeBlock(2, 0);
-    await expect(verifyInBlock({ ...hints, txBlobFields: [...hints.txBlobFields, Fr.ZERO] })).rejects.toThrow(
-      'Failed to decode tx blob fields',
-    );
-    await expect(verifyInBlock({ ...hints, txBlobFields: hints.txBlobFields.slice(0, -1) })).rejects.toThrow(
-      'Failed to decode tx blob fields',
-    );
-    await expect(verifyInBlock({ ...hints, txBlobFields: [] })).rejects.toThrow('Failed to decode tx blob fields');
-  });
-
-  it('rejects the fields of one tx with the path of another', async () => {
+  it('rejects the effects of one tx with the path of another', async () => {
     const { txs, hints } = await makeBlock(3, 1);
-    await expect(verifyInBlock({ ...hints, txBlobFields: txs[2].toBlobFields() })).rejects.toThrow(
+    await expect(verifyInBlock({ ...hints, txEffect: await toTxEffectHintData(txs[2]) })).rejects.toThrow(
       'tx effects tree leaf',
     );
   });
@@ -231,18 +247,19 @@ describe('tx effects tree proof', () => {
     await expect(verifyInBlock({ ...hints, leafIndex: hints.leafIndex ^ 1n })).rejects.toThrow('tx effects tree leaf');
   });
 
-  it('does not deserialize legacy sponge-replay hints', async () => {
-    const { hints } = await makeBlock(2, 1);
+  it('does not deserialize legacy hints', async () => {
+    const { txs, hints } = await makeBlock(2, 1);
     const legacy = {
       ...hints,
+      txBlobFields: txs[1].toBlobFields(),
       checkpointBlobFields: [Fr.ONE],
       previousBlockHeader: hints.txBlockHeader,
       txBlockStartOffset: 0,
       txIndexInBlock: 1,
     };
     const parsed = await TxEffectsHintsSchema.parseAsync(JSON.parse(jsonStringify(legacy)));
+    expect(parsed).not.toHaveProperty('txBlobFields');
     expect(parsed).not.toHaveProperty('checkpointBlobFields');
-    expect(parsed).not.toHaveProperty('previousBlockHeader');
     await expect(verifyAtAnchor(parsed)).resolves.toBeDefined();
   });
 });
