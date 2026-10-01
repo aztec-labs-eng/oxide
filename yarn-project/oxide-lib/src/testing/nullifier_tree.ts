@@ -6,8 +6,9 @@ import { type NullifierLeafPreimage, NullifierMembershipWitness } from '@aztec/s
 import { SparseTree } from './sparse_tree.js';
 
 /**
- * A nullifier tree that holds `leaves` from index 0, with the witness a claimant gives for the leaf at an index. An
- * empty preimage hashes to zero, as in the protocol, so it is the leaf at an unused index.
+ * Builds a nullifier tree with `leaves` from index 0. Returns the root and a function that gives the membership
+ * witness for the leaf at an index. An empty preimage hashes to zero, as in the protocol, so it does not change
+ * the root. To get a witness for an unused index, put `NullifierLeafPreimage.empty()` at that index in `leaves`.
  */
 export async function nullifierTreeFixture(leaves: NullifierLeafPreimage[]) {
   const tree = await SparseTree.build(
