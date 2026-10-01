@@ -454,16 +454,19 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
 ```text
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
-   ║    frozenArchiveRoot, inboxRoot, l1Portal,     ║
-   ║    l2Token, amount, executor, userPayloadHash, ║
-   ║    chainId, rollupVersion, messageLeafIndex    ║
+   ║    frozenArchiveRoot, l1Portal, amount,        ║
+   ║    executor, userPayloadHash, chainId,         ║
+   ║    rollupVersion, messageHash,                 ║
+   ║    messageLeafIndex                            ║
+   ║                                                ║
+   ║  Checked by the L1 portal only:  inboxRoot     ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
    ╚════════════════════════════════════════════════╝
 
-      ╔═══════════════╗         ╔═════════════════════╗
-      ║   inboxRoot   ║         ║  frozenArchiveRoot  ║
-      ╚═══════╤═══════╝         ╚══════════╤══════════╝
+      ┌───────────────┐         ╔═════════════════════╗
+      │   inboxRoot   │         ║  frozenArchiveRoot  ║
+      └───────┬───────┘         ╚══════════╤══════════╝
               │ inbox sibling              │ archive sibling path
               │ path at                    ▼
               │ messageLeafIndex°     blockHeader
@@ -477,13 +480,13 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               │                  (messageLeafIndex° >=
               │                   nextAvailableLeafIndex)
               ▼
-        messageHash ──────────────────► ╔═════════════════╗
+        messageHash° ─────────────────► ╔═════════════════╗
               ║                         ║ siloedNullifier ║
               ║                         ╚═════════════════╝
-              ║                           silo(l2Token°, H(messageHash, NHK_app))
+              ║                           silo(l2Token, H(messageHash°, NHK_app))
               ║
               ║  H(contentHash, recipientCommitment,
-              ║    l1Portal°, chainId°, l2Token°,
+              ║    l1Portal°, chainId°, l2Token,
               ║    rollupVersion°)
               ▼
       recipientCommitment
@@ -509,12 +512,12 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
                           │  verifies
                           ▼
                  WebAuthn assertion over
-                 H(messageHash, executor°, userPayloadHash°)
+                 H(messageHash°, executor°, userPayloadHash°)
 ```
 
-> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations. `inboxRoot` is in a single-line box because it is not a public input: only the L1 portal checks it._
 
-The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
+The two chains descend from different roots. The left chain proves the message exists in the L1 inbox. The L1 portal checks the left chain in Solidity; the circuit and the TEE only take `messageHash` as a public input.
 The right chain proves non-absorption.
 The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `executor` and `userPayloadHash` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
 
@@ -550,9 +553,9 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 ```text
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
-   ║    frozenArchiveRoot, l1Portal, l2Token,       ║
-   ║    amount, executor, userPayloadHash, chainId, ║
-   ║    rollupVersion, messageLeafIndex             ║
+   ║    frozenArchiveRoot, l1Portal, amount,        ║
+   ║    executor, userPayloadHash, chainId,         ║
+   ║    rollupVersion                               ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
    ╚════════════════════════════════════════════════╝
@@ -568,15 +571,15 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
          l1l2MsgTreeRoot   nullifierTreeRoot
                   │             │
         (membership at     (non-membership)
-         messageLeafIndex°)     │
+         messageLeafIndex)      │
                   │             ▼
                   ▼        ╔═════════════════╗
             messageHash    ║ siloedNullifier ║
                   ║        ╚═════════════════╝
-                  ║          silo(l2Token°, H(messageHash, NHK_app))
+                  ║          silo(l2Token, H(messageHash, NHK_app))
                   ║
                   ║  H(contentHash, recipientCommitment,
-                  ║    l1Portal°, chainId°, l2Token°,
+                  ║    l1Portal°, chainId°, l2Token,
                   ║    rollupVersion°)
                   ▼
           recipientCommitment

@@ -234,6 +234,7 @@ describe('updateSipaSweeps', () => {
     const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
     const store = memoryStore();
     const mainnet = {
+      label: 'v6',
       entryOverrides: { chainId: '1', token: dai },
       code: [dai],
       depositFee: 2n * 10n ** 18n,
@@ -247,7 +248,7 @@ describe('updateSipaSweeps', () => {
     ]);
 
     const funded = await run({ ...mainnet, node, store, balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n } });
-    expect(funded.value.get('v1')).toEqual({ open: 1, dust: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+    expect(funded.value.get('v6')).toEqual({ open: 1, dust: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
 
     const stuck = await run({
       ...mainnet,
@@ -256,7 +257,7 @@ describe('updateSipaSweeps', () => {
       balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n },
       nowSeconds: NOW + 4_000,
     });
-    expect(stuck.value.get('v1')).toEqual({ open: 1, dust: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 });
+    expect(stuck.value.get('v6')).toEqual({ open: 1, dust: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 });
   });
 
   it('attributes a sweep on a shared broadcaster to the entry whose factory recognises the SIPA', async () => {
@@ -302,6 +303,7 @@ async function run(args: {
   blessed?: Record<string, Address[]>;
   predicted?: Record<Hex, Address>;
   nowSeconds?: number;
+  label?: string;
   entryOverrides?: Record<string, unknown>;
   code?: Address[];
   depositFee?: bigint;
@@ -315,8 +317,10 @@ async function run(args: {
   });
   const result = await updateSipaSweeps({
     client: client as unknown as PublicClient,
-    manifest: manifestOf([entry({ l2Broadcaster: broadcasterA.toString(), ...args.entryOverrides })]),
-    nodes: new Map([['v1', args.node]]),
+    manifest: manifestOf([
+      entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
+    ]),
+    nodes: new Map([[args.label ?? 'v1', args.node]]),
     store: args.store,
     config: CONFIG,
     nowSeconds: args.nowSeconds ?? NOW,

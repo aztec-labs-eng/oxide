@@ -15,14 +15,12 @@ import { createPortalConfig } from './portal_config.js';
 export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
   nodeApiKey?: string;
-  /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
-  proverNodeUrl?: string;
+  /** Full ProverNode RPC endpoint. */
+  proverNodeUrl: string;
   /** API key of the prover node's admin API, sent as `x-api-key`. */
   proverNodeApiKey?: string;
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
-  /** Address credited the prover reward. */
-  rewardRecipient: EthAddress;
   l1Client: ViemClient;
   priceOracle: ChainlinkPriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
@@ -44,12 +42,7 @@ export class ProfitablePartialEpochProofStarter {
     const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
-    const proverNode = createProverNodeAdminClient(
-      config.proverNodeUrl ?? `${config.nodeUrl}/prover`,
-      {},
-      undefined,
-      config.proverNodeApiKey,
-    );
+    const proverNode = createProverNodeAdminClient(config.proverNodeUrl, {}, undefined, config.proverNodeApiKey);
 
     const portals = [
       await createPortalConfig({

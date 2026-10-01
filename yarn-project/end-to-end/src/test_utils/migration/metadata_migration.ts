@@ -513,7 +513,7 @@ export class MetadataMigrationHarness {
         l1OperationsPollIntervalMs: 1000,
         disableSubmission: false,
         allowUnprofitable: true,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
   }

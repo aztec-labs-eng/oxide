@@ -1,6 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { TimeoutError } from '@aztec/foundation/error';
+import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -46,6 +47,8 @@ const PAYOUT = 500_000n;
 /** Gas a successful simulation uses unless the quote sets it; equal to the default gas estimate. */
 const SIMULATED_GAS_USED = 100_000n;
 const RECIPIENT = EthAddress.random();
+const MAX_PENDING_AGE_MS = 48 * 60 * 60_000;
+const REVERT = () => Promise.resolve({ status: 'failure' as const, error: new Error('execution reverted') });
 const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 
 /** The log the payout token emits when the target pays `RECIPIENT`. */
@@ -70,6 +73,7 @@ const OPERATION: PendingL1Operation = {
   condition: L1OperationCondition.immediate(),
   status: 'pending',
   attempts: 0,
+  createdAt: new Date(),
 };
 
 interface GasPrice {
@@ -144,6 +148,9 @@ function buildSubmitter(
     maxFeePerGasCap?: bigint;
     outcome?: FakeL1TxUtilsOpts['outcome'];
     allowUnprofitable?: boolean;
+    dateProvider?: DateProvider;
+    /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
+    balance?: () => Promise<bigint>;
     telemetry?: RelayerTelemetry;
   } = {},
 ) {
@@ -157,9 +164,11 @@ function buildSubmitter(
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
   ]);
   const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
+  const readContract = jest.fn((_request: unknown) => (overrides.balance ?? (() => Promise.resolve(1n)))());
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
     estimateGas,
+    readContract,
     getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
   };
   const listed = overrides.listed ?? [];
@@ -175,14 +184,15 @@ function buildSubmitter(
     screener,
     config: {
       retryBackoffMs: 0,
-      maxRetries: 2,
+      maxPendingAgeMs: MAX_PENDING_AGE_MS,
       ...overrides.config,
     },
     withdrawalCompletion: NO_WITHDRAWALS,
     allowUnprofitable: overrides.allowUnprofitable,
+    dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
   });
-  return { submitter, ...l1, simulateBlocks, estimateGas };
+  return { submitter, ...l1, simulateBlocks, estimateGas, readContract };
 }
 
 describe('L1OperationSubmitter', () => {
@@ -374,22 +384,161 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('defers on a reverting quote and drops once the retry budget is spent', async () => {
+  it('doubles the backoff on each reverting quote, up to 15 min, and keeps the operation pending', async () => {
     await withStore(async store => {
+      const dateProvider = new TestDateProvider();
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ status: 'failure', error: new Error('execution reverted') }),
+        quote: REVERT,
+        config: { retryBackoffMs: 30_000 },
+        dateProvider,
       });
 
-      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+      const gaps: number[] = [];
+      for (let poll = 0; poll < 9; poll++) {
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+        const row = await store.getPendingL1Operation(OPERATION_ID);
+        const gap = row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime();
+        gaps.push(gap);
+        dateProvider.advanceTime(gap / 1000);
+      }
+
+      expect(gaps.map(gap => gap / 1000)).toEqual([30, 60, 120, 240, 480, 900, 900, 900, 900]);
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
         status: 'pending',
-        attempts: 1,
+        attempts: 9,
         lastReason: 'simulation_reverted',
       });
-
-      await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1 });
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
       expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('operations of an older version', () => {
+    it('continues the revert backoff from the attempts that an older relayer stored', async () => {
+      await withStore(
+        async store => {
+          const { submitter } = buildSubmitter(store, { quote: REVERT, config: { retryBackoffMs: 30_000 } });
+
+          await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+          const row = await store.getPendingL1Operation(OPERATION_ID);
+          expect(row).toMatchObject({ status: 'pending', attempts: 5 });
+          // The fifth revert waits 30 s x 2^4.
+          expect(row!.nextCheckAt!.getTime() - row!.lastCheckedAt!.getTime()).toBe(480_000);
+        },
+        { ...OPERATION, attempts: 4 },
+      );
+    });
+
+    it('retries an Immediate sweep from an older resolver without a balance read', async () => {
+      await withStore(async store => {
+        const { submitter, readContract } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.resolve(0n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+        expect(readContract).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('reverting Balance operation', () => {
+    const BALANCE_TOKEN = EthAddress.random();
+    const SIPA = EthAddress.random();
+    const BALANCE_OPERATION: PendingL1Operation = {
+      ...OPERATION,
+      condition: L1OperationCondition.balance(BALANCE_TOKEN, SIPA),
+    };
+
+    it('drops the operation when the recipient no longer holds the token', async () => {
+      await withStore(async store => {
+        const { submitter, readContract } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.resolve(0n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+        expect(readContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            address: BALANCE_TOKEN.toString(),
+            functionName: 'balanceOf',
+            args: [SIPA.toString()],
+          }),
+        );
+      }, BALANCE_OPERATION);
+    });
+
+    it('keeps the revert backoff when the recipient still holds the token', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, { quote: REVERT, balance: () => Promise.resolve(1n) });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          lastReason: 'simulation_reverted',
+        });
+      }, BALANCE_OPERATION);
+    });
+
+    it('keeps the revert backoff when the balance read fails', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, {
+          quote: REVERT,
+          balance: () => Promise.reject(new Error('rpc down')),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+      }, BALANCE_OPERATION);
+    });
+  });
+
+  describe('max pending age', () => {
+    const STALE = { ...OPERATION, createdAt: new Date(Date.now() - MAX_PENDING_AGE_MS) };
+
+    it('drops a reverting operation instead of deferring it', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store, { quote: REVERT });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+      }, STALE);
+    });
+
+    it('drops an unprofitable operation instead of deferring it', async () => {
+      await withStore(async store => {
+        // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
+        const { submitter, sendTransaction } = buildSubmitter(store, {
+          gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+        expect(sendTransaction).not.toHaveBeenCalled();
+      }, STALE);
+    });
+
+    it('still executes an old operation that succeeds', async () => {
+      await withStore(async store => {
+        const { submitter } = buildSubmitter(store);
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ confirmed: 1, dropped: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
+      }, STALE);
+    });
+
+    it('keeps deferring an operation below the max age', async () => {
+      await withStore(
+        async store => {
+          const { submitter } = buildSubmitter(store, { quote: REVERT });
+
+          await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 0, deferred: 1 });
+          await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+        },
+        { ...OPERATION, createdAt: new Date(Date.now() - MAX_PENDING_AGE_MS + 60_000) },
+      );
     });
   });
 
@@ -639,11 +788,14 @@ describe('L1OperationSubmitter', () => {
   });
 });
 
-async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
+async function withStore(
+  fn: (store: StateStore) => Promise<void>,
+  operation: PendingL1Operation = OPERATION,
+): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-submit-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
-    await store.upsertPendingL1Operation(OPERATION);
+    await store.upsertPendingL1Operation(operation);
     await fn(store);
   } finally {
     await store.close();

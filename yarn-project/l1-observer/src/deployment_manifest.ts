@@ -5,6 +5,9 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const AZTEC_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ROLLUP_VERSION_PATTERN = /^[0-9]+$/;
 
+const PROD_CHAIN_ID = '1';
+const PROD_INTERNAL_TEST_LABELS_BEFORE_PUBLIC_V6 = new Set(['v1', 'v2', 'v3', 'v4', 'v5']);
+
 export interface DeploymentManifest {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
   deployments: Deployment[];
@@ -52,14 +55,24 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   if (document.deployments.length === 0) {
     throw new Error(`deployment env manifest ${url} lists no deployments`);
   }
-  const deployments = document.deployments.map((entry, index) =>
-    parseDeployment(entry, `${url} deployments[${index}]`),
+  const deployments = document.deployments.flatMap((entry, index) =>
+    isPreLaunchEntry(entry) ? [] : [parseDeployment(entry, `${url} deployments[${index}]`)],
   );
+  if (deployments.length === 0) {
+    throw new Error(`deployment env manifest ${url} lists only pre-launch deployments`);
+  }
   assertUniqueEntries(url, deployments);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
   singleAddress(manifest, 'token');
   return manifest;
+}
+
+function isPreLaunchEntry(entry: unknown): boolean {
+  const { chainId, label } = asRecord(entry);
+  return (
+    chainId === PROD_CHAIN_ID && typeof label === 'string' && PROD_INTERNAL_TEST_LABELS_BEFORE_PUBLIC_V6.has(label)
+  );
 }
 
 function assertUniqueEntries(url: string, deployments: Deployment[]): void {

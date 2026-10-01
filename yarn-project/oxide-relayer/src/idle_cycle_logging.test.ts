@@ -137,6 +137,7 @@ describe('idle-cycle logging', () => {
         condition: L1OperationCondition.immediate(),
         status: 'pending',
         attempts: 0,
+        createdAt: new Date(),
       });
 
       const recorder = new LogRecorder();
@@ -147,7 +148,7 @@ describe('idle-cycle logging', () => {
         broadcaster: BROADCASTER,
         payoutToken: TOKEN,
         supportedTokens: [TOKEN],
-        l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),
         sanctionsList: CLEAN_LIST,

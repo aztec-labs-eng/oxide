@@ -130,6 +130,7 @@ function buildSyncer(
       store,
       tokens: [WATCHED_TOKEN],
       logWindow: 1_000n,
+      maxAgeMs: 48 * 60 * 60_000,
     }),
     outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? 'waiting'), store }),
   });
@@ -321,6 +322,7 @@ describe('L1OperationSyncer', () => {
         condition: L1OperationCondition.messageInOutbox(),
         status: 'waiting',
         attempts: 0,
+        createdAt: new Date(),
       });
       const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox() });
       await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({

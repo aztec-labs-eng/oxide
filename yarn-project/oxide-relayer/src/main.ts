@@ -84,7 +84,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const submission = createRelayerSubmission({
     chainId,
     flashbotsBlockRange: config.flashbotsBlockRange,
-    l1MinPriorityFeeGwei: config.l1MinPriorityFeeGwei,
     readL1RpcUrl: config.readL1RpcUrl,
     account: signer.account,
     chain: publicClient.chain,
@@ -254,7 +253,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // Prover tips and subsidies are paid in the pinned portal's underlying.
       await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
-        await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
+        await startEpochProofs(config, manifest.current, {
+          l1TxUtils,
+          l1SubmissionBatcher,
+          priceOracle,
+          teeSigner: opts.teeSigner,
+        }),
       );
     }
 
