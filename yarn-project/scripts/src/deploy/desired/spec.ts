@@ -211,6 +211,13 @@ export const SharedServicesSchema = z.strictObject({
   gatewayConcurrency: z.number().int().min(1),
   gatewayProvisionedConcurrency: z.number().int().min(0).optional(),
   gatewayProverThreads: z.number().int().min(1).max(6),
+  /** An EC2 host that serves resolves ahead of the Lambda gateway. Needs a bootstrap `gateway_hosts` entry. */
+  gatewayHost: z
+    .strictObject({
+      instanceType: z.string().regex(/^[a-z][a-z0-9-]*\.[a-z0-9]+$/),
+      proverThreads: z.number().int().min(1),
+    })
+    .optional(),
   accountImage: ImageSchema,
   resolverCircuitKey: SecretRefSchema,
   redisUrl: SecretRefSchema,

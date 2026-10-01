@@ -7,6 +7,27 @@ variable "runtime_generations" {
   }
 }
 
+# Generations that get an EC2 gateway host in front of their Lambda gateway. The key allocates the host's EIP, which
+# the deploy associates when it launches the host. The value turns on the CloudFront origin group that sends resolves
+# to the host first. Launch the host with the key alone, then set the value once the host answers /health.
+variable "gateway_hosts" {
+  type    = map(bool)
+  default = {}
+  validation {
+    condition     = alltrue([for generation in keys(var.gateway_hosts) : contains(var.runtime_generations, generation)])
+    error_message = "Each gateway_hosts key must be one of runtime_generations."
+  }
+}
+
+resource "aws_eip" "generation_gateway_host" {
+  for_each = var.gateway_hosts
+  domain   = "vpc"
+  tags = {
+    Name               = "oxide-gw-${var.deployment_env_name}-${each.key}-host"
+    "oxide:generation" = each.key
+  }
+}
+
 resource "aws_eip" "generation_services" {
   for_each = var.runtime_generations
   domain   = "vpc"
@@ -42,6 +63,8 @@ module "generation_gateway" {
   watcher_broadcast_failure_threshold      = var.alert_thresholds.watcher_broadcast_failure_count
   watcher_broadcast_failure_window_minutes = var.alert_thresholds.watcher_broadcast_failure_window_minutes
   geo_blocked_countries                    = var.geo_blocked_countries
+  host_origin_domain                       = lookup(var.gateway_hosts, each.key, false) ? aws_eip.generation_gateway_host[each.key].public_dns : ""
+  host_origin_port                         = local.resolver_service_port
   tags                                     = { "oxide:generation" = each.key }
 }
 
@@ -63,9 +86,20 @@ resource "aws_vpc_security_group_ingress_rule" "generation_cache" {
   to_port                      = module.resolver_cache.port
 }
 
+# Gateway hosts run in the default VPC with the service host, so they reach the cache across the peering. The store
+# already admits the default VPC CIDR. One rule serves every generation, because AWS rejects a duplicate rule.
+resource "aws_vpc_security_group_ingress_rule" "cache_from_gateway_hosts" {
+  count             = length(var.gateway_hosts) > 0 ? 1 : 0
+  security_group_id = module.resolver_cache.security_group_id
+  cidr_ipv4         = data.aws_vpc.default.cidr_block
+  ip_protocol       = "tcp"
+  from_port         = module.resolver_cache.port
+  to_port           = module.resolver_cache.port
+}
+
 locals {
   generation_parameters = merge({}, [for generation in var.runtime_generations : {
-    for name, value in {
+    for name, value in merge({
       "svc-host/launch-template-id"         = module.service_host.launch_template_id
       "svc-host/eip-allocation-id"          = aws_eip.generation_services[generation].id
       "resolver-gateway/function-name"      = module.generation_gateway[generation].function_name
@@ -75,7 +109,9 @@ locals {
       "resolver-gateway/api-execution-arn"  = module.generation_gateway[generation].api_execution_arn
       "resolver-gateway/public-url"         = module.generation_gateway[generation].api_endpoint
       "account-service-url"                 = "http://${aws_eip.generation_services[generation].public_ip}:${local.account_service_port}"
-    } : "${generation}/${name}" => value
+      }, contains(keys(var.gateway_hosts), generation) ? {
+      "gateway-host/eip-allocation-id" = aws_eip.generation_gateway_host[generation].id
+    } : {}) : "${generation}/${name}" => value
   }]...)
 }
 

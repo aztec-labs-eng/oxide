@@ -45,3 +45,23 @@ This layer provisions application environments. Native prover initialization and
 The resolver proof library requires the native bb backend. The resolver image selects the binary from its matching bb.js dependency and checks that it is executable. Both resolver image build paths target linux/amd64.
 
 A native initialization failure rejects the proof request instead of selecting WASM. This layer does not initialize the prover during gateway startup. Enclave hashing keeps its separate WASM configuration.
+
+## Gateway host
+
+An account's Lambda memory quota limits how fast one resolve can prove. A new account gets 3,008 MB, which is about 1.7 vCPUs. A gateway host removes that limit. It is an EC2 instance that runs the same resolver image in gateway mode, and it can have more vCPUs.
+
+CloudFront sends each resolve to the host first. On a 500, 502, 503, or 504 response, or a failed connection, CloudFront sends the same request to the Lambda API. A 4xx response, which includes a 429 from the rate limiter, is an answer, so it does not fail over. The host and the Lambda share the store and the rate limiter, so both give the same answers.
+
+An origin group allows only GET, HEAD, and OPTIONS. EIP-3668 clients use GET when the gateway URL contains `{data}`, and the on-chain URL does. A client that sends POST gets no gateway while the host is on.
+
+The host launches from the service host's launch template, with a larger instance type. That template already has the gateway's secrets, ECR, and SSM access, and it admits CloudFront to the resolver port. The host has a stable EIP, and CloudFront reaches it at the EIP's public DNS name.
+
+Any Lambda invocation means that the host failed a request. The `gateway-host-failover` alarm fires on one invocation.
+
+Turn on a host in this order:
+
+1. Add the generation to the bootstrap `gateway_hosts` with the value `false`, then apply the bootstrap. This allocates the EIP and admits the host to the cache.
+2. Set `services.gatewayHost` in the deployment spec, then run the deploy. The deploy launches the host and starts the gateway container.
+3. Make sure that the host answers `/health`. Then set the `gateway_hosts` value to `true` and apply the bootstrap. CloudFront then sends resolves to the host.
+
+To turn the host off, do these steps in reverse order.

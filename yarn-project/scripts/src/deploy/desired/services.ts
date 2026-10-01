@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
-import type { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
+import { type addEnvironmentCloud, type addVersionCloud, gatewayValues } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
@@ -57,7 +57,7 @@ async function addService(
   context: DesiredContext,
   options: {
     id: string;
-    service: 'oxide-account-service' | 'oxide-resolver-watcher' | 'oxide-relayer';
+    service: 'oxide-account-service' | 'oxide-resolver-watcher' | 'oxide-relayer' | 'oxide-resolver-gateway';
     phase: Phase;
     dependencies: string[];
     image: () => Promise<string | null>;
@@ -183,6 +183,50 @@ export async function addAccountService(
     values,
     secrets,
     port: 8082,
+  });
+}
+
+/** The gateway host: the Lambda gateway's image and settings on a larger EC2 instance, which CloudFront tries first. */
+export function addGatewayHostService(
+  resources: Resources,
+  context: DesiredContext,
+  artifacts: Awaited<ReturnType<typeof addArtifactResources>>,
+  cloud: Awaited<ReturnType<typeof addEnvironmentCloud>>,
+): Promise<string | undefined> {
+  const { spec } = context;
+  const host = spec.services.gatewayHost;
+  if (!host) {
+    return Promise.resolve(undefined);
+  }
+  return addService(resources, context, {
+    id: 'environment/services/gateway',
+    service: 'oxide-resolver-gateway',
+    phase: 'converge',
+    dependencies: [
+      cloud.id,
+      artifacts.shared.resolver.id,
+      'environment/contracts/nameRegistry',
+      'environment/contracts/sipaResolver',
+      'environment/contracts/sipaFactory',
+    ],
+    instance: async () => (await cloud.read()).ids['aws_instance.gateway_host[0]'],
+    image: artifacts.shared.resolver.read,
+    port: 8081,
+    values: {
+      ...gatewayValues(context, {
+        httpHost: '0.0.0.0',
+        proverThreads: host.proverThreads,
+        otelEndpoint: artifacts.bootstrap['otel/collector-endpoint'],
+      }),
+      OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/resolver-gateway-host`,
+      OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
+    },
+    secrets: {
+      OXIDE_RESOLVER_PRIVATE_KEY: spec.services.resolverCircuitKey,
+      OXIDE_RESOLVER_DB_URL: spec.services.databaseUrl,
+      OXIDE_RESOLVER_REDIS_URL: spec.services.redisUrl,
+      OXIDE_RESOLVER_L1_RPC_URL: spec.l1.rpc,
+    },
   });
 }
 

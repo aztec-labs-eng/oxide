@@ -1,0 +1,27 @@
+[Unit]
+Description=Oxide resolver gateway (CCIP proving, ahead of the Lambda gateway)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# Run the resolver image in gateway mode as a container (host_stage already
+# pulled it), the same image the Lambda gateway runs. IMAGE_URI / HTTP_PORT come
+# from the run-config host_stage writes; the app env + secrets ride in via
+# --env-file. Stateless: the store and rate limiter are shared, so no volume.
+EnvironmentFile=/etc/default/oxide-resolver-gateway.run
+ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-gateway
+ExecStart=/usr/bin/docker run --rm --name oxide-resolver-gateway $LOG_OPTS \
+  -p ${HTTP_PORT}:${HTTP_PORT} \
+  --env-file /etc/default/oxide-resolver-gateway \
+  ${IMAGE_URI}
+# `docker stop` forwards SIGTERM so in-flight resolves can finish; -t 30 covers
+# one worst-case proof.
+ExecStop=/usr/bin/docker stop -t 30 oxide-resolver-gateway
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

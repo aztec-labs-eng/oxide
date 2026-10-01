@@ -80,7 +80,7 @@ def main():
     os.umask(0o077)
     spec = json.loads(base64.b64decode(sys.argv[2]))
     name = spec["service"]
-    if name not in ["oxide-account-service", "oxide-resolver-watcher", "oxide-relayer"]:
+    if name not in ["oxide-account-service", "oxide-resolver-watcher", "oxide-relayer", "oxide-resolver-gateway"]:
         raise ValueError("Unsupported service")
     os.environ["AWS_DEFAULT_REGION"] = spec["region"]
     os.environ["AWS_REGION"] = spec["region"]
