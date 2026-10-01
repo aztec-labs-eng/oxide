@@ -87,11 +87,9 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
     depositConfig: {
-      approximateMinProfit: BigInt(config.deposits.approximateMinProfit),
-      max: BigInt(config.deposits.max),
-      minFee: BigInt(config.deposits.minFee),
+      targetRelayerProfit: BigInt(config.deposits.targetRelayerProfit),
+      maxSubsidyPerOperation: BigInt(config.deposits.maxSubsidyPerOperation),
       minCreditedAmount: BigInt(config.deposits.minCreditedAmount),
-      overheadGas: BigInt(config.deposits.overheadGas),
     },
     pricing: {
       withdrawalSubsidyStartPriceWei: BigInt(config.pricing.withdrawalSubsidyStartPriceWei),

@@ -142,18 +142,11 @@ export const ManagedLabelSchema = z.strictObject({
   claimFpc: z.strictObject({ classId: AztecField, passwordHash: SecretRefSchema, salt: AztecField }),
   fpcFundingCut: Uint,
   caps: z.strictObject({ rate: Uint, globalLimit: Uint }),
-  deposits: z
-    .strictObject({
-      approximateMinProfit: Uint128,
-      max: Uint128,
-      minFee: Uint128,
-      minCreditedAmount: Uint128,
-      overheadGas: Uint128.default('0'),
-    })
-    .refine(
-      value => BigInt(value.approximateMinProfit) <= BigInt(value.minFee),
-      'The deposit profit must not exceed its fee floor.',
-    ),
+  deposits: z.strictObject({
+    targetRelayerProfit: Uint128,
+    maxSubsidyPerOperation: Uint128,
+    minCreditedAmount: Uint128,
+  }),
   pricing: PricingSchema,
   operator: L2AccountSchema,
   resolver: L2AccountSchema,
