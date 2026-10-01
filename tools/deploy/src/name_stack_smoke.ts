@@ -14,7 +14,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
 import { fetchCatalogJson, parseCatalogRef, type CatalogRef } from './catalog.js';
-import { parseCoreReceipt } from './core_receipt.js';
+import { parseCoreReceipt, requireSameBridge } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
 import { parseContractChoices } from './name_stack_catalog.js';
@@ -145,9 +145,12 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const relayerRef: CatalogRef = parseCatalogRef(parseJson(readFileSync(relayerFile), relayerFile), environment,
     'deployments/relayer/');
   const relayer = record(fetchCatalogJson(bucket, relayerRef), 'relayer receipt');
-  requireValue(relayer.stage === 'verified' && JSON.stringify(relayer.core) === JSON.stringify(provisioned.core) &&
+  requireValue(relayer.stage === 'verified' &&
     JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
-  'relayer is not verified for the name stack core and operations pair');
+  'relayer is not verified for the name stack operations pair');
+  requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(relayer.core, environment,
+    'deployments/bridge/'), parseCatalogRef(provisioned.core, environment, 'deployments/bridge/'),
+  'relayer serves another bridge than the name stack');
   const a = {
     token: stringField(target.underlyingAddress, 'underlying', address) as Address,
     portal: contract('portalAddress'), factory: contract('sipaFactoryAddress'),

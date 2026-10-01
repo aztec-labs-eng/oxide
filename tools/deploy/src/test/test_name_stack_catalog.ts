@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { coreAnchorSha256, parseCoreFacts, parseCoreReceipt } from '../core_receipt.js';
 import { nameStackAnchors, parseContractChoices, parseContractProfileText, provisionedAnchors,
   readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack } from '../name_stack_catalog.js';
 
@@ -14,7 +15,7 @@ const rollup = `0x${'3'.repeat(40)}`;
 const target = { id: 'cust-005', environment: 'dev', chainId: 11155111,
   genesisHash: `0x${'4'.repeat(64)}`, rollupVersion: '1', rollup,
   underlyingAddress: `0x${'5'.repeat(40)}`, fpcFundingCut: '1' };
-const core = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
+const facts = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
   workspace: 'dev__brg-dev-cust-005', sourceCommit: 'b'.repeat(40), targetSha256: hash,
   target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
   rollupVersion: target.rollupVersion, rollup, portal, token,
@@ -28,8 +29,13 @@ const core = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'b
   l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: token },
   initialization: { action: 'initialized' },
   portalDeployment: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token },
+  peripheryDeployment: { withdrawalSubsidy: null,
+    plainWithdrawalExecutor: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token },
+    proverSubsidy: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token } },
   l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${hash}/OxideToken.json`,
     sha256: hash, classId: token } };
+const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
+const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
 const operations = { schemaVersion: 1, stage: 'verified', environment: 'dev',
   operationsId: 'ops-dev-005', bridgeId: 'brg-dev-cust-005', target: targetRef,
   l1ChainId: target.chainId, l1GenesisHash: target.genesisHash, rollup,
@@ -42,7 +48,7 @@ const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal
 
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 const provisioned = () => {
-  const receipt: Record<string, unknown> = { schemaVersion: 2, stage: 'provisioned', core: coreRef,
+  const receipt: Record<string, unknown> = { schemaVersion: 3, stage: 'provisioned', bridge, core: coreRef,
     operations: operationsRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
     resolverPin: pin };
   receipt.anchorsSha256 = provisionedAnchors(receipt, 'dev');
@@ -60,31 +66,35 @@ test('name stack resolves one linked target from its core and rejects a cross-br
     /operations pair belongs to another target/);
 });
 
-test('anchors pin the core, operations pair, contract choices and resolver pins only', () => {
+test('anchors pin the bridge, operations pair, contract choices and resolver pins only', () => {
   const parsed = parseContractChoices(choices);
-  const anchor = nameStackAnchors(coreRef, operationsRef, parsed, pin);
-  assert.equal(anchor, nameStackAnchors(coreRef, operationsRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(coreRef, operationsRef,
+  const anchor = nameStackAnchors(bridge, operationsRef, parsed, pin);
+  assert.equal(anchor, nameStackAnchors(bridge, operationsRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, operationsRef,
     parseContractChoices({ ...choices, registrationFee: '21' }), pin));
-  assert.notEqual(anchor, nameStackAnchors(ref('deployments/bridge/brg-dev-other'), operationsRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(coreRef, ref('deployments/operations/ops-dev-other'), parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(coreRef, operationsRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
+  assert.notEqual(anchor, nameStackAnchors({ ...bridge, anchorSha256: 'f'.repeat(64) }, operationsRef, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/operations/ops-dev-other'), parsed, pin));
+  assert.notEqual(anchor, nameStackAnchors(bridge, operationsRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
 });
 
-test('a new host release or source commit leaves the anchors unchanged', () => {
+test('a new host release, source commit or core revision leaves the anchors unchanged', () => {
   const receipt = provisioned();
-  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-dev-cust-005-002') };
+  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-dev-cust-005-002'),
+    core: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${'f'.repeat(64)}.json`, sha256: 'f'.repeat(64) } };
   assert.equal(provisionedAnchors(rebuilt, 'dev'), receipt.anchorsSha256);
 });
 
-test('stored anchors are checked against the recorded inputs', () => {
-  requireStoredAnchors(provisioned(), 'dev');
+test('stored anchors are checked against the recorded inputs and the bridge of the core revision', () => {
+  const parsedCore = parseCoreReceipt(core);
+  requireStoredAnchors(provisioned(), 'dev', parsedCore);
   assert.throws(() => requireStoredAnchors({ ...provisioned(), operations: ref('deployments/operations/ops-x') },
-    'dev'), /anchors differ from its recorded inputs/);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), schemaVersion: 1 }, 'dev'),
+    'dev', parsedCore), /anchors differ from its recorded inputs/);
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), schemaVersion: 2 }, 'dev', parsedCore),
     /recorded on the provisioned receipt/);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev'),
+  assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev', parsedCore),
     /recorded on the provisioned receipt/);
+  assert.throws(() => requireStoredAnchors(provisioned(), 'dev',
+    { ...parsedCore, anchorSha256: 'f'.repeat(64) }), /names another bridge/);
 });
 
 test('re-provisioning must reuse every contract', () => {

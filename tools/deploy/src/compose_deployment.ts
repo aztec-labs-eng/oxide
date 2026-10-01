@@ -5,15 +5,14 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
   writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
-import { parseHostRelease, requireHostCore, type HostRelease } from './host_release.js';
+import { parseCoreReceipt, requireSameBridge, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
+import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, castUint, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
 import { requireRelayerRunning } from './relayer.js';
-import { awsJson } from './s3.js';
 
 // The deployment composer: see docs/deployment-composition.md.
 
@@ -102,8 +101,6 @@ export type Catalog = {
   fetch(ref: CatalogRef): unknown;
   // The reference that `<prefix>current.json` names, if the pointer exists.
   current(prefix: string): CatalogRef | undefined;
-  // Object keys under a prefix.
-  list(prefix: string): string[];
 };
 
 export type Records = {
@@ -173,21 +170,21 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     target.chainId === core.l1ChainId && equalHex(target.genesisHash, core.l1GenesisHash) &&
     target.rollupVersion === core.rollupVersion && equalHex(target.rollup, core.rollup),
   'target differs from core receipt');
-  const bridgePrefix = catalogPath(environment, `deployments/bridge/${core.bridgeId}/`);
-  const cores = catalog.list(bridgePrefix).filter(key => /^[a-f0-9]{64}\.json$/.test(key.slice(bridgePrefix.length)));
-  requireValue(cores.length === 1 && cores[0] === request.core.path,
-    'the bridge must have exactly one core receipt, the one requested');
+  requireValue(sameRef(request.core, catalog.current(catalogPath(environment, `deployments/bridge/${core.bridgeId}/`))),
+    'core reference is not the bridge\'s current revision');
 
   const fleetId = unitId(request.fleet, environment, 'fleet');
   const fleet = record(catalog.fetch(request.fleet), 'fleet receipt');
   requireValue(fleet.schemaVersion === 1 && fleet.environment === environment && fleet.fleetId === fleetId &&
-    record(fleet.readiness, 'fleet readiness').ready === true && sameRef(fleet.core, request.core),
-  'fleet receipt is not a ready fleet for this core');
+    record(fleet.readiness, 'fleet readiness').ready === true, 'fleet receipt is not a ready fleet');
+  // The fleet keeps the core revision its host release was built with; any revision of this bridge serves.
+  requireSameBridge(catalog.fetch, parseCatalogRef(fleet.core, environment, 'deployments/bridge/'), request.core,
+    'fleet serves another bridge');
   requireValue(sameRef(request.fleet, catalog.current(catalogPath(environment, `deployments/fleet/${fleetId}/`))),
     'fleet reference is not the fleet\'s current revision');
   const host = parseHostRelease(catalog.fetch(parseCatalogRef(fleet.host, environment, 'deployments/host/')),
     environment);
-  requireHostCore(host, core as unknown as Json, request.core);
+  requireHostBridge(host, core as unknown as Json, request.core, catalog.fetch);
   const outputs = record(fleet.outputs, 'fleet outputs');
   const services = record(outputs.services, 'fleet service outputs');
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
@@ -207,9 +204,10 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
     relayer.relayerId === relayerId && record(relayer.readiness, 'relayer readiness').submission === true,
   'relayer receipt is not a verified submitting relayer');
   stringField(relayer.signerAddress, 'relayer signer address', address);
-  requireValue(sameRef(relayer.core, request.core) &&
-    equalHex(record(relayer.runtime, 'relayer runtime').portal_address, core.portal),
-  'relayer serves another core');
+  // The relayer uses the periphery addresses, so it must run on the current core revision itself.
+  requireValue(sameRef(relayer.core, request.core), 'relayer serves another core revision');
+  requireValue(equalHex(record(relayer.runtime, 'relayer runtime').portal_address, core.portal),
+    'relayer serves another Portal');
   requireValue(sameRef(request.relayer, catalog.current(catalogPath(environment, `deployments/relayer/${relayerId}/`))),
     'relayer reference is not the relayer\'s current revision');
   const operationsRef = parseCatalogRef(relayer.operations, environment, 'deployments/operations/');
@@ -229,7 +227,7 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
 
   const nameStackId = unitId(request.nameStack, environment, 'name-stack');
   const nameStack = record(catalog.fetch(request.nameStack), 'name stack receipt');
-  requireValue(nameStack.schemaVersion === 2 && nameStack.stage === 'activated' &&
+  requireValue(nameStack.schemaVersion === 3 && nameStack.stage === 'activated' &&
     nameStack.environment === environment && nameStack.namestackId === nameStackId,
   'name stack receipt is not an activated name stack');
   requireValue(sameRef(request.nameStack,
@@ -238,13 +236,16 @@ export function resolveRecords(request: ComposeRequest, environment: string, cat
   const provisionedRef = parseCatalogRef(nameStack.provisioned, environment,
     `deployments/name-stack/${nameStackId}/`);
   const provisioned = record(catalog.fetch(provisionedRef), 'provisioned name stack receipt');
-  requireValue(provisioned.schemaVersion === 2 && provisioned.stage === 'provisioned' &&
+  requireValue(provisioned.schemaVersion === 3 && provisioned.stage === 'provisioned' &&
     provisioned.namestackId === nameStackId, 'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
-  requireValue(sameRef(provisioned.core, request.core) && sameRef(provisioned.operations, operationsRef) &&
-    sameRef(provisioned.target, core.target) && sameRef(nameStack.core, request.core) &&
+  requireValue(sameRef(provisioned.operations, operationsRef) && sameRef(provisioned.target, core.target) &&
     sameRef(nameStack.operations, operationsRef), 'name stack anchors differ from the entry');
+  for (const ref of [provisioned.core, nameStack.core]) {
+    requireSameBridge(catalog.fetch, parseCatalogRef(ref, environment, 'deployments/bridge/'), request.core,
+      'name stack serves another bridge');
+  }
   requireValue(String(record(nameStack.relayer, 'name stack relayer').path)
     .startsWith(catalogPath(environment, `deployments/relayer/${relayerId}/`)),
   'name stack was activated with another relayer');
@@ -378,7 +379,7 @@ function terraformOutputs(values: Json): Json {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }]));
 }
 
-// Checks 7 to 9 and the bridge warnings.
+// Checks 7 to 9, the periphery and the bridge warnings.
 async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>,
   warnings: string[]): Promise<string> {
   const { core, target, host, fleet } = records;
@@ -401,6 +402,17 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
     ['UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)', core.unprocessedDepositRefundVerifier,
       'unprocessed-deposit verifier'],
   ] as [string, unknown, string][]) requireEqual(call(rpc, portal, signature), expected, name);
+  // The periphery this core revision names runs the code it recorded and points at this Portal.
+  const periphery = core.peripheryDeployment;
+  for (const [name, contract, proof, getter, expected] of [
+    ['PlainWithdrawalExecutor', core.plainWithdrawalExecutor, periphery.plainWithdrawalExecutor, 'PORTAL()(address)', portal],
+    ['ProverSubsidy', core.proverSubsidy, periphery.proverSubsidy, 'PORTAL()(address)', portal],
+    ...(core.withdrawalSubsidy === null ? [] : [['WithdrawalSubsidy', core.withdrawalSubsidy,
+      periphery.withdrawalSubsidy, 'EXECUTOR()(address)', core.plainWithdrawalExecutor]]),
+  ] as [string, string, DeploymentProof, string, string][]) {
+    requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
+    requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
+  }
   await verifyCheckpointedL2Token(node, core.token, portal, String(core.l1ChainId), core.rollup);
 
   const pcr0Hash = run('cast', ['keccak', `0x${host.measurements.PCR0}`]).stdout.trim();
@@ -490,12 +502,6 @@ function s3Catalog(bucket: string): Catalog & { pointer(prefix: string): Catalog
     fetch: ref => fetchCatalogJson(bucket, ref),
     current: prefix => pointer(prefix)?.ref,
     pointer,
-    list: prefix => {
-      const listed = awsJson(deployEnvironment().region, ['list-objects-v2', '--bucket', bucket, '--prefix', prefix]);
-      requireValue(listed.IsTruncated !== true, `too many objects under ${prefix}`);
-      return (Array.isArray(listed.Contents) ? listed.Contents : [])
-        .map(item => stringField(record(item, 'S3 object').Key, 'S3 key'));
-    },
   };
 }
 

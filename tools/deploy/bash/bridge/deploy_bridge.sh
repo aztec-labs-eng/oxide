@@ -66,6 +66,10 @@ fi
 # Core has no Etherplan owner actions; Portal initialization uses its separate keystore.
 # Do not pin an owner signer in the pipeline plan when apply has none to supply.
 ETHERPLAN_OWNER='' "${deploy_cli[@]}" run_etherplan plan etherplan/core "$workspace" --pipeline "${variable_args[@]}"
+# A bridge with a core revision keeps its Portal; only periphery contracts may deploy.
+if [[ -n ${CORE_CURRENT_PORTAL:-} ]]; then
+  "${deploy_cli[@]}" check_core_plan "etherplan/core/.etherplan/$workspace/plan.json" "$CORE_CURRENT_PORTAL"
+fi
 "${deploy_cli[@]}" run_etherplan apply etherplan/core "$workspace" --pipeline "${variable_args[@]}"
 backend_args=()
 backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" core "$workspace")

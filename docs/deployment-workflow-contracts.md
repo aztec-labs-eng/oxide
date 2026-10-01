@@ -106,7 +106,9 @@ zero-owner readback; composed entries read `portalOwner` live. Subsidy
 ownership remains with the separate `subsidyOwner`; rates and token balances need their own operational readbacks
 before a relayer assumes a nonzero subsidy. This receipt can exist without a
 fleet or public endpoint. A different Portal, Token, or constructor input gets
-a new bridge ID. The selected host PCR0 must be approved; the owner can approve
+a new bridge ID. The executor and subsidies only point at the Portal, so a new
+[core revision](deployment-composition.md#core-revisions) can replace them on
+the same bridge ID. The selected host PCR0 must be approved; the owner can approve
 additional PCR0s while ownership remains, and cannot do so after renunciation.
 
 ## Fleet workflow

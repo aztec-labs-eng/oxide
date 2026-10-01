@@ -14,7 +14,7 @@ import { buildRefundVerifiers } from './build_refund_verifiers.js';
 import { checkContractConstants } from './check_contract_constants.js';
 import { composeDeployment } from './compose_deployment.js';
 import { checkCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { fetchCoreReceipt, publishCoreReceipt } from './core_receipt.js';
+import { checkCorePlan, fetchCoreReceipt, publishCoreReceipt, writeCoreCurrent } from './core_receipt.js';
 import { checkResolverBootstrap } from './check_resolver_bootstrap.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { writeResolverDbUrl } from './configure_resolver_db_url.js';
@@ -51,10 +51,12 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   build_tee_proxy_bundle: buildProxyBundle,
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
+  check_core_plan: checkCorePlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_resolver_pre_relayer: checkResolverPreRelayer,
   compose_deployment: composeDeployment,
+  core_current: writeCoreCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./deploy_l2_token.js')).deployL2Token(args),
   deploy_l2_broadcaster: async args => (await import('./deploy_l2_broadcaster.js')).deployL2Broadcaster(args),

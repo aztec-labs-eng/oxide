@@ -81,11 +81,27 @@ export function resolverPins(): { circuitSha256: string; vkSha256: string; verif
 
 export type ResolverPin = ReturnType<typeof resolverPins>;
 
-// A name stack's fixed identity: the inputs that decide which contracts it deploys. The host release and the source
-// commit are deliberately absent, so a fleet update or a runtime-only rebuild keeps the same name stack.
-export function nameStackAnchors(core: CatalogRef, operations: CatalogRef, contracts: ContractChoices,
+// The bridge a name stack serves: its ID and fixed identity, the same for every core revision of that bridge.
+export type BridgeAnchor = { bridgeId: string; anchorSha256: string };
+
+export function bridgeAnchor(core: CoreReceipt): BridgeAnchor {
+  return { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
+}
+
+function parseBridgeAnchor(value: unknown): BridgeAnchor {
+  const bridge = record(value, 'name stack bridge');
+  return {
+    bridgeId: stringField(bridge.bridgeId, 'name stack bridge ID', label),
+    anchorSha256: stringField(bridge.anchorSha256, 'name stack bridge anchor', /^[a-f0-9]{64}$/),
+  };
+}
+
+// A name stack's fixed identity: the inputs that decide which contracts it deploys. The host release, the source
+// commit and the core revision are deliberately absent, so a fleet update, a runtime-only rebuild or a core periphery
+// revision keeps the same name stack.
+export function nameStackAnchors(bridge: BridgeAnchor, operations: CatalogRef, contracts: ContractChoices,
   resolverPin: ResolverPin): string {
-  return sha256(Buffer.from(JSON.stringify({ core, operations, contracts, resolverPin })));
+  return sha256(Buffer.from(JSON.stringify({ bridge, operations, contracts, resolverPin })));
 }
 
 function parseResolverPin(value: unknown): ResolverPin {
@@ -99,17 +115,20 @@ function parseResolverPin(value: unknown): ResolverPin {
 
 // The identity of a provisioned receipt, recomputed from its recorded inputs.
 export function provisionedAnchors(receipt: Record<string, unknown>, environment: string): string {
-  return nameStackAnchors(parseRef(receipt.core, environment, 'deployments/bridge/'),
+  return nameStackAnchors(parseBridgeAnchor(receipt.bridge),
     parseRef(receipt.operations, environment, 'deployments/operations/'),
     parseContractChoices(receipt.contractChoices), parseResolverPin(receipt.resolverPin));
 }
 
-// Checks that a provisioned receipt's stored `anchorsSha256` matches its recorded inputs.
-export function requireStoredAnchors(receipt: Record<string, unknown>, environment: string): void {
-  requireValue(receipt.schemaVersion === 2 && receipt.stage === 'provisioned',
+// Checks that a provisioned receipt's stored `anchorsSha256` matches its recorded inputs, and that `core`, the
+// revision its `core` reference names, belongs to the bridge it records.
+export function requireStoredAnchors(receipt: Record<string, unknown>, environment: string, core: CoreReceipt): void {
+  requireValue(receipt.schemaVersion === 3 && receipt.stage === 'provisioned',
     'anchors are recorded on the provisioned receipt');
   requireValue(receipt.anchorsSha256 === provisionedAnchors(receipt, environment),
     'name stack receipt anchors differ from its recorded inputs');
+  requireValue(JSON.stringify(parseBridgeAnchor(receipt.bridge)) === JSON.stringify(bridgeAnchor(core)),
+    'name stack core reference names another bridge');
 }
 
 // The anchors no longer pin the source commit, so a re-provision must show that it reused every contract. A rebuilt
@@ -161,7 +180,7 @@ export function resolveNameStack(coreRef: CatalogRef, operationsRef: CatalogRef,
   requireValue(unitId.test(id) && environment.length + id.length <= 17,
     'invalid name stack namespace');
   const core = parseCoreReceipt(fetch(coreRef));
-  requireValue(core.schemaVersion === 3 && core.target, 'name stack requires a core receipt with target reference');
+  requireValue(core.schemaVersion === 4 && core.target, 'name stack requires a core receipt with target reference');
   requireValue(coreRef.path === catalogPath(environment,
     `deployments/bridge/${core.bridgeId}/${coreRef.sha256}.json`), 'invalid core receipt path');
   const target = record(fetch(core.target), 'remote target');
@@ -314,7 +333,7 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     db_schema: 'resolver',
   };
   const sourceCommit = cleanCommit();
-  const anchorsSha256 = nameStackAnchors(coreRef, operationsRef, choices, resolverPins());
+  const anchorsSha256 = nameStackAnchors(bridgeAnchor(resolved.core), operationsRef, choices, resolverPins());
   const { readNameStackCurrent, currentProvisioned } = await import('./name_stack_receipt.js');
   const current = readNameStackCurrent(bucket, environment, id);
   requireValue(!current ||
@@ -332,7 +351,7 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   mkdirSync(directory, { recursive: true });
   // `previous` tells the contract applies that an existing name stack must plan reuse only.
   writeJson(path.join(directory, 'selection.json'), {
-    core: coreRef, target: core.target,
+    core: coreRef, bridge: bridgeAnchor(core), target: core.target,
     operations: operationsRef, sourceCommit, contractChoices: choices,
     contractProfileSha256: profile.sha256,
     resolverPin: resolverPins(), anchorsSha256, previous: current?.ref ?? null, observed,

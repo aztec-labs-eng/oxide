@@ -11,7 +11,7 @@ import { type DeploymentReceiptPaths, readDeploymentReceipts } from './deploymen
 const hash = 'a'.repeat(64);
 const target = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-006/${hash}.json`, sha256: hash };
 const core = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   stage: 'core',
   bridgeId: 'brg-dev-cust-006',
   target,
@@ -48,13 +48,13 @@ describe('readDeploymentReceipts', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function write(values: { core?: object; operations?: object; fleetCoreSha256?: string } = {}) {
+  async function write(values: { core?: object; operations?: object; fleetCore?: object } = {}) {
     const coreBytes = JSON.stringify(values.core ?? core);
     const coreSha256 = createHash('sha256').update(coreBytes).digest('hex');
     const fleet = {
-      core: {
+      core: values.fleetCore ?? {
         path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${coreSha256}.json`,
-        sha256: values.fleetCoreSha256 ?? coreSha256,
+        sha256: coreSha256,
       },
       readiness: { ready: true },
       // eslint-disable-next-line camelcase
@@ -96,10 +96,26 @@ describe('readDeploymentReceipts', () => {
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/operations receipt belongs to another bridge/);
   });
 
-  it('rejects a fleet receipt published for other core bytes', async () => {
-    await write({ fleetCoreSha256: 'b'.repeat(64) });
+  it('accepts a fleet on an earlier core revision of the same bridge', async () => {
+    const earlier = 'b'.repeat(64);
+    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${earlier}.json`, sha256: earlier } });
 
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another core/);
+    await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: 'brg-dev-cust-006' });
+  });
+
+  it('rejects a fleet receipt published for another bridge', async () => {
+    const other = 'b'.repeat(64);
+    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${other}.json`, sha256: other } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
+
+    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${other}.json`, sha256: hash } });
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
+  });
+
+  it('rejects a core receipt from before core revisions', async () => {
+    await write({ core: { ...core, schemaVersion: 3 } });
+
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/not a schema 4 core receipt/);
   });
 
   it('rejects a core receipt without the plain withdrawal executor', async () => {

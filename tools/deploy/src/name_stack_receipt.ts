@@ -5,8 +5,10 @@ import { TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
   publishCatalogJson, readCatalogPointer, writeCatalogPointer, type CatalogRef } from './catalog.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
-import { liveNamePreflight, nameStackAnchors, parseContractChoices, provisionedAnchors, readContractProfile,
-  requireStoredAnchors, requireUnchangedContracts, resolveNameStack, resolverPins } from './name_stack_catalog.js';
+import { requireSameBridge } from './core_receipt.js';
+import { bridgeAnchor, liveNamePreflight, nameStackAnchors, parseContractChoices, provisionedAnchors,
+  readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack,
+  resolverPins } from './name_stack_catalog.js';
 import { castUint, cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
@@ -18,7 +20,7 @@ export function readNameStackCurrent(bucket: string, environment: string, id: st
     `deployments/name-stack/${id}/`);
   if (!pointer) return undefined;
   const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'name stack receipt');
-  requireValue(receipt.schemaVersion === 2 && receipt.environment === environment &&
+  requireValue(receipt.schemaVersion === 3 && receipt.environment === environment &&
     receipt.namestackId === id && ['provisioned', 'activated'].includes(String(receipt.stage)),
   'current pointer does not name a verified name stack receipt');
   return { ...pointer, receipt };
@@ -170,7 +172,8 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     'provisioned source revision differs from prepared checkout');
   requireValue(selection.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
-    selection.anchorsSha256 === nameStackAnchors(coreRef, operationsRef, choices, resolverPins()) &&
+    selection.anchorsSha256 === nameStackAnchors(bridgeAnchor(resolved.core), operationsRef, choices,
+      resolverPins()) &&
     JSON.stringify(selection.target) === JSON.stringify(resolved.core.target) &&
     JSON.stringify(selection.resolverPin) === JSON.stringify(resolverPins()),
   'selection differs from prepared artifacts or upstream records');
@@ -249,8 +252,8 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     requireValue(current && current !== 'None', `${name} secret has no current version`);
     return [name, current];
   }));
-  const receipt = { schemaVersion: 2, stage: 'provisioned', environment, namestackId: id,
-    anchorsSha256: selection.anchorsSha256,
+  const receipt = { schemaVersion: 3, stage: 'provisioned', environment, namestackId: id,
+    anchorsSha256: selection.anchorsSha256, bridge: bridgeAnchor(resolved.core),
     core: coreRef, target: resolved.core.target, operations: operationsRef,
     sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
     accountFactoryPins, resolverPin: resolverPins(),
@@ -286,7 +289,7 @@ export async function requireCurrentNameStack(bucket: string, environment: strin
   const profile = readContractProfile(environment, id);
   const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
-  requireStoredAnchors(receipt, environment);
+  requireStoredAnchors(receipt, environment, resolved.core);
   requireValue(receipt.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
     JSON.stringify(receipt.resolverPin) === JSON.stringify(resolverPins()),
@@ -344,7 +347,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const profile = readContractProfile(environment, id);
   const resolved = resolveNameStack(coreRef, operationsRef, environment, id,
     ref => fetchCatalogJson(bucket, ref));
-  requireStoredAnchors(provisioned, environment);
+  requireStoredAnchors(provisioned, environment, resolved.core);
   requireValue(provisioned.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices),
     'provisioned anchors differ from selected inputs');
@@ -356,14 +359,16 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(relayer.schemaVersion === 1 && relayer.stage === 'verified' &&
     relayer.environment === environment && relayer.readiness &&
     record(relayer.readiness, 'relayer readiness').submission === true &&
-    JSON.stringify(relayer.core) === JSON.stringify(provisioned.core) &&
     JSON.stringify(relayer.operations) === JSON.stringify(provisioned.operations),
-  'relayer is not verified for the provisioned core and operations pair');
+  'relayer is not verified for the provisioned operations pair');
+  const fetchRecord = (ref: CatalogRef) => fetchCatalogJson(bucket, ref);
+  requireSameBridge(fetchRecord, parseCatalogRef(relayer.core, environment, 'deployments/bridge/'), coreRef,
+    'relayer serves another bridge');
   const fleet = record(fetchCatalogJson(bucket, parseCatalogRef(relayer.fleet, environment,
     'deployments/fleet/')), 'relayer fleet');
-  // Any fleet for this core will do: the name stack does not depend on which host release it runs.
-  requireValue(JSON.stringify(fleet.core) === JSON.stringify(provisioned.core),
-    'relayer fleet serves another core');
+  // Any fleet for this bridge will do: the name stack does not depend on which host release it runs.
+  requireSameBridge(fetchRecord, parseCatalogRef(fleet.core, environment, 'deployments/bridge/'), coreRef,
+    'relayer fleet serves another bridge');
   const evidence = record(parseJson(readFileSync(evidenceFile), 'activation smoke evidence'),
     'activation smoke evidence');
   requireValue(evidence.schemaVersion === 1 && JSON.stringify(evidence.provisioned) ===
@@ -503,7 +508,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   l1Receipt(rpc, resolverTxHash, registry);
   requireValue(run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
     resolver.toLowerCase(), 'NameRegistry resolver pointer did not update');
-  const receipt = { schemaVersion: 2, stage: 'activated', environment, namestackId: id,
+  const receipt = { schemaVersion: 3, stage: 'activated', environment, namestackId: id,
     anchorsSha256: provisionedAnchors(provisioned, environment), provisioned: current.ref,
     relayer: relayerRef, core: provisioned.core,
     operations: provisioned.operations, smoke: evidence, resolverTxHash,

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { coreAnchorSha256, parseCoreFacts } from '../core_receipt.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 // Serves s3api get-object from FAKE_CATALOG/<key>; a missing key reports NoSuchKey.
@@ -50,8 +51,8 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   const target = { id: 'cust-006', environment: 'dev', chainId: 11155111, genesisHash: zero64('4'),
     rollupVersion: '1821665230', rollup: `0x${'5'.repeat(40)}` };
   const targetRef = publish('deployments/targets/brg-dev-cust-006', target);
-  const coreRef = publish('deployments/bridge/brg-dev-cust-006', {
-    schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
+  const facts = {
+    schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-006',
     workspace: 'dev__brg-dev-cust-006', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
     target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
     rollupVersion: target.rollupVersion, rollup: target.rollup, portal, token,
@@ -67,7 +68,12 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
     l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
       sha256: 'e'.repeat(64), classId: zero64('9') },
     claimFpc: { beneficiary: zero64('1'), classId: zero64('1'), salt: zero64('1') },
-  });
+    peripheryDeployment: { withdrawalSubsidy: null,
+      plainWithdrawalExecutor: { blockNumber: '1', transactionHash: zero64('b'), blockHash: zero64('c'), codeHash: zero64('7') },
+      proverSubsidy: { blockNumber: '1', transactionHash: zero64('b'), blockHash: zero64('c'), codeHash: zero64('6') } },
+  };
+  const coreRef = publish('deployments/bridge/brg-dev-cust-006', { ...facts,
+    anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] });
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   const hostRef = publish('deployments/host/enc-dev-cust-006-abc', {
@@ -132,9 +138,18 @@ test('relayer_prepare derives its config from linked core, operations, and fleet
   assert.notEqual(crossBridge.status, 0);
   assert.match(crossBridge.stderr, /relayer operations differ from core target/);
 
-  const otherCore = { path: coreRef.path.replace(coreRef.sha256, '0'.repeat(64)), sha256: '0'.repeat(64) };
+  // A fleet keeps the core revision its host was built with: another revision of the bridge serves, another bridge not.
+  const anchor = coreAnchorSha256(parseCoreFacts(facts));
+  const earlier = publish('deployments/bridge/brg-dev-cust-006', { ...facts, proverSubsidy: `0x${'1'.repeat(40)}`,
+    anchorSha256: anchor, previous: null, retiredExecutors: [] });
+  const earlierFleet = publish('deployments/fleet/flt-dev-cust-006', { ...fleet, core: earlier });
+  const revised = prepare({ core: coreRef, operations: operationsRef, fleet: earlierFleet });
+  assert.equal(revised.status, 0, revised.stderr);
+  const otherFacts = { ...facts, certManager: `0x${'1'.repeat(40)}` };
+  const otherCore = publish('deployments/bridge/brg-dev-cust-006', { ...otherFacts,
+    anchorSha256: coreAnchorSha256(parseCoreFacts(otherFacts)), previous: null, retiredExecutors: [] });
   const staleFleet = publish('deployments/fleet/flt-dev-cust-006', { ...fleet, core: otherCore });
   const wrongFleet = prepare({ core: coreRef, operations: operationsRef, fleet: staleFleet });
   assert.notEqual(wrongFleet.status, 0);
-  assert.match(wrongFleet.stderr, /relayer fleet differs from core/);
+  assert.match(wrongFleet.stderr, /relayer fleet serves another bridge/);
 });

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogJson, fileSha256, parseCatalogRef, publishCatalogJson, type CatalogRef } from './catalog.js';
+import { requireSameBridge } from './core_receipt.js';
 import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern, parseBridgeContext, parseMeasurements, type BridgeContext, type Measurements } from './release_schema.js';
@@ -43,9 +44,21 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   };
 }
 
+// The host release was built against exactly this core revision, as the fleet and its registrar require.
 export function requireHostCore(host: HostRelease, core: Record<string, unknown>, coreRef: CatalogRef): void {
   requireValue(host.core.path === coreRef.path && host.core.sha256 === coreRef.sha256,
     'host release names a different core receipt');
+  requireHostContext(host, core);
+}
+
+// The host release was built against some revision of this core's bridge; `core` is the revision `coreRef` names.
+export function requireHostBridge(host: HostRelease, core: Record<string, unknown>, coreRef: CatalogRef,
+  fetch: (ref: CatalogRef) => unknown): void {
+  requireSameBridge(fetch, host.core, coreRef, 'host release was built for another bridge');
+  requireHostContext(host, core);
+}
+
+function requireHostContext(host: HostRelease, core: Record<string, unknown>): void {
   requireValue(host.hostReleaseId.startsWith(`enc-${String(core.bridgeId).slice(4)}-`),
     'host release ID differs from core bridge');
   requireValue(host.bridgeContext.PORTAL_ADDRESS.toLowerCase() === core.portal?.toString().toLowerCase(),

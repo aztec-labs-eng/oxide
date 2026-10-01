@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       source.hostRelease.sha256, environment);
     if (hostRelease.hostReleaseId !== source.id || hostRelease.core.path !== source.core.path ||
         hostRelease.core.sha256 !== source.core.sha256 ||
-        (core.schemaVersion !== 2 && core.schemaVersion !== 3) || core.stage !== 'core' ||
+        core.schemaVersion !== 4 || core.stage !== 'core' ||
         hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== core.portal.toLowerCase() ||
         hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== core.token.toLowerCase() ||
         hostRelease.bridgeContext.L1_CHAIN_ID !== String(core.l1ChainId) ||

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -9,49 +9,48 @@ import { fileURLToPath } from 'node:url';
 import { root } from '../lib/commands.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const bucket = 'oxidepoc-releases-dev-test';
+const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-dev-cust-005/';
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
 else if (command === 'status' && process.env.FAKE_DIRTY === '1') console.log(' M source.ts');
 else if (command !== 'status' && command !== 'check-ignore') process.exit(2);
 `;
+// An S3 bucket held in one JSON file of base64 objects, with ETag preconditions for the current pointer.
 const fakeAws = `#!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-const index = flag => args.indexOf(flag);
-const value = flag => args[index(flag) + 1];
-if (args[0] !== 's3api' || value('--region') !== 'eu-west-2') process.exit(2);
-const object = process.env.FAKE_S3_OBJECT;
-const keyFile = process.env.FAKE_S3_KEY;
-const key = value('--key');
-const storedKey = existsSync(keyFile) ? readFileSync(keyFile, 'utf8') : null;
-if (args[1] === 'list-objects-v2') {
-  console.log(JSON.stringify({ IsTruncated: false,
-    Contents: storedKey?.startsWith(value('--prefix')) ? [{ Key: storedKey }] : [] }));
-} else if (args[1] === 'put-object') {
-  if (existsSync(object)) { console.error('PreconditionFailed'); process.exit(1); }
-  const bytes = readFileSync(value('--body'));
-  if (createHash('sha256').update(bytes).digest('base64') !== value('--checksum-sha256')) process.exit(3);
-  writeFileSync(object, bytes);
-  writeFileSync(keyFile, key);
-  console.log(JSON.stringify({ VersionId: 'original-v1' }));
+const flag = name => args[args.indexOf(name) + 1];
+const objects = JSON.parse(readFileSync(process.env.FAKE_S3_MAP, 'utf8'));
+const key = flag('--key');
+const bytes = objects[key] && Buffer.from(objects[key], 'base64');
+const etag = value => '"' + createHash('sha256').update(value).digest('hex').slice(0, 12) + '"';
+if (args[0] !== 's3api' || flag('--region') !== 'eu-west-2') process.exit(2);
+if (args[1] === 'get-object') {
+  if (!bytes) { console.error('NoSuchKey'); process.exit(1); }
+  const afterKey = args[args.indexOf('--key') + 2];
+  writeFileSync(afterKey.startsWith('--') ? args.at(-1) : afterKey, bytes);
+  console.log(JSON.stringify({ ETag: etag(bytes) }));
 } else if (args[1] === 'head-object') {
-  if (!existsSync(object) || key !== storedKey) process.exit(4);
-  console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(readFileSync(object)).digest('base64') }));
-} else if (args[1] === 'get-object') {
-  if (key === process.env.FAKE_TARGET_KEY) {
-    writeFileSync(args[index('--key') + 2], readFileSync(process.env.FAKE_TARGET_OBJECT));
-    console.log('{}');
-    process.exit(0);
+  if (!bytes) process.exit(1);
+  console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(bytes).digest('base64') }));
+} else if (args[1] === 'put-object') {
+  if (args.includes('--if-none-match') && bytes) { console.error('PreconditionFailed'); process.exit(1); }
+  if (args.includes('--if-match') && (!bytes || flag('--if-match') !== etag(bytes))) {
+    console.error('PreconditionFailed'); process.exit(1);
   }
-  if (!existsSync(object) || key !== storedKey) process.exit(5);
-  writeFileSync(args[index('--key') + 2], readFileSync(object));
+  objects[key] = readFileSync(flag('--body')).toString('base64');
+  writeFileSync(process.env.FAKE_S3_MAP, JSON.stringify(objects));
   console.log('{}');
-} else process.exit(6);
+} else process.exit(2);
 `;
 
-test('core receipt publication reuses the original pinned object across clean reruns', t => {
+const proof = (digit: string) => ({ blockNumber: '11796733', transactionHash: `0x${digit.repeat(64)}`,
+  blockHash: `0x${'c'.repeat(64)}`, codeHash: `0x${digit.repeat(64)}` });
+
+function fixture(t: { after(fn: () => void): void }) {
   mkdirSync(path.join(root, 'dist'), { recursive: true });
   const output = mkdtempSync(path.join(root, 'dist/core-receipt-test-'));
   const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-core-s3-test-'));
@@ -60,17 +59,29 @@ test('core receipt publication reuses the original pinned object across clean re
   mkdirSync(bin);
   writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
   writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
-  const object = path.join(fake, 'object.json');
-  const keyFile = path.join(fake, 'key.txt');
-  const firstCommit = 'a'.repeat(40);
-  const targetFile = path.join(root, 'deployments/targets/brg-dev-cust-005.json');
-  const targetBytes = readFileSync(targetFile);
+  const mapFile = path.join(fake, 'objects.json');
+  const targetBytes = readFileSync(path.join(root, 'deployments/targets/brg-dev-cust-005.json'));
   const targetSha = createHash('sha256').update(targetBytes).digest('hex');
-  const targetRef = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-005/${targetSha}.json`,
-    sha256: targetSha };
+  const targetRef = { path: `oxide-poc/dev/deployments/targets/brg-dev-cust-005/${targetSha}.json`, sha256: targetSha };
+  writeFileSync(mapFile, JSON.stringify({ [targetRef.path]: targetBytes.toString('base64') }));
+  const objects = (): Record<string, string> => JSON.parse(readFileSync(mapFile, 'utf8'));
+  const stored = (key: string): Record<string, unknown> =>
+    JSON.parse(Buffer.from(objects()[key]!, 'base64').toString('utf8'));
+  const invoke = (command: string, args: string[], commit: string, dirty = false) =>
+    spawnSync(process.execPath, [cli, command, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+        FAKE_COMMIT: commit, FAKE_DIRTY: dirty ? '1' : '0', FAKE_S3_MAP: mapFile,
+        TARGET_ENVIRONMENT: 'dev', AWS_REGION: 'eu-west-2' },
+    });
+  const candidate = path.join(output, 'core.json');
+  const publish = (value: unknown, commit: string, dirty = false) => {
+    writeFileSync(candidate, JSON.stringify(value));
+    return invoke('publish_core_receipt', [candidate, bucket], commit, dirty);
+  };
   const receipt = {
-    schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
-    workspace: 'dev__brg-dev-cust-005', sourceCommit: firstCommit,
+    schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-005',
+    workspace: 'dev__brg-dev-cust-005', sourceCommit: 'a'.repeat(40),
     targetSha256: targetSha, target: targetRef, l1ChainId: 11155111,
     l1GenesisHash: '0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9',
     rollupVersion: '1821665230',
@@ -86,81 +97,156 @@ test('core receipt publication reuses the original pinned object across clean re
       portal: `0x${'2'.repeat(40)}`, txHash: `0x${'5'.repeat(64)}`,
       classId: `0x${'a'.repeat(64)}`, verifiedAt: 'checkpointed' },
     initialization: { action: 'initialized', txHash: `0x${'6'.repeat(64)}` },
-    portalDeployment: { blockNumber: '11796733', transactionHash: `0x${'b'.repeat(64)}`,
-      blockHash: `0x${'c'.repeat(64)}`, codeHash: `0x${'d'.repeat(64)}` },
+    portalDeployment: proof('b'),
+    peripheryDeployment: { plainWithdrawalExecutor: proof('e'), proverSubsidy: proof('4'), withdrawalSubsidy: null },
     l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
       sha256: 'e'.repeat(64), classId: `0x${'a'.repeat(64)}` },
     claimFpc: { beneficiary: `0x${'7'.repeat(64)}`,
       classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` },
   };
-  const candidate = path.join(output, 'core.json');
-  const refFile = path.join(output, 'core-ref.json');
-  const invoke = (command: string, args: string[], commit: string, dirty = false,
-    remoteTarget = targetFile) =>
-    spawnSync(process.execPath, [cli, command, ...args], {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-        FAKE_COMMIT: commit, FAKE_DIRTY: dirty ? '1' : '0',
-        FAKE_S3_OBJECT: object, FAKE_S3_KEY: keyFile,
-        FAKE_TARGET_KEY: targetRef.path, FAKE_TARGET_OBJECT: remoteTarget,
-        AWS_REGION: 'eu-west-2' },
-    });
-  const firstBytes = Buffer.from(`${JSON.stringify(receipt)}\n`);
-  writeFileSync(candidate, firstBytes);
-  const initial = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], firstCommit);
-  assert.equal(initial.status, 0, initial.stderr);
-  const ref = JSON.parse(initial.stdout);
-  assert.equal(ref.path, `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${createHash('sha256').update(firstBytes).digest('hex')}.json`);
-  writeFileSync(refFile, initial.stdout);
-
-  const secondCommit = 'd'.repeat(40);
-  const reused = { ...receipt, sourceCommit: secondCommit,
+  const rerun = { ...receipt, sourceCommit: 'd'.repeat(40),
     l2Deployment: { ...receipt.l2Deployment, action: 'reused', txHash: undefined },
     initialization: { action: 'reused', txHash: null } };
-  writeFileSync(candidate, JSON.stringify(reused));
-  const retry = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
-  assert.equal(retry.status, 0, retry.stderr);
-  assert.deepEqual(JSON.parse(retry.stdout), ref);
+  return { output, objects, stored, invoke, publish, receipt, rerun };
+}
 
-  const { plainWithdrawalExecutor: _executor, ...withoutExecutor } = receipt;
-  writeFileSync(candidate, JSON.stringify(withoutExecutor));
-  const missing = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /plainWithdrawalExecutor/);
-  const { certManager: _certManager, ...withoutCertManager } = receipt;
-  writeFileSync(candidate, JSON.stringify(withoutCertManager));
-  const missingCertManager = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
-  assert.notEqual(missingCertManager.status, 0);
-  assert.match(missingCertManager.stderr, /certManager/);
+test('a bridge publishes its first core revision once and reruns reuse it', t => {
+  const { output, objects, stored, invoke, publish, receipt, rerun } = fixture(t);
+  const first = publish(receipt, receipt.sourceCommit);
+  assert.equal(first.status, 0, first.stderr);
+  const ref = JSON.parse(first.stdout);
+  assert.match(ref.path, new RegExp(`^${bridgePrefix}[a-f0-9]{64}\\.json$`));
+  assert.deepEqual(stored(`${bridgePrefix}current.json`), ref);
+  const published = stored(ref.path);
+  assert.equal(published.previous, null);
+  assert.deepEqual(published.retiredExecutors, []);
+  assert.match(String(published.anchorSha256), /^[a-f0-9]{64}$/);
 
-  const fetched = path.join(output, 'fetched.json');
-  const download = invoke('fetch_core_receipt', [refFile, fetched, 'oxidepoc-releases-dev-test'], secondCommit);
-  assert.equal(download.status, 0, download.stderr);
-  assert.deepEqual(readFileSync(fetched), firstBytes);
-  assert.equal(JSON.parse(readFileSync(fetched, 'utf8')).initialization.txHash, receipt.initialization.txHash);
+  const count = Object.keys(objects()).length;
+  const again = publish(rerun, rerun.sourceCommit);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), ref);
+  assert.equal(Object.keys(objects()).length, count, 'a rerun publishes nothing');
 
-  const corruptedTarget = path.join(fake, 'corrupted-target.json');
-  writeFileSync(corruptedTarget, Buffer.concat([targetBytes, Buffer.from(' ')]));
-  const targetMismatch = invoke('fetch_core_receipt', [refFile,
-    path.join(output, 'corrupted-target-core.json'), 'oxidepoc-releases-dev-test'],
-  secondCommit, false, corruptedTarget);
-  assert.notEqual(targetMismatch.status, 0);
-  assert.match(targetMismatch.stderr, /catalog SHA256 mismatch/);
+  // A rebuilt token artifact with the same class keeps the first artifact pinned.
+  const rebuilt = { ...rerun, l2Artifact: { ...rerun.l2Artifact,
+    path: `oxide-poc/dev/artifacts/contracts/l2-token/${'f'.repeat(64)}/OxideToken.json`, sha256: 'f'.repeat(64) } };
+  const sameClass = publish(rebuilt, rerun.sourceCommit);
+  assert.equal(sameClass.status, 0, sameClass.stderr);
+  assert.deepEqual(JSON.parse(sameClass.stdout), ref);
 
-  const badRef = path.join(output, 'bad-ref.json');
-  writeFileSync(badRef, JSON.stringify({ ...ref, sha256: '0'.repeat(64) }));
-  const tampered = invoke('fetch_core_receipt', [badRef, path.join(output, 'bad.json'),
-    'oxidepoc-releases-dev-test'], secondCommit);
-  assert.notEqual(tampered.status, 0);
-  assert.match(tampered.stderr, /content addressed|SHA256/);
-
-  const changed = { ...reused, portal: `0x${'e'.repeat(40)}`,
-    l2Deployment: { ...reused.l2Deployment, portal: `0x${'e'.repeat(40)}` } };
-  writeFileSync(candidate, JSON.stringify(changed));
-  const mismatch = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit);
-  assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /different deployment facts/);
-  const dirty = invoke('publish_core_receipt', [candidate, 'oxidepoc-releases-dev-test'], secondCommit, true);
+  for (const field of ['plainWithdrawalExecutor', 'certManager', 'peripheryDeployment'] as const) {
+    const { [field]: _omitted, ...missing } = rerun;
+    const result = publish(missing, rerun.sourceCommit);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, new RegExp(field));
+  }
+  const dirty = publish(rerun, rerun.sourceCommit, true);
   assert.notEqual(dirty.status, 0);
   assert.match(dirty.stderr, /clean, committed source tree/);
+
+  const refFile = path.join(output, 'core-ref.json');
+  writeFileSync(refFile, first.stdout);
+  const fetched = path.join(output, 'fetched.json');
+  const download = invoke('fetch_core_receipt', [refFile, fetched, bucket], rerun.sourceCommit);
+  assert.equal(download.status, 0, download.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(fetched, 'utf8')), published);
+  const badRef = path.join(output, 'bad-ref.json');
+  writeFileSync(badRef, JSON.stringify({ ...ref, sha256: '0'.repeat(64) }));
+  const tampered = invoke('fetch_core_receipt', [badRef, path.join(output, 'bad.json'), bucket], rerun.sourceCommit);
+  assert.notEqual(tampered.status, 0);
+  assert.match(tampered.stderr, /content addressed|SHA256/);
+});
+
+test('a periphery change publishes a revision that keeps the fixed facts and retires the old executor', t => {
+  const { output, stored, invoke, publish, receipt, rerun } = fixture(t);
+  const none = invoke('core_current', [bucket, 'brg-dev-cust-005', output], receipt.sourceCommit);
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(existsSync(path.join(output, 'current-core-ref.json')), false);
+
+  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const executor = `0x${'5'.repeat(40)}`;
+  const revised = { ...rerun, plainWithdrawalExecutor: executor,
+    peripheryDeployment: { ...rerun.peripheryDeployment, plainWithdrawalExecutor: proof('5') } };
+  const second = publish(revised, rerun.sourceCommit);
+  assert.equal(second.status, 0, second.stderr);
+  const ref = JSON.parse(second.stdout);
+  assert.notDeepEqual(ref, first);
+  assert.deepEqual(stored(`${bridgePrefix}current.json`), ref);
+  const revision = stored(ref.path);
+  const original = stored(first.path);
+  assert.equal(revision.plainWithdrawalExecutor, executor);
+  assert.equal(revision.sourceCommit, rerun.sourceCommit);
+  assert.deepEqual(revision.previous, first);
+  assert.deepEqual(revision.retiredExecutors, [
+    { plainWithdrawalExecutor: receipt.plainWithdrawalExecutor, withdrawalSubsidy: null, revision: first }]);
+  assert.equal(revision.anchorSha256, original.anchorSha256);
+  assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
+
+  const repeat = publish(revised, rerun.sourceCommit);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.deepEqual(JSON.parse(repeat.stdout), ref);
+  const current = invoke('core_current', [bucket, 'brg-dev-cust-005', output], rerun.sourceCommit);
+  assert.equal(current.status, 0, current.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-core-ref.json'), 'utf8')), ref);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-core.json'), 'utf8')), revision);
+
+  // Returning to the retired executor takes it off the retired list.
+  const reverted = publish(rerun, rerun.sourceCommit);
+  assert.equal(reverted.status, 0, reverted.stderr);
+  assert.deepEqual(stored(JSON.parse(reverted.stdout).path).retiredExecutors, [
+    { plainWithdrawalExecutor: executor, withdrawalSubsidy: null, revision: ref }]);
+
+  for (const [field, value] of [['portal', `0x${'9'.repeat(40)}`], ['fpcFunder', `0x${'8'.repeat(40)}`],
+    ['frozenNotesRefundVkSha256', '7'.repeat(64)]] as const) {
+    const fixed = publish({ ...revised, [field]: value,
+      l2Deployment: field === 'portal' ? { ...revised.l2Deployment, portal: value } : revised.l2Deployment },
+    rerun.sourceCommit);
+    assert.notEqual(fixed.status, 0);
+    assert.match(fixed.stderr, new RegExp(`${field} is fixed for brg-dev-cust-005`));
+  }
+  const newClass = publish({ ...revised, l2Artifact: { ...revised.l2Artifact, classId: `0x${'b'.repeat(64)}` },
+    l2Deployment: { ...revised.l2Deployment, classId: `0x${'b'.repeat(64)}` } }, rerun.sourceCommit);
+  assert.notEqual(newClass.status, 0);
+  assert.match(newClass.stderr, /l2Artifact is fixed/);
+});
+
+test('a core plan for a deployed bridge may redeploy only periphery contracts', t => {
+  const { output, invoke } = fixture(t);
+  const portal = `0x${'2'.repeat(40)}`;
+  const fixed = ['external:registry', 'external:underlying', 'contract:certManager', 'contract:nitroValidator',
+    'contract:fpcFunder', 'contract:oxidePortal', 'contract:frozenNotesRelations', 'contract:frozenNotesVerifier',
+    'contract:frozenDepositRelations', 'contract:frozenDepositVerifier', 'contract:unprocessedDepositRelations',
+    'contract:unprocessedDepositVerifier'];
+  const resource = (id: string, action = 'reuse') =>
+    ({ id, action, address: id === 'contract:oxidePortal' ? portal : `0x${'1'.repeat(40)}` });
+  const check = (resources: unknown[], current = portal) => {
+    const file = path.join(output, 'plan.json');
+    writeFileSync(file, JSON.stringify({ resources }));
+    return invoke('check_core_plan', [file, current], 'a'.repeat(40));
+  };
+  const reuse = fixed.map(id => resource(id));
+  const kept = check([...reuse, resource('contract:plainWithdrawalExecutor'), resource('contract:proverSubsidy')]);
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.match(kept.stdout, /deploying nothing/);
+  const periphery = check([...reuse, resource('contract:plainWithdrawalExecutor', 'deploy'),
+    resource('contract:withdrawalSubsidy', 'deploy'), resource('external:withdrawalPriceFeed')]);
+  assert.equal(periphery.status, 0, periphery.stderr);
+  assert.match(periphery.stdout, /contract:plainWithdrawalExecutor, contract:withdrawalSubsidy/);
+
+  const redeployed = check(fixed.map(id => resource(id, id === 'contract:fpcFunder' ? 'deploy' : 'reuse')));
+  assert.notEqual(redeployed.status, 0);
+  assert.match(redeployed.stderr, /contract:fpcFunder would deploy; .*new bridge ID/);
+  const conflict = check([...reuse, resource('contract:proverSubsidy', 'conflict')]);
+  assert.notEqual(conflict.status, 0);
+  assert.match(conflict.stderr, /contract:proverSubsidy would conflict/);
+  const unknown = check([...reuse, resource('contract:newPeriphery', 'deploy')]);
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /unknown core resource contract:newPeriphery/);
+  const missing = check(reuse.filter(item => item.id !== 'contract:nitroValidator'));
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /core plan has no contract:nitroValidator/);
+  const otherPortal = check(reuse, `0x${'9'.repeat(40)}`);
+  assert.notEqual(otherPortal.status, 0);
+  assert.match(otherPortal.stderr, /another Portal/);
 });

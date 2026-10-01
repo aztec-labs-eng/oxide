@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { buildEntry, nextRevision, parseRequest, resolveRecords, type Catalog, type ComposeRequest,
   type Entry } from '../compose_deployment.js';
+import { coreAnchorSha256, parseCoreFacts } from '../core_receipt.js';
 import { root } from '../lib/commands.js';
 
 type Json = Record<string, unknown>;
@@ -32,7 +33,6 @@ function fixture() {
       return structuredClone(objects.get(ref.path));
     },
     current: prefix => pointers.get(prefix),
-    list: prefix => [...objects.keys()].filter(key => key.startsWith(prefix)),
   };
 
   const target = { environment: 'dev', id: 'cust-007', chainId: 11155111, genesisHash: hex('4', 64),
@@ -40,7 +40,7 @@ function fixture() {
     inbox: hex('7', 40), outbox: hex('8', 40) };
   const targetRef = add('deployments/targets/brg-dev-cust-007', target);
   const artifactSha = 'e'.repeat(64);
-  const core = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
+  const facts = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-cust-007',
     workspace: 'dev__brg-dev-cust-007', sourceCommit: 'a'.repeat(40), targetSha256: targetRef.sha256,
     target: targetRef, l1ChainId: target.chainId, l1GenesisHash: target.genesisHash,
     rollupVersion: target.rollupVersion, rollup, portal, token, proverSubsidy: hex('9', 40),
@@ -54,9 +54,17 @@ function fixture() {
     initialization: { action: 'initialized' },
     portalDeployment: { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64),
       codeHash: hex('a', 64) },
+    peripheryDeployment: { withdrawalSubsidy: null,
+      plainWithdrawalExecutor: { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64),
+        codeHash: hex('b', 64) },
+      proverSubsidy: { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64),
+        codeHash: hex('c', 64) } },
     l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`,
       sha256: artifactSha, classId: hex('7', 64) } };
+  const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null,
+    retiredExecutors: [] as unknown[] };
   const coreRef = add('deployments/bridge/brg-dev-cust-007', core);
+  current('deployments/bridge/brg-dev-cust-007', coreRef);
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   const hostRef = add('deployments/host/enc-dev-cust-007-abc', {
@@ -94,16 +102,16 @@ function fixture() {
     depositSIPAAddress: hex('0', 39) + '3', registrationSIPAAddress: hex('0', 39) + '4',
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
-  const provisionedRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 2, stage: 'provisioned',
+  const provisionedRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 3, stage: 'provisioned',
     namestackId: 'ns-dev-007', core: coreRef, operations: operationsRef, target: targetRef, contracts,
     accountFactoryPins: { factory: hex('0', 39) + '8' }, runtime: { public_url: 'https://ns-dev-007.example/' } });
-  const nameStackRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 2, stage: 'activated',
+  const nameStackRef = add('deployments/name-stack/ns-dev-007', { schemaVersion: 3, stage: 'activated',
     environment: 'dev', namestackId: 'ns-dev-007', provisioned: provisionedRef, relayer: relayerRef,
     core: coreRef, operations: operationsRef });
   current('deployments/name-stack/ns-dev-007', nameStackRef);
   const request: ComposeRequest = { deploymentId: 'dep-dev-007', deploymentType: 'oxide-full', core: coreRef,
     fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
-  return { objects, catalog, add, current, request, relayer, fleetRecord, coreRef, fleetRef, relayerRef };
+  return { objects, catalog, add, current, request, core, relayer, fleetRecord, coreRef, fleetRef, relayerRef };
 }
 
 const live = { portalOwner: hex('9', 40), warnings: [] };
@@ -161,9 +169,11 @@ test('catalog checks reject records that do not form one deployment', () => {
     { ...stale.fleetRecord('https://flt-dev-cust-007.example'), amiId: 'ami-1' }));
   assert.throws(() => resolveRecords(stale.request, 'dev', stale.catalog), /fleet's current revision/);
 
-  const twoCores = fixture();
-  twoCores.add('deployments/bridge/brg-dev-cust-007', { other: true });
-  assert.throws(() => resolveRecords(twoCores.request, 'dev', twoCores.catalog), /exactly one core receipt/);
+  const superseded = fixture();
+  superseded.current('deployments/bridge/brg-dev-cust-007', superseded.add('deployments/bridge/brg-dev-cust-007',
+    { ...superseded.core, proverSubsidy: hex('D', 40), previous: superseded.coreRef }));
+  assert.throws(() => resolveRecords(superseded.request, 'dev', superseded.catalog),
+    /core reference is not the bridge's current revision/);
 
   const router = fixture();
   const otherFleet = router.add('deployments/fleet/flt-dev-cust-007', router.fleetRecord('https://old.example'));
@@ -180,11 +190,39 @@ test('catalog checks reject records that do not form one deployment', () => {
     nameStack: undefined }, 'dev', unsigned.catalog), /relayer signer address/);
 
   const provisioning = fixture();
-  const provisioned = provisioning.add('deployments/name-stack/ns-dev-007', { schemaVersion: 2,
+  const provisioned = provisioning.add('deployments/name-stack/ns-dev-007', { schemaVersion: 3,
     stage: 'provisioned', environment: 'dev', namestackId: 'ns-dev-007' });
   provisioning.current('deployments/name-stack/ns-dev-007', provisioned);
   assert.throws(() => resolveRecords({ ...provisioning.request, nameStack: provisioned }, 'dev',
     provisioning.catalog), /not an activated name stack/);
+});
+
+test('a core periphery revision keeps the fleet, host and name stack, and moves the relayer onto it', () => {
+  const { catalog, add, current, request, core, coreRef, relayer } = fixture();
+  const executor = hex('9', 39) + '1';
+  const revision = { ...core, sourceCommit: 'b'.repeat(40), plainWithdrawalExecutor: executor,
+    peripheryDeployment: { ...core.peripheryDeployment, plainWithdrawalExecutor: { ...core.peripheryDeployment
+      .plainWithdrawalExecutor, codeHash: hex('d', 64) } }, previous: coreRef,
+    retiredExecutors: [{ plainWithdrawalExecutor: core.plainWithdrawalExecutor, withdrawalSubsidy: null,
+      revision: coreRef }] };
+  const revisionRef = add('deployments/bridge/brg-dev-cust-007', revision);
+  current('deployments/bridge/brg-dev-cust-007', revisionRef);
+  assert.throws(() => resolveRecords({ ...request, core: revisionRef }, 'dev', catalog),
+    /relayer serves another core revision/);
+
+  const movedRelayer = add('deployments/relayer/rly-dev-cust-007', { ...relayer, core: revisionRef });
+  current('deployments/relayer/rly-dev-cust-007', movedRelayer);
+  const records = resolveRecords({ ...request, core: revisionRef, relayer: movedRelayer }, 'dev', catalog);
+  const entry = buildEntry(records, live, meta);
+  assert.equal(entry.plainWithdrawalExecutor, executor);
+  assert.equal(entry.portal, portal);
+
+  const facts = { ...core, portal: hex('E', 40), l2Deployment: { ...core.l2Deployment, portal: hex('E', 40) } };
+  const otherBridge = add('deployments/bridge/brg-dev-cust-007', { ...facts,
+    anchorSha256: coreAnchorSha256(parseCoreFacts(facts)) });
+  current('deployments/bridge/brg-dev-cust-007', otherBridge);
+  assert.throws(() => resolveRecords({ ...request, core: otherBridge, relayer: movedRelayer }, 'dev', catalog),
+    /fleet serves another bridge/);
 });
 
 test('a revision is published only when a field other than provenance changes', () => {

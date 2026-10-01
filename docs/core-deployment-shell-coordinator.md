@@ -64,6 +64,8 @@ The outline below omits parsing and input validation; the script performs them.
 
     corepack yarn deploy run_etherplan plan etherplan/core "$ETHP_WORKSPACE" \
       --var-file "$CORE_VARS_FILE"
+    # Once the bridge has a core revision, only periphery contracts may deploy.
+    corepack yarn deploy check_core_plan "etherplan/core/.etherplan/$ETHP_WORKSPACE/plan.json" "$CORE_CURRENT_PORTAL"
     corepack yarn deploy run_etherplan apply etherplan/core "$ETHP_WORKSPACE" \
       --var-file "$CORE_VARS_FILE"
     core_output=$(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js output \
@@ -123,6 +125,34 @@ The command prints a final JSON line with the Portal, token, prover subsidy,
 optional withdrawal subsidy and feed, L2 deployment result, and L1
 initialization action and transaction hash. `null` withdrawal fields mean the
 core plan left that subsidy disabled.
+
+## Revising core periphery
+
+The executor and subsidies of a deployed bridge can be replaced in place; see
+[Core revisions](deployment-composition.md#core-revisions). Commit the
+contract change and rerun the core workflow with the same target file:
+
+1. When the executor changes, drain it first. Stop withdrawals toward the
+   old executor and wait until the relayer has finalized every pending
+   withdrawal. The redeployed relayer finalizes only the new executor and
+   permanently drops a withdrawal burned toward the old one; its funds stay
+   in the Outbox, but no relayer completes it.
+2. `core-contract-deploy` reads the bridge's current revision and runs
+   `check_core_plan` between plan and apply. The plan must reuse the Portal
+   and every contract it was constructed with, and may deploy only the
+   executor and subsidies. A plan that would redeploy a fixed contract stops
+   before any transaction. The run reuses the token and initialization, then
+   publishes a revision with the new addresses and moves the bridge's
+   `current.json`.
+3. The subsidy owner configures and funds a new subsidy, and defunds the
+   retired one.
+4. Run `relayer-deploy` with the new core reference and the same relayer ID,
+   then `relayer-activate`. The relayer now uses the new executor and
+   subsidies.
+5. Run `deployment-compose` with the new core and relayer references. The
+   fleet, host release, operations pair and name stack keep their receipts.
+
+No step needs the Portal owner, so a renounced Portal is revised the same way.
 
 ## Manual GitHub Actions dispatch
 

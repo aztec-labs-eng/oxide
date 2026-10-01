@@ -92,7 +92,7 @@ function validateSelection(bucket: string, selection: Selection): {
   const { fleetId: id, environment, core: coreRef, host: hostRef } = selection;
   const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
   const bridgeId = `brg-${id.slice(4)}`;
-  requireValue(core.schemaVersion === 3 && core.stage === 'core' &&
+  requireValue(core.schemaVersion === 4 && core.stage === 'core' &&
     core.environment === environment && core.bridgeId === bridgeId &&
     coreRef.path === catalogPath(environment, `deployments/bridge/${bridgeId}/${coreRef.sha256}.json`),
     'core receipt does not belong to fleet');

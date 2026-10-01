@@ -68,8 +68,20 @@ printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$temp_dir/owner-password"
 export OWNER_KEYSTORE="$temp_dir/owner.json"
 export OWNER_KEYSTORE_PASSWORD_FILE="$temp_dir/owner-password"
 
-corepack yarn deploy deploy_bridge "$WORKSPACE" \
-  --var-file "$CORE_VARS_FILE" |
+# Once the bridge has a core revision, the plan may redeploy only periphery contracts (check_core_plan), and a
+# renounced Portal's owner check expects the zero owner.
+corepack yarn deploy core_current "$CORE_RELEASE_BUCKET" "$BRIDGE_ID" "$CORE_OUTPUT_DIR"
+core_var_args=(--var-file "$CORE_VARS_FILE")
+if [[ -f $CORE_OUTPUT_DIR/current-core.json ]]; then
+  CORE_CURRENT_PORTAL=$(jq -er .portal "$CORE_OUTPUT_DIR/current-core.json")
+  export CORE_CURRENT_PORTAL
+  current_owner=$(cast call "$CORE_CURRENT_PORTAL" 'owner()(address)' --rpc-url "$L1_RPC_URL")
+  if [[ $current_owner =~ ^0x0{40}$ ]]; then
+    core_var_args+=(--var portalOwnerRenounced=true)
+  fi
+fi
+
+corepack yarn deploy deploy_bridge "$WORKSPACE" "${core_var_args[@]}" |
   tee "$CORE_OUTPUT_DIR/core-deployment.log"
 core_result_file="$CORE_OUTPUT_DIR/deployment-result.json"
 tail -n 1 "$CORE_OUTPUT_DIR/core-deployment.log" > "$core_result_file"
@@ -85,7 +97,7 @@ corepack yarn deploy publish_l2_token_artifact \
 cp "etherplan/core/.etherplan/$WORKSPACE/plan.json" "$CORE_OUTPUT_DIR/deployment-plan.json"
 ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} ETHERPLAN_OWNER='' \
   corepack yarn deploy run_etherplan plan etherplan/core "$WORKSPACE" \
-    --pipeline --var-file "$CORE_VARS_FILE" \
+    --pipeline "${core_var_args[@]}" \
   > "$CORE_OUTPUT_DIR/post-apply-plan.log"
 cp "etherplan/core/.etherplan/$WORKSPACE/plan.json" "$CORE_OUTPUT_DIR/verified-plan.json"
 
@@ -103,22 +115,36 @@ jq -e --arg portal "$portal" --arg genesis "$EXPECTED_L1_GENESIS_HASH" \
   {blockNumber, transactionHash, blockHash, codeHash}
 ' "$CORE_OUTPUT_DIR/verified-plan.json" > "$CORE_OUTPUT_DIR/portal-deployment.json"
 
+jq -e --slurpfile result "$core_result_file" '
+  def proof($id; $address):
+    [.resources[] | select(.id == $id and .observation.status == "verified") | .observation.creationProof] |
+    select(length == 1) | .[0] |
+    select((.address | ascii_downcase) == ($address | ascii_downcase) and (.blockNumber | test("^[1-9][0-9]*$"))) |
+    {blockNumber, transactionHash, blockHash, codeHash};
+  $result[0] as $core |
+  {plainWithdrawalExecutor: proof("contract:plainWithdrawalExecutor"; $core.plainWithdrawalExecutor),
+   proverSubsidy: proof("contract:proverSubsidy"; $core.proverSubsidy),
+   withdrawalSubsidy: (if $core.withdrawalSubsidy == null then null
+     else proof("contract:withdrawalSubsidy"; $core.withdrawalSubsidy) end)}
+' "$CORE_OUTPUT_DIR/verified-plan.json" > "$CORE_OUTPUT_DIR/periphery-deployment.json"
+
 jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --arg sourceCommit "$source_commit" --arg targetSha256 "$CORE_TARGET_SHA256" \
     --arg rollupVersion "$CORE_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
     --arg beneficiary "$CORE_FPC_BENEFICIARY" \
     --arg classId "$CORE_CLAIM_FPC_CLASS_ID" --arg salt "$CORE_CLAIM_FPC_SALT" \
     --slurpfile portalDeployment "$CORE_OUTPUT_DIR/portal-deployment.json" \
+    --slurpfile peripheryDeployment "$CORE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$CORE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile target "$CORE_OUTPUT_DIR/target-ref.json" \
     'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and
       .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
-    . + {schemaVersion: 3, stage: "core", environment: $environment,
+    . + {schemaVersion: 4, stage: "core", environment: $environment,
       sourceCommit: $sourceCommit, targetSha256: $targetSha256,
       target: $target[0],
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,
-      portalDeployment: $portalDeployment[0], l2Artifact: $l2Artifact[0],
+      portalDeployment: $portalDeployment[0], peripheryDeployment: $peripheryDeployment[0], l2Artifact: $l2Artifact[0],
       claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt}}' \
     "$core_result_file" \
     > "$CORE_OUTPUT_DIR/core.json"

@@ -1,7 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 /**
@@ -50,8 +49,8 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
 
   const label = text(core, 'core', 'bridgeId');
   try {
-    if (core.schemaVersion !== 3 || core.stage !== 'core') {
-      throw new Error('core receipt is not a schema 3 core receipt');
+    if (core.schemaVersion !== 4 || core.stage !== 'core') {
+      throw new Error('core receipt is not a schema 4 core receipt');
     }
     if (operations.stage !== 'verified' || operations.bridgeId !== label) {
       throw new Error('operations receipt belongs to another bridge');
@@ -62,9 +61,12 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
     if (object(fleet, 'fleet', 'readiness').ready !== true) {
       throw new Error('fleet receipt is not ready');
     }
+    // The fleet keeps the core revision its host release was built with, which can predate this one; the deploy
+    // stage checks that both revisions share the bridge's fixed facts. Here the fleet must name this bridge.
     const fleetCore = object(fleet, 'fleet', 'core');
-    if (fleetCore.sha256 !== createHash('sha256').update(coreBytes).digest('hex')) {
-      throw new Error('fleet receipt was published for another core receipt');
+    const revision = /\/deployments\/bridge\/([a-z0-9-]+)\/([a-f0-9]{64})\.json$/.exec(String(fleetCore.path));
+    if (revision?.[1] !== label || revision[2] !== fleetCore.sha256) {
+      throw new Error('fleet receipt was published for another bridge');
     }
 
     const withdrawalSubsidy =

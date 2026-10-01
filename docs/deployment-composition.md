@@ -50,26 +50,33 @@ Second, live state changes after a receipt is written.
 **Errors:**
 
 1. **Core receipt:** it is fetched by `{path, sha256}` with a matching hash,
-   and it passes `parseCoreReceipt`. That parser requires schema 3, a
-   checkpointed L2 token, an initialized Portal and every field in
-   [Receipt additions](#receipt-additions). The target agrees with
-   the core on chain ID, genesis hash, rollup and rollup version.
-2. **One core per bridge:** exactly one core receipt exists under the bridge
-   ID, so the bridge ID and the Portal are one-to-one.
-3. **Fleet receipt:** it has a matching hash, `readiness.ready`, and
-   `fleet.core` equal to the core reference.
+   and it passes `parseCoreReceipt`. That parser requires schema 4, a
+   checkpointed L2 token, an initialized Portal, every field in
+   [Receipt additions](#receipt-additions), and an `anchorSha256` that
+   matches the receipt's fixed fields. The target agrees with the core on
+   chain ID, genesis hash, rollup and rollup version.
+2. **Core revision:** the core reference is the bridge's `current.json`
+   revision. Every revision of a bridge has the same Portal and fixed fields
+   ([Core revisions](#core-revisions)), so the bridge ID and the Portal stay
+   one-to-one.
+3. **Fleet receipt:** it has a matching hash and `readiness.ready`, and
+   `fleet.core` is a revision of the same bridge (`requireSameBridge`). A
+   fleet keeps the revision its host release was built with.
 4. **Fleet revision:** the fleet reference is that fleet's `current.json`
    revision.
-5. **Host release:** the host release named by the fleet names this core. It
-   was also built for this Portal, chain, token and rollup version
-   (`requireHostCore`).
+5. **Host release:** the host release named by the fleet names a revision of
+   this bridge. It was also built for this Portal, chain, token and rollup
+   version (`requireHostBridge`).
 6. **Service records:** the registrar and router records named by the fleet
    exist, and their images are the images the fleet applied.
 7. *Live* **Portal:** its code hash equals `core.portalDeployment.codeHash`,
    `$initialized` is true, and `$l2Portal` is the token. The Portal's
    getters (underlying, Registry, Rollup, Inbox, Outbox) match the target.
    Its CertManager, NitroValidator and three refund verifier getters match
-   the core receipt. The L2 token is live and points at the Portal.
+   the core receipt. The L2 token is live and points at the Portal. The
+   periphery the revision names runs the code its `peripheryDeployment`
+   recorded: the executor's and prover subsidy's `PORTAL()` is the Portal,
+   and the withdrawal subsidy's `EXECUTOR()` is the executor.
 8. *Live* **PCR0:** `keccak(host PCR0)` is approved on the Portal and is not
    the debug PCR0. Approval is add-only, so once this passes it keeps
    passing.
@@ -97,8 +104,9 @@ Every `oxide-bridge` check applies, plus the following.
     has the same target reference as the core, and `bridgeId` equal to the
     core's.
 11. **Relayer receipt:** it has a matching hash, stage `verified` and
-    `readiness.submission`. `relayer.core` and `relayer.operations` are the
-    entry's core and operations references.
+    `readiness.submission`. `relayer.core` is exactly the entry's core
+    revision, because the relayer runs on its periphery addresses.
+    `relayer.operations` is the entry's operations reference.
 12. **Relayer revision:** the relayer reference is that relayer's
     `current.json` revision.
 13. **Relayer's fleet:** `relayer.fleet` is a revision of the entry's fleet
@@ -123,8 +131,9 @@ Every `oxide-relayed` check applies, plus the following.
 16. **Name-stack receipt:** it has a matching hash, schema 2, stage `activated`, and is
     that name stack's `current.json` revision. The provisioned receipt it
     names has a matching hash, and `contracts.portalAddress` is the Portal.
-17. **Name-stack anchors:** the name stack's core, operations and target
-    references are the entry's.
+17. **Name-stack anchors:** the name stack's operations and target
+    references are the entry's, and its core references are revisions of
+    the entry's bridge.
 18. **Name-stack relayer:** `nameStack.relayer` is a revision of the entry's
     relayer ID. The name stack does not name a host release. The PCR0 check
     runs against the fleet's host (check 8).
@@ -269,15 +278,17 @@ Entries have no fields for these contracts until we deploy them:
 
 The fields marked *added* are values that the unit workflows already hold
 but didn't write into their receipts. Each one is a new receipt field plus
-the line that writes it. Receipts from runs before 007 are not supported:
-the parsers require the current schema and these fields, and those
-deployments are torn down.
+the line that writes it. The parsers require the current schemas (core 4,
+name stack 3) and these fields. Numbered test runs are throwaway, so their
+older receipts are not read.
 
 | Receipt | New field | Written by | Value |
 | --- | --- | --- | --- |
 | Core | `certManager`, `nitroValidator` | `deploy_bridge.sh` | Etherplan output `contract:certManager` and `contract:nitroValidator`. The script already reads the Portal's address from the same output |
 | Core | `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | `deploy_bridge.sh` | Etherplan output `contract:frozenNotesVerifier`, `contract:frozenDepositVerifier` and `contract:unprocessedDepositVerifier` |
 | Core | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | `deploy_bridge.sh` | SHA-256 of `dist/refund_verifiers/keys/<circuit>/vk`. `build_refund_verifiers` writes this file earlier in the same run and checks the verifier it generates against the checked-in one |
+| Core | `peripheryDeployment` | `deploy_bridge_contracts.sh` | The verified plan's creation proofs (block, transaction, code hash) for the executor, prover subsidy and withdrawal subsidy |
+| Core | `anchorSha256`, `previous`, `retiredExecutors` | `publish_core_receipt` | See [Core revisions](#core-revisions) |
 | Relayer (`verified`) | `signerAddress` | `relayer_publish_verified` | Derived from the `l1-private-key` secret. Activation already reads that secret to check it's seeded (`relayer_check_secrets … require-signer`) |
 | Name stack (`provisioned`) | `contracts.namePortalAddress` | `name_stack_inputs runtime` | Name-registration output `contract:namePortal` |
 | Name stack (`provisioned`) | `contracts.resolverTranscriptAddress` | `name_stack_inputs runtime` | Resolver output `contract:resolverTranscript`, the `ZKTranscriptLib` that the resolver verifier links |
@@ -290,16 +301,54 @@ the key. `parseCoreReceipt` and the `select` guard in
 `check_resolver_pre_relayer` checks `NAME_PORTAL()` and `ENTRY_POINT()`
 against the new name-stack fields when the stack is provisioned.
 
+## Core revisions
+
+A bridge's core receipt has revisions, so its periphery contracts can be
+replaced in place. The Portal and everything it was constructed with are
+fixed for the life of the bridge: the FPC funder, CertManager,
+NitroValidator, the three refund verifiers and their keys, the token, the
+target and the rollup. `anchorSha256` hashes these fixed fields, and every
+revision of a bridge has the same value. The executor, the prover subsidy,
+the withdrawal subsidy and its price feed are the periphery. They only point
+at the Portal, so a new revision may redeploy them. A different value for a
+fixed field needs a new bridge ID.
+
+`publish_core_receipt` publishes the bridge's first revision and moves
+`deployments/bridge/<bridgeId>/current.json` to it. A rerun that verifies the
+same facts publishes nothing and prints the current reference. A run whose
+periphery differs publishes a new revision. That revision copies the fixed
+fields from the current one, takes the new periphery, names the current one
+in `previous` and moves the pointer only if nobody else moved it since it was
+read. When the executor changes, the old executor and the withdrawal subsidy
+bound to it are added to `retiredExecutors`, a record for operators. The
+relayer finalizes withdrawals for the current executor only. Withdrawals
+burned on L2 name their executor, so a relayer on the new revision drops any
+withdrawal burned toward a retired one. Drain the old executor before
+replacing it ([runbook](core-deployment-shell-coordinator.md#revising-core-periphery)).
+
+Once a bridge has a current revision, the core run checks its Etherplan plan
+before apply (`check_core_plan`). Every fixed contract must be `reuse`, and
+only the periphery may `deploy`. A run against a renounced Portal plans with
+`portalOwnerRenounced`, so the owner check expects the zero address.
+
+Units that use only the Portal keep the revision they were built with: the
+host release and fleet, the name stack (whose identity hashes the bridge ID
+and `anchorSha256`, not a core reference) and the operations pair. The
+composer and the relayer compare them by bridge (`requireSameBridge`). The
+relayer is the one unit that uses the periphery, so a new revision redeploys
+it in place on the same relayer ID, and the composer requires it to be on
+the current revision.
+
 ## Revisions
 
-A deployment ID stays on the core it was first composed with. A new revision
-of the entry is composed when:
-- a part publishes a new revision, such as a fleet update or a new relayer
-  image;
+A deployment ID stays on the bridge it was first composed with. A new
+revision of the entry is composed when:
+- a part publishes a new revision, such as a fleet update, a new relayer
+  image or a core revision with new periphery;
 - the type is raised, from bridge to relayed to full;
 - the warnings change.
 
-A new core is a new Portal, and therefore needs a new deployment ID. Composing a revision
+A new Portal is a new bridge, and therefore needs a new deployment ID. Composing a revision
 repeats every check, and `deployedAt` carries over from the first revision.
 The composer publishes nothing when a revision would be identical to the
 current one apart from `gitSha`, `deployedAt` and `updatedAt`. The entry

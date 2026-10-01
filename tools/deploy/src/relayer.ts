@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
   writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
-import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
-import { parseHostRelease, requireHostCore } from './host_release.js';
+import { parseCoreReceipt, requireSameBridge, type CoreReceipt } from './core_receipt.js';
+import { parseHostRelease, requireHostBridge } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
@@ -215,7 +215,7 @@ type Resolved = { core: CoreReceipt; operations: Json; fleet: Json };
 // Fetches the three receipts by hash and requires that they describe one target, core, and fleet.
 function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
   const core = parseCoreReceipt(fetchCatalogJson(bucket, refs.core));
-  requireValue(core.schemaVersion === 3 && core.target && core.environment === environment &&
+  requireValue(core.schemaVersion === 4 && core.target && core.environment === environment &&
     refs.core.path === catalogPath(environment, `deployments/bridge/${core.bridgeId}/${refs.core.sha256}.json`),
   'relayer core receipt is invalid');
   const target = record(fetchCatalogJson(bucket, core.target), 'remote target');
@@ -227,11 +227,13 @@ function resolveReceipts(bucket: string, environment: string, refs: Receipts): R
   'relayer target differs from core receipt');
   const fleet = record(fetchCatalogJson(bucket, refs.fleet), 'fleet receipt');
   requireValue(fleet.schemaVersion === 1 && fleet.environment === environment &&
-    fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true &&
-    JSON.stringify(fleet.core) === JSON.stringify(refs.core), 'relayer fleet differs from core');
+    fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true, 'relayer fleet is not ready');
+  // The fleet keeps the core revision its host release was built with; the relayer runs on the current one.
+  requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(fleet.core, environment, 'deployments/bridge/'),
+    refs.core, 'relayer fleet serves another bridge');
   const hostRef = parseCatalogRef(fleet.host, environment, 'deployments/host/');
   const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
-  requireHostCore(host, core as unknown as Record<string, unknown>, refs.core);
+  requireHostBridge(host, core as unknown as Record<string, unknown>, refs.core, ref => fetchCatalogJson(bucket, ref));
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet services');
   field(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   const operations = record(fetchCatalogJson(bucket, refs.operations), 'operations receipt');
@@ -254,9 +256,12 @@ function readRelayerCurrent(bucket: string, environment: string, id: string): Cu
   return { ...pointer, receipt };
 }
 
-function requireSameCore(current: Current | undefined, refs: Receipts): void {
-  requireValue(!current || JSON.stringify(current.receipt.core) === JSON.stringify(refs.core),
-    'relayer ID is bound to another core receipt');
+// A relayer ID stays on its bridge; a new core revision of that bridge redeploys it in place.
+function requireSameBridgeCore(bucket: string, environment: string, current: Current | undefined, refs: Receipts): void {
+  if (!current) return;
+  requireSameBridge(ref => fetchCatalogJson(bucket, ref),
+    parseCatalogRef(current.receipt.core, environment, 'deployments/bridge/'), refs.core,
+    'relayer ID is bound to another bridge');
 }
 
 export function prepareRelayer(args: string[]): void {
@@ -270,7 +275,7 @@ export function prepareRelayer(args: string[]): void {
   const refs = parseReceipts({ core: readRef(coreFile), operations: readRef(operationsFile),
     fleet: readRef(fleetFile) }, environment);
   const { core } = resolveReceipts(bucket, environment, refs);
-  requireSameCore(readRelayerCurrent(bucket, environment, relayerId), refs);
+  requireSameBridgeCore(bucket, environment, readRelayerCurrent(bucket, environment, relayerId), refs);
   const zones = parseJson(field(process.env.RELAYER_AVAILABILITY_ZONES, 'RELAYER_AVAILABILITY_ZONES'),
     'availability zones');
   const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
@@ -586,7 +591,7 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
   const { config, out } = ctx;
   resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
   const previous = readRelayerCurrent(config.catalog_bucket, config.environment, config.relayer_id);
-  requireSameCore(previous, config.receipts);
+  requireSameBridgeCore(config.catalog_bucket, config.environment, previous, config.receipts);
   await checkRelayer([ctx.configFile, out, 'sync']);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));

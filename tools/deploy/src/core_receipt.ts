@@ -1,18 +1,27 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogBytes, type CatalogRef } from './catalog.js';
+import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogJson, readCatalogPointer, sha256,
+  writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { bucketPattern } from './release_schema.js';
-import { awsJson } from './s3.js';
 
 const label = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-export type CoreReceipt = {
-  schemaVersion: 3;
+type Json = Record<string, unknown>;
+
+export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
+
+// A withdrawal executor an earlier revision used. Withdrawals burned on L2 name their executor, so the relayer keeps
+// finalizing for it with the withdrawal subsidy that was bound to it.
+export type RetiredExecutor = { plainWithdrawalExecutor: string; withdrawalSubsidy: string | null; revision: CatalogRef };
+
+// The facts one core run verifies. A published revision adds the revision fields below.
+export type CoreFacts = {
+  schemaVersion: 4;
   stage: 'core';
   environment: string;
   bridgeId: string;
@@ -40,13 +49,50 @@ export type CoreReceipt = {
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   claimFpc: { beneficiary: string; classId: string; salt: string };
-  portalDeployment: { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
+  portalDeployment: DeploymentProof;
   l2Artifact: CatalogRef & { classId: string };
+  peripheryDeployment: {
+    plainWithdrawalExecutor: DeploymentProof; proverSubsidy: DeploymentProof; withdrawalSubsidy: DeploymentProof | null;
+  };
 };
 
-export function parseCoreReceipt(value: unknown): CoreReceipt {
+export type CoreReceipt = CoreFacts & {
+  anchorSha256: string;
+  previous: CatalogRef | null;
+  retiredExecutors: RetiredExecutor[];
+};
+
+// A bridge's fixed identity: the Portal, everything constructed into it, the token and the target. Every revision of
+// a bridge has the same values, so they hash to the same anchorSha256.
+const fixedFields = ['environment', 'bridgeId', 'workspace', 'targetSha256', 'target', 'l1ChainId', 'l1GenesisHash',
+  'rollupVersion', 'rollup', 'portal', 'token', 'fpcFunder', 'certManager', 'nitroValidator',
+  'frozenNotesRefundVerifier', 'frozenDepositRefundVerifier', 'unprocessedDepositRefundVerifier',
+  'frozenNotesRefundVkSha256', 'frozenDepositRefundVkSha256', 'unprocessedDepositRefundVkSha256', 'claimFpc',
+  'portalDeployment', 'l2Artifact'] as const satisfies readonly (keyof CoreFacts)[];
+
+// The contracts that only point at the Portal. A new revision may redeploy them.
+const peripheryFields = ['plainWithdrawalExecutor', 'proverSubsidy', 'withdrawalSubsidy', 'withdrawalPriceFeed',
+  'peripheryDeployment'] as const satisfies readonly (keyof CoreFacts)[];
+
+const canonical = (value: unknown): string => JSON.stringify(value).toLowerCase();
+
+export function coreAnchorSha256(facts: CoreFacts): string {
+  return sha256(Buffer.from(canonical(fixedFields.map(field => [field, facts[field]]))));
+}
+
+function deploymentProof(value: unknown, name: string): DeploymentProof {
+  const proof = record(value, name);
+  return {
+    blockNumber: stringField(proof.blockNumber, `${name}.blockNumber`, /^[1-9][0-9]*$/),
+    transactionHash: stringField(proof.transactionHash, `${name}.transactionHash`, bytes32),
+    blockHash: stringField(proof.blockHash, `${name}.blockHash`, bytes32),
+    codeHash: stringField(proof.codeHash, `${name}.codeHash`, bytes32),
+  };
+}
+
+export function parseCoreFacts(value: unknown): CoreFacts {
   const r = record(value, 'core receipt');
-  requireValue(r.schemaVersion === 3 && r.stage === 'core', 'unsupported core receipt schema or stage');
+  requireValue(r.schemaVersion === 4 && r.stage === 'core', 'unsupported core receipt schema or stage');
   const environment = stringField(r.environment, 'environment', label);
   const bridgeId = stringField(r.bridgeId, 'bridgeId', label);
   requireValue(bridgeId.startsWith(`brg-${environment}-`), 'bridgeId differs from environment');
@@ -62,13 +108,6 @@ export function parseCoreReceipt(value: unknown): CoreReceipt {
   requireValue(stringField(l2.portal, 'l2Deployment.portal', address).toLowerCase() === portal.toLowerCase(),
     'L2 deployment Portal differs from core Portal');
   requireValue(l2.verifiedAt === 'checkpointed', 'L2 token has not reached the checkpointed gate');
-  const proof = record(r.portalDeployment, 'portalDeployment');
-  const portalDeployment = {
-    blockNumber: stringField(proof.blockNumber, 'portalDeployment.blockNumber', /^[1-9][0-9]*$/),
-    transactionHash: stringField(proof.transactionHash, 'portalDeployment.transactionHash', bytes32),
-    blockHash: stringField(proof.blockHash, 'portalDeployment.blockHash', bytes32),
-    codeHash: stringField(proof.codeHash, 'portalDeployment.codeHash', bytes32),
-  };
   const artifact = record(r.l2Artifact, 'l2Artifact');
   const artifactRef = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
   requireValue(artifactRef.path === catalogPath(environment,
@@ -85,8 +124,11 @@ export function parseCoreReceipt(value: unknown): CoreReceipt {
   requireValue(target.path === catalogPath(environment,
     `deployments/targets/${bridgeId}/${target.sha256}.json`), 'invalid target catalog path');
   requireValue(target.sha256 === targetSha256, 'target reference differs from targetSha256');
+  const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
+  requireValue((periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
+    'withdrawal subsidy deployment proof differs from withdrawalSubsidy');
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     stage: 'core',
     environment,
     bridgeId,
@@ -120,27 +162,68 @@ export function parseCoreReceipt(value: unknown): CoreReceipt {
       classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
       salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
     },
-    portalDeployment,
+    portalDeployment: deploymentProof(r.portalDeployment, 'portalDeployment'),
     l2Artifact: { ...artifactRef, classId },
+    peripheryDeployment: {
+      plainWithdrawalExecutor: deploymentProof(periphery.plainWithdrawalExecutor,
+        'peripheryDeployment.plainWithdrawalExecutor'),
+      proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
+      withdrawalSubsidy: periphery.withdrawalSubsidy === null ? null :
+        deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
+    },
   };
 }
 
-function prefix(receipt: Pick<CoreReceipt, 'environment' | 'bridgeId'>): string {
-  return `${catalogPath(receipt.environment, `deployments/bridge/${receipt.bridgeId}`)}/`;
+export function parseCoreReceipt(value: unknown): CoreReceipt {
+  const r = record(value, 'core receipt');
+  const facts = parseCoreFacts(r);
+  const anchorSha256 = stringField(r.anchorSha256, 'anchorSha256', hex64);
+  requireValue(anchorSha256 === coreAnchorSha256(facts), 'core receipt anchorSha256 differs from its fixed fields');
+  const revisions = `deployments/bridge/${facts.bridgeId}/`;
+  const previous = r.previous === null ? null : parseCatalogRef(r.previous, facts.environment, revisions);
+  requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
+  const retiredExecutors = r.retiredExecutors.map((value, index) => {
+    const retired = record(value, `retiredExecutors[${index}]`);
+    return {
+      plainWithdrawalExecutor: stringField(retired.plainWithdrawalExecutor,
+        `retiredExecutors[${index}].plainWithdrawalExecutor`, address),
+      withdrawalSubsidy: retired.withdrawalSubsidy === null ? null :
+        stringField(retired.withdrawalSubsidy, `retiredExecutors[${index}].withdrawalSubsidy`, address),
+      revision: parseCatalogRef(retired.revision, facts.environment, revisions),
+    };
+  });
+  requireValue(previous !== null || retiredExecutors.length === 0, 'a first core revision retires no executor');
+  requireValue(retiredExecutors.every(retired =>
+    retired.plainWithdrawalExecutor.toLowerCase() !== facts.plainWithdrawalExecutor.toLowerCase()),
+  'the current withdrawal executor is listed as retired');
+  return { ...facts, anchorSha256, previous, retiredExecutors };
 }
 
-function coreIdentity(receipt: CoreReceipt): string {
-  const { sourceCommit: _sourceCommit, ...identity } = receipt;
-  return JSON.stringify(identity).toLowerCase();
+function prefix(receipt: Pick<CoreFacts, 'environment' | 'bridgeId'>): string {
+  return `${catalogPath(receipt.environment, `deployments/bridge/${receipt.bridgeId}`)}/`;
 }
 
 function validateRef(ref: CatalogRef, receipt: CoreReceipt): void {
   requireValue(ref.path === `${prefix(receipt)}${ref.sha256}.json`, 'core receipt catalog path disagrees with its content');
 }
 
-function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; bytes: Buffer } {
+// Fails unless both references are revisions of one bridge, whichever periphery each names. Units that use only the
+// Portal pin the revision they were built with and are compared this way; the relayer pins the current one exactly.
+export function requireSameBridge(fetch: (ref: CatalogRef) => unknown, a: CatalogRef, b: CatalogRef,
+  message: string): void {
+  if (a.path === b.path && a.sha256 === b.sha256) return;
+  const [first, second] = [a, b].map(ref => {
+    const receipt = parseCoreReceipt(fetch(ref));
+    validateRef(ref, receipt);
+    return receipt;
+  });
+  requireValue(first!.bridgeId === second!.bridgeId && first!.anchorSha256 === second!.anchorSha256, message);
+}
+
+function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; raw: Json; bytes: Buffer } {
   const bytes = fetchCatalogBytes(bucket, ref);
-  const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
+  const raw = record(parseJson(bytes, 'core receipt'), 'core receipt');
+  const receipt = parseCoreReceipt(raw);
   validateRef(ref, receipt);
   const target = record(parseJson(fetchCatalogBytes(bucket, receipt.target), 'remote target'), 'remote target');
   requireValue(target.environment === receipt.environment &&
@@ -150,7 +233,19 @@ function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; bytes
     target.rollupVersion === receipt.rollupVersion &&
     String(target.rollup).toLowerCase() === receipt.rollup.toLowerCase(),
   'remote target differs from core receipt');
-  return { receipt, bytes };
+  return { receipt, raw, bytes };
+}
+
+export type CoreCurrent = CatalogPointer & { raw: Json; receipt: CoreReceipt };
+
+// The revision a bridge's `current.json` names; undefined before its first core run publishes.
+export function readCoreCurrent(bucket: string, environment: string, bridgeId: string): CoreCurrent | undefined {
+  const revisions = `deployments/bridge/${bridgeId}/`;
+  const pointer = readCatalogPointer(bucket, environment, `${revisions}current.json`, revisions);
+  if (!pointer) return undefined;
+  const { receipt, raw } = readRef(bucket, pointer.ref);
+  requireValue(receipt.bridgeId === bridgeId, 'core current pointer names another bridge');
+  return { ...pointer, raw, receipt };
 }
 
 function requireIgnoredOutput(file: string): string {
@@ -161,42 +256,121 @@ function requireIgnoredOutput(file: string): string {
   return resolved;
 }
 
+// Publishes the bridge's first core revision, or a new one when only the periphery changed. A rerun that verifies
+// the current facts again publishes nothing and prints the current reference.
 export async function publishCoreReceipt(args: string[]): Promise<void> {
   const [file, bucket, ...extra] = args;
   requireValue(file && bucket && extra.length === 0, 'usage: publish_core_receipt CORE_JSON RELEASES_BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
-  const { name: environment, region } = deployEnvironment();
+  const environment = deployEnvironment().name;
   const sourceCommit = cleanCommit();
-  const bytes = readFileSync(requireIgnoredOutput(file));
-  const receipt = parseCoreReceipt(parseJson(bytes, 'core receipt'));
-  requireValue(receipt.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
-  requireValue(receipt.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
-  requireValue(receipt.workspace === `${receipt.environment}__${receipt.bridgeId}`, 'core workspace differs from bridge identity');
-  const remoteTarget = fetchCatalogBytes(bucket, receipt.target);
-  requireValue(remoteTarget.equals(readFileSync(path.join(root, 'deployments/targets', `${receipt.bridgeId}.json`))),
+  const raw = record(parseJson(readFileSync(requireIgnoredOutput(file)), 'core receipt'), 'core receipt');
+  const facts = parseCoreFacts(raw);
+  requireValue(facts.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
+  requireValue(facts.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
+  requireValue(facts.workspace === `${facts.environment}__${facts.bridgeId}`, 'core workspace differs from bridge identity');
+  const remoteTarget = fetchCatalogBytes(bucket, facts.target);
+  requireValue(remoteTarget.equals(readFileSync(path.join(root, 'deployments/targets', `${facts.bridgeId}.json`))),
     'remote target differs from checked-in target');
   const target = record(parseJson(remoteTarget, 'target'), 'target');
-  requireValue(target.environment === receipt.environment && `brg-${receipt.environment}-${target.id}` === receipt.bridgeId &&
-    target.chainId === receipt.l1ChainId && target.genesisHash === receipt.l1GenesisHash &&
-    target.rollupVersion === receipt.rollupVersion && String(target.rollup).toLowerCase() === receipt.rollup.toLowerCase(),
+  requireValue(target.environment === facts.environment && `brg-${facts.environment}-${target.id}` === facts.bridgeId &&
+    target.chainId === facts.l1ChainId && target.genesisHash === facts.l1GenesisHash &&
+    target.rollupVersion === facts.rollupVersion && String(target.rollup).toLowerCase() === facts.rollup.toLowerCase(),
     'target identity differs from core receipt');
-  const base = prefix(receipt);
-  const listed = awsJson(region, ['list-objects-v2', '--bucket', bucket, '--prefix', base]);
-  requireValue(listed.IsTruncated !== true, 'too many core receipts under bridge prefix');
-  const keys = Array.isArray(listed.Contents) ? listed.Contents.map(item => record(item, 'S3 object').Key) : [];
-  const existing = keys.filter(key => typeof key === 'string' && new RegExp(`^${base}[a-f0-9]{64}\\.json$`).test(key));
-  requireValue(existing.length <= 1, 'multiple core receipts exist for this bridge; select an exact reference manually');
-  if (existing.length === 1) {
-    const objectPath = existing[0] as string;
-    const ref = parseCatalogRef({ path: objectPath, sha256: objectPath.slice(base.length, -5) }, receipt.environment);
-    const { receipt: previous } = readRef(bucket, ref);
-    requireValue(coreIdentity(previous) === coreIdentity(receipt), 'existing core receipt identifies different deployment facts');
-    console.log(JSON.stringify(ref, null, 2));
-    return;
+  const current = readCoreCurrent(bucket, environment, facts.bridgeId);
+  let revision: Json;
+  if (!current) {
+    revision = { ...raw, anchorSha256: coreAnchorSha256(facts), previous: null, retiredExecutors: [] };
+  } else {
+    const stored = current.receipt;
+    for (const field of fixedFields) {
+      if (field === 'l2Artifact') continue;
+      requireValue(canonical(facts[field]) === canonical(stored[field]),
+        `${field} is fixed for ${facts.bridgeId}; a new value needs a new bridge ID`);
+    }
+    // A rebuild can change the artifact's bytes without changing the token class; the first artifact stays pinned.
+    requireValue(facts.l2Artifact.classId.toLowerCase() === stored.l2Artifact.classId.toLowerCase(),
+      `l2Artifact is fixed for ${facts.bridgeId}; a new token class needs a new bridge ID`);
+    const periphery = (receipt: CoreFacts) => canonical(peripheryFields.map(field => [field, receipt[field]]));
+    if (periphery(facts) === periphery(stored)) {
+      console.log(JSON.stringify(current.ref, null, 2));
+      return;
+    }
+    const retired = facts.plainWithdrawalExecutor.toLowerCase() === stored.plainWithdrawalExecutor.toLowerCase() ? [] :
+      [{ plainWithdrawalExecutor: stored.plainWithdrawalExecutor, withdrawalSubsidy: stored.withdrawalSubsidy,
+        revision: current.ref }];
+    revision = {
+      ...current.raw,
+      ...Object.fromEntries(peripheryFields.map(field => [field, raw[field]])),
+      sourceCommit,
+      previous: current.ref,
+      retiredExecutors: [...stored.retiredExecutors, ...retired].filter(executor =>
+        executor.plainWithdrawalExecutor.toLowerCase() !== facts.plainWithdrawalExecutor.toLowerCase()),
+    };
   }
-  const ref = publishCatalogBytes(bucket, base.slice(0, -1), bytes, digest => `${digest}.json`);
+  parseCoreReceipt(revision);
+  const ref = publishCatalogJson(bucket, environment, `deployments/bridge/${facts.bridgeId}`, revision);
+  // The pointer write fails if another run moved it since it was read; the unreferenced revision is then inert.
+  writeCatalogPointer(bucket, environment, `deployments/bridge/${facts.bridgeId}/current.json`, ref, current);
   readRef(bucket, ref);
   console.log(JSON.stringify(ref, null, 2));
+}
+
+// Writes the bridge's current revision as current-core-ref.json and current-core.json, or neither before its first.
+export function writeCoreCurrent(args: string[]): void {
+  const [bucket, bridgeId, directory, ...extra] = args;
+  requireValue(bucket && bridgeId && directory && extra.length === 0, 'usage: core_current BUCKET BRIDGE_ID OUT_DIR');
+  const environment = deployEnvironment().name;
+  requireValue(label.test(bridgeId) && bridgeId.startsWith(`brg-${environment}-`), 'invalid bridge ID');
+  const refFile = requireIgnoredOutput(path.join(directory, 'current-core-ref.json'));
+  const receiptFile = requireIgnoredOutput(path.join(directory, 'current-core.json'));
+  rmSync(refFile, { force: true });
+  rmSync(receiptFile, { force: true });
+  const current = readCoreCurrent(bucket, environment, bridgeId);
+  if (!current) {
+    console.log(`${bridgeId} has no core revision yet`);
+    return;
+  }
+  mkdirSync(path.dirname(refFile), { recursive: true });
+  writeFileSync(refFile, `${JSON.stringify(current.ref, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(receiptFile, `${JSON.stringify(current.raw, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(current.ref, null, 2));
+}
+
+const fixedResources = ['external:registry', 'external:underlying', 'contract:certManager', 'contract:nitroValidator',
+  'contract:fpcFunder', 'contract:oxidePortal', 'contract:frozenNotesRelations', 'contract:frozenNotesVerifier',
+  'contract:frozenDepositRelations', 'contract:frozenDepositVerifier', 'contract:unprocessedDepositRelations',
+  'contract:unprocessedDepositVerifier'];
+const peripheryResources = ['contract:plainWithdrawalExecutor', 'contract:proverSubsidy', 'contract:withdrawalSubsidy',
+  'external:withdrawalPriceFeed'];
+
+// Run between plan and apply once a bridge has a core revision: the Portal and everything constructed into it are
+// reused, and only periphery contracts may deploy.
+export function checkCorePlan(args: string[]): void {
+  const [planFile, portal, ...extra] = args;
+  requireValue(planFile && portal && extra.length === 0, 'usage: check_core_plan PLAN_JSON CURRENT_PORTAL');
+  stringField(portal, 'current Portal', address);
+  const plan = record(parseJson(readFileSync(planFile), 'core plan'), 'core plan');
+  requireValue(Array.isArray(plan.resources), 'core plan has no resources');
+  const resources = new Map(plan.resources.map(value => {
+    const resource = record(value, 'core plan resource');
+    return [stringField(resource.id, 'core plan resource ID'), resource];
+  }));
+  for (const [id, resource] of resources) {
+    if (fixedResources.includes(id)) {
+      requireValue(resource.action === 'reuse', `${id} would ${String(resource.action)}; the Portal and its ` +
+        'constructor inputs are fixed for this bridge, so changing them needs a new bridge ID');
+    } else {
+      requireValue(peripheryResources.includes(id), `unknown core resource ${id}`);
+      requireValue(resource.action === 'reuse' || resource.action === 'deploy',
+        `${id} would ${String(resource.action)}`);
+    }
+  }
+  for (const id of fixedResources) requireValue(resources.has(id), `core plan has no ${id}`);
+  requireValue(String(resources.get('contract:oxidePortal')!.address).toLowerCase() === portal.toLowerCase(),
+    'core plan reuses another Portal than the current core revision');
+  const deploying = [...resources].filter(([, resource]) => resource.action === 'deploy').map(([id]) => id);
+  console.log(`Core plan keeps ${portal}; deploying ${deploying.join(', ') || 'nothing'}`);
 }
 
 export async function fetchCoreReceipt(args: string[]): Promise<void> {

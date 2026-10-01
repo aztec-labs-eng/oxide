@@ -41,6 +41,12 @@ variable "owner" {
   type = address
 }
 
+# The Portal is constructed with `owner`; after renounceOwnership its owner() reads zero.
+variable "portalOwnerRenounced" {
+  type = bool
+  default = false
+}
+
 variable "subsidyOwner" {
   type = address
 }

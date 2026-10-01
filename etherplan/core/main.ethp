@@ -87,7 +87,7 @@ resource "contract" "oxidePortal" {
 
 resource "check" "oxidePortalState" {
   target = contracts.oxidePortal
-  owner = var.owner
+  owner = var.portalOwnerRenounced ? "0x0000000000000000000000000000000000000000" : var.owner
   UNDERLYING = externals.underlying.address
   REGISTRY = externals.registry.address
   ROLLUP = var.rollup

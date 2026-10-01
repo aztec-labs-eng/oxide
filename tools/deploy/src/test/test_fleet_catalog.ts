@@ -69,7 +69,7 @@ test('first fleet uses exact records and only advances current after readiness',
     environment: 'dev', id: 'test', chainId: 1, genesisHash: `0x${'3'.repeat(64)}`,
     rollupVersion: '0', rollup: `0x${'4'.repeat(40)}`,
   });
-  const coreFields = { schemaVersion: 3, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
+  const coreFields = { schemaVersion: 4, stage: 'core', environment: 'dev', bridgeId: 'brg-dev-test',
     target, targetSha256: target.sha256, l1GenesisHash: `0x${'3'.repeat(64)}`, rollup: `0x${'4'.repeat(40)}`,
     token: `0x${'2'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0', l2Artifact: artifact };
   const core = add('deployments/bridge/brg-dev-test/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });

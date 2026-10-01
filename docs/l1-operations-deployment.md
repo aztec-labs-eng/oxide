@@ -44,8 +44,8 @@ state and journal to `dev__ops-001`. Use the same `operations_id` in the
 reviewed record for the separately deployed Broadcaster. For a persistent
 dev target, `ensure-operations.yml` now runs these L1 steps together with
 the L2 Broadcaster deployment and publishes a verified operations receipt
-under `deployments/operations/<operations_id>/`. Dispatch it with the exact
-schema-3 core receipt reference, `operations_id`, and reviewed Broadcaster
+under `deployments/operations/<operations_id>/`. Dispatch it with a core receipt
+reference for the bridge, `operations_id`, and reviewed Broadcaster
 salt. The receipt pins the core target reference, executor creation proof
 and live code hash, Broadcaster artifact, salt, class ID, address, and
 checkpointed readback. Pass its `{path, sha256}` reference to the name stack

@@ -68,11 +68,14 @@ Fee Juice before `provision` starts its watcher.
    external CCIP and funded-deposit evidence. It then updates the registry
    resolver pointer and publishes an activated receipt.
 
-A name stack's identity is `anchorsSha256`: the SHA-256 of its core and
-operations references, contract choices and resolver pins. A later `plan` or
-`provision` under the same `namestack_id` must produce the same anchors. The
-host release and source commit are not anchors, so a fleet update or a
-runtime rebuild from a newer commit keeps the name stack. A rebuild must still
+A name stack's identity is `anchorsSha256`: the SHA-256 of its bridge (the
+bridge ID and the core receipt's `anchorSha256`), its operations reference,
+contract choices and resolver pins. A later `plan` or `provision` under the
+same `namestack_id` must produce the same anchors. The host release, the
+source commit and the core revision are not anchors, so a fleet update, a
+runtime rebuild from a newer commit or a
+[core periphery revision](deployment-composition.md#core-revisions) keeps the
+name stack. A rebuild must still
 reuse every contract. When a current receipt exists, each Etherplan plan must
 be reuse-only before its apply, and the published contract addresses must
 equal the previous receipt's. A contract change needs a new `namestack_id`.
@@ -96,12 +99,13 @@ includes:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "stage": "provisioned",
   "environment": "dev",
   "namestackId": "ns-dev-005",
-  "anchorsSha256": "<sha256 of core, operations, contract choices and resolver pins>",
-  "core": { "path": "<core receipt key>", "sha256": "<sha256>" },
+  "anchorsSha256": "<sha256 of bridge, operations, contract choices and resolver pins>",
+  "bridge": { "bridgeId": "<bridge ID>", "anchorSha256": "<core anchorSha256>" },
+  "core": { "path": "<core revision key>", "sha256": "<sha256>" },
   "target": { "path": "<target key>", "sha256": "<sha256>" },
   "operations": { "path": "<operations receipt key>", "sha256": "<sha256>" },
   "contractProfileSha256": "<sha256 of checked-in Etherplan profile>",
@@ -130,9 +134,7 @@ includes:
 The actual receipt also carries verified Terraform outputs, state keys,
 plan references, bootstrap evidence, watcher funding observation, secret
 version IDs, and live verification results. It contains no secret values.
-Schema 1 receipts, such as `ns-dev-006`, also name a `host` and hash it with
-the source commit into `anchorsSha256`. Readers still verify them, and a
-schema 1 name stack keeps its identity under the schema 2 formula.
+Readers require schema 3; earlier name stacks were throwaway test runs.
 The activated receipt references the exact provisioned and relayer receipts
 and records the resolver update transaction. Both stages advance
 `current.json` only after verification passes.
