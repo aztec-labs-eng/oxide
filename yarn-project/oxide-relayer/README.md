@@ -88,9 +88,9 @@ The relayer:
 
 1. Watches the small `L1Operation` public logs of the L2 Broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
-3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
+3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with a payout floor at which it breaks even.
 
-The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below `minPayout`. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
+The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below the floor. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
 
 The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the relayer accepts only operations whose `payoutToken` is in its list of payout tokens, and does not store other operations. `--l1-operations-payout-tokens` (`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS`) sets the list, as comma-separated addresses. When it is not set, a deployment accepts only the `token` of its manifest entry.
 
@@ -116,14 +116,16 @@ The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal to
 The gas limit is estimated using `eth_estimateGas`.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
 In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
-The relayer therefore simulates the transaction with `eth_simulateV1` and computes the minimum USD payout as `minPayout = weiToUSD(simulatedGasUsed * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
-The transaction costs more than `minPayout` only if it uses more gas at inclusion than in the simulation, and it can never cost more than `gasLimit * maxFeePerGas`.
+The relayer therefore simulates the transaction with `eth_simulateV1`, and sends the simulated gas used as the gas units of the payout floor, with the ETH/USD price of the Chainlink feed.
+The `OperationExecutor` prices those gas units at the gas price that the transaction pays: the base fee of the block that includes it, plus the tip. Thus the floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion.
+The relayer sends an operation only when its simulated payout covers the floor at the quote price: the base fee of the latest block plus the tip.
+The transaction costs more than the floor only if it uses more gas at inclusion than in the simulation, and it can never cost more than `gasLimit * maxFeePerGas`.
 
-`maxFeePerGas` is the market fee plus a headroom that keeps the transaction valid if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%. The default headroom is 6.25%. Set it with `--l1-operations-max-fee-headroom-percent` (`OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT`). More headroom makes `minPayout` higher, so the relayer defers more operations as unprofitable.
+A subsidized payout follows the gas price, so it stays above the floor when the base fee rises. A fixed payout, such as a user tip alone, does not: when the base fee rises before inclusion, the payout can fall below the floor and the transaction reverts. Protect drops it on mainnet, and the relayer quotes the operation again.
 
-`maxFeePerGas` is the market fee plus a headroom that keeps the transaction valid if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%. The default headroom is 6.25%. Set it with `--l1-operations-max-fee-headroom-percent` (`OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT`). More headroom makes `minPayout` higher, so the relayer defers more operations as unprofitable.
+`maxFeePerGas` is the latest base fee plus a headroom, plus the tip. The headroom keeps the transaction valid while the base fee rises before inclusion. One block can increase the base fee by at most 12.5%. The default headroom is 100%, which lasts about six rising blocks. Set it with `--l1-operations-max-fee-headroom-percent` (`OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT`). The transaction pays the base fee of its block plus the tip, not `maxFeePerGas`, so the headroom does not change the floor. A larger headroom does reach `--l1-max-fee-per-gas-gwei` at a lower base fee.
 
-We use the `OperationExecutor` contract, which gurantees that the tx reverts if the min payout is not obtained.
+We use the `OperationExecutor` contract, which guarantees that the tx reverts if the payout is below the floor.
 On mainnet this is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 We don't have the guarantee of knowing the payout ahead of time, because the operation may have already been executed by another relayer, in which case we receive no tip from it.

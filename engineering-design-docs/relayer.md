@@ -39,9 +39,11 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
-- relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
-- simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate
-- setting `_minPayout` to the gas that the simulation uses after refunds, times the max gas price of the transaction, so that the transaction costs more than `_minPayout` only if it uses more gas at inclusion than in the simulation,
+- relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (a price feed between `payoutToken` and `ETH` is needed for the conversion),
+- simulating the operation with the transaction fee settings and using its payout as the minimum payout during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate,
+- sending the payout floor as the gas that the simulation uses after refunds, with the token price, so that the `OperationExecutor` prices it at the gas price that the transaction pays. The floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion, and the transaction costs more than the floor only if it uses more gas at inclusion than in the simulation,
+- sending only an operation whose simulated payout covers the floor at the quote price: the base fee of the latest block plus the tip. A payout that follows the gas price, such as a subsidy, stays above the floor while the base fee rises. A fixed payout can fall below it, and the transaction then reverts,
+- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip,
 - on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
 
 On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.
