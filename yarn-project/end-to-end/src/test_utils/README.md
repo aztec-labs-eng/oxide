@@ -50,8 +50,8 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 
 The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer settles the user's operation under every rung's L1 condition. The ladders run every kind of operation that a subsidy pays for:
 
-- `e2e_withdrawal_relayer_economics`: withdrawals, paid by the withdrawal subsidy.
-- `e2e_deposit_relayer_economics`: a plain deposit's first sweep and its resweep, a registration, and a metadata update, all paid by the deposit subsidy.
+- `e2e_withdrawal_subsidy`: withdrawals, paid by the withdrawal subsidy.
+- `e2e_deposit_subsidy`: a plain deposit's first sweep and its resweep, a registration, and a metadata update, all paid by the deposit subsidy.
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `settleAtRung` runs one operation at one rung. Every settlement shows the rule's two sides:
 

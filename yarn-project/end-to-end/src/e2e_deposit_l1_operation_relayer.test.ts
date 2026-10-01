@@ -213,7 +213,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         client: l1Client,
       }).read.DEPOSIT_FEE();
       // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
-      // `e2e_deposit_relayer_economics` bounds the subsidy by the gas the sweep used.
+      // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);

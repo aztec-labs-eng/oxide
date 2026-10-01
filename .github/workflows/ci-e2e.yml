@@ -308,7 +308,7 @@ jobs:
         suite:
           - account
           - e2e_deposit_l1_operation_relayer
-          - e2e_deposit_relayer_economics
+          - e2e_deposit_subsidy
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission

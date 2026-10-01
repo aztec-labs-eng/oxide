@@ -123,7 +123,7 @@ const MINT_AMOUNT =
  *
  * The chain is pipelined, so the sequencer keeps producing L1 blocks through every rung.
  */
-describe('e2e_deposit_relayer_economics', () => {
+describe('e2e_deposit_subsidy', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address);
