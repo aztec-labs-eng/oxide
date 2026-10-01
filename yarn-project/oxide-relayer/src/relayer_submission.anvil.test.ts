@@ -1,5 +1,3 @@
-import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
-import { startAnvil } from '@aztec/ethereum/test';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
@@ -8,10 +6,14 @@ import type { AddressInfo } from 'node:net';
 import {
   type Address,
   type Hex,
-  type PublicClient,
+  type PublicActions,
   type TestClient,
+  TransactionRequestEIP1559,
   type TransactionSerialized,
+  type Transport,
+  createPublicClient,
   createTestClient,
+  createWalletClient,
   http as httpTransport,
   keccak256,
   parseTransaction,
@@ -21,10 +23,9 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { type L1SubmissionBatchSender, L1SubmissionType } from './l1_submission_batcher.js';
-import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
-import { type SentL1Tx, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
-import { createRelayerL1Client } from './relayer_submission.js';
+import { l1Transport } from './l1/client.js';
+import { L1TxQueue, type SendL1Tx, type SentL1Tx } from './l1/l1_tx_queue.js';
+import { startAnvil } from './l1/test_anvil.js';
 
 const ACCOUNT = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
 const SUCCESS_TARGET = '0x1111111111111111111111111111111111111111' as Address;
@@ -34,8 +35,11 @@ const OTHER_L1_ACTION_COUNT = 6;
 const LATER_OPERATION_TARGETS = makeTargets(0x1000, LATER_OPERATION_COUNT);
 const OTHER_L1_ACTION_TARGETS = makeTargets(0x2000, OTHER_L1_ACTION_COUNT);
 const LATE_L1_ACTION_TARGET = makeTargets(0x3000, 1)[0];
-const GAS_PRICE: GasPrice = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
-const TX_TIMEOUT_MS = 10_000;
+const GAS: TransactionRequestEIP1559 = {
+  gas: 100_000n,
+  maxFeePerGas: 2_000_000_000n,
+  maxPriorityFeePerGas: 100_000_000n,
+};
 const BLOCK_RANGE = 2;
 
 type ProtectStatus = 'PENDING' | 'INCLUDED' | 'FAILED' | 'UNKNOWN';
@@ -59,7 +63,7 @@ interface PrivateTransaction {
  * them, and a simulation revert leaves its nonce unconsumed.
  */
 class TestProtectRelay {
-  private readonly chain: TestClient & PublicClient;
+  private readonly chain: TestClient<'anvil', Transport, typeof foundry> & PublicActions<Transport, typeof foundry>;
   private readonly transactions = new Map<Hex, PrivateTransaction>();
   private server: http.Server | undefined;
   private baseUrl = '';
@@ -67,7 +71,7 @@ class TestProtectRelay {
   constructor(anvilUrl: string) {
     this.chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
-    ) as unknown as TestClient & PublicClient;
+    );
   }
 
   async start(): Promise<void> {
@@ -241,46 +245,39 @@ class TestProtectRelay {
 describe('Relayer submission through Protect', () => {
   let stopAnvil: () => Promise<void>;
   let anvilUrl: string;
-  let chain: TestClient & PublicClient;
+  let chain: TestClient<'anvil', Transport, typeof foundry> & PublicActions<Transport, typeof foundry>;
   let relay: TestProtectRelay;
-  let l1TxUtils: ReturnType<typeof createRelayerL1TxUtils>;
-  let batcher: RelayerL1SubmissionBatcher;
+  let batcher: L1TxQueue;
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    ({ rpcUrl: anvilUrl, stop: stopAnvil } = await startAnvil({ port: 0 }));
+    ({ rpcUrl: anvilUrl, stop: stopAnvil } = await startAnvil());
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
-    ) as unknown as TestClient & PublicClient;
+    );
     // Mining off: a submitted tx stays pending until the test mines a block.
     await chain.setAutomine(false);
     await chain.setCode({ address: REVERT_TARGET, bytecode: '0x60006000fd' });
 
     relay = new TestProtectRelay(anvilUrl);
     await relay.start();
-    const client = createRelayerL1Client(anvilUrl, relay.submissionUrl, ACCOUNT, foundry);
-    l1TxUtils = createRelayerL1TxUtils(
-      client,
-      {
-        txTimeoutMs: TX_TIMEOUT_MS,
-        stallTimeMs: TX_TIMEOUT_MS,
-        checkIntervalMs: 25,
-        maxSpeedUpAttempts: 0,
-        gasLimitBufferPercentage: 0,
-        priorityFeeRetryBumpPercentage: 0,
-      },
-      relay.statusUrl,
-    );
-    batcher = new RelayerL1SubmissionBatcher({
-      l1TxUtils,
+    batcher = new L1TxQueue({
+      client: createPublicClient({ chain: foundry, transport: l1Transport(anvilUrl) }),
+      wallet: createWalletClient({
+        chain: foundry,
+        account: ACCOUNT,
+        transport: l1Transport(anvilUrl, relay.submissionUrl),
+      }),
       blockWindow: BLOCK_RANGE,
-      statusPollIntervalMs: 10,
+      protectTxStatusUrl: relay.statusUrl,
+      pollIntervalMs: 25,
     });
   }, 30_000);
 
+  // A monitor stops only when its nonce is used or the chain passes its expiry bound, so the teardown mines past it.
   afterEach(async () => {
     await batcher?.stop();
-    l1TxUtils?.interrupt();
+    await chain.mine({ blocks: BLOCK_RANGE + 3 });
     await Promise.allSettled(sent.map(transaction => transaction.settled));
     sent = [];
   });
@@ -290,34 +287,32 @@ describe('Relayer submission through Protect', () => {
     await stopAnvil?.();
   });
 
-  it('does not let a rejected L1 operation transaction time out later L1 actions', async () => {
+  it('does not let a rejected L1 operation transaction expire later L1 actions', async () => {
     const before = await chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' });
-    const submit = (sender: L1SubmissionBatchSender, to: Address) =>
-      sender.sendTransactionWithGasPrice({ to, data: '0x' }, { gasLimit: 100_000n }, GAS_PRICE);
+    const submit = (send: SendL1Tx, to: Address) => send({ to, data: '0x', ...GAS });
     // The batcher sends in arrival order: the operations enqueued first get the first nonces.
-    const operationBatch = batcher.enqueue({
-      kind: L1SubmissionType.L1Operation,
-      submit: sender =>
-        Promise.all([
-          submit(sender, SUCCESS_TARGET),
-          submit(sender, REVERT_TARGET),
-          ...LATER_OPERATION_TARGETS.map(target => submit(sender, target)),
-        ]),
-    });
-    const otherBatch = batcher.enqueue({
-      kind: L1SubmissionType.Withdrawal,
-      submit: sender => Promise.all(OTHER_L1_ACTION_TARGETS.map(target => submit(sender, target))),
-    });
+    const operationBatch = batcher.enqueue(batchSender =>
+      Promise.all([
+        submit(batchSender, SUCCESS_TARGET),
+        submit(batchSender, REVERT_TARGET),
+        ...LATER_OPERATION_TARGETS.map(target => submit(batchSender, target)),
+      ]),
+    );
+    const otherBatch = batcher.enqueue(batchSender =>
+      Promise.all(OTHER_L1_ACTION_TARGETS.map(target => submit(batchSender, target))),
+    );
     const [operationTransactions, otherTransactions] = await Promise.all([operationBatch, otherBatch]);
     const [successfulOperationTx, revertingOperationTx, ...laterOperationTransactions] = operationTransactions;
     const laterTransactions = [...laterOperationTransactions, ...otherTransactions];
     sent = [...operationTransactions, ...otherTransactions];
 
-    expect(sent.map(transaction => transaction.state.nonce)).toEqual(sent.map((_transaction, index) => before + index));
+    expect(sent.map(transaction => transaction.nonce)).toEqual(sent.map((_transaction, index) => before + index));
     await expect(relay.buildBlock()).resolves.toEqual([successfulOperationTx.txHash]);
     await expect(successfulOperationTx.settled).resolves.toMatchObject({ status: 'success' });
 
-    await expect(l1TxUtils.getProtectTxStatus(revertingOperationTx.txHash)).resolves.toMatchObject({
+    await expect(
+      fetch(`${relay.statusUrl}${revertingOperationTx.txHash}`).then(response => response.json()),
+    ).resolves.toMatchObject({
       status: 'FAILED',
       simError: 'ExecutionReverted',
     });
@@ -333,16 +328,12 @@ describe('Relayer submission through Protect', () => {
     const maxBlockNumber = initialStatuses.at(-1)!.maxBlockNumber!;
 
     // Work queued after the snapshot must wait. Retried work gets the first nonces in the next application batch.
-    const lateAction = batcher.enqueue({
-      kind: L1SubmissionType.FpcFunding,
-      submit: sender => submit(sender, LATE_L1_ACTION_TARGET),
-    });
+    const lateAction = batcher.enqueue(batchSender => submit(batchSender, LATE_L1_ACTION_TARGET));
     const retryTargets = [...LATER_OPERATION_TARGETS, ...OTHER_L1_ACTION_TARGETS];
-    const retriedBatch = batcher.enqueue({
-      kind: L1SubmissionType.Withdrawal,
-      retry: true,
-      submit: sender => Promise.all(retryTargets.map(target => submit(sender, target))),
-    });
+    const retriedBatch = batcher.enqueue(
+      batchSender => Promise.all(retryTargets.map(target => submit(batchSender, target))),
+      { retry: true },
+    );
 
     while ((await chain.getBlock({ blockTag: 'latest' })).number <= BigInt(maxBlockNumber)) {
       await expect(relay.buildBlock()).resolves.toEqual([]);
@@ -350,13 +341,18 @@ describe('Relayer submission through Protect', () => {
       await chain.mine({ blocks: 1 });
     }
     await expectLaterTransactionsBlocked('FAILED');
+    // The relay's window has passed, but the sender's expiry bound is one block later: no monitor gives up before
+    // the batcher lets the next batch reuse the nonces.
+    for (const transaction of [revertingOperationTx, ...laterTransactions]) {
+      await expect(isPending(transaction.settled)).resolves.toBe(true);
+    }
 
     const [lateTransaction, retriedTransactions] = await Promise.all([lateAction, retriedBatch]);
     sent.push(...retriedTransactions, lateTransaction);
-    expect(retriedTransactions.map(transaction => transaction.state.nonce)).toEqual(
+    expect(retriedTransactions.map(transaction => transaction.nonce)).toEqual(
       retriedTransactions.map((_transaction, index) => before + 1 + index),
     );
-    expect(lateTransaction.state.nonce).toBe(before + 1 + retriedTransactions.length);
+    expect(lateTransaction.nonce).toBe(before + 1 + retriedTransactions.length);
     await expect(relay.buildBlock()).resolves.toEqual([
       ...retriedTransactions.map(transaction => transaction.txHash),
       lateTransaction.txHash,
@@ -367,15 +363,10 @@ describe('Relayer submission through Protect', () => {
       [...retriedTransactions, lateTransaction].map(() => expect.objectContaining({ status: 'success' })),
     );
 
-    const latestBlock = await chain.getBlock({ blockTag: 'latest' });
-    await chain.setNextBlockTimestamp({
-      timestamp: latestBlock.timestamp + BigInt(TX_TIMEOUT_MS / 1000 + 1),
-    });
-    await chain.mine({ blocks: 1 });
-
-    await expect(revertingOperationTx.settled).rejects.toThrow();
+    // The retried transactions used the nonces of the dropped ones.
+    await expect(revertingOperationTx.settled).rejects.toThrow('a different transaction used its nonce');
     for (const transaction of laterTransactions) {
-      await expect(transaction.settled).rejects.toThrow();
+      await expect(transaction.settled).rejects.toThrow('a different transaction used its nonce');
     }
     await expect(chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' })).resolves.toBe(
       before + 2 + retriedTransactions.length,
@@ -385,33 +376,31 @@ describe('Relayer submission through Protect', () => {
 
 describe('Relayer submission through the read RPC', () => {
   let stopAnvil: () => Promise<void>;
-  let chain: TestClient & PublicClient;
-  let l1TxUtils: ReturnType<typeof createRelayerL1TxUtils>;
-  let batcher: RelayerL1SubmissionBatcher;
+  let chain: TestClient<'anvil', Transport, typeof foundry> & PublicActions<Transport, typeof foundry>;
+  let batcher: L1TxQueue;
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    const { rpcUrl: anvilUrl, stop } = await startAnvil({ port: 0 });
+    const { rpcUrl: anvilUrl, stop } = await startAnvil();
     stopAnvil = stop;
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
-    ) as unknown as TestClient & PublicClient;
+    );
     // Mining off: a submitted tx stays pending until the test mines a block.
     await chain.setAutomine(false);
-    l1TxUtils = createRelayerL1TxUtils(createRelayerL1Client(anvilUrl, undefined, ACCOUNT, foundry), {
-      txTimeoutMs: TX_TIMEOUT_MS,
-      stallTimeMs: TX_TIMEOUT_MS,
-      checkIntervalMs: 25,
-      maxSpeedUpAttempts: 0,
-      gasLimitBufferPercentage: 0,
-      priorityFeeRetryBumpPercentage: 0,
+    batcher = new L1TxQueue({
+      client: createPublicClient({ chain: foundry, transport: l1Transport(anvilUrl) }),
+      wallet: createWalletClient({ chain: foundry, account: ACCOUNT, transport: l1Transport(anvilUrl) }),
+      blockWindow: BLOCK_RANGE,
+      pollIntervalMs: 25,
     });
-    batcher = new RelayerL1SubmissionBatcher({ l1TxUtils, blockWindow: BLOCK_RANGE, statusPollIntervalMs: 10 });
   }, 30_000);
 
+  // A monitor stops only when its nonce is used or the chain passes its expiry bound, so the teardown mines past it.
   afterEach(async () => {
     await batcher?.stop();
-    l1TxUtils?.interrupt();
+    await chain.setBlockGasLimit({ gasLimit: 30_000_000n });
+    await chain.mine({ blocks: BLOCK_RANGE + 3 });
     await Promise.allSettled(sent.map(transaction => transaction.settled));
     sent = [];
   });
@@ -420,37 +409,33 @@ describe('Relayer submission through the read RPC', () => {
     await stopAnvil?.();
   });
 
-  it('holds the next batch past the block window and the local expiry until the pending transaction lands', async () => {
-    const submit = (sender: L1SubmissionBatchSender, to: Address) =>
-      sender.sendTransactionWithGasPrice({ to, data: '0x' }, { gasLimit: 100_000n }, GAS_PRICE);
-    const [first, second] = await batcher.enqueue({
-      kind: L1SubmissionType.L1Operation,
-      submit: sender => Promise.all([submit(sender, SUCCESS_TARGET), submit(sender, LATER_OPERATION_TARGETS[0])]),
-    });
+  it('holds the next batch past the window and the expiry bound until the pending transaction lands', async () => {
+    const submit = (send: SendL1Tx, to: Address) => send({ to, data: '0x', ...GAS });
+    const sentAtBlock = await chain.getBlockNumber({ cacheTime: 0 });
+    const [first, second] = await batcher.enqueue(batchSender =>
+      Promise.all([submit(batchSender, SUCCESS_TARGET), submit(batchSender, LATER_OPERATION_TARGETS[0])]),
+    );
     sent = [first, second];
-    const nextBatch = batcher.enqueue({
-      kind: L1SubmissionType.Withdrawal,
-      submit: sender => submit(sender, LATE_L1_ACTION_TARGET),
-    });
+    const nextBatch = batcher.enqueue(batchSender => submit(batchSender, LATE_L1_ACTION_TARGET));
     const held = Symbol('held');
     const expectHeld = async () => {
       await expect(chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' })).resolves.toBe(
-        first.state.nonce,
+        first.nonce,
       );
       await expect(Promise.race([nextBatch, sleep(200).then(() => held)])).resolves.toBe(held);
     };
 
-    // A block gas limit below the tx's gas leaves it pending while the head moves past the window.
+    // A block gas limit below the tx's gas leaves it pending while the head moves to the last block of the bound.
+    const lastBlock = sentAtBlock + 1n + BigInt(BLOCK_RANGE) + 1n;
     await chain.setBlockGasLimit({ gasLimit: 30_000n });
-    await chain.mine({ blocks: BLOCK_RANGE + 3 });
+    await chain.mine({ blocks: Number(lastBlock - sentAtBlock) });
     await expectHeld();
+    await expect(isPending(first.settled)).resolves.toBe(true);
 
-    // The local expiry passes while the tx is still pending: the monitor gives up, the batch does not.
-    const { timestamp } = await chain.getBlock({ blockTag: 'latest' });
-    await chain.setNextBlockTimestamp({ timestamp: timestamp + BigInt(TX_TIMEOUT_MS / 1000 + 1) });
+    // One block past the bound while the tx is still pending: the monitor gives up, the batch does not.
     await chain.mine({ blocks: 1 });
-    await expect(first.settled).rejects.toThrow();
-    await expect(second.settled).rejects.toThrow();
+    await expect(first.settled).rejects.toThrow('is not in a block up to block');
+    await expect(second.settled).rejects.toThrow('is not in a block up to block');
     await expectHeld();
 
     await chain.setBlockGasLimit({ gasLimit: 30_000_000n });
@@ -458,11 +443,22 @@ describe('Relayer submission through the read RPC', () => {
     await expect(chain.getTransactionReceipt({ hash: second.txHash })).resolves.toMatchObject({ status: 'success' });
     const next = await nextBatch;
     sent.push(next);
-    expect(next.state.nonce).toBe(second.state.nonce + 1);
+    expect(next.nonce).toBe(second.nonce + 1);
     await chain.mine({ blocks: 1 });
     await expect(next.settled).resolves.toMatchObject({ status: 'success' });
   }, 30_000);
 });
+
+/** True when `promise` has not settled after every queued microtask has run. */
+async function isPending(promise: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  promise.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  return !settled;
+}
 
 function makeTargets(start: number, count: number): Address[] {
   return Array.from(

@@ -100,13 +100,7 @@ See [Relayer](../../engineering-design-docs/relayer.md).
 
 ### Priority fee
 
-The relayer sets the L1 priority fee with the fee strategy of `L1TxUtils` from `@aztec/ethereum`. The strategy uses the highest of these values:
-
-- the `eth_maxPriorityFeePerGas` estimate of the read RPC,
-- the 75th percentile of the priority fees in the pending block,
-- the median of the 75th percentile priority fee of each of the last 5 blocks.
-
-The relayer signs this value as it is, and does not increase it after it sends the transaction.
+The relayer sets the L1 priority fee to the `eth_maxPriorityFeePerGas` estimate of the read RPC. The relayer signs this value as it is, and does not increase it after it sends the transaction.
 
 ### Max fee per gas
 
@@ -146,8 +140,8 @@ The prover claim batch itself is priced the same way as every other batch: tips 
 
 ## L1 operations across deployments
 
-In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion` and `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored because older broadcasters can use incompatible condition values. The relayer reads only the pinned entry and these historical entries. If a historical entry does not have a field that the relayer uses, the relayer logs a warning and does not watch that entry. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, transaction batcher, price oracle, and operating policy. Epoch-proof and FPC-funding services remain attached to the pinned deployment. The relayer refreshes the manifest every 5 minutes in this mode to add compatible workers and keeps existing workers active.
+In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion` and `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored because older broadcasters can use incompatible condition values. The relayer reads only the pinned entry and these historical entries. If a historical entry does not have a field that the relayer uses, the relayer logs a warning and does not watch that entry. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, L1 tx queue, price oracle, and operating policy. Epoch-proof and FPC-funding services remain attached to the pinned deployment. The relayer refreshes the manifest every 5 minutes in this mode to add compatible workers and keeps existing workers active.
 
 Use a state path with `{portal}` when multiple workers need state, for example `/data/oxide-relayer-{portal}.sqlite3`. A single deployment can use a literal path, but adding workers requires `{portal}`. Each worker retains the existing operation cursors, screening, retries, and submission behavior. A fresh database starts discovery at the proven tip, since broadcast payloads have a limited lifetime. Preserve the databases across restarts to resume stored work. Completed operations are not submitted again.
 
-A historical worker's startup failure does not stop the primary worker. Startup retries occur after 15 seconds, 60 seconds, and 300 seconds. After the fourth failure, the log reports that the portal is not watched until restart. Logs identify each deployment, and the existing backlog metrics count operations across all active workers. With submission disabled, workers continue discovery. Shutdown stops workers and cancels retries before it drains the shared batcher and closes the stores.
+A historical worker's startup failure does not stop the primary worker. Startup retries occur after 15 seconds, 60 seconds, and 300 seconds. After the fourth failure, the log reports that the portal is not watched until restart. Logs identify each deployment, and the existing backlog metrics count operations across all active workers. With submission disabled, workers continue discovery. Shutdown stops workers and cancels retries before it drains the shared L1 tx queue and closes the stores.
