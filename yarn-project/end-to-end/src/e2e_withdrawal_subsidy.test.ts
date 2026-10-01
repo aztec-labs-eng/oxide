@@ -68,6 +68,7 @@ describe('e2e_withdrawal_subsidy', () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const balances = async () => ({
         recipient: await portal.getPublicTokenBalance(BOB_L1_RECIPIENT),
+        relayer: await portal.getPublicTokenBalance(relayer.relayer),
         portal: await portal.getPortalBalance(),
       });
 
@@ -112,6 +113,7 @@ describe('e2e_withdrawal_subsidy', () => {
       await expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, FEED_ANSWER);
 
       const after = await balances();
+      expect(after.relayer - before.relayer).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
       expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
       // The prover tip stays in the portal for the prover claim.
       expect(before.portal - after.portal).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
