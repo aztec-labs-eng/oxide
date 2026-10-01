@@ -196,7 +196,7 @@ describe('e2e_relayer_floor', () => {
           `${settlement.tx.maxPriorityFeePerGas} wei, ceiling ${settlement.tx.maxFeePerGas} wei, gas used ` +
           `${settlement.receipt.gasUsed}; payout ${settlement.payout}, minPayout ${settlement.minPayout}`,
       );
-      // The relayer settles only when the payout covers its floor and its gas.
+      // The relayer's floor covers its gas, and the relayer settles only when the payout covers that floor.
       expectSettlementPaysItsGas(settlement, relayer.relayer, feedAnswer(settledEthUsd));
       expect(settlement.payout).toBe(scenario.processorTip);
       expect(settlement.subsidyPaid).toBe(0n);

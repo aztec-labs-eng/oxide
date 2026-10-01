@@ -106,15 +106,16 @@ export function gasCostOf({ receipt }: Settlement, ethUsdAnswer: bigint): bigint
 }
 
 /**
- * Expects `relayer` to have sent `settlement` and to have been paid at least its floor and its gas. The executor only
- * enforces the `minPayout` that the relayer sends, so the cost check shows that the relayer priced that floor from
- * its real gas. `ethUsdAnswer` is the feed answer that the settlement was priced at.
+ * Expects `relayer` to have sent `settlement` with a floor that covers its real gas, and to have been paid at least that
+ * floor. The executor only enforces the `minPayout` that the relayer sends, so a floor below the gas would let a payout
+ * that changes at execution leave the relayer at a loss. `ethUsdAnswer` is the feed answer that the settlement was
+ * priced at.
  */
 export function expectSettlementPaysItsGas(settlement: Settlement, relayer: EthAddress, ethUsdAnswer: bigint): void {
   expect(settlement.receipt.status).toBe('success');
   expect(settlement.receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
+  expect(settlement.minPayout).toBeGreaterThanOrEqual(gasCostOf(settlement, ethUsdAnswer));
   expect(settlement.payout).toBeGreaterThanOrEqual(settlement.minPayout);
-  expect(settlement.payout).toBeGreaterThanOrEqual(gasCostOf(settlement, ethUsdAnswer));
 }
 
 /**
