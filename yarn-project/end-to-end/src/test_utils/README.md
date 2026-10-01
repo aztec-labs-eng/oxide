@@ -48,14 +48,29 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 - To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
 - To add a knob, put it in `l1/gas.ts` together with its first caller.
 
-The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer settles the user's operation under every rung's L1 condition. Each rung asserts that the operation settles, that the subsidy pays a share of the settlement, and that the settlement pays at least its gas. `e2e_withdrawal_relayer_economics` runs it for withdrawals and `e2e_deposit_relayer_economics` for deposit sweeps.
+The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer settles the user's operation under every rung's L1 condition. The ladders run every kind of operation that a subsidy pays for:
 
-Each ladder also has a subsidy case: the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
+- `e2e_withdrawal_relayer_economics`: withdrawals, paid by the withdrawal subsidy.
+- `e2e_deposit_relayer_economics`: a plain deposit's first sweep and its resweep, a registration, and a metadata update, all paid by the deposit subsidy.
+
+Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `settleAtRung` runs one operation at one rung. Every settlement shows the rule's two sides:
+
+- **Liveness:** the relayer settles, and the payout covers both the `minPayout` that it sent and the gas that the settlement used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
+- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for at most its modeled gas, and the modeled gas is at most the gas used. The deposit subsidy pays at most the gas cost plus its margin, less the sweep fee.
+
+Each ladder also has two cases at one condition:
+
+- **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
+- **The funding recovery case** (`settleAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer settles the operation. The base fee and the price stay the same throughout.
+
+The deposit subsidy pays nothing for a fee below `minFee` or a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
 
 - The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
 - The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
-- Tips start quiet, at anvil's 1 gwei suggestion. The Aztec L1 deploy pays tips of about 50 gwei, and every later sender bids at least the recent tip. So a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
-- To add a rung, add it to `GAS_LADDER`. Both ladders run it.
+- Tips start quiet, at anvil's 1 gwei suggestion, and every settlement asserts that the relayer bid it. The Aztec L1 deploy pays tips of about 50 gwei, and every later sender bids at least the recent tip. So a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
+- The rollup's L1 runs Prague, which has no P-256 precompile. So a metadata update signs with the owner's bootstrap key, not with a passkey.
+- USDC and USDT deposits swap only on mainnet (chain id 1), so the ladders do not cover them.
+- To add a rung, add it to `GAS_LADDER`. Every flow runs it. To add a kind of operation, add a `LadderFlow`.
 
 ## Rules
 
