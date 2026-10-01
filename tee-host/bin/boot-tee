@@ -37,7 +37,14 @@ function loadDescriptor() {
     fail('invalid host release identity');
   }
   matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
-  checkRef(prefix, host.core, 'deployments/bridge/');
+  const core = host.requires?.core;
+  if (core?.kind !== 'bridge' || core.pin !== 'identity') fail('invalid core dependency');
+  matches(core.id, /^brg-[a-z0-9-]+$/, 'core id');
+  matches(core.anchorSha256, /^[a-f0-9]{64}$/, 'core anchor SHA256');
+  checkRef(prefix, core.ref, 'deployments/bridge/');
+  if (!core.ref.path.startsWith(`${prefix}deployments/bridge/${core.id}/`)) {
+    fail('core dependency ID differs from catalog path');
+  }
   for (const [name, kind, filename] of [
     ['eif', 'artifacts/host/eif/', 'oxide.eif'],
     ['hostRuntimeBundle', 'artifacts/host/runtime/', 'host-runtime.tar.gz'],
