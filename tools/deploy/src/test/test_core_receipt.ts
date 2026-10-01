@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { root } from '../lib/commands.js';
+import { fakeAws } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
@@ -18,36 +18,6 @@ if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
 else if (command === 'status' && process.env.FAKE_DIRTY === '1') console.log(' M source.ts');
 else if (command !== 'status' && command !== 'check-ignore') process.exit(2);
 `;
-// An S3 bucket held in one JSON file of base64 objects, with ETag preconditions for the current pointer.
-const fakeAws = `#!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-const args = process.argv.slice(2);
-const flag = name => args[args.indexOf(name) + 1];
-const objects = JSON.parse(readFileSync(process.env.FAKE_S3_MAP, 'utf8'));
-const key = flag('--key');
-const bytes = objects[key] && Buffer.from(objects[key], 'base64');
-const etag = value => '"' + createHash('sha256').update(value).digest('hex').slice(0, 12) + '"';
-if (args[0] !== 's3api' || flag('--region') !== 'eu-west-2') process.exit(2);
-if (args[1] === 'get-object') {
-  if (!bytes) { console.error('NoSuchKey'); process.exit(1); }
-  const afterKey = args[args.indexOf('--key') + 2];
-  writeFileSync(afterKey.startsWith('--') ? args.at(-1) : afterKey, bytes);
-  console.log(JSON.stringify({ ETag: etag(bytes) }));
-} else if (args[1] === 'head-object') {
-  if (!bytes) process.exit(1);
-  console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(bytes).digest('base64') }));
-} else if (args[1] === 'put-object') {
-  if (args.includes('--if-none-match') && bytes) { console.error('PreconditionFailed'); process.exit(1); }
-  if (args.includes('--if-match') && (!bytes || flag('--if-match') !== etag(bytes))) {
-    console.error('PreconditionFailed'); process.exit(1);
-  }
-  objects[key] = readFileSync(flag('--body')).toString('base64');
-  writeFileSync(process.env.FAKE_S3_MAP, JSON.stringify(objects));
-  console.log('{}');
-} else process.exit(2);
-`;
-
 const proof = (digit: string) => ({ blockNumber: '11796733', transactionHash: `0x${digit.repeat(64)}`,
   blockHash: `0x${'c'.repeat(64)}`, codeHash: `0x${digit.repeat(64)}` });
 
@@ -56,23 +26,16 @@ function fixture(t: { after(fn: () => void): void }) {
   const output = mkdtempSync(path.join(root, 'dist/core-receipt-test-'));
   const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-core-s3-test-'));
   t.after(() => { rmSync(output, { recursive: true, force: true }); rmSync(fake, { recursive: true, force: true }); });
-  const bin = path.join(fake, 'bin');
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
-  writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
-  const mapFile = path.join(fake, 'objects.json');
-  const seedBytes = readFileSync(path.join(root, 'deployments/seeds/dev/brg-008.json'));
-  const seedSha = createHash('sha256').update(seedBytes).digest('hex');
-  const seedRef = { path: `oxide-poc/dev/deployments/seeds/brg-008/${seedSha}.json`, sha256: seedSha };
-  writeFileSync(mapFile, JSON.stringify({ [seedRef.path]: seedBytes.toString('base64') }));
-  const objects = (): Record<string, string> => JSON.parse(readFileSync(mapFile, 'utf8'));
-  const stored = (key: string): Record<string, unknown> =>
-    JSON.parse(Buffer.from(objects()[key]!, 'base64').toString('utf8'));
+  const catalog = fakeAws(fake);
+  writeFileSync(path.join(fake, 'bin', 'git'), fakeGit, { mode: 0o755 });
+  const seedRef = catalog.addBytes('deployments/seeds/brg-008',
+    readFileSync(path.join(root, 'deployments/seeds/dev/brg-008.json')));
+  const objects = () => catalog.keys();
+  const stored = (key: string): Record<string, unknown> => catalog.read(key);
   const invoke = (command: string, args: string[], commit: string, dirty = false) =>
     spawnSync(process.execPath, [cli, command, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-        FAKE_COMMIT: commit, FAKE_DIRTY: dirty ? '1' : '0', FAKE_S3_MAP: mapFile,
+      env: { ...process.env, ...catalog.env, FAKE_COMMIT: commit, FAKE_DIRTY: dirty ? '1' : '0',
         TARGET_ENVIRONMENT: 'dev', AWS_REGION: 'eu-west-2' },
     });
   const candidate = path.join(output, 'core.json');
@@ -117,15 +80,19 @@ test('a bridge publishes its first core revision once and reruns reuse it', t =>
   assert.match(ref.path, new RegExp(`^${bridgePrefix}[a-f0-9]{64}\\.json$`));
   assert.deepEqual(stored(`${bridgePrefix}current.json`), ref);
   const published = stored(ref.path);
+  assert.equal(published.kind, 'bridge');
+  assert.equal(published.id, 'brg-008');
+  assert.equal('bridgeId' in published, false);
+  assert.deepEqual(published.requires, {});
   assert.equal(published.previous, null);
   assert.deepEqual(published.retiredExecutors, []);
   assert.match(String(published.anchorSha256), /^[a-f0-9]{64}$/);
 
-  const count = Object.keys(objects()).length;
+  const count = objects().length;
   const again = publish(rerun, rerun.sourceCommit);
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(JSON.parse(again.stdout), ref);
-  assert.equal(Object.keys(objects()).length, count, 'a rerun publishes nothing');
+  assert.equal(objects().length, count, 'a rerun publishes nothing');
 
   // A rebuilt token artifact with the same class keeps the first artifact pinned.
   const rebuilt = { ...rerun, l2Artifact: { ...rerun.l2Artifact,

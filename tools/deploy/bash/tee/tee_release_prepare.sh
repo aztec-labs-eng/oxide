@@ -45,7 +45,7 @@ printf '%s\n' "$CORE_RECEIPT_REFERENCE" > "$output_dir/core-ref.json"
 corepack yarn deploy fetch_core_receipt \
   "$output_dir/core-ref.json" "$output_dir/core.json" "$ENCLAVE_RELEASE_BUCKET"
 
-bridge_id=$(jq -er .bridgeId "$output_dir/core.json")
+bridge_id=$(jq -er .id "$output_dir/core.json")
 [[ $bridge_id == brg-* ]] || fail 'Core bridge ID must start with brg-'
 
 fleet_id="flt-${bridge_id#brg-}"

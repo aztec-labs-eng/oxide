@@ -1,13 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
-  publishCatalogJson, sha256, type CatalogRef } from './catalog.js';
+import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, sha256, type CatalogRef } from './catalog.js';
+import { readCore, type CoreReceipt } from './core_receipt.js';
 import { parseHostRelease, requireHostCore } from './host_release.js';
 import { parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
+import { deployEnvironment } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
+import { dependency, publishRevision, readCurrent, requireAnchor, requireDependency, s3Store, type Current,
+  type Requires, type Store, type UnitRecord, type UnitSpec } from './unit_record.js';
+
+type Json = Record<string, unknown>;
 
 type Selection = {
   environment: string;
@@ -16,40 +19,56 @@ type Selection = {
   host: CatalogRef;
   services: { registrar: CatalogRef; router: CatalogRef };
   amiId: string | null;
-  previousEtag: string | null;
+  // The current revision when the rollout was prepared, or null for a first rollout.
+  previous: CatalogRef | null;
   previousHost: { id: string; ref: CatalogRef; core: CatalogRef; amiId: string } | null;
   changes: { first: boolean; core: boolean; host: boolean; services: boolean };
 };
 
+export type FleetBody = Json & {
+  host: CatalogRef;
+  services: { registrar: CatalogRef; router: CatalogRef };
+  amiId: string;
+  outputs: { platform: Json; services: Json; releases: Json };
+  readiness: Json;
+};
+export type FleetReceipt = UnitRecord<FleetBody>;
+
+const amiPattern = /^ami-[a-f0-9]{8,17}$/;
+
+// A fleet is fixed to its bridge: it depends on the bridge by identity, and keeps the core revision its host
+// release was built with.
+export const fleetUnit: UnitSpec<FleetBody> = {
+  kind: 'fleet',
+  stages: ['ready'],
+  anchoredBy: ['core'],
+  fixed: () => ({}),
+  // Readiness is evidence of each rollout.
+  facts: ({ readiness: _readiness, ...facts }) => facts,
+  parseBody: (r, { environment, requires }) => {
+    requireDependency(requires, 'core', 'bridge', 'identity');
+    const services = record(r.services, 'fleet services');
+    const outputs = record(r.outputs, 'fleet outputs');
+    const readiness = record(r.readiness, 'fleet readiness');
+    requireValue(readiness.ready === true, 'fleet readiness has not passed');
+    return {
+      ...r,
+      host: parseCatalogRef(r.host, environment, 'deployments/host/'),
+      services: {
+        registrar: parseCatalogRef(services.registrar, environment, 'deployments/service/registrar/'),
+        router: parseCatalogRef(services.router, environment, 'deployments/service/router/'),
+      },
+      amiId: stringField(r.amiId, 'fleet AMI', amiPattern),
+      outputs: { platform: record(outputs.platform, 'fleet platform outputs'),
+        services: record(outputs.services, 'fleet service outputs'),
+        releases: record(outputs.releases, 'fleet release outputs') },
+      readiness,
+    };
+  },
+};
+
 function fleetId(value: unknown): string {
   return parseUnitId('fleet', value);
-}
-
-function readCurrent(bucket: string, environment: string, id: string):
-{ record: Record<string, unknown>; etag: string } | undefined {
-  const key = catalogPath(environment, `deployments/fleet/${id}/current.json`);
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-fleet-current-'));
-  try {
-    const file = path.join(temporary, 'current.json');
-    const result = run('aws', ['s3api', 'get-object', '--bucket', bucket, '--key', key,
-      '--region', deployEnvironment().region, '--output', 'json', '--no-cli-pager', file], { allowFailure: true });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      requireValue(/NoSuchKey|Not Found|404/.test(result.stderr), `cannot read fleet pointer: ${result.stderr}`);
-      return undefined;
-    }
-    const response = record(parseJson(result.stdout, 'S3 pointer response'), 'S3 pointer response');
-    const etag = stringField(response.ETag, 'pointer ETag');
-    const ref = parseCatalogRef(parseJson(readFileSync(file), 'fleet pointer'), environment,
-      `deployments/fleet/${id}/`);
-    const deployment = record(fetchCatalogJson(bucket, ref), 'fleet deployment');
-    requireValue(deployment.fleetId === id &&
-      deployment.environment === environment && record(deployment.readiness, 'readiness').ready === true,
-      'current pointer does not name a verified fleet deployment');
-    return { record: deployment, etag };
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
 }
 
 function override(name: string): unknown | undefined {
@@ -57,11 +76,11 @@ function override(name: string): unknown | undefined {
   return value ? parseJson(value, name) : undefined;
 }
 
-function selected(bucket: string, environment: string, id: string): Selection {
-  const current = readCurrent(bucket, environment, id);
+function selected(environment: string, id: string, current: Current<FleetBody> | undefined): Selection {
   const prior = current?.record;
-  const previousServices = prior ? record(prior.services, 'previous services') : undefined;
-  const core = parseCatalogRef(override('TEE_CORE_REFERENCE') ?? prior?.core, environment, 'deployments/bridge/');
+  const previousServices = prior?.services;
+  const core = parseCatalogRef(override('TEE_CORE_REFERENCE') ?? prior?.requires.core?.ref, environment,
+    'deployments/bridge/');
   const host = parseCatalogRef(override('TEE_HOST_REFERENCE') ?? prior?.host, environment, 'deployments/host/');
   const registrar = parseCatalogRef(override('TEE_REGISTRAR_REFERENCE') ?? previousServices?.registrar,
     environment, 'deployments/service/registrar/');
@@ -69,45 +88,32 @@ function selected(bucket: string, environment: string, id: string): Selection {
     environment, 'deployments/service/router/');
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const hostChanged = differs(host, prior?.host);
-  const amiId = prior && !hostChanged ?
-    stringField(prior.amiId, 'previous AMI', /^ami-[a-f0-9]{8,17}$/) : null;
-  const priorReleases = prior ? record(record(prior.outputs, 'previous outputs').releases,
-    'previous release outputs') : undefined;
+  const amiId = prior && !hostChanged ? prior.amiId : null;
   const previousHost = prior && hostChanged ? {
-    id: stringField(priorReleases?.host_id, 'previous host ID', /^enc-[a-z0-9-]{1,27}$/),
-    ref: parseCatalogRef(prior.host, environment, 'deployments/host/'),
-    core: parseCatalogRef(prior.core, environment, 'deployments/bridge/'),
-    amiId: stringField(prior.amiId, 'previous AMI', /^ami-[a-f0-9]{8,17}$/),
+    id: stringField(prior.outputs.releases.host_id, 'previous host ID', /^enc-[a-z0-9-]{1,27}$/),
+    ref: prior.host, core: prior.requires.core!.ref, amiId: prior.amiId,
   } : null;
   return { environment, fleetId: id, core, host,
-    services: { registrar, router }, amiId, previousEtag: current?.etag ?? null, previousHost,
-    changes: { first: !prior, core: differs(core, prior?.core), host: hostChanged,
+    services: { registrar, router }, amiId, previous: current?.ref ?? null, previousHost,
+    changes: { first: !prior, core: differs(core, prior?.requires.core?.ref), host: hostChanged,
       services: differs(registrar, previousServices?.registrar) || differs(router, previousServices?.router) } };
 }
 
-function validateSelection(bucket: string, selection: Selection): {
-  core: Record<string, unknown>; host: ReturnType<typeof parseHostRelease>;
-  services: Record<'registrar' | 'router', Record<string, unknown>>;
+function validateSelection(store: Store, bucket: string, selection: Selection): {
+  core: CoreReceipt; host: ReturnType<typeof parseHostRelease>;
+  services: Record<'registrar' | 'router', Record<string, unknown>>; requires: Requires;
 } {
   const { fleetId: id, environment, core: coreRef, host: hostRef } = selection;
-  const core = record(fetchCatalogJson(bucket, coreRef), 'core receipt');
-  const bridgeId = `brg-${id.slice(4)}`;
-  requireValue(core.stage === 'core' &&
-    core.environment === environment && core.bridgeId === bridgeId &&
-    coreRef.path === catalogPath(environment, `deployments/bridge/${bridgeId}/${coreRef.sha256}.json`),
-    'core receipt does not belong to fleet');
-  requireChain(environmentChain(environment), core, 'fleet core receipt was deployed on another chain');
-  const artifact = parseCatalogRef(core.l2Artifact, environment, 'artifacts/contracts/l2-token/');
-  requireValue(artifact.path === catalogPath(environment,
-    `artifacts/contracts/l2-token/${artifact.sha256}/OxideToken.json`), 'invalid L2 artifact path');
-  fetchCatalogBytes(bucket, artifact);
+  const core = readCore(store, coreRef);
+  requireValue(core.id === `brg-${id.slice(4)}`, 'core receipt does not belong to fleet');
+  fetchCatalogBytes(bucket, core.l2Artifact);
   const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
   requireValue(hostRef.path === catalogPath(environment,
     `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`), 'invalid host release path');
   requireHostCore(host, core, coreRef);
   if (selection.previousHost) {
     const previous = parseHostRelease(fetchCatalogJson(bucket, selection.previousHost.ref), environment);
-    const previousCore = record(fetchCatalogJson(bucket, selection.previousHost.core), 'previous core receipt');
+    const previousCore = readCore(store, selection.previousHost.core);
     requireValue(previous.hostReleaseId === selection.previousHost.id, 'previous host identity differs from verified fleet');
     requireHostCore(previous, previousCore, selection.previousHost.core);
   }
@@ -121,7 +127,7 @@ function validateSelection(bucket: string, selection: Selection): {
       /@sha256:[a-f0-9]{64}$/.test(String(image.image)), `invalid ${name} image record`);
     services[name] = image;
   }
-  return { core, host, services };
+  return { core, host, services, requires: { core: dependency('identity', coreRef, core) } };
 }
 
 function resolveAmi(selection: Selection): string {
@@ -140,8 +146,12 @@ export function prepareFleet(args: string[]): void {
   'usage: prepare_fleet platform|services|releases FLEET_ID OUT_DIR BUCKET [REGISTRAR_COUNT]');
   const id = fleetId(idArg);
   const { name: environment, region, accountId, hostedZoneId, domain } = deployEnvironment();
-  const selection = selected(bucket, environment, id);
-  const records = validateSelection(bucket, selection);
+  const store = s3Store(bucket, environment);
+  const current = readCurrent(store, fleetUnit, id);
+  const selection = selected(environment, id, current);
+  const records = validateSelection(store, bucket, selection);
+  // A fleet ID stays on its bridge, before anything is applied.
+  requireAnchor(fleetUnit, current, {} as FleetBody, records.requires);
   // Root outputs the TEE roots consume; the workflow loads them from SSM.
   const stateBucket = () => stringField(process.env.TEE_STATE_BUCKET, 'TEE_STATE_BUCKET', bucketPattern);
   const kmsKeyArn = () => stringField(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN', /^arn:aws:kms:/);
@@ -199,13 +209,12 @@ export function publishFleet(args: string[]): void {
   requireValue(idArg && directory && bucket && extra.length === 0,
     'usage: publish_fleet FLEET_ID OUTPUT_DIR BUCKET');
   const id = fleetId(idArg);
-  const { name: environment, region } = deployEnvironment();
+  const { name: environment } = deployEnvironment();
   const selection = record(parseJson(readFileSync(path.join(directory, 'selection.json')), 'selection'), 'selection') as Selection;
   requireValue(selection.fleetId === id && selection.environment === environment,
     'selection fleet ID or environment differs from request');
-  const records = validateSelection(bucket, selection);
-  const current = readCurrent(bucket, environment, id);
-  requireValue((current?.etag ?? null) === selection.previousEtag, 'fleet pointer changed during rollout');
+  const store = s3Store(bucket, environment);
+  const records = validateSelection(store, bucket, selection);
   const platform = output(path.join(directory, 'platform-outputs.json'));
   const services = output(path.join(directory, 'services-outputs.json'));
   const releases = output(path.join(directory, 'releases-outputs.json'));
@@ -224,24 +233,12 @@ export function publishFleet(args: string[]): void {
     services.registrar_image === records.services.registrar.image &&
     services.router_image === records.services.router.image,
   'applied Terraform components differ from selected catalog records');
-  requireValue(selection.changes.first || selection.changes.core || selection.changes.host ||
-    selection.changes.services, 'fleet selection has no changes to publish');
-  const amiId = stringField(releases.host_ami_id, 'applied host AMI', /^ami-[a-f0-9]{8,17}$/);
+  const amiId = stringField(releases.host_ami_id, 'applied host AMI', amiPattern);
   requireValue(selection.amiId === null || selection.amiId === amiId, 'applied AMI differs from selected AMI');
-  const recordValue = { environment, fleetId: id,
-    core: selection.core, host: selection.host, services: selection.services,
-    amiId, outputs: { platform, services, releases }, readiness };
-  const ref = publishCatalogJson(bucket, environment, `deployments/fleet/${id}`, recordValue);
-  const key = catalogPath(environment, `deployments/fleet/${id}/current.json`);
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-fleet-pointer-'));
-  try {
-    const file = path.join(temporary, 'current.json');
-    writeJson(file, ref);
-    const condition = current ? ['--if-match', current.etag] : ['--if-none-match', '*'];
-    run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', key, '--body', file,
-      '--content-type', 'application/json', ...condition, '--region', region, '--no-cli-pager']);
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  // A rollout that changed nothing publishes nothing and prints the current reference.
+  const { ref } = publishRevision(store, fleetUnit, id, {
+    stage: 'ready', requires: records.requires, host: selection.host, services: selection.services,
+    amiId, outputs: { platform, services, releases }, readiness,
+  }, { expected: selection.previous });
   console.log(JSON.stringify(ref, null, 2));
 }

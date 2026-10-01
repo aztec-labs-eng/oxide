@@ -13,13 +13,14 @@ import {
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
-import { fetchCatalogJson, parseCatalogRef, type CatalogRef } from './catalog.js';
-import { parseCoreReceipt, requireSameBridge } from './core_receipt.js';
+import { channelUnit } from './channel_catalog.js';
+import { bridgeUnit, requireSameBridge } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from './lib/commands.js';
-import { parseContractChoices } from './name_stack_catalog.js';
 import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
+import { relayerUnit } from './relayer.js';
 import { parseSeed } from './seed_catalog.js';
+import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity } from './unit_record.js';
 
 // The activation smoke flow for a provisioned name stack. It produces the evidence that activate_name_stack checks:
 // a resolver operator record, a registered test name, a CCIP proof through the public gateway, and a funded deposit
@@ -132,26 +133,22 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const save = () => write(stateFile, state);
 
   // Everything the smoke touches comes from the provisioned receipt and the receipts it names.
-  const current = readNameStackCurrent(bucket, environment, id);
-  requireValue(current?.receipt.stage === 'provisioned', 'the smoke runs against a provisioned, not yet activated, name stack');
-  const provisioned = current.receipt;
+  const store = s3Store(bucket, environment);
+  const current = readNameStackCurrent(store, id);
+  requireValue(current?.record.stage === 'provisioned', 'the smoke runs against a provisioned, not yet activated, name stack');
+  const provisioned = current.record;
   const contracts = record(provisioned.contracts, 'name stack contracts');
   const contract = (name: string) => stringField(contracts[name], name, address) as Address;
-  const choices = parseContractChoices(provisioned.contractChoices);
-  const core = parseCoreReceipt(fetchCatalogJson(bucket, parseCatalogRef(provisioned.core, environment,
-    'deployments/bridge/')));
-  const seed = parseSeed(fetchCatalogJson(bucket, core.seed));
-  const channel = record(fetchCatalogJson(bucket, parseCatalogRef(provisioned.channel, environment,
-    'deployments/channel/')), 'channel receipt');
-  const relayerRef: CatalogRef = parseCatalogRef(parseJson(readFileSync(relayerFile), relayerFile), environment,
-    'deployments/relayer/');
-  const relayer = record(fetchCatalogJson(bucket, relayerRef), 'relayer receipt');
-  requireValue(relayer.stage === 'verified' &&
-    JSON.stringify(relayer.channel) === JSON.stringify(provisioned.channel),
-  'relayer is not verified for the name stack channel');
-  requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(relayer.core, environment,
-    'deployments/bridge/'), parseCatalogRef(provisioned.core, environment, 'deployments/bridge/'),
-  'relayer serves another bridge than the name stack');
+  const choices = provisioned.contractChoices;
+  const core = readRequired(store, bridgeUnit, provisioned.requires, 'core');
+  const seed = parseSeed(store.fetch(core.seed));
+  const channel = readRequired(store, channelUnit, provisioned.requires, 'channel');
+  const relayerRef = parseRevisionRef(parseJson(readFileSync(relayerFile), relayerFile), environment, 'relayer').ref;
+  const relayer = readRecord(store, relayerUnit, relayerRef);
+  requireValue(relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
+    'relayer is not verified for the name stack channel');
+  requireSameBridge(store, relayer.requires.core!.ref, provisioned.requires.core!.ref,
+    'relayer serves another bridge than the name stack');
   const a = {
     token: seed.underlyingAddress as Address,
     portal: contract('portalAddress'), factory: contract('sipaFactoryAddress'),
@@ -160,10 +157,9 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     entryPoint: contract('entryPointAddress'),
     accountFactory: stringField(record(provisioned.accountFactoryPins, 'pins').factory, 'account factory',
       address) as Address,
-    executor: stringField(record(channel.executor, 'executor').address, 'executor', address) as Address,
+    executor: channel.executor.address as Address,
   };
-  const broadcaster = AztecAddress.fromStringUnsafe(stringField(record(channel.broadcaster, 'broadcaster').address,
-    'Broadcaster', bytes32));
+  const broadcaster = AztecAddress.fromStringUnsafe(channel.broadcaster.address);
   // The watcher's L2 account is both the operator record's L2 address and the test name's L2 recipient.
   const watcherL2 = stringField(record(provisioned.watcherAccount, 'watcher account').account, 'watcher L2 account',
     bytes32) as Hex;

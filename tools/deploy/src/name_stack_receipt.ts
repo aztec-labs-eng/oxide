@@ -4,17 +4,21 @@ import path from 'node:path';
 import { TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
 import { createPublicClient, http, parseAbi, type Address } from 'viem';
 import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, publishCatalogFile,
-  publishCatalogJson, readCatalogPointer, writeCatalogPointer, type CatalogRef } from './catalog.js';
+  publishCatalogJson, type CatalogRef } from './catalog.js';
 import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
 import { requireSameBridge } from './core_receipt.js';
-import { bridgeAnchor, liveNamePreflight, nameStackAnchors, parseContractChoices, provisionedAnchors,
-  readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack,
-  resolverPins } from './name_stack_catalog.js';
+import { fleetUnit } from './fleet_catalog.js';
+import { liveNamePreflight, nameStackAnchor, nameStackUnit, parseContractChoices, readContractProfile,
+  requireUnchangedContracts, resolveNameStack, resolverPins, type NameStackBody,
+  type NameStackReceipt } from './name_stack_catalog.js';
 import { cleanCommit, parseJson, record, requireValue, run, stringField } from './lib/commands.js';
 import { deployEnvironment } from './lib/environment.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
+import { relayerUnit } from './relayer.js';
+import { dependency, parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, sameIdentity, sameRef,
+  type Current as UnitCurrent, type Store } from './unit_record.js';
 
-export type Current = { ref: CatalogRef; receipt: Record<string, unknown>; etag: string };
+export type Current = UnitCurrent<NameStackBody>;
 
 const activationAbi = parseAbi([
   'struct K1Point { uint256 x; uint256 y; }',
@@ -28,31 +32,17 @@ export function operatorGatewayUrl(publicUrl: string): string {
   return `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`;
 }
 
-export function readNameStackCurrent(bucket: string, environment: string, id: string): Current | undefined {
-  const pointer = readCatalogPointer(bucket, environment, `deployments/name-stack/${id}/current.json`,
-    `deployments/name-stack/${id}/`);
-  if (!pointer) return undefined;
-  const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'name stack receipt');
-  requireValue(receipt.environment === environment &&
-    receipt.namestackId === id && ['provisioned', 'activated'].includes(String(receipt.stage)),
-  'current pointer does not name a verified name stack receipt');
-  return { ...pointer, receipt };
+export function readNameStackCurrent(store: Store, id: string): Current | undefined {
+  return readCurrent(store, nameStackUnit, id);
 }
 
 // The provisioned receipt behind the current pointer: the pointer target itself, or the one an activation names.
-export function currentProvisioned(bucket: string, environment: string, id: string,
-  current: Current): Record<string, unknown> {
-  if (current.receipt.stage === 'provisioned') return current.receipt;
-  const provisioned = record(fetchCatalogJson(bucket, parseCatalogRef(current.receipt.provisioned,
-    environment, `deployments/name-stack/${id}/`)), 'provisioned receipt');
-  requireValue(provisioned.stage === 'provisioned' && provisioned.namestackId === id,
+export function currentProvisioned(store: Store, current: Current): NameStackReceipt {
+  if (current.record.stage === 'provisioned') return current.record;
+  const provisioned = readRecord(store, nameStackUnit, current.record.provisioned);
+  requireValue(provisioned.stage === 'provisioned' && provisioned.id === current.record.id,
     'activated receipt names another provisioned receipt');
   return provisioned;
-}
-
-function advanceCurrent(bucket: string, environment: string, id: string,
-  ref: CatalogRef, previous: Current | undefined): void {
-  writeCatalogPointer(bucket, environment, `deployments/name-stack/${id}/current.json`, ref, previous);
 }
 
 export function publishNameStackPlan(args: string[]): void {
@@ -174,29 +164,27 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     'usage: publish_name_stack_provisioned OUTPUT_DIR BUCKET ENVIRONMENT NAMESTACK_ID');
   const selection = record(parseJson(readFileSync(path.join(directory, 'selection.json')),
     'name stack selection'), 'name stack selection');
-  const coreRef = parseCatalogRef(selection.core, environment, 'deployments/bridge/');
-  const channelRef = parseCatalogRef(selection.channel, environment, 'deployments/channel/');
+  const store = s3Store(bucket, environment);
+  const coreRef = parseRevisionRef(selection.core, environment, 'bridge').ref;
+  const channelRef = parseRevisionRef(selection.channel, environment, 'channel').ref;
   const choices = parseContractChoices(selection.contractChoices);
   const profile = readContractProfile(environment, id);
   const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
-  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
-    ref => fetchCatalogJson(bucket, ref));
+  const resolved = resolveNameStack(store, coreRef, channelRef, id);
   requireValue(cleanCommit() === sourceCommit,
     'provisioned source revision differs from prepared checkout');
   requireValue(selection.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
-    selection.anchorsSha256 === nameStackAnchors(bridgeAnchor(resolved.core), channelRef, choices,
-      resolverPins()) &&
+    selection.anchorSha256 === nameStackAnchor(resolved.requires, choices, resolverPins()) &&
     JSON.stringify(selection.resolverPin) === JSON.stringify(resolverPins()),
   'selection differs from prepared artifacts or upstream records');
-  const previous = readNameStackCurrent(bucket, environment, id);
-  requireValue(JSON.stringify(selection.previous ?? null) === JSON.stringify(previous?.ref ?? null),
-    'name stack current receipt changed since preparation');
+  const expected = selection.previous === null ? null :
+    parseRevisionRef(selection.previous, environment, 'nameStack').ref;
+  const previous = readNameStackCurrent(store, id);
+  requireValue(sameRef(previous?.ref, expected), 'name stack current receipt changed since preparation');
   if (previous) {
-    requireValue(previous.receipt.stage === 'provisioned',
+    requireValue(previous.record.stage === 'provisioned',
       'activated name stack cannot be replaced by provisioning');
-    requireValue(provisionedAnchors(previous.receipt, environment) === selection.anchorsSha256,
-      'name stack immutable anchors changed');
   }
   const preflight = await liveNamePreflight(resolved, choices);
   const foundation = output(path.join(directory, 'resolver-foundation.json'));
@@ -226,7 +214,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const runtimeFile = path.join(directory, 'resolver-runtime.json');
   const observed = await checkResolverPreRelayer([contractsFile, runtimeFile, 'live']);
   if (previous) {
-    const priorPointer = record(previous.receipt.observed, 'prior observations').resolverPointer;
+    const priorPointer = record(previous.record.observed, 'prior observations').resolverPointer;
     requireValue(String(priorPointer).toLowerCase() === String(observed.resolverPointer).toLowerCase(),
       'NameRegistry resolver pointer changed since prior provisioned receipt');
   }
@@ -236,7 +224,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     'deployed contracts reference another Portal');
   const accountFactoryPins = record(parseJson(readFileSync(path.join(directory, 'account-factory-pins.json')),
     'account factory pins'), 'account factory pins');
-  if (previous) requireUnchangedContracts(previous.receipt, contracts, accountFactoryPins);
+  if (previous) requireUnchangedContracts(previous.record, contracts, accountFactoryPins);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   for (const [contract, hash] of [['factory', 'accountFactoryCodeHash'],
     ['implementation', 'accountImplementationCodeHash']] as const) {
@@ -264,9 +252,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     requireValue(current && current !== 'None', `${name} secret has no current version`);
     return [name, current];
   }));
-  const receipt = { stage: 'provisioned', environment, namestackId: id,
-    anchorsSha256: selection.anchorsSha256, bridge: bridgeAnchor(resolved.core),
-    core: coreRef, channel: channelRef,
+  const receipt = { stage: 'provisioned', requires: resolved.requires,
     sourceCommit, contractChoices: choices, contractProfileSha256: profile.sha256,
     accountFactoryPins, resolverPin: resolverPins(),
     contracts, image: imageRef, foundation, runtime,
@@ -276,9 +262,8 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
       runtime: `resolver/${environment}/${id}/runtime/terraform.tfstate` },
     observed: { ...observed, preflight },
   };
-  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}`, receipt);
-  advanceCurrent(bucket, environment, id, ref, previous);
-  writeFileSync(path.join(directory, 'name-stack-output.json'), `${JSON.stringify(receipt, null, 2)}\n`,
+  const { ref, record: published } = publishRevision(store, nameStackUnit, id, receipt, { expected });
+  writeFileSync(path.join(directory, 'name-stack-output.json'), `${JSON.stringify(published, null, 2)}\n`,
     { mode: 0o600 });
   console.log(JSON.stringify(ref, null, 2));
 }
@@ -287,21 +272,18 @@ export async function verifyCurrentNameStack(args: string[]): Promise<void> {
   const [bucket, environment, id, ...extra] = args;
   requireValue(bucket && environment && id && extra.length === 0,
     'usage: verify_name_stack_current BUCKET ENVIRONMENT NAMESTACK_ID');
-  console.log(JSON.stringify((await requireCurrentNameStack(bucket, environment, id)).ref, null, 2));
+  console.log(JSON.stringify((await requireCurrentNameStack(s3Store(bucket, environment), id)).ref, null, 2));
 }
 
 // Re-checks the current name stack against its recorded inputs and live chain and service state.
-export async function requireCurrentNameStack(bucket: string, environment: string, id: string): Promise<Current> {
-  const current = readNameStackCurrent(bucket, environment, id);
+export async function requireCurrentNameStack(store: Store, id: string): Promise<Current> {
+  const current = readNameStackCurrent(store, id);
   requireValue(current, 'name stack has no verified current receipt');
-  const receipt = currentProvisioned(bucket, environment, id, current);
-  const coreRef = parseCatalogRef(receipt.core, environment, 'deployments/bridge/');
-  const channelRef = parseCatalogRef(receipt.channel, environment, 'deployments/channel/');
-  const choices = parseContractChoices(receipt.contractChoices);
-  const profile = readContractProfile(environment, id);
-  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
-    ref => fetchCatalogJson(bucket, ref));
-  requireStoredAnchors(receipt, environment, resolved.core);
+  const receipt = currentProvisioned(store, current);
+  const choices = receipt.contractChoices;
+  const profile = readContractProfile(store.environment, id);
+  const resolved = resolveNameStack(store, receipt.requires.core!.ref, receipt.requires.channel!.ref, id,
+    receipt.requires);
   requireValue(receipt.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices) &&
     JSON.stringify(receipt.resolverPin) === JSON.stringify(resolverPins()),
@@ -312,12 +294,12 @@ export async function requireCurrentNameStack(bucket: string, environment: strin
     const contracts = path.join(temporary, 'contracts.json');
     const runtime = path.join(temporary, 'runtime.json');
     const contractsValue = { ...record(receipt.contracts, 'contracts') };
-    if (current.receipt.stage === 'activated') delete contractsValue.registryResolverPointerBefore;
+    if (current.record.stage === 'activated') delete contractsValue.registryResolverPointerBefore;
     writeFileSync(contracts, JSON.stringify(contractsValue));
     writeFileSync(runtime, JSON.stringify(Object.fromEntries(Object.entries(
       record(receipt.runtime, 'runtime outputs')).map(([key, value]) => [key, { value }]))));
     const observed = await checkResolverPreRelayer([contracts, runtime, 'live']);
-    if (current.receipt.stage === 'activated') {
+    if (current.record.stage === 'activated') {
       requireValue(String(observed.resolverPointer).toLowerCase() ===
         String(record(receipt.contracts, 'contracts').resolverAddress).toLowerCase(),
       'activated NameRegistry resolver pointer has changed');
@@ -341,46 +323,34 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const [bucket, environment, id, relayerFile, evidenceFile, ...extra] = args;
   requireValue(bucket && environment && id && relayerFile && evidenceFile && extra.length === 0,
     'usage: activate_name_stack BUCKET ENVIRONMENT NAMESTACK_ID RELAYER_REF SMOKE_EVIDENCE_JSON');
-  const current = readNameStackCurrent(bucket, environment, id);
+  const store = s3Store(bucket, environment);
+  const current = readNameStackCurrent(store, id);
   requireValue(current, 'activation requires a provisioned current receipt');
-  const relayerRef = parseCatalogRef(parseJson(readFileSync(relayerFile), 'relayer reference'),
-    environment, 'deployments/relayer/');
-  if (current.receipt.stage === 'activated') {
-    requireValue(JSON.stringify(current.receipt.relayer) === JSON.stringify(relayerRef),
+  const relayerRef = parseRevisionRef(parseJson(readFileSync(relayerFile), 'relayer reference'),
+    environment, 'relayer').ref;
+  if (current.record.stage === 'activated') {
+    requireValue(sameRef(current.record.requires.relayer?.ref, relayerRef),
       'name stack is already activated with another relayer revision');
     await verifyCurrentNameStack([bucket, environment, id]);
     return;
   }
-  requireValue(current.receipt.stage === 'provisioned', 'activation requires a provisioned current receipt');
-  const provisioned = current.receipt;
-  const coreRef = parseCatalogRef(provisioned.core, environment, 'deployments/bridge/');
-  const channelRef = parseCatalogRef(provisioned.channel, environment, 'deployments/channel/');
-  const choices = parseContractChoices(provisioned.contractChoices);
+  requireValue(current.record.stage === 'provisioned', 'activation requires a provisioned current receipt');
+  const provisioned = current.record;
+  const coreRef = provisioned.requires.core!.ref;
+  const choices = provisioned.contractChoices;
   const profile = readContractProfile(environment, id);
-  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
-    ref => fetchCatalogJson(bucket, ref));
-  requireStoredAnchors(provisioned, environment, resolved.core);
+  const resolved = resolveNameStack(store, coreRef, provisioned.requires.channel!.ref, id, provisioned.requires);
   requireValue(provisioned.contractProfileSha256 === profile.sha256 &&
     JSON.stringify(choices) === JSON.stringify(profile.choices),
     'provisioned anchors differ from selected inputs');
   await liveNamePreflight(resolved, choices);
-  const relayer = record(fetchCatalogJson(bucket, relayerRef), 'relayer receipt');
-  requireValue(relayerRef.path === catalogPath(environment,
-    `deployments/relayer/${relayer.relayerId}/${relayerRef.sha256}.json`),
-  'invalid relayer receipt path');
-  requireValue(relayer.stage === 'verified' &&
-    relayer.environment === environment && relayer.readiness &&
-    record(relayer.readiness, 'relayer readiness').submission === true &&
-    JSON.stringify(relayer.channel) === JSON.stringify(provisioned.channel),
-  'relayer is not verified for the provisioned channel');
-  const fetchRecord = (ref: CatalogRef) => fetchCatalogJson(bucket, ref);
-  requireSameBridge(fetchRecord, parseCatalogRef(relayer.core, environment, 'deployments/bridge/'), coreRef,
-    'relayer serves another bridge');
-  const fleet = record(fetchCatalogJson(bucket, parseCatalogRef(relayer.fleet, environment,
-    'deployments/fleet/')), 'relayer fleet');
+  const relayer = readRecord(store, relayerUnit, relayerRef);
+  requireValue(relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
+    'relayer is not verified for the provisioned channel');
+  requireSameBridge(store, relayer.requires.core!.ref, coreRef, 'relayer serves another bridge');
+  const fleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
   // Any fleet for this bridge will do: the name stack does not depend on which host release it runs.
-  requireSameBridge(fetchRecord, parseCatalogRef(fleet.core, environment, 'deployments/bridge/'), coreRef,
-    'relayer fleet serves another bridge');
+  requireSameBridge(store, fleet.requires.core!.ref, coreRef, 'relayer fleet serves another bridge');
   const evidence = record(parseJson(readFileSync(evidenceFile), 'activation smoke evidence'),
     'activation smoke evidence');
   requireValue(JSON.stringify(evidence.provisioned) ===
@@ -429,10 +399,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
   requireValue(amount > 0n, 'funded deposit amount must be positive');
   const sipa = stringField(deposit.sipa, 'test SIPA', /^0x[a-fA-F0-9]{40}$/);
   const portal = stringField(contracts.portalAddress, 'Portal', /^0x[a-fA-F0-9]{40}$/);
-  const channel = record(fetchCatalogJson(bucket, parseCatalogRef(
-    provisioned.channel, environment, 'deployments/channel/')), 'channel');
-  const executor = stringField(record(channel.executor, 'executor').address,
-    'OperationExecutor address', /^0x[a-fA-F0-9]{40}$/);
+  const executor = resolved.channel.executor.address;
   const sweepHash = stringField(deposit.sipaSweepTxHash, 'SIPA sweep transaction', /^0x[a-fA-F0-9]{64}$/);
   const relayerHash = stringField(deposit.relayerTxHash, 'relayer sweep transaction', /^0x[a-fA-F0-9]{64}$/);
   // The watcher broadcasts a deploy-and-sweep operation, so normally the relayer's OperationExecutor
@@ -520,14 +487,12 @@ export async function activateNameStack(args: string[]): Promise<void> {
   l1Receipt(rpc, resolverTxHash, registry);
   requireValue(run('cast', ['call', registry, 'resolver()(address)', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
     resolver.toLowerCase(), 'NameRegistry resolver pointer did not update');
-  const receipt = { stage: 'activated', environment, namestackId: id,
-    anchorsSha256: provisionedAnchors(provisioned, environment), provisioned: current.ref,
-    relayer: relayerRef, core: provisioned.core,
-    channel: provisioned.channel, smoke: evidence, resolverTxHash,
-    resolverPointer: resolver, activatedAt: new Date().toISOString() };
-  const ref = publishCatalogJson(bucket, environment, `deployments/name-stack/${id}`, receipt);
-  advanceCurrent(bucket, environment, id, ref, current);
+  const receipt = { stage: 'activated',
+    requires: { ...provisioned.requires, relayer: dependency('identity', relayerRef, relayer) },
+    provisioned: current.ref, contractChoices: choices, resolverPin: provisioned.resolverPin,
+    smoke: evidence, resolverTxHash, resolverPointer: resolver, activatedAt: new Date().toISOString() };
+  const { ref, record: published } = publishRevision(store, nameStackUnit, id, receipt, { expected: current.ref });
   writeFileSync(path.join(path.dirname(evidenceFile), 'name-stack-output.json'),
-    `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
+    `${JSON.stringify(published, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify(ref, null, 2));
 }

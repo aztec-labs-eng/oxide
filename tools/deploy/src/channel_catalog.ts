@@ -3,19 +3,51 @@ import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
-import { catalogPath, publishCatalogFile, publishCatalogJson } from './catalog.js';
+import { catalogPath, parseCatalogRef, publishCatalogFile } from './catalog.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, hex40, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
-import { deployEnvironment } from './lib/environment.js';
+import { deployEnvironment, environmentChain, requireChain } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
+import { publishRevision, s3Store, type UnitRecord, type UnitSpec } from './unit_record.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
 const checkpointedWaitMs = 10 * 60_000;
 const checkpointedPollMs = 30_000;
 
+type Json = Record<string, unknown>;
+export type ChannelBody = Json & {
+  executor: Json & { address: string; codeHash: string };
+  broadcaster: Json & { address: string; classId: string };
+};
+export type ChannelReceipt = UnitRecord<ChannelBody>;
+
 // A channel serves its environment's chain, not a bridge: neither contract knows about one, so every
-// bridge on the chain can use the same pair.
+// bridge on the chain can use the same pair. Its anchor is the two contracts.
+export const channelUnit: UnitSpec<ChannelBody> = {
+  kind: 'channel',
+  stages: ['verified'],
+  anchoredBy: [],
+  fixed: body => ({ executor: { address: body.executor.address, codeHash: body.executor.codeHash },
+    broadcaster: { address: body.broadcaster.address, classId: body.broadcaster.classId } }),
+  // A rerun that reuses both contracts publishes nothing.
+  facts: body => channelUnit.fixed(body),
+  parseBody: (r, { environment }) => {
+    requireChain(environmentChain(environment), r, 'channel is on another chain');
+    const executor = record(r.executor, 'executor');
+    const broadcaster = record(r.broadcaster, 'broadcaster');
+    requireValue(broadcaster.verifiedAt === 'checkpointed', 'Broadcaster is not checkpointed');
+    parseCatalogRef(broadcaster.artifact, environment, 'artifacts/contracts/l2-broadcaster/');
+    return {
+      ...r,
+      executor: { ...executor, address: stringField(executor.address, 'executor address', address),
+        codeHash: stringField(executor.codeHash, 'executor code hash', bytes32) },
+      broadcaster: { ...broadcaster, address: stringField(broadcaster.address, 'Broadcaster address', bytes32),
+        classId: stringField(broadcaster.classId, 'Broadcaster class ID', bytes32) },
+    };
+  },
+};
+
 export async function publishChannel(args: string[]): Promise<void> {
   const [bucket, id, workspace, salt, resultFile, ...extra] = args;
   requireValue(bucket && id && workspace && salt && resultFile && extra.length === 0,
@@ -86,15 +118,15 @@ export async function publishChannel(args: string[]): Promise<void> {
   const artifact = publishCatalogFile(bucket, catalogPath(environment, 'artifacts/contracts/l2-broadcaster'),
     artifactFile,
     digest => `${digest}/Broadcaster.json`);
-  const receipt = {
-    stage: 'verified', environment, channelId: id,
+  // A different contract under the same ID is refused; a rerun that reuses both publishes nothing.
+  const { ref } = publishRevision(s3Store(bucket, environment), channelUnit, id, {
+    stage: 'verified', requires: {},
     l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
     rollup: chain.rollup,
     sourceCommit: cleanCommit(),
     executor: { address: executorAddress, codeHash, deployment: proof },
     broadcaster: { address: broadcasterAddress, classId: instance!.currentContractClassId.toString(),
       salt, artifact, verifiedAt: 'checkpointed', deployment: result },
-  };
-  const published = publishCatalogJson(bucket, environment, `deployments/channel/${id}`, receipt);
-  console.log(JSON.stringify(published, null, 2));
+  });
+  console.log(JSON.stringify(ref, null, 2));
 }

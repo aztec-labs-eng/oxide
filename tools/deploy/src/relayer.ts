@@ -3,14 +3,17 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
-  writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
-import { parseCoreReceipt, requireSameBridge, type CoreReceipt } from './core_receipt.js';
+import { type CatalogRef } from './catalog.js';
+import { channelUnit, type ChannelReceipt } from './channel_catalog.js';
+import { readCore, requireSameBridge, type CoreReceipt } from './core_receipt.js';
+import { fleetUnit, type FleetReceipt } from './fleet_catalog.js';
 import { parseHostRelease, requireHostBridge } from './host_release.js';
 
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
-import { deployEnvironment, environmentChain, environmentName, requireChain } from './lib/environment.js';
+import { deployEnvironment, environmentName } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
+import { dependency, parseRevisionRef, publishRevision, readCurrent, readRecord, requireAnchor, requireDependency,
+  s3Store, sameRef, type Current, type Requires, type Store, type UnitRecord, type UnitSpec } from './unit_record.js';
 
 type Json = Record<string, unknown>;
 type Receipts = { core: CatalogRef; channel: CatalogRef; fleet: CatalogRef };
@@ -79,16 +82,48 @@ function manifestUrl(value: unknown): string {
 function parseReceipts(value: unknown, environment: string): Receipts {
   const refs = record(value, 'receipt references');
   return {
-    core: parseCatalogRef(refs.core, environment, 'deployments/bridge/'),
-    channel: parseCatalogRef(refs.channel, environment, 'deployments/channel/'),
-    fleet: parseCatalogRef(refs.fleet, environment, 'deployments/fleet/'),
+    core: parseRevisionRef(refs.core, environment, 'bridge').ref,
+    channel: parseRevisionRef(refs.channel, environment, 'channel').ref,
+    fleet: parseRevisionRef(refs.fleet, environment, 'fleet').ref,
   };
 }
 
 function sameReceipts(a: Receipts, b: Receipts): boolean {
-  return (['core', 'channel', 'fleet'] as const).every(name =>
-    a[name].path === b[name].path && a[name].sha256 === b[name].sha256);
+  return (['core', 'channel', 'fleet'] as const).every(name => sameRef(a[name], b[name]));
 }
+
+// The receipt references a relayer record names in its dependencies.
+function recordedReceipts(relayer: RelayerReceipt): Receipts {
+  return { core: relayer.requires.core!.ref, channel: relayer.requires.channel!.ref, fleet: relayer.requires.fleet!.ref };
+}
+
+export type RelayerReceipt = UnitRecord<Json>;
+
+// A relayer runs on its bridge's current core revision, takes its enclave URL from a fleet, and watches one
+// channel's Broadcaster. Its L2 cursor follows that Broadcaster, so the channel is part of its anchor.
+export const relayerUnit: UnitSpec<Json> = {
+  kind: 'relayer',
+  stages: ['deployed', 'verified'],
+  anchoredBy: ['core', 'channel'],
+  fixed: () => ({}),
+  facts: ({ sourceCommit: _commit, checkedAt: _checked, readiness: _readiness, ...facts }) => facts,
+  parseBody: (r, { id, environment, stage, requires }) => {
+    requireDependency(requires, 'core', 'bridge', 'exact');
+    requireDependency(requires, 'fleet', 'fleet', 'identity');
+    requireDependency(requires, 'channel', 'channel', 'identity');
+    record(r.image, 'relayer image');
+    record(r.foundation, 'relayer foundation outputs');
+    record(r.runtime, 'relayer runtime outputs');
+    if (stage === 'verified') {
+      requireValue(parseRevisionRef(r.deployed, environment, 'relayer', 'deployed relayer').id === id,
+        'verified relayer names another relayer\'s deployment');
+      field(r.signerAddress, 'relayer signer address', address);
+      requireValue(record(r.readiness, 'relayer readiness').submission === true,
+        'verified relayer has not passed its submission check');
+    }
+    return r;
+  },
+};
 
 function context(args: string[], usage: string, extra = 0): Context {
   requireValue(args.length >= 2 && args.length <= 2 + extra, 'usage: ' + usage);
@@ -211,53 +246,30 @@ function metric(config: RelayerHost, instance: string, name: string, statistic: 
   return typeof value === 'number' ? value : undefined;
 }
 
-type Resolved = { core: CoreReceipt; channel: Json; fleet: Json };
+type Resolved = { core: CoreReceipt; channel: ChannelReceipt; fleet: FleetReceipt; requires: Requires };
 
-// Fetches the three receipts by hash and requires that they describe one chain, core, and fleet.
-function resolveReceipts(bucket: string, environment: string, refs: Receipts): Resolved {
-  const core = parseCoreReceipt(fetchCatalogJson(bucket, refs.core));
-  requireValue(core.environment === environment &&
-    refs.core.path === catalogPath(environment, `deployments/bridge/${core.bridgeId}/${refs.core.sha256}.json`),
-  'relayer core receipt is invalid');
-  const chain = environmentChain(environment);
-  requireChain(chain, core, 'relayer core receipt was deployed on another chain');
-  const fleet = record(fetchCatalogJson(bucket, refs.fleet), 'fleet receipt');
-  requireValue(fleet.environment === environment &&
-    fleet.readiness && record(fleet.readiness, 'fleet readiness').ready === true, 'relayer fleet is not ready');
+// Fetches the three receipts by hash and requires that they describe one chain, core, and fleet. Each record's
+// parser checks that it is on the environment's chain; a channel serves every bridge on that chain.
+function resolveReceipts(store: Store, refs: Receipts): Resolved {
+  const core = readCore(store, refs.core);
+  const fleet = readRecord(store, fleetUnit, refs.fleet);
   // The fleet keeps the core revision its host release was built with; the relayer runs on the current one.
-  requireSameBridge(ref => fetchCatalogJson(bucket, ref), parseCatalogRef(fleet.core, environment, 'deployments/bridge/'),
-    refs.core, 'relayer fleet serves another bridge');
-  const hostRef = parseCatalogRef(fleet.host, environment, 'deployments/host/');
-  const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
-  requireHostBridge(host, core as unknown as Record<string, unknown>, refs.core, ref => fetchCatalogJson(bucket, ref));
-  const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet services');
-  field(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
-  const channel = record(fetchCatalogJson(bucket, refs.channel), 'channel receipt');
-  requireValue(channel.stage === 'verified' && channel.environment === environment,
-    'relayer channel receipt is not a verified channel');
-  // A channel serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, channel, 'relayer channel is on another chain');
-  return { core, channel, fleet };
+  requireSameBridge(store, fleet.requires.core!.ref, refs.core, 'relayer fleet serves another bridge');
+  const host = parseHostRelease(store.fetch(fleet.host), store.environment);
+  requireHostBridge(host, core, refs.core, store);
+  field(fleet.outputs.services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
+  const channel = readRecord(store, channelUnit, refs.channel);
+  return { core, channel, fleet, requires: { core: dependency('exact', refs.core, core),
+    fleet: dependency('identity', refs.fleet, fleet), channel: dependency('identity', refs.channel, channel) } };
 }
 
-type Current = CatalogPointer & { receipt: Json };
-
-function readRelayerCurrent(bucket: string, environment: string, id: string): Current | undefined {
-  const pointer = readCatalogPointer(bucket, environment, `deployments/relayer/${id}/current.json`,
-    `deployments/relayer/${id}/`);
-  if (!pointer) return undefined;
-  const receipt = record(fetchCatalogJson(bucket, pointer.ref), 'relayer receipt');
-  requireValue(receipt.environment === environment && receipt.relayerId === id &&
-    ['deployed', 'verified'].includes(String(receipt.stage)), 'current pointer does not name a relayer receipt');
-  return { ...pointer, receipt };
+function readRelayerCurrent(store: Store, id: string): Current<Json> | undefined {
+  return readCurrent(store, relayerUnit, id);
 }
 
-// A relayer ID stays on its bridge; a new core revision of that bridge redeploys it in place.
-function requireSameBridgeCore(bucket: string, environment: string, current: Current | undefined, refs: Receipts): void {
-  if (!current) return;
-  requireSameBridge(ref => fetchCatalogJson(bucket, ref),
-    parseCatalogRef(current.receipt.core, environment, 'deployments/bridge/'), refs.core,
-    'relayer ID is bound to another bridge');
+// A relayer ID stays on its bridge and channel; a new core revision of that bridge redeploys it in place.
+function requireRelayerAnchor(current: Current<Json> | undefined, requires: Requires): void {
+  requireAnchor(relayerUnit, current, {}, requires);
 }
 
 export function prepareRelayer(args: string[]): void {
@@ -270,8 +282,9 @@ export function prepareRelayer(args: string[]): void {
   const readRef = (file: string) => parseJson(readFileSync(file), file);
   const refs = parseReceipts({ core: readRef(coreFile), channel: readRef(channelFile),
     fleet: readRef(fleetFile) }, environment);
-  const { core } = resolveReceipts(bucket, environment, refs);
-  requireSameBridgeCore(bucket, environment, readRelayerCurrent(bucket, environment, relayerId), refs);
+  const store = s3Store(bucket, environment);
+  const { core, requires } = resolveReceipts(store, refs);
+  requireRelayerAnchor(readRelayerCurrent(store, relayerId), requires);
   const zones = parseJson(field(process.env.RELAYER_AVAILABILITY_ZONES, 'RELAYER_AVAILABILITY_ZONES'),
     'availability zones');
   const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
@@ -303,9 +316,9 @@ export function writeRelayerCurrentRefs(args: string[]): void {
   const [bucket, environment, id, out, ...extra] = args;
   requireValue(bucket && environment && id && out && extra.length === 0,
     'usage: relayer_current_refs BUCKET ENVIRONMENT RELAYER_ID OUT_DIR');
-  const current = readRelayerCurrent(bucket, environment, id);
+  const current = readRelayerCurrent(s3Store(bucket, environment), id);
   requireValue(current, 'relayer has no current receipt');
-  const refs = parseReceipts(current.receipt, environment);
+  const refs = recordedReceipts(current.record);
   mkdirSync(path.resolve(out), { recursive: true, mode: 0o700 });
   for (const name of ['core', 'channel', 'fleet'] as const) {
     save(path.join(out, name + '-ref.json'), refs[name]);
@@ -322,9 +335,9 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   const rules = record(encryption.ServerSideEncryptionConfiguration, 'bucket encryption').Rules;
   requireValue(Array.isArray(rules) && rules.length > 0,
     'relayer state bucket must have default encryption');
-  const { core, channel } = resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  const { core, channel } = resolveReceipts(s3Store(config.catalog_bucket, config.environment), config.receipts);
   requireValue(core.portal.toLowerCase() === config.portal_address, 'config Portal differs from core receipt');
-  const executor = field(record(channel.executor, 'executor').address, 'executor', address);
+  const executor = channel.executor.address;
   const withdrawalExecutor = field(core.plainWithdrawalExecutor, 'withdrawal executor', address);
   const rpc = secretValue('l1-rpc-url');
   requireValue(rpc.length > 0, 'RELAYER_L1_RPC_URL or RELAYER_L1_RPC_URL_FILE is required');
@@ -574,22 +587,22 @@ function signerAddress(config: Config, foundation: Json): string {
     .address.toString().toLowerCase();
 }
 
-function publishRelayerReceipt(ctx: Context, receipt: Json, previous: Current | undefined): void {
+function publishRelayerReceipt(ctx: Context, store: Store, receipt: Json & { stage: string; requires: Requires },
+  previous: Current<Json> | undefined): void {
   const { config, out } = ctx;
-  const ref = publishCatalogJson(config.catalog_bucket, config.environment,
-    `deployments/relayer/${config.relayer_id}`, receipt);
-  writeCatalogPointer(config.catalog_bucket, config.environment,
-    `deployments/relayer/${config.relayer_id}/current.json`, ref, previous);
-  save(path.join(out, 'relayer-output.json'), receipt);
+  const { ref, record: published } = publishRevision(store, relayerUnit, config.relayer_id, receipt,
+    { expected: previous?.ref ?? null });
+  save(path.join(out, 'relayer-output.json'), published);
   console.log(JSON.stringify(ref, null, 2));
 }
 
 export async function publishDeployedRelayer(args: string[]): Promise<void> {
   const ctx = context(args, 'relayer_publish_deployed CONFIG_JSON OUT_DIR');
   const { config, out } = ctx;
-  resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
-  const previous = readRelayerCurrent(config.catalog_bucket, config.environment, config.relayer_id);
-  requireSameBridgeCore(config.catalog_bucket, config.environment, previous, config.receipts);
+  const store = s3Store(config.catalog_bucket, config.environment);
+  const { requires } = resolveReceipts(store, config.receipts);
+  const previous = readRelayerCurrent(store, config.relayer_id);
+  requireRelayerAnchor(previous, requires);
   await checkRelayer([ctx.configFile, out, 'sync']);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));
@@ -601,8 +614,7 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
     sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
     runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
   'relayer runtime differs from published image, receipts, or manifest URL');
-  publishRelayerReceipt(ctx, { stage: 'deployed', environment: config.environment,
-    relayerId: config.relayer_id, ...config.receipts,
+  publishRelayerReceipt(ctx, store, { stage: 'deployed', requires,
     deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit, image, foundation, runtime,
     submissionEnabled: runtime.submission_enabled === true, checkedAt: new Date().toISOString() }, previous);
 }
@@ -610,16 +622,16 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
 export async function publishVerifiedRelayer(args: string[]): Promise<void> {
   const ctx = context(args, 'relayer_publish_verified CONFIG_JSON OUT_DIR');
   const { config, out } = ctx;
-  const current = readRelayerCurrent(config.catalog_bucket, config.environment, config.relayer_id);
+  const store = s3Store(config.catalog_bucket, config.environment);
+  const current = readRelayerCurrent(store, config.relayer_id);
   requireValue(current, 'relayer activation requires a deployed relayer receipt');
-  const deployedRef = current.receipt.stage === 'deployed' ? current.ref :
-    parseCatalogRef(current.receipt.deployed, config.environment, `deployments/relayer/${config.relayer_id}/`);
-  const deployed = current.receipt.stage === 'deployed' ? current.receipt :
-    record(fetchCatalogJson(config.catalog_bucket, deployedRef), 'deployed relayer receipt');
-  requireValue(deployed.stage === 'deployed' && deployed.relayerId === config.relayer_id &&
-    sameReceipts(parseReceipts(deployed, config.environment), config.receipts),
+  const deployedRef = current.record.stage === 'deployed' ? current.ref :
+    parseRevisionRef(current.record.deployed, config.environment, 'relayer').ref;
+  const deployed = current.record.stage === 'deployed' ? current.record : readRecord(store, relayerUnit, deployedRef);
+  requireValue(deployed.stage === 'deployed' && deployed.id === config.relayer_id &&
+    sameReceipts(recordedReceipts(deployed), config.receipts),
   'activation receipts differ from the deployed relayer');
-  resolveReceipts(config.catalog_bucket, config.environment, config.receipts);
+  const { requires } = resolveReceipts(store, config.receipts);
   await checkRelayer([ctx.configFile, out, 'submission']);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));
@@ -628,8 +640,7 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
     sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
     runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
   'relayer runtime differs from deployed image, receipts, manifest URL, or mode');
-  publishRelayerReceipt(ctx, { stage: 'verified', environment: config.environment,
-    relayerId: config.relayer_id, deployed: deployedRef, ...config.receipts,
+  publishRelayerReceipt(ctx, store, { stage: 'verified', requires, deployed: deployedRef,
     deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null, sourceCommit: cleanCommit(),
     signerAddress: signerAddress(config, foundation),
     image, foundation, runtime, readiness: { submission: true, checkedAt: new Date().toISOString() } }, current);

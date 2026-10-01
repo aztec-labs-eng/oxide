@@ -70,8 +70,8 @@ load_fleet() {
     "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
   jq -e --arg env "$TARGET_ENVIRONMENT" --slurpfile host "$stage/reference.json" --slurpfile core "$stage/core-ref.json" \
     --slurpfile manifest "$manifest" '
-    .environment == $env and
-    .host == $host[0] and .core == $core[0] and .readiness.ready == true and
+    .kind == "fleet" and .stage == "ready" and .environment == $env and
+    .host == $host[0] and .requires.core.ref == $core[0] and .readiness.ready == true and
     .readiness.hostReleaseId == $manifest[0].hostReleaseId
   ' "$stage/fleet.json" >/dev/null || fail 'fleet is not ready on this host release'
 }

@@ -15,10 +15,13 @@ const chain = {
   rollupVersion: '1821665230',
   rollup: '0x' + 'aa'.padStart(40, '0'),
 };
+const anchor = 'c'.repeat(64);
 const core = {
-  stage: 'core',
+  kind: 'bridge',
+  id: 'brg-006',
   environment: 'dev',
-  bridgeId: 'brg-dev-cust-006',
+  stage: 'core',
+  anchorSha256: anchor,
   ...chain,
   portal: '0x1111111111111111111111111111111111111111',
   token: '0x' + '22'.padStart(64, '0'),
@@ -28,8 +31,10 @@ const core = {
   fpcFunder: '0x6666666666666666666666666666666666666666',
 };
 const channel = {
-  stage: 'verified',
+  kind: 'channel',
+  id: 'chn-001',
   environment: 'dev',
+  stage: 'verified',
   ...chain,
   executor: { address: '0x7777777777777777777777777777777777777777' },
   broadcaster: { address: '0x' + '88'.padStart(64, '0') },
@@ -57,9 +62,17 @@ describe('readDeploymentReceipts', () => {
     const coreBytes = JSON.stringify(coreValue);
     const coreSha256 = createHash('sha256').update(coreBytes).digest('hex');
     const fleet = {
-      core: values.fleetCore ?? {
-        path: `oxide-poc/dev/deployments/bridge/${String(coreValue.bridgeId)}/${coreSha256}.json`,
-        sha256: coreSha256,
+      kind: 'fleet',
+      stage: 'ready',
+      requires: {
+        core: {
+          kind: 'bridge',
+          id: coreValue.id,
+          anchorSha256: coreValue.anchorSha256,
+          pin: 'identity',
+          ref: { path: `oxide-poc/dev/deployments/bridge/${String(coreValue.id)}/${coreSha256}.json`, sha256: coreSha256 },
+          ...values.fleetCore,
+        },
       },
       readiness: { ready: true },
       // eslint-disable-next-line camelcase
@@ -75,7 +88,7 @@ describe('readDeploymentReceipts', () => {
 
     const deployment = await readDeploymentReceipts(paths);
 
-    expect(deployment.label).toBe('brg-dev-cust-006');
+    expect(deployment.label).toBe('brg-006');
     const config = deployment.publicConfig;
     expect(config.portal.toString()).toBe(core.portal);
     expect(config.l2Token.toString()).toBe(core.token);
@@ -96,9 +109,9 @@ describe('readDeploymentReceipts', () => {
   });
 
   it('serves one channel to every bridge on its chain', async () => {
-    for (const bridgeId of ['brg-dev-cust-006', 'brg-dev-cust-007']) {
-      await write({ core: { ...core, bridgeId } });
-      await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: bridgeId });
+    for (const id of ['brg-006', 'brg-007']) {
+      await write({ core: { ...core, id } });
+      await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: id });
     }
   });
 
@@ -115,17 +128,16 @@ describe('readDeploymentReceipts', () => {
 
   it('accepts a fleet on an earlier core revision of the same bridge', async () => {
     const earlier = 'b'.repeat(64);
-    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${earlier}.json`, sha256: earlier } });
+    await write({ fleetCore: { ref: { path: `oxide-poc/dev/deployments/bridge/brg-006/${earlier}.json`, sha256: earlier } } });
 
-    await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: 'brg-dev-cust-006' });
+    await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: 'brg-006' });
   });
 
   it('rejects a fleet receipt published for another bridge', async () => {
-    const other = 'b'.repeat(64);
-    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-005/${other}.json`, sha256: other } });
+    await write({ fleetCore: { id: 'brg-005' } });
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
 
-    await write({ fleetCore: { path: `oxide-poc/dev/deployments/bridge/brg-dev-cust-006/${other}.json`, sha256: hash } });
+    await write({ fleetCore: { anchorSha256: hash } });
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
   });
 

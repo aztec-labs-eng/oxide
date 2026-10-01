@@ -3,19 +3,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { createPublicClient, http, type Address } from 'viem';
-import { catalogPath, fetchCatalogJson, parseCatalogRef, publishCatalogJson, readCatalogPointer,
-  writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
+import { type CatalogRef } from './catalog.js';
+import { channelUnit, type ChannelReceipt } from './channel_catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { parseCoreReceipt, requireSameBridge, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
+import { bridgeUnit, readCore, requireSameBridge, type CoreReceipt, type DeploymentProof } from './core_receipt.js';
+import { fleetUnit, type FleetReceipt } from './fleet_catalog.js';
 import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
 import { address, bytes32, cleanCommit, output, parseJson, record, requireValue, root, run,
   stringField } from './lib/commands.js';
-import { deployEnvironment, environmentChain, requireChain, type ChainIdentity } from './lib/environment.js';
+import { deployEnvironment, environmentChain, type ChainIdentity } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
+import { nameStackUnit, type NameStackReceipt } from './name_stack_catalog.js';
 import { requireCurrentNameStack } from './name_stack_receipt.js';
-import { requireRelayerRunning } from './relayer.js';
+import { relayerUnit, requireRelayerRunning, type RelayerReceipt } from './relayer.js';
 import { parseSeed, type BridgeSeed } from './seed_catalog.js';
+import { dependency, parseRevisionRef, planRevision, publishRevision, readCurrent, readRecord,
+  requireCurrentRevision, s3Store, sameIdentity, sameRef, type Candidate, type Current, type Requires, type Store,
+  type UnitSpec } from './unit_record.js';
 
 // The deployment composer: see docs/deployment-composition.md.
 
@@ -99,13 +104,6 @@ export type ComposeRequest = {
   nameStack?: CatalogRef;
 };
 
-// Catalog reads the composer needs. Tests supply an in-memory catalog.
-export type Catalog = {
-  fetch(ref: CatalogRef): unknown;
-  // The reference that `<prefix>current.json` names, if the pointer exists.
-  current(prefix: string): CatalogRef | undefined;
-};
-
 export type Records = {
   request: ComposeRequest;
   environment: string;
@@ -113,20 +111,14 @@ export type Records = {
   chain: ChainIdentity;
   seed: BridgeSeed;
   fleetId: string;
-  fleet: Json;
+  fleet: FleetReceipt;
   host: HostRelease;
-  relayer?: Json;
-  channelRef?: CatalogRef;
-  channel?: Json;
+  relayer?: RelayerReceipt;
+  channel?: ChannelReceipt;
   nameStackId?: string;
-  nameStack?: Json;
-  provisioned?: Json;
+  nameStack?: NameStackReceipt;
+  provisioned?: NameStackReceipt;
 };
-
-function sameRef(a: unknown, b: CatalogRef | undefined): boolean {
-  const ref = record(a, 'catalog reference');
-  return b !== undefined && ref.path === b.path && ref.sha256 === b.sha256;
-}
 
 function equalHex(actual: unknown, expected: unknown): boolean {
   return String(actual).toLowerCase() === String(expected).toLowerCase();
@@ -134,14 +126,6 @@ function equalHex(actual: unknown, expected: unknown): boolean {
 
 function rank(type: DeploymentType): number {
   return deploymentTypes.indexOf(type);
-}
-
-function unitId(ref: CatalogRef, environment: string, component: string): string {
-  const prefix = catalogPath(environment, `deployments/${component}/`);
-  requireValue(ref.path.startsWith(prefix), `reference is not a ${component} receipt`);
-  const [id, file, ...rest] = ref.path.slice(prefix.length).split('/');
-  requireValue(id && file === `${ref.sha256}.json` && rest.length === 0, `invalid ${component} receipt path`);
-  return id;
 }
 
 export function parseRequest(deploymentId: string, type: string, refs: unknown[],
@@ -155,102 +139,72 @@ export function parseRequest(deploymentId: string, type: string, refs: unknown[]
   return {
     deploymentId,
     deploymentType,
-    core: parseCatalogRef(core, environment, 'deployments/bridge/'),
-    fleet: parseCatalogRef(fleet, environment, 'deployments/fleet/'),
-    ...(relayer === undefined ? {} : { relayer: parseCatalogRef(relayer, environment, 'deployments/relayer/') }),
-    ...(nameStack === undefined ? {} :
-      { nameStack: parseCatalogRef(nameStack, environment, 'deployments/name-stack/') }),
+    core: parseRevisionRef(core, environment, 'bridge').ref,
+    fleet: parseRevisionRef(fleet, environment, 'fleet').ref,
+    ...(relayer === undefined ? {} : { relayer: parseRevisionRef(relayer, environment, 'relayer').ref }),
+    ...(nameStack === undefined ? {} : { nameStack: parseRevisionRef(nameStack, environment, 'nameStack').ref }),
   };
 }
 
-// Checks 1 to 6, 10 to 13 and 16 to 18: everything that reads only catalog records.
-export function resolveRecords(request: ComposeRequest, environment: string, catalog: Catalog): Records {
-  const core = parseCoreReceipt(catalog.fetch(request.core));
-  requireValue(core.environment === environment && request.core.path === catalogPath(environment,
-    `deployments/bridge/${core.bridgeId}/${request.core.sha256}.json`), 'core reference differs from its receipt');
+// Checks 1 to 6, 10 to 13 and 16 to 18: everything that reads only catalog records. Each record's parser checks
+// that it is on the environment's chain.
+export function resolveRecords(request: ComposeRequest, store: Store): Records {
+  const environment = store.environment;
+  const core = readCore(store, request.core);
   const chain = environmentChain(environment);
-  requireChain(chain, core, 'core receipt was deployed on another chain than the environment');
-  const seed = parseSeed(catalog.fetch(core.seed));
-  requireValue(sameRef(request.core, catalog.current(catalogPath(environment, `deployments/bridge/${core.bridgeId}/`))),
+  const seed = parseSeed(store.fetch(core.seed));
+  requireCurrentRevision(store, bridgeUnit, core.id, request.core,
     'core reference is not the bridge\'s current revision');
 
-  const fleetId = unitId(request.fleet, environment, 'fleet');
-  const fleet = record(catalog.fetch(request.fleet), 'fleet receipt');
-  requireValue(fleet.environment === environment && fleet.fleetId === fleetId &&
-    record(fleet.readiness, 'fleet readiness').ready === true, 'fleet receipt is not a ready fleet');
+  const fleet = readRecord(store, fleetUnit, request.fleet);
+  const fleetId = fleet.id;
   // The fleet keeps the core revision its host release was built with; any revision of this bridge serves.
-  requireSameBridge(catalog.fetch, parseCatalogRef(fleet.core, environment, 'deployments/bridge/'), request.core,
-    'fleet serves another bridge');
-  requireValue(sameRef(request.fleet, catalog.current(catalogPath(environment, `deployments/fleet/${fleetId}/`))),
-    'fleet reference is not the fleet\'s current revision');
-  const host = parseHostRelease(catalog.fetch(parseCatalogRef(fleet.host, environment, 'deployments/host/')),
-    environment);
-  requireHostBridge(host, core as unknown as Json, request.core, catalog.fetch);
-  const outputs = record(fleet.outputs, 'fleet outputs');
-  const services = record(outputs.services, 'fleet service outputs');
+  requireSameBridge(store, fleet.requires.core!.ref, request.core, 'fleet serves another bridge');
+  requireCurrentRevision(store, fleetUnit, fleetId, request.fleet, 'fleet reference is not the fleet\'s current revision');
+  const host = parseHostRelease(store.fetch(fleet.host), environment);
+  requireHostBridge(host, core, request.core, store);
+  const services = fleet.outputs.services;
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
-  const serviceRefs = record(fleet.services, 'fleet services');
   for (const name of ['registrar', 'router'] as const) {
-    const ref = parseCatalogRef(serviceRefs[name], environment, `deployments/service/${name}/`);
-    const image = record(catalog.fetch(ref), `${name} record`);
+    const image = record(store.fetch(fleet.services[name]), `${name} record`);
     requireValue(image.service === name && image.image === services[`${name}_image`],
       `${name} record differs from the image the fleet applied`);
   }
   const records: Records = { request, environment, core, chain, seed, fleetId, fleet, host };
   if (!request.relayer) return records;
 
-  const relayerId = unitId(request.relayer, environment, 'relayer');
-  const relayer = record(catalog.fetch(request.relayer), 'relayer receipt');
-  requireValue(relayer.stage === 'verified' && relayer.environment === environment &&
-    relayer.relayerId === relayerId && record(relayer.readiness, 'relayer readiness').submission === true,
-  'relayer receipt is not a verified submitting relayer');
-  stringField(relayer.signerAddress, 'relayer signer address', address);
+  const relayer = readRecord(store, relayerUnit, request.relayer);
+  const relayerId = relayer.id;
+  requireValue(relayer.stage === 'verified', 'relayer receipt is not a verified submitting relayer');
   // The relayer uses the periphery addresses, so it must run on the current core revision itself.
-  requireValue(sameRef(relayer.core, request.core), 'relayer serves another core revision');
+  requireValue(sameRef(relayer.requires.core!.ref, request.core), 'relayer serves another core revision');
   requireValue(equalHex(record(relayer.runtime, 'relayer runtime').portal_address, core.portal),
     'relayer serves another Portal');
-  requireValue(sameRef(request.relayer, catalog.current(catalogPath(environment, `deployments/relayer/${relayerId}/`))),
+  requireCurrentRevision(store, relayerUnit, relayerId, request.relayer,
     'relayer reference is not the relayer\'s current revision');
-  const channelRef = parseCatalogRef(relayer.channel, environment, 'deployments/channel/');
-  const channel = record(catalog.fetch(channelRef), 'channel receipt');
-  requireValue(channel.stage === 'verified' && channel.environment === environment,
-    'channel receipt is not a verified channel');
-  // A channel serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, channel, 'channel is on another chain');
-  stringField(record(channel.executor, 'executor').address, 'executor address', address);
-  stringField(record(channel.broadcaster, 'broadcaster').address, 'Broadcaster address', bytes32);
-  const relayerFleetRef = parseCatalogRef(relayer.fleet, environment, `deployments/fleet/${fleetId}/`);
-  const relayerFleet = record(catalog.fetch(relayerFleetRef), 'relayer fleet receipt');
-  requireValue(record(record(relayerFleet.outputs, 'relayer fleet outputs').services,
-    'relayer fleet services').router_url === services.router_url,
-  'relayer takes its enclave URL from another router');
-  Object.assign(records, { relayer, channelRef, channel });
+  const channel = readRecord(store, channelUnit, relayer.requires.channel!.ref);
+  const relayerFleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
+  requireValue(relayerFleet.id === fleetId && relayerFleet.outputs.services.router_url === services.router_url,
+    'relayer takes its enclave URL from another router');
+  Object.assign(records, { relayer, channel });
   if (!request.nameStack) return records;
 
-  const nameStackId = unitId(request.nameStack, environment, 'name-stack');
-  const nameStack = record(catalog.fetch(request.nameStack), 'name stack receipt');
-  requireValue(nameStack.stage === 'activated' &&
-    nameStack.environment === environment && nameStack.namestackId === nameStackId,
-  'name stack receipt is not an activated name stack');
-  requireValue(sameRef(request.nameStack,
-    catalog.current(catalogPath(environment, `deployments/name-stack/${nameStackId}/`))),
-  'name stack reference is not the name stack\'s current revision');
-  const provisionedRef = parseCatalogRef(nameStack.provisioned, environment,
-    `deployments/name-stack/${nameStackId}/`);
-  const provisioned = record(catalog.fetch(provisionedRef), 'provisioned name stack receipt');
-  requireValue(provisioned.stage === 'provisioned' &&
-    provisioned.namestackId === nameStackId, 'activation names another provisioned receipt');
+  const nameStack = readRecord(store, nameStackUnit, request.nameStack);
+  const nameStackId = nameStack.id;
+  requireValue(nameStack.stage === 'activated', 'name stack receipt is not an activated name stack');
+  requireCurrentRevision(store, nameStackUnit, nameStackId, request.nameStack,
+    'name stack reference is not the name stack\'s current revision');
+  const provisioned = readRecord(store, nameStackUnit, nameStack.provisioned);
+  requireValue(provisioned.stage === 'provisioned' && provisioned.id === nameStackId,
+    'activation names another provisioned receipt');
   requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, core.portal),
     'name stack contracts reference another Portal');
-  requireValue(sameRef(provisioned.channel, channelRef) && sameRef(nameStack.channel, channelRef),
+  requireValue(sameIdentity(nameStack.requires.channel, channel) && sameIdentity(provisioned.requires.channel, channel),
     'name stack anchors differ from the entry');
-  for (const ref of [provisioned.core, nameStack.core]) {
-    requireSameBridge(catalog.fetch, parseCatalogRef(ref, environment, 'deployments/bridge/'), request.core,
-      'name stack serves another bridge');
+  for (const ref of [provisioned.requires.core!.ref, nameStack.requires.core!.ref]) {
+    requireSameBridge(store, ref, request.core, 'name stack serves another bridge');
   }
-  requireValue(String(record(nameStack.relayer, 'name stack relayer').path)
-    .startsWith(catalogPath(environment, `deployments/relayer/${relayerId}/`)),
-  'name stack was activated with another relayer');
+  requireValue(nameStack.requires.relayer!.id === relayerId, 'name stack was activated with another relayer');
   return Object.assign(records, { nameStackId, nameStack, provisioned });
 }
 
@@ -264,7 +218,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet service outputs');
   const bridge: BridgeEntry = {
     deploymentId: records.request.deploymentId,
-    bridgeId: core.bridgeId,
+    bridgeId: core.id,
     deploymentType: records.request.deploymentType,
     warnings: [...live.warnings].sort(),
     gitSha: meta.gitSha,
@@ -297,9 +251,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   if (!records.relayer || !records.channel) return bridge;
   const relayed: RelayedEntry = {
     ...bridge,
-    operationExecutor: stringField(record(records.channel.executor, 'executor').address, 'executor', address),
-    l2Broadcaster: stringField(record(records.channel.broadcaster, 'broadcaster').address, 'Broadcaster',
-      bytes32),
+    operationExecutor: records.channel.executor.address,
+    l2Broadcaster: records.channel.broadcaster.address,
     withdrawalProtocol: 'l1-operation',
     relayerAddress: stringField(records.relayer.signerAddress, 'relayer signer address', address),
   };
@@ -331,38 +284,75 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   };
 }
 
-// The fields `nextRevision` relies on; the rest of a stored entry is compared as written.
-function parseStoredEntry(value: unknown): Entry {
-  const entry = record(value, 'current entry');
+// The fields the composer relies on; the rest of a stored entry is compared as written.
+function parseStoredEntry(value: unknown, id: string): Entry {
+  const entry = record(value, 'entry');
   requireValue((deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
-    typeof entry.deploymentId === 'string' && typeof entry.bridgeId === 'string' &&
+    entry.deploymentId === id && typeof entry.bridgeId === 'string' &&
     typeof entry.deployedAt === 'string' && Array.isArray(entry.warnings),
-  'current entry is not a composed deployment entry');
-  stringField(entry.portal, 'current entry Portal', address);
+  'entry is not a composed deployment entry');
+  stringField(entry.portal, 'entry Portal', address);
   return entry as Entry;
 }
 
-// The fields that decide whether a revision differs from the current entry.
-function contents(entry: Entry): string {
-  const { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...rest } = entry;
-  return JSON.stringify(rest);
+type EntryBody = Json & { entry: Entry };
+
+// The record wraps the flat public entry as `entry`, so a manifest publisher copies it as it is and no catalog
+// path reaches the public manifest. A deployment ID stays on the bridge it was first composed with.
+export const entryUnit: UnitSpec<EntryBody> = {
+  kind: 'entry',
+  stages: ['composed'],
+  anchoredBy: ['core'],
+  fixed: () => ({}),
+  // Provenance and timestamps alone publish nothing.
+  facts: ({ entry: { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } }) => facts,
+  parseBody: (r, { id }) => ({ ...r, entry: parseStoredEntry(r.entry, id) }),
+};
+
+// What the entry pins: the exact revision of every unit it composes.
+function entryRequires(records: Records): Requires {
+  const { request } = records;
+  return {
+    core: dependency('exact', request.core, records.core),
+    fleet: dependency('exact', request.fleet, records.fleet),
+    ...(request.relayer && records.relayer ?
+      { relayer: dependency('exact', request.relayer, records.relayer) } : {}),
+    ...(request.nameStack && records.nameStack ?
+      { nameStack: dependency('exact', request.nameStack, records.nameStack) } : {}),
+  };
 }
 
-// Returns the revision to publish, or undefined when it would only change provenance or timestamps.
-export function nextRevision(current: Entry | undefined, candidate: Entry): Entry | undefined {
-  if (!current) {
-    requireValue(!candidate.warnings.includes('portal-frozen'),
+export type EntryPlan = { current?: Current<EntryBody>; candidate: Candidate<EntryBody>; changed: boolean };
+
+// Plans the entry's next revision. It is published only when a field other than provenance changes or a pinned
+// revision moves.
+export function planEntry(store: Store, records: Records, entry: Entry): EntryPlan {
+  const id = records.request.deploymentId;
+  const current = readCurrent(store, entryUnit, id);
+  if (current) {
+    const stored = current.record.entry;
+    requireValue(rank(entry.deploymentType) >= rank(stored.deploymentType),
+      `lowering ${stored.deploymentType} to ${entry.deploymentType} would strand names and SIPA addresses`);
+  } else {
+    requireValue(!entry.warnings.includes('portal-frozen'),
       'the Portal is frozen; a new deployment that can only refund is not published');
-    return candidate;
   }
-  requireValue(current.deploymentId === candidate.deploymentId, 'current entry is another deployment');
-  // A deployment ID stays on the core it was first composed with; a new core needs a new deployment ID.
-  requireValue(current.bridgeId === candidate.bridgeId && equalHex(current.portal, candidate.portal),
-    `deployment ${current.deploymentId} is bound to ${current.bridgeId}`);
-  requireValue(rank(candidate.deploymentType) >= rank(current.deploymentType),
-    `lowering ${current.deploymentType} to ${candidate.deploymentType} would strand names and SIPA addresses`);
-  if (contents(current) === contents(candidate)) return undefined;
-  return { ...candidate, deployedAt: current.deployedAt };
+  const candidate: Candidate<EntryBody> = { stage: 'composed', requires: entryRequires(records), entry };
+  const { value } = planRevision(store, entryUnit, id, candidate, entryOptions(current));
+  return { current, candidate, changed: value !== undefined };
+}
+
+// The first revision's deployment time stays; the current entry must be the one the plan read.
+function entryOptions(current: Current<EntryBody> | undefined) {
+  return {
+    expected: current?.ref ?? null,
+    carry: (stored: Current<EntryBody>, next: Candidate<EntryBody>) =>
+      ({ ...next, entry: { ...next.entry, deployedAt: stored.record.entry.deployedAt } }),
+  };
+}
+
+export function publishEntry(store: Store, plan: EntryPlan) {
+  return publishRevision(store, entryUnit, plan.candidate.entry.deploymentId, plan.candidate, entryOptions(plan.current));
 }
 
 function cast(rpc: string, args: string[]): string {
@@ -450,17 +440,16 @@ async function liveRelayed(records: Records, rpc: string, node: ReturnType<typeo
   warnings: string[]): Promise<void> {
   const channel = records.channel!;
   const relayer = records.relayer!;
-  const executor = record(channel.executor, 'executor');
-  requireEqual(cast(rpc, ['codehash', String(executor.address)]), executor.codeHash, 'OperationExecutor code hash');
-  const broadcaster = record(channel.broadcaster, 'broadcaster');
-  const instance = await node.getContract(AztecAddress.fromStringUnsafe(String(broadcaster.address)), 'checkpointed');
+  const { executor, broadcaster } = channel;
+  requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
+  const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
   requireValue(instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),
     'Broadcaster is not visible at the checkpointed tip');
   const foundation = record(relayer.foundation, 'relayer foundation outputs');
   await requireRelayerRunning({
     aws_region: stringField(foundation.aws_region, 'relayer AWS region'),
     environment: records.environment,
-    relayer_id: String(relayer.relayerId),
+    relayer_id: relayer.id,
     portal_address: records.core.portal.toLowerCase(),
   }, foundation, record(relayer.runtime, 'relayer runtime outputs'), 'submission');
   const minimum = BigInt(process.env.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI ?? defaultMinRelayerBalanceWei);
@@ -470,8 +459,8 @@ async function liveRelayed(records: Records, rpc: string, node: ReturnType<typeo
 }
 
 // Checks 16 to 20 against live state.
-async function liveFull(records: Records, bucket: string, rpc: string): Promise<void> {
-  const current = await requireCurrentNameStack(bucket, records.environment, records.nameStackId!);
+async function liveFull(records: Records, store: Store, rpc: string): Promise<void> {
+  const current = await requireCurrentNameStack(store, records.nameStackId!);
   requireValue(current.ref.path === records.request.nameStack!.path, 'name stack moved during composition');
   const contracts = record(records.provisioned!.contracts, 'name stack contracts');
   requireEqual(call(rpc, String(contracts.nameRegistryAddress), 'resolver()(address)'), contracts.resolverAddress,
@@ -485,27 +474,14 @@ async function liveFull(records: Records, bucket: string, rpc: string): Promise<
   requireValue(/^0x0{24}[a-fA-F0-9]{40}$/.test(resolved), 'the Resolver rejected the gateway proof');
 }
 
-export async function liveChecks(records: Records, bucket: string): Promise<LiveState> {
+export async function liveChecks(records: Records, store: Store): Promise<LiveState> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
   const portalOwner = await liveBridge(records, rpc, node, warnings);
   if (records.relayer) await liveRelayed(records, rpc, node, warnings);
-  if (records.nameStack) await liveFull(records, bucket, rpc);
+  if (records.nameStack) await liveFull(records, store, rpc);
   return { portalOwner, warnings };
-}
-
-function s3Catalog(bucket: string): Catalog & { pointer(prefix: string): CatalogPointer | undefined } {
-  const pointer = (prefix: string) => {
-    const [base, environment] = prefix.split('/');
-    const suffix = prefix.slice(`${base}/${environment}/`.length);
-    return readCatalogPointer(bucket, environment!, `${suffix}current.json`, suffix);
-  };
-  return {
-    fetch: ref => fetchCatalogJson(bucket, ref),
-    current: prefix => pointer(prefix)?.ref,
-    pointer,
-  };
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -521,39 +497,29 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const request = parseRequest(deploymentId, type, refFiles.map(file => parseJson(readFileSync(file), file)),
     environment);
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
-  const catalog = s3Catalog(bucket);
-  const records = resolveRecords(request, environment, catalog);
-  const entryPrefix = catalogPath(environment, `deployments/entry/${deploymentId}/`);
-  const pointer = catalog.pointer(entryPrefix);
-  if (pointer) {
-    requireValue(pointer.ref.path === `${entryPrefix}${pointer.ref.sha256}.json`, 'entry pointer names a non-entry');
-  }
-  const current = pointer ? parseStoredEntry(catalog.fetch(pointer.ref)) : undefined;
-  const live = await liveChecks(records, bucket);
+  const store = s3Store(bucket, environment);
+  const records = resolveRecords(request, store);
+  const live = await liveChecks(records, store);
   const now = new Date().toISOString();
-  const candidate = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
-  const revision = nextRevision(current, candidate);
+  const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
+  const plan = planEntry(store, records, entry);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeJson(path.join(directory, 'request.json'), request);
-  writeJson(path.join(directory, 'entry.json'), revision ?? current);
-  if (!revision) {
+  if (!plan.changed) {
+    writeJson(path.join(directory, 'entry.json'), plan.current!.record.entry);
     console.log(`Deployment ${deploymentId} is unchanged; nothing to publish`);
     return;
   }
   if (mode === 'plan') {
-    console.log(`Deployment ${deploymentId} would publish a ${current ? 'new revision' : 'first entry'}` +
-      ` (${revision.deploymentType}, warnings: ${revision.warnings.join(', ') || 'none'})`);
+    writeJson(path.join(directory, 'entry.json'), plan.current ?
+      { ...entry, deployedAt: plan.current.record.entry.deployedAt } : entry);
+    console.log(`Deployment ${deploymentId} would publish a ${plan.current ? 'new revision' : 'first entry'}` +
+      ` (${entry.deploymentType}, warnings: ${entry.warnings.join(', ') || 'none'})`);
     return;
   }
   // The composer is the only writer of these paths; the pointer write fails if another run moved it meanwhile.
-  const suffix = `deployments/entry/${deploymentId}`;
-  const entryRef = publishCatalogJson(bucket, environment, suffix, revision);
-  const requestRef = publishCatalogJson(bucket, environment, `${suffix}/requests`, {
-    environment, bridgeId: records.core.bridgeId, entry: entryRef, ...request,
-    gitSha, composedAt: now,
-  });
-  writeCatalogPointer(bucket, environment, `${suffix}/current.json`, entryRef, pointer);
-  writeJson(path.join(directory, 'entry-ref.json'), entryRef);
-  writeJson(path.join(directory, 'request-ref.json'), requestRef);
-  console.log(JSON.stringify(entryRef, null, 2));
+  const { ref, record: published } = publishEntry(store, plan);
+  writeJson(path.join(directory, 'entry.json'), published.entry);
+  writeJson(path.join(directory, 'entry-ref.json'), ref);
+  console.log(JSON.stringify(ref, null, 2));
 }

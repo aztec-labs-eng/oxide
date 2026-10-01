@@ -1,96 +1,35 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { bridgeUnit } from '../core_receipt.js';
+import { fleetUnit } from '../fleet_catalog.js';
+import { addCore, coreCandidate, dev, fakeAws, hex, hostRelease } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
-const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-const prefix = 'oxide-poc/dev/';
 const id = 'flt-001';
 const hostId = 'enc-001-001';
-const dev = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../infra/root/env.json', import.meta.url)),
-  'utf8')).environments.dev;
-const devAccount = dev.accountId;
-const chain = dev.chain;
-
-const fakeAws = `#!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-const args = process.argv.slice(2);
-const flag = name => args[args.indexOf(name) + 1];
-const mapFile = process.env.FAKE_S3_MAP;
-const objects = JSON.parse(readFileSync(mapFile, 'utf8'));
-const key = flag('--key');
-const bytes = objects[key] && Buffer.from(objects[key], 'base64');
-if (args[0] !== 's3api') process.exit(2);
-if (args[1] === 'get-object') {
-  if (!bytes) { console.error('NoSuchKey'); process.exit(1); }
-  const afterKey = args[args.indexOf('--key') + 2];
-  writeFileSync(afterKey.startsWith('--') ? args.at(-1) : afterKey, bytes);
-  console.log(JSON.stringify({ ETag: '"' + createHash('sha256').update(bytes).digest('hex').slice(0, 12) + '"' }));
-} else if (args[1] === 'head-object') {
-  if (!bytes) process.exit(1);
-  console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(bytes).digest('base64') }));
-} else if (args[1] === 'put-object') {
-  if (args.includes('--if-none-match') && bytes) { console.error('PreconditionFailed'); process.exit(1); }
-  if (args.includes('--if-match') && (!bytes || flag('--if-match') !==
-      '"' + createHash('sha256').update(bytes).digest('hex').slice(0, 12) + '"')) {
-    console.error('PreconditionFailed'); process.exit(1);
-  }
-  const next = readFileSync(flag('--body'));
-  objects[key] = next.toString('base64');
-  writeFileSync(mapFile, JSON.stringify(objects));
-  console.log('{}');
-} else process.exit(2);
-`;
 
 test('first fleet uses exact records and only advances current after readiness', t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-fleet-catalog-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const bin = path.join(directory, 'bin');
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, 'aws'), fakeAws, { mode: 0o755 });
-  const mapFile = path.join(directory, 'objects.json');
-  const objects: Record<string, string> = {};
-  const add = (suffix: string, value: unknown) => {
-    const bytes = Buffer.from(`${JSON.stringify(value)}\n`);
-    const digest = hash(bytes);
-    const ref = { path: `${prefix}${suffix.replace('$sha', digest)}`, sha256: digest };
-    objects[ref.path] = bytes.toString('base64');
-    return ref;
-  };
-  const artifactBytes = Buffer.from('token artifact');
-  const artifactSha = hash(artifactBytes);
-  const artifact = { path: `${prefix}artifacts/contracts/l2-token/${artifactSha}/OxideToken.json`, sha256: artifactSha };
-  objects[artifact.path] = artifactBytes.toString('base64');
-  const coreFields = { stage: 'core', environment: 'dev', bridgeId: 'brg-001',
-    l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
-    rollup: chain.rollup, token: `0x${'2'.repeat(64)}`, l2Artifact: artifact };
-  const core = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}` });
-  const host = add(`deployments/host/${hostId}/$sha.json`, {
-    environment: 'dev', hostReleaseId: hostId, core,
-    sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'b'.repeat(64)}`,
-    eif: { path: `${prefix}artifacts/host/eif/${'c'.repeat(64)}/oxide.eif`, sha256: 'c'.repeat(64) },
-    hostRuntimeBundle: { path: `${prefix}artifacts/host/runtime/${'d'.repeat(64)}/host-runtime.tar.gz`, sha256: 'd'.repeat(64) },
-    proxyBundle: { path: `${prefix}artifacts/host/proxy/${'e'.repeat(64)}/proxy.bundle`, sha256: 'e'.repeat(64) },
-    measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: { PORTAL_ADDRESS: `0x${'1'.repeat(40)}`, L1_CHAIN_ID: String(chain.chainId),
-      L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: chain.rollupVersion },
-  });
-  const image = (name: 'registrar' | 'router', digest: string) => add(`deployments/service/${name}/$sha.json`, {
+  const catalog = fakeAws(directory);
+  const artifact = catalog.addBytes('artifacts/contracts/l2-token', Buffer.from('token artifact'), 'OxideToken.json');
+  const l2Artifact = { ...artifact, classId: hex('7', 64) };
+  const { ref: core, seedRef } = addCore(catalog, 'brg-001', { l2Artifact });
+  const host = catalog.add(`deployments/host/${hostId}`, hostRelease(hostId, core));
+  const image = (name: 'registrar' | 'router', digest: string) => catalog.add(`deployments/service/${name}`, {
     environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
     image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
   });
   const registrar = image('registrar', '1'.repeat(64));
   const router = image('router', '2'.repeat(64));
-  writeFileSync(mapFile, JSON.stringify(objects));
   const output = path.join(directory, 'output');
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-    FAKE_S3_MAP: mapFile, TEE_CORE_REFERENCE: JSON.stringify(core), TEE_HOST_REFERENCE: JSON.stringify(host),
+  const env: NodeJS.ProcessEnv = { ...process.env, ...catalog.env,
+    TEE_CORE_REFERENCE: JSON.stringify(core), TEE_HOST_REFERENCE: JSON.stringify(host),
     TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar), TEE_ROUTER_REFERENCE: JSON.stringify(router),
     TEE_STATE_BUCKET: 'test-state-bucket', ALERTS_TOPIC_ARN: 'arn:aws:sns:eu-west-2:000000000000:alerts',
     RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test' };
@@ -100,7 +39,7 @@ test('first fleet uses exact records and only advances current after readiness',
   const vars = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
   assert.equal(vars.releases[0].host_release.path, host.path);
   assert.equal(vars.registrar_image.endsWith(`@sha256:${'1'.repeat(64)}`), true);
-  assert.equal(vars.expected_account_id, devAccount);
+  assert.equal(vars.expected_account_id, dev.accountId);
 
   env.TEE_ROUTER_REFERENCE = JSON.stringify(registrar);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /wrong component/);
@@ -108,21 +47,25 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_HOST_REFERENCE = JSON.stringify({ ...host, sha256: '0'.repeat(64) });
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /content addressed/);
   env.TEE_HOST_REFERENCE = JSON.stringify(host);
-  const changedCore = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'9'.repeat(40)}` });
-  writeFileSync(mapFile, JSON.stringify(objects));
+  const changedCore = catalog.addRecord(bridgeUnit, 'brg-001', coreCandidate('brg-001', seedRef, { l2Artifact,
+    portal: hex('9', 40), l2Deployment: { address: hex('2', 64), portal: hex('9', 40), verifiedAt: 'checkpointed',
+      classId: hex('7', 64) } }), { current: false });
   env.TEE_CORE_REFERENCE = JSON.stringify(changedCore);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /different core receipt/);
-  const otherChain = add('deployments/bridge/brg-001/$sha.json', { ...coreFields, portal: `0x${'1'.repeat(40)}`,
-    rollup: `0x${'4'.repeat(40)}` });
-  writeFileSync(mapFile, JSON.stringify(objects));
+  const otherChain = catalog.add('deployments/bridge/brg-001', { ...catalog.read(core.path),
+    rollup: hex('4', 40) });
   env.TEE_CORE_REFERENCE = JSON.stringify(otherChain);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /fleet core receipt was deployed on another chain/);
+    /core receipt was deployed on another chain/);
+  const otherBridge = addCore(catalog, 'brg-002').ref;
+  env.TEE_CORE_REFERENCE = JSON.stringify(otherBridge);
+  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /core receipt does not belong to fleet/);
   env.TEE_CORE_REFERENCE = JSON.stringify(core);
-  const tampered = { ...objects, [host.path]: Buffer.from('{}').toString('base64') };
-  writeFileSync(mapFile, JSON.stringify(tampered));
+  const hostBytes = Buffer.from(JSON.stringify(catalog.read(host.path)));
+  catalog.overwrite(host.path, Buffer.from('{}'));
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /SHA256 mismatch/);
-  writeFileSync(mapFile, JSON.stringify(objects));
+  catalog.overwrite(host.path, Buffer.from(`${JSON.stringify(JSON.parse(hostBytes.toString()), null, 2)}\n`));
 
   const tfOutput = (value: unknown) => ({ value, type: 'string', sensitive: false });
   const registrarTask = 'registrar-task-1';
@@ -139,32 +82,38 @@ test('first fleet uses exact records and only advances current after readiness',
   }));
   const failed = invoke('publish_fleet', id, output, 'test-bucket');
   assert.notEqual(failed.status, 0);
-  const pointer = `${prefix}deployments/fleet/${id}/current.json`;
-  assert.equal(JSON.parse(readFileSync(mapFile, 'utf8'))[pointer], undefined);
+  const pointer = `oxide-poc/dev/deployments/fleet/${id}/current.json`;
+  assert.equal(catalog.keys().includes(pointer), false);
 
   const readiness = { ready: true, hostReleaseId: hostId,
-    runningTaskDefinitions: { registrar: registrarTask, router: routerTask } };
+    runningTaskDefinitions: { registrar: registrarTask, router: routerTask }, verifiedAt: '2026-10-01T00:00:00Z' };
   writeFileSync(path.join(output, 'readiness.json'), JSON.stringify(readiness));
   const published = invoke('publish_fleet', id, output, 'test-bucket');
   assert.equal(published.status, 0, published.stderr);
-  assert.ok(JSON.parse(readFileSync(mapFile, 'utf8'))[pointer]);
+  const first = JSON.parse(published.stdout);
+  assert.deepEqual(catalog.read(pointer), first);
+  const record = catalog.read(first.path);
+  assert.equal(record.kind, 'fleet');
+  assert.equal(record.stage, 'ready');
+  assert.equal(record.previous, null);
+  assert.equal('core' in record, false);
+  assert.deepEqual(record.requires, { core: { kind: 'bridge', id: 'brg-001',
+    anchorSha256: catalog.read(core.path).anchorSha256, pin: 'identity', ref: core } });
 
   const nextRouter = image('router', '3'.repeat(64));
-  const updated = JSON.parse(readFileSync(mapFile, 'utf8'));
-  updated[nextRouter.path] = objects[nextRouter.path];
-  writeFileSync(mapFile, JSON.stringify(updated));
   env.TEE_ROUTER_REFERENCE = JSON.stringify(nextRouter);
   const next = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(next.status, 0, next.stderr);
   const selection = JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8'));
   assert.deepEqual(selection.host, host);
   assert.equal(selection.amiId, 'ami-1234abcd');
+  assert.deepEqual(selection.previous, first);
   assert.deepEqual(selection.changes, { first: false, core: false, host: false, services: true });
   const hostPlan = invoke('prepare_fleet', 'releases', id, output, 'test-bucket');
   assert.equal(hostPlan.status, 0, hostPlan.stderr);
   const releaseVars = JSON.parse(readFileSync(path.join(output, 'releases.tfvars.json'), 'utf8'));
   assert.equal(releaseVars.host_id, hostId);
-  assert.equal(releaseVars.expected_account_id, devAccount);
+  assert.equal(releaseVars.expected_account_id, dev.accountId);
   assert.deepEqual(releaseVars.hosts, { [hostId]: { ref: host, ami_id: 'ami-1234abcd' } });
   const nextServices = JSON.parse(readFileSync(path.join(output, 'services-outputs.json'), 'utf8'));
   nextServices.router_image = tfOutput(`123456789012.dkr.ecr.eu-west-2.amazonaws.com/router@sha256:${'3'.repeat(64)}`);
@@ -175,13 +124,21 @@ test('first fleet uses exact records and only advances current after readiness',
   writeFileSync(path.join(output, 'readiness.json'), JSON.stringify(readiness));
   const serviceUpdate = invoke('publish_fleet', id, output, 'test-bucket');
   assert.equal(serviceUpdate.status, 0, serviceUpdate.stderr);
+  const second = JSON.parse(serviceUpdate.stdout);
+  assert.deepEqual(catalog.read(second.path).previous, first);
+
+  // A rollout that applies nothing new publishes nothing, whatever its readiness evidence says.
+  const again = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
+  assert.equal(again.status, 0, again.stderr);
+  writeFileSync(path.join(output, 'readiness.json'), JSON.stringify({ ...readiness, verifiedAt: '2026-10-02T00:00:00Z' }));
+  const count = catalog.keys().length;
+  const unchanged = invoke('publish_fleet', id, output, 'test-bucket');
+  assert.equal(unchanged.status, 0, unchanged.stderr);
+  assert.deepEqual(JSON.parse(unchanged.stdout), second);
+  assert.equal(catalog.keys().length, count);
 
   const newHostId = 'enc-001-002';
-  const hostValue = JSON.parse(Buffer.from(objects[host.path]!, 'base64').toString('utf8'));
-  const newHost = add(`deployments/host/${newHostId}/$sha.json`, { ...hostValue, hostReleaseId: newHostId });
-  const withHost = JSON.parse(readFileSync(mapFile, 'utf8'));
-  withHost[newHost.path] = objects[newHost.path];
-  writeFileSync(mapFile, JSON.stringify(withHost));
+  const newHost = catalog.add(`deployments/host/${newHostId}`, { ...catalog.read(host.path), hostReleaseId: newHostId });
   env.TEE_ROUTER_REFERENCE = '';
   env.TEE_HOST_REFERENCE = JSON.stringify(newHost);
   const hostUpdate = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
@@ -210,9 +167,18 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(Object.keys(retiredVars.hosts), [newHostId]);
   delete env.TEE_RETAIN_PREVIOUS_HOST;
   delete env.TEE_OUTPUTS_ONLY;
-  const raced = JSON.parse(readFileSync(mapFile, 'utf8'));
-  const pointerBytes = Buffer.from(raced[pointer], 'base64');
-  raced[pointer] = Buffer.from(`  ${pointerBytes.toString('utf8')}`).toString('base64');
-  writeFileSync(mapFile, JSON.stringify(raced));
-  assert.match(invoke('publish_fleet', id, output, 'test-bucket').stderr, /pointer changed/);
+
+  // Another rollout that moved the fleet after this one was prepared wins; this one publishes nothing.
+  const hostServices = JSON.parse(readFileSync(path.join(output, 'services-outputs.json'), 'utf8'));
+  hostServices.host_ref = tfOutput(newHost);
+  writeFileSync(path.join(output, 'services-outputs.json'), JSON.stringify(hostServices));
+  writeFileSync(path.join(output, 'releases-outputs.json'), JSON.stringify({
+    fleet_id: tfOutput(id), host_id: tfOutput(newHostId), host_ref: tfOutput(newHost),
+    host_ami_id: tfOutput('ami-5678abcd'),
+  }));
+  writeFileSync(path.join(output, 'readiness.json'), JSON.stringify({ ...readiness, hostReleaseId: newHostId }));
+  const current = catalog.read(second.path);
+  catalog.addRecord(fleetUnit, id, { ...current, stage: 'ready', requires: current.requires as never,
+    amiId: 'ami-9999abcd' }, { previous: second });
+  assert.match(invoke('publish_fleet', id, output, 'test-bucket').stderr, /flt-001 moved since preparation/);
 });

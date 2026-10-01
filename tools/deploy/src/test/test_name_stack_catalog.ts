@@ -1,109 +1,74 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
-import { coreAnchorSha256, parseCoreFacts, parseCoreReceipt } from '../core_receipt.js';
-import { root } from '../lib/commands.js';
-import { nameStackAnchors, parseContractChoices, parseContractProfileText, provisionedAnchors,
-  readContractProfile, requireStoredAnchors, requireUnchangedContracts, resolveNameStack } from '../name_stack_catalog.js';
+import { bridgeUnit } from '../core_receipt.js';
+import { nameStackAnchor, nameStackUnit, parseContractChoices, parseContractProfileText, readContractProfile,
+  requireUnchangedContracts, resolveNameStack } from '../name_stack_catalog.js';
+import { readRecord, unitDirectory } from '../unit_record.js';
+import { addChannel, addCore, chain, coreCandidate, dependsOn, hex, memoryStore, portal, seed } from './fixtures.js';
 
-const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
-
-const hash = 'a'.repeat(64);
-const ref = (part: string) => ({ path: `oxide-poc/dev/${part}/${hash}.json`, sha256: hash });
-const coreRef = ref('deployments/bridge/brg-005');
-const seedRef = ref('deployments/seeds/brg-005');
-const channelRef = ref('deployments/channel/chn-005');
-const portal = `0x${'1'.repeat(40)}`;
-const token = `0x${'2'.repeat(64)}`;
-const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
-  rollup: chain.rollup };
-const seed = { underlyingAddress: `0x${'5'.repeat(40)}`, underlyingCodeHash: token, subsidyOwner: portal,
-  rate: '1', globalLimit: '1000', fpcFundingCut: '1', withdrawalSubsidyEnabled: false,
-  withdrawalPriceFeedAddress: null, withdrawalPriceFeedCodeHash: null };
-const facts = { stage: 'core', environment: 'dev', bridgeId: 'brg-005',
-  workspace: 'dev__brg-005', sourceCommit: 'b'.repeat(40), seed: seedRef, ...onChain, portal, token,
-  proverSubsidy: `0x${'6'.repeat(40)}`, withdrawalSubsidy: null, withdrawalPriceFeed: null,
-  plainWithdrawalExecutor: `0x${'8'.repeat(40)}`, fpcFunder: `0x${'9'.repeat(40)}`,
-  certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
-  frozenNotesRefundVerifier: `0x${'c'.repeat(40)}`, frozenDepositRefundVerifier: `0x${'d'.repeat(40)}`,
-  unprocessedDepositRefundVerifier: `0x${'e'.repeat(40)}`, frozenNotesRefundVkSha256: 'c'.repeat(64),
-  frozenDepositRefundVkSha256: 'd'.repeat(64), unprocessedDepositRefundVkSha256: 'e'.repeat(64),
-  claimFpc: { beneficiary: token, classId: token, salt: token },
-  l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: token },
-  initialization: { action: 'initialized' },
-  portalDeployment: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token },
-  peripheryDeployment: { withdrawalSubsidy: null,
-    plainWithdrawalExecutor: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token },
-    proverSubsidy: { blockNumber: '1', transactionHash: token, blockHash: token, codeHash: token } },
-  l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${hash}/OxideToken.json`,
-    sha256: hash, classId: token } };
-const core = { ...facts, anchorSha256: coreAnchorSha256(parseCoreFacts(facts)), previous: null, retiredExecutors: [] };
-const bridge = { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-const channel = { stage: 'verified', environment: 'dev', channelId: 'chn-005', ...onChain,
-  executor: { address: `0x${'7'.repeat(40)}`, codeHash: token },
-  broadcaster: { address: token, classId: token, verifiedAt: 'checkpointed',
-    artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${hash}/Broadcaster.json`,
-      sha256: hash } } };
 const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal,
     depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10' };
-
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
-const provisioned = () => {
-  const receipt: Record<string, unknown> = { stage: 'provisioned', bridge, core: coreRef,
-    channel: channelRef, sourceCommit: 'b'.repeat(40), contractChoices: parseContractChoices(choices),
-    resolverPin: pin };
-  receipt.anchorsSha256 = provisionedAnchors(receipt, 'dev');
-  return receipt;
-};
+
+function fixture() {
+  const store = memoryStore();
+  const { ref: coreRef, candidate: core } = addCore(store, 'brg-005');
+  const channelRef = addChannel(store, 'chn-005');
+  const requires = { core: dependsOn(store, 'identity', coreRef), channel: dependsOn(store, 'identity', channelRef) };
+  return { store, core, coreRef, channelRef, requires };
+}
 
 test('name stack takes its chain from the environment and accepts any channel on it', () => {
-  const objects = new Map<string, unknown>([[coreRef.path, core],
-    [seedRef.path, seed], [channelRef.path, channel]]);
-  const fetch = (reference: { path: string }) => objects.get(reference.path);
-  const resolved = resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch);
-  assert.equal(resolved.core.bridgeId, 'brg-005');
+  const { store, coreRef, channelRef } = fixture();
+  const resolved = resolveNameStack(store, coreRef, channelRef, 'ns-005');
+  assert.equal(resolved.core.id, 'brg-005');
   assert.equal(resolved.chain.registryAddress, chain.registryAddress);
   assert.equal(resolved.seed.underlyingAddress, seed.underlyingAddress);
-  objects.set(channelRef.path, { ...channel, rollup: `0x${'3'.repeat(40)}` });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
-    /channel is on another chain/);
-  objects.set(channelRef.path, { ...channel, environment: 'staging' });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
-    /not a verified channel/);
-  objects.set(channelRef.path, channel);
-  objects.set(seedRef.path, { ...seed, rollup: chain.rollup });
-  assert.throws(() => resolveNameStack(coreRef, channelRef, 'dev', 'ns-005', fetch),
+  assert.equal(resolved.requires.channel?.pin, 'identity');
+  const channel = store.read(channelRef.path);
+  const otherRollup = store.add(unitDirectory('channel', 'chn-005'), { ...channel, rollup: hex('3', 40) });
+  assert.throws(() => resolveNameStack(store, coreRef, otherRollup, 'ns-005'), /channel is on another chain/);
+  const staging = store.add(unitDirectory('channel', 'chn-005'), { ...channel, environment: 'staging' });
+  assert.throws(() => resolveNameStack(store, coreRef, staging, 'ns-005'), /belongs to another environment/);
+  const badSeed = store.add('deployments/seeds/brg-005', { ...seed, rollup: chain.rollup });
+  const badCore = store.addRecord(bridgeUnit, 'brg-005', coreCandidate('brg-005', badSeed), { current: false });
+  assert.throws(() => resolveNameStack(store, badCore, channelRef, 'ns-005'),
     /bridge seed has fields it must not carry: rollup/);
 });
 
-test('anchors pin the bridge, channel, contract choices and resolver pins only', () => {
+test('anchors pin the bridge and channel identities, contract choices and resolver pins only', () => {
+  const { store, core, coreRef, requires } = fixture();
   const parsed = parseContractChoices(choices);
-  const anchor = nameStackAnchors(bridge, channelRef, parsed, pin);
-  assert.equal(anchor, nameStackAnchors(bridge, channelRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, channelRef,
-    parseContractChoices({ ...choices, registrationFee: '21' }), pin));
-  assert.notEqual(anchor, nameStackAnchors({ ...bridge, anchorSha256: 'f'.repeat(64) }, channelRef, parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, ref('deployments/channel/chn-998'), parsed, pin));
-  assert.notEqual(anchor, nameStackAnchors(bridge, channelRef, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
+  const anchor = nameStackAnchor(requires, parsed, pin);
+  assert.equal(anchor, nameStackAnchor(requires, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchor(requires, parseContractChoices({ ...choices, registrationFee: '21' }), pin));
+  assert.notEqual(anchor, nameStackAnchor({ ...requires, core: { ...requires.core, anchorSha256: 'f'.repeat(64) } },
+    parsed, pin));
+  assert.notEqual(anchor, nameStackAnchor({ ...requires, channel: { ...requires.channel, id: 'chn-998' } }, parsed, pin));
+  assert.notEqual(anchor, nameStackAnchor(requires, parsed, { ...pin, vkSha256: 'f'.repeat(64) }));
+  // A core periphery revision keeps the bridge's identity, and so the name stack's anchor.
+  const revision = store.addRecord(bridgeUnit, 'brg-005', { ...core, proverSubsidy: hex('8', 40) },
+    { previous: coreRef });
+  assert.equal(nameStackAnchor({ ...requires, core: dependsOn(store, 'identity', revision) }, parsed, pin), anchor);
 });
 
-test('a new host release, source commit or core revision leaves the anchors unchanged', () => {
-  const receipt = provisioned();
-  const rebuilt = { ...receipt, sourceCommit: 'f'.repeat(40), host: ref('deployments/host/enc-005-002'),
-    core: { path: `oxide-poc/dev/deployments/bridge/brg-005/${'f'.repeat(64)}.json`, sha256: 'f'.repeat(64) } };
-  assert.equal(provisionedAnchors(rebuilt, 'dev'), receipt.anchorsSha256);
-});
-
-test('stored anchors are checked against the recorded inputs and the bridge of the core revision', () => {
-  const parsedCore = parseCoreReceipt(core);
-  requireStoredAnchors(provisioned(), 'dev', parsedCore);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), channel: ref('deployments/channel/chn-999') },
-    'dev', parsedCore), /anchors differ from its recorded inputs/);
-  assert.throws(() => requireStoredAnchors({ ...provisioned(), stage: 'activated' }, 'dev', parsedCore),
-    /recorded on the provisioned receipt/);
-  assert.throws(() => requireStoredAnchors(provisioned(), 'dev',
-    { ...parsedCore, anchorSha256: 'f'.repeat(64) }), /names another bridge/);
+test('a name stack record names its dependencies by identity and keeps its anchor through activation', () => {
+  const { store, coreRef, channelRef, requires } = fixture();
+  const provisioned = store.addRecord(nameStackUnit, 'ns-005', { stage: 'provisioned', requires,
+    contractChoices: choices, resolverPin: pin }, { current: false });
+  const record = readRecord(store, nameStackUnit, provisioned);
+  assert.equal(record.anchorSha256, nameStackAnchor(requires, parseContractChoices(choices), pin));
+  const tampered = store.add(unitDirectory('nameStack', 'ns-005'), { ...store.read(provisioned.path),
+    contractChoices: { ...choices, registrationFee: '21' } });
+  assert.throws(() => readRecord(store, nameStackUnit, tampered), /anchorSha256 differs from its fixed values/);
+  assert.throws(() => store.addRecord(nameStackUnit, 'ns-005', { stage: 'activated', requires, provisioned,
+    contractChoices: choices, resolverPin: pin }), /requires.relayer must be an identity dependency on a relayer/);
+  assert.throws(() => store.addRecord(nameStackUnit, 'ns-005', { stage: 'provisioned',
+    requires: { ...requires, core: dependsOn(store, 'exact', coreRef) }, contractChoices: choices, resolverPin: pin }),
+  /requires.core must be an identity dependency on a bridge/);
+  const otherCore = addCore(store, 'brg-006').ref;
+  assert.throws(() => resolveNameStack(store, otherCore, channelRef, 'ns-005', record.requires),
+    /name stack dependencies differ from the records they name/);
 });
 
 test('re-provisioning must reuse every contract', () => {

@@ -1,18 +1,17 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { catalogPath, fetchCatalogBytes, parseCatalogRef, publishCatalogJson, readCatalogPointer, sha256,
-  writeCatalogPointer, type CatalogPointer, type CatalogRef } from './catalog.js';
+import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, type CatalogRef } from './catalog.js';
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from './lib/commands.js';
 import { deployEnvironment, environmentChain, environmentName, requireChain } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
 import { parseSeed, seedFile } from './seed_catalog.js';
+import { parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, sameRef, type Store, type UnitRecord,
+  type UnitSpec } from './unit_record.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
-
-type Json = Record<string, unknown>;
 
 export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
 
@@ -20,11 +19,8 @@ export type DeploymentProof = { blockNumber: string; transactionHash: string; bl
 // finalizing for it with the withdrawal subsidy that was bound to it.
 export type RetiredExecutor = { plainWithdrawalExecutor: string; withdrawalSubsidy: string | null; revision: CatalogRef };
 
-// The facts one core run verifies. A published revision adds the revision fields below.
-export type CoreFacts = {
-  stage: 'core';
-  environment: string;
-  bridgeId: string;
+// A bridge's own fields: what one core run verifies, without the record envelope.
+export type CoreBody = {
   workspace: string;
   sourceCommit: string;
   seed: CatalogRef;
@@ -55,29 +51,25 @@ export type CoreFacts = {
   };
 };
 
-export type CoreReceipt = CoreFacts & {
-  anchorSha256: string;
-  previous: CatalogRef | null;
-  retiredExecutors: RetiredExecutor[];
-};
+// The facts file one core run writes (deploy_bridge_contracts.sh): the body, its bridge ID and environment.
+export type CoreFacts = CoreBody & { stage: 'core'; environment: string; bridgeId: string };
 
-// A bridge's fixed identity: its seed and chain, the Portal, everything constructed into it, and the token. Every
-// revision of a bridge has the same values, so they hash to the same anchorSha256.
-const fixedFields = ['environment', 'bridgeId', 'workspace', 'seed', 'l1ChainId', 'l1GenesisHash',
-  'rollupVersion', 'rollup', 'portal', 'token', 'fpcFunder', 'certManager', 'nitroValidator',
-  'frozenNotesRefundVerifier', 'frozenDepositRefundVerifier', 'unprocessedDepositRefundVerifier',
-  'frozenNotesRefundVkSha256', 'frozenDepositRefundVkSha256', 'unprocessedDepositRefundVkSha256', 'claimFpc',
-  'portalDeployment', 'l2Artifact'] as const satisfies readonly (keyof CoreFacts)[];
+export type CoreReceipt = UnitRecord<CoreBody & { retiredExecutors: RetiredExecutor[] }>;
+
+// A bridge's fixed values: its seed and chain, the Portal, everything constructed into it, and the token. Every
+// revision of a bridge has the same values, so they hash to the same anchorSha256. The token artifact counts by its
+// class ID: a rebuild can change the artifact's bytes without changing the token.
+const fixedFields = ['seed', 'l1ChainId', 'l1GenesisHash', 'rollupVersion', 'rollup', 'portal', 'token',
+  'fpcFunder', 'certManager', 'nitroValidator', 'frozenNotesRefundVerifier', 'frozenDepositRefundVerifier',
+  'unprocessedDepositRefundVerifier', 'frozenNotesRefundVkSha256', 'frozenDepositRefundVkSha256',
+  'unprocessedDepositRefundVkSha256', 'claimFpc', 'portalDeployment'] as const satisfies readonly (keyof CoreBody)[];
 
 // The contracts that only point at the Portal. A new revision may redeploy them.
 const peripheryFields = ['plainWithdrawalExecutor', 'proverSubsidy', 'withdrawalSubsidy', 'withdrawalPriceFeed',
-  'peripheryDeployment'] as const satisfies readonly (keyof CoreFacts)[];
+  'peripheryDeployment'] as const satisfies readonly (keyof CoreBody)[];
 
-const canonical = (value: unknown): string => JSON.stringify(value).toLowerCase();
-
-export function coreAnchorSha256(facts: CoreFacts): string {
-  return sha256(Buffer.from(canonical(fixedFields.map(field => [field, facts[field]]))));
-}
+const pick = (body: CoreBody, fields: readonly (keyof CoreBody)[]) =>
+  Object.fromEntries(fields.map(field => [field, body[field]]));
 
 function deploymentProof(value: unknown, name: string): DeploymentProof {
   const proof = record(value, name);
@@ -89,11 +81,9 @@ function deploymentProof(value: unknown, name: string): DeploymentProof {
   };
 }
 
-export function parseCoreFacts(value: unknown): CoreFacts {
+// The body fields of a bridge `id` in `environment`.
+function parseCoreBody(value: unknown, environment: string, bridgeId: string): CoreBody {
   const r = record(value, 'core receipt');
-  requireValue(r.stage === 'core', 'not a core receipt');
-  const environment = stringField(r.environment, 'environment', environmentName);
-  const bridgeId = parseUnitId('bridge', r.bridgeId, 'bridgeId');
   const portal = stringField(r.portal, 'portal', address);
   const token = stringField(r.token, 'token', bytes32);
   const withdrawalSubsidy = r.withdrawalSubsidy === null ? null : stringField(r.withdrawalSubsidy, 'withdrawalSubsidy', address);
@@ -123,11 +113,10 @@ export function parseCoreFacts(value: unknown): CoreFacts {
   const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
   requireValue((periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
     'withdrawal subsidy deployment proof differs from withdrawalSubsidy');
+  const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
+  requireValue(workspace === `${environment}__${bridgeId}`, 'core workspace differs from bridge identity');
   return {
-    stage: 'core',
-    environment,
-    bridgeId,
-    workspace: stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/),
+    workspace,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     seed,
     l1ChainId: r.l1ChainId as number,
@@ -168,72 +157,54 @@ export function parseCoreFacts(value: unknown): CoreFacts {
   };
 }
 
-export function parseCoreReceipt(value: unknown): CoreReceipt {
+export function parseCoreFacts(value: unknown): CoreFacts {
   const r = record(value, 'core receipt');
-  const facts = parseCoreFacts(r);
-  const anchorSha256 = stringField(r.anchorSha256, 'anchorSha256', hex64);
-  requireValue(anchorSha256 === coreAnchorSha256(facts), 'core receipt anchorSha256 differs from its fixed fields');
-  const revisions = `deployments/bridge/${facts.bridgeId}/`;
-  const previous = r.previous === null ? null : parseCatalogRef(r.previous, facts.environment, revisions);
-  requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
-  const retiredExecutors = r.retiredExecutors.map((value, index) => {
-    const retired = record(value, `retiredExecutors[${index}]`);
-    return {
-      plainWithdrawalExecutor: stringField(retired.plainWithdrawalExecutor,
-        `retiredExecutors[${index}].plainWithdrawalExecutor`, address),
-      withdrawalSubsidy: retired.withdrawalSubsidy === null ? null :
-        stringField(retired.withdrawalSubsidy, `retiredExecutors[${index}].withdrawalSubsidy`, address),
-      revision: parseCatalogRef(retired.revision, facts.environment, revisions),
-    };
-  });
-  requireValue(previous !== null || retiredExecutors.length === 0, 'a first core revision retires no executor');
-  requireValue(retiredExecutors.every(retired =>
-    retired.plainWithdrawalExecutor.toLowerCase() !== facts.plainWithdrawalExecutor.toLowerCase()),
-  'the current withdrawal executor is listed as retired');
-  return { ...facts, anchorSha256, previous, retiredExecutors };
+  requireValue(r.stage === 'core', 'not a core receipt');
+  const environment = stringField(r.environment, 'environment', environmentName);
+  const bridgeId = parseUnitId('bridge', r.bridgeId, 'bridgeId');
+  return { ...parseCoreBody(r, environment, bridgeId), stage: 'core', environment, bridgeId };
 }
 
-function prefix(receipt: Pick<CoreFacts, 'environment' | 'bridgeId'>): string {
-  return `${catalogPath(receipt.environment, `deployments/bridge/${receipt.bridgeId}`)}/`;
-}
+export const bridgeUnit: UnitSpec<CoreBody & { retiredExecutors: RetiredExecutor[] }> = {
+  kind: 'bridge',
+  stages: ['core'],
+  anchoredBy: [],
+  fixed: body => ({ ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId }),
+  facts: body => pick(body, peripheryFields),
+  parseBody: (r, { id, environment, previous }) => {
+    requireChain(environmentChain(environment), r, 'core receipt was deployed on another chain than its environment');
+    const body = parseCoreBody(r, environment, id);
+    requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
+    const retiredExecutors = r.retiredExecutors.map((value, index) => {
+      const retired = record(value, `retiredExecutors[${index}]`);
+      const revision = parseRevisionRef(retired.revision, environment, 'bridge', `retiredExecutors[${index}].revision`);
+      requireValue(revision.id === id, `retiredExecutors[${index}] names another bridge`);
+      return {
+        plainWithdrawalExecutor: stringField(retired.plainWithdrawalExecutor,
+          `retiredExecutors[${index}].plainWithdrawalExecutor`, address),
+        withdrawalSubsidy: retired.withdrawalSubsidy === null ? null :
+          stringField(retired.withdrawalSubsidy, `retiredExecutors[${index}].withdrawalSubsidy`, address),
+        revision: revision.ref,
+      };
+    });
+    requireValue(previous !== null || retiredExecutors.length === 0, 'a first core revision retires no executor');
+    requireValue(retiredExecutors.every(retired =>
+      retired.plainWithdrawalExecutor.toLowerCase() !== body.plainWithdrawalExecutor.toLowerCase()),
+    'the current withdrawal executor is listed as retired');
+    return { ...body, retiredExecutors };
+  },
+};
 
-function validateRef(ref: CatalogRef, receipt: CoreReceipt): void {
-  requireValue(ref.path === `${prefix(receipt)}${ref.sha256}.json`, 'core receipt catalog path disagrees with its content');
+export function readCore(store: Store, ref: unknown): CoreReceipt {
+  return readRecord(store, bridgeUnit, ref);
 }
 
 // Fails unless both references are revisions of one bridge, whichever periphery each names. Units that use only the
 // Portal pin the revision they were built with and are compared this way; the relayer pins the current one exactly.
-export function requireSameBridge(fetch: (ref: CatalogRef) => unknown, a: CatalogRef, b: CatalogRef,
-  message: string): void {
-  if (a.path === b.path && a.sha256 === b.sha256) return;
-  const [first, second] = [a, b].map(ref => {
-    const receipt = parseCoreReceipt(fetch(ref));
-    validateRef(ref, receipt);
-    return receipt;
-  });
-  requireValue(first!.bridgeId === second!.bridgeId && first!.anchorSha256 === second!.anchorSha256, message);
-}
-
-function readRef(bucket: string, ref: CatalogRef): { receipt: CoreReceipt; raw: Json; bytes: Buffer } {
-  const bytes = fetchCatalogBytes(bucket, ref);
-  const raw = record(parseJson(bytes, 'core receipt'), 'core receipt');
-  const receipt = parseCoreReceipt(raw);
-  validateRef(ref, receipt);
-  requireChain(environmentChain(receipt.environment), raw,
-    'core receipt was deployed on another chain than its environment');
-  return { receipt, raw, bytes };
-}
-
-export type CoreCurrent = CatalogPointer & { raw: Json; receipt: CoreReceipt };
-
-// The revision a bridge's `current.json` names; undefined before its first core run publishes.
-export function readCoreCurrent(bucket: string, environment: string, bridgeId: string): CoreCurrent | undefined {
-  const revisions = `deployments/bridge/${bridgeId}/`;
-  const pointer = readCatalogPointer(bucket, environment, `${revisions}current.json`, revisions);
-  if (!pointer) return undefined;
-  const { receipt, raw } = readRef(bucket, pointer.ref);
-  requireValue(receipt.bridgeId === bridgeId, 'core current pointer names another bridge');
-  return { ...pointer, raw, receipt };
+export function requireSameBridge(store: Store, a: CatalogRef, b: CatalogRef, message: string): void {
+  if (sameRef(a, b)) return;
+  const [first, second] = [a, b].map(ref => readCore(store, ref));
+  requireValue(first!.id === second!.id && first!.anchorSha256 === second!.anchorSha256, message);
 }
 
 function requireIgnoredOutput(file: string): string {
@@ -257,48 +228,27 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   const facts = parseCoreFacts(raw);
   requireValue(facts.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(facts.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
-  requireValue(facts.workspace === `${facts.environment}__${facts.bridgeId}`, 'core workspace differs from bridge identity');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
   requireValue(remoteSeed.equals(readFileSync(seedFile(environment, facts.bridgeId))),
     'remote seed differs from checked-in seed');
   parseSeed(parseJson(remoteSeed, 'bridge seed'));
   requireChain(env.chain, raw, 'core receipt chain differs from the environment chain');
-  const current = readCoreCurrent(bucket, environment, facts.bridgeId);
-  let revision: Json;
-  if (!current) {
-    revision = { ...raw, anchorSha256: coreAnchorSha256(facts), previous: null, retiredExecutors: [] };
-  } else {
-    const stored = current.receipt;
-    for (const field of fixedFields) {
-      if (field === 'l2Artifact') continue;
-      requireValue(canonical(facts[field]) === canonical(stored[field]),
-        `${field} is fixed for ${facts.bridgeId}; a new value needs a new bridge ID`);
-    }
-    // A rebuild can change the artifact's bytes without changing the token class; the first artifact stays pinned.
-    requireValue(facts.l2Artifact.classId.toLowerCase() === stored.l2Artifact.classId.toLowerCase(),
-      `l2Artifact is fixed for ${facts.bridgeId}; a new token class needs a new bridge ID`);
-    const periphery = (receipt: CoreFacts) => canonical(peripheryFields.map(field => [field, receipt[field]]));
-    if (periphery(facts) === periphery(stored)) {
-      console.log(JSON.stringify(current.ref, null, 2));
-      return;
-    }
-    const retired = facts.plainWithdrawalExecutor.toLowerCase() === stored.plainWithdrawalExecutor.toLowerCase() ? [] :
-      [{ plainWithdrawalExecutor: stored.plainWithdrawalExecutor, withdrawalSubsidy: stored.withdrawalSubsidy,
-        revision: current.ref }];
-    revision = {
-      ...current.raw,
-      ...Object.fromEntries(peripheryFields.map(field => [field, raw[field]])),
-      sourceCommit,
-      previous: current.ref,
-      retiredExecutors: [...stored.retiredExecutors, ...retired].filter(executor =>
-        executor.plainWithdrawalExecutor.toLowerCase() !== facts.plainWithdrawalExecutor.toLowerCase()),
-    };
-  }
-  parseCoreReceipt(revision);
-  const ref = publishCatalogJson(bucket, environment, `deployments/bridge/${facts.bridgeId}`, revision);
-  // The pointer write fails if another run moved it since it was read; the unreferenced revision is then inert.
-  writeCatalogPointer(bucket, environment, `deployments/bridge/${facts.bridgeId}/current.json`, ref, current);
-  readRef(bucket, ref);
+  // The facts file's other fields, such as the token and Portal initialization evidence, pass through. The record
+  // envelope takes the stage, environment and bridge ID.
+  const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
+  const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;
+  const { ref } = publishRevision(s3Store(bucket, environment), bridgeUnit, bridgeId,
+    { ...evidence, ...body, stage: 'core', requires: {}, retiredExecutors: [] }, {
+      // A later revision keeps the first run's fixed values and token evidence, and takes only the new periphery.
+      carry: (current, next) => {
+        const stored = current.record;
+        const executor = (value: { plainWithdrawalExecutor: string }) => value.plainWithdrawalExecutor.toLowerCase();
+        const retired = executor(next) === executor(stored) ? [] : [{ plainWithdrawalExecutor:
+          stored.plainWithdrawalExecutor, withdrawalSubsidy: stored.withdrawalSubsidy, revision: current.ref }];
+        return { ...stored, ...pick(next, peripheryFields), sourceCommit, stage: 'core', requires: {},
+          retiredExecutors: [...stored.retiredExecutors, ...retired].filter(item => executor(item) !== executor(next)) };
+      },
+    });
   console.log(JSON.stringify(ref, null, 2));
 }
 
@@ -312,14 +262,14 @@ export function writeCoreCurrent(args: string[]): void {
   const receiptFile = requireIgnoredOutput(path.join(directory, 'current-core.json'));
   rmSync(refFile, { force: true });
   rmSync(receiptFile, { force: true });
-  const current = readCoreCurrent(bucket, environment, bridgeId);
+  const current = readCurrent(s3Store(bucket, environment), bridgeUnit, bridgeId);
   if (!current) {
     console.log(`${bridgeId} has no core revision yet`);
     return;
   }
   mkdirSync(path.dirname(refFile), { recursive: true });
   writeFileSync(refFile, `${JSON.stringify(current.ref, null, 2)}\n`, { mode: 0o600 });
-  writeFileSync(receiptFile, `${JSON.stringify(current.raw, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(receiptFile, `${JSON.stringify(fetchCatalogJson(bucket, current.ref), null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify(current.ref, null, 2));
 }
 
@@ -363,9 +313,11 @@ export async function fetchCoreReceipt(args: string[]): Promise<void> {
   const [referenceFile, outputFile, expectedBucket, ...extra] = args;
   requireValue(referenceFile && outputFile && expectedBucket && extra.length === 0,
     'usage: fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET');
-  const ref = parseCatalogRef(parseJson(readFileSync(referenceFile), 'core receipt reference'),
-    deployEnvironment().name, 'deployments/bridge/');
-  const { bytes } = readRef(expectedBucket, ref);
+  const environment = deployEnvironment().name;
+  const { ref } = parseRevisionRef(parseJson(readFileSync(referenceFile), 'core receipt reference'),
+    environment, 'bridge');
+  readCore(s3Store(expectedBucket, environment), ref);
+  const bytes = fetchCatalogBytes(expectedBucket, ref);
   const destination = requireIgnoredOutput(outputFile);
   mkdirSync(path.dirname(destination), { recursive: true });
   writeFileSync(destination, bytes, { flag: 'wx', mode: 0o600 });

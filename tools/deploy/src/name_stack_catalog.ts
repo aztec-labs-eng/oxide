@@ -2,16 +2,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { createPublicClient, http, parseAbi, type Address } from 'viem';
-import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef,
-  sha256, type CatalogRef } from './catalog.js';
+import { fetchCatalogBytes, parseCatalogRef, sha256, type CatalogRef } from './catalog.js';
+import { channelUnit, type ChannelReceipt } from './channel_catalog.js';
 import { verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { parseCoreReceipt, type CoreReceipt } from './core_receipt.js';
+import { readCore, type CoreReceipt } from './core_receipt.js';
 import { deploymentAztecNode } from './lib/aztec_node.js';
-import { address, bytes32, cleanCommit, parseJson, record, requireValue,
+import { address, cleanCommit, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
-import { environmentChain, environmentName, requireChain, type ChainIdentity } from './lib/environment.js';
+import { environmentChain, environmentName, type ChainIdentity } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
 import { parseSeed, type BridgeSeed } from './seed_catalog.js';
+import { anchorSha256, dependency, parseRevisionRef, readCurrent, readRecord, requireAnchor, requireDependency,
+  s3Store, sameIdentity, type Requires, type Store, type UnitRecord, type UnitSpec } from './unit_record.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 const zeroAddress = `0x${'0'.repeat(40)}`;
@@ -66,10 +68,6 @@ function digestFile(file: string): string {
   return sha256(readFileSync(path.join(root, file)));
 }
 
-function parseRef(value: unknown, environment: string, prefix: string): CatalogRef {
-  return parseCatalogRef(value, environment, prefix);
-}
-
 export function resolverPins(): { circuitSha256: string; vkSha256: string; verifierSha256: string } {
   return {
     circuitSha256: digestFile('noir-projects/resolver_circuit/pinned/resolver_circuit.json'),
@@ -80,29 +78,6 @@ export function resolverPins(): { circuitSha256: string; vkSha256: string; verif
 
 export type ResolverPin = ReturnType<typeof resolverPins>;
 
-// The bridge a name stack serves: its ID and fixed identity, the same for every core revision of that bridge.
-export type BridgeAnchor = { bridgeId: string; anchorSha256: string };
-
-export function bridgeAnchor(core: CoreReceipt): BridgeAnchor {
-  return { bridgeId: core.bridgeId, anchorSha256: core.anchorSha256 };
-}
-
-function parseBridgeAnchor(value: unknown): BridgeAnchor {
-  const bridge = record(value, 'name stack bridge');
-  return {
-    bridgeId: parseUnitId('bridge', bridge.bridgeId, 'name stack bridge ID'),
-    anchorSha256: stringField(bridge.anchorSha256, 'name stack bridge anchor', /^[a-f0-9]{64}$/),
-  };
-}
-
-// A name stack's fixed identity: the inputs that decide which contracts it deploys. The host release, the source
-// commit and the core revision are deliberately absent, so a fleet update, a runtime-only rebuild or a core periphery
-// revision keeps the same name stack.
-export function nameStackAnchors(bridge: BridgeAnchor, channel: CatalogRef, contracts: ContractChoices,
-  resolverPin: ResolverPin): string {
-  return sha256(Buffer.from(JSON.stringify({ bridge, channel, contracts, resolverPin })));
-}
-
 function parseResolverPin(value: unknown): ResolverPin {
   const pin = record(value, 'resolver pin');
   return {
@@ -112,21 +87,35 @@ function parseResolverPin(value: unknown): ResolverPin {
   };
 }
 
-// The identity of a provisioned receipt, recomputed from its recorded inputs.
-export function provisionedAnchors(receipt: Record<string, unknown>, environment: string): string {
-  return nameStackAnchors(parseBridgeAnchor(receipt.bridge),
-    parseRef(receipt.channel, environment, 'deployments/channel/'),
-    parseContractChoices(receipt.contractChoices), parseResolverPin(receipt.resolverPin));
-}
+export type NameStackBody = Record<string, unknown> & { contractChoices: ContractChoices; resolverPin: ResolverPin };
+export type NameStackReceipt = UnitRecord<NameStackBody>;
 
-// Checks that a provisioned receipt's stored `anchorsSha256` matches its recorded inputs, and that `core`, the
-// revision its `core` reference names, belongs to the bridge it records.
-export function requireStoredAnchors(receipt: Record<string, unknown>, environment: string, core: CoreReceipt): void {
-  requireValue(receipt.stage === 'provisioned', 'anchors are recorded on the provisioned receipt');
-  requireValue(receipt.anchorsSha256 === provisionedAnchors(receipt, environment),
-    'name stack receipt anchors differ from its recorded inputs');
-  requireValue(JSON.stringify(parseBridgeAnchor(receipt.bridge)) === JSON.stringify(bridgeAnchor(core)),
-    'name stack core reference names another bridge');
+// A name stack's fixed identity is what decides which contracts it deploys: its bridge and channel, by identity,
+// its contract choices and the resolver pins. The host release, the source commit and the core revision are
+// deliberately absent, so a fleet update, a runtime-only rebuild or a core periphery revision keeps the name stack.
+// An activated revision carries the provisioned revision's dependencies, choices and pins forward.
+export const nameStackUnit: UnitSpec<NameStackBody> = {
+  kind: 'nameStack',
+  stages: ['provisioned', 'activated'],
+  anchoredBy: ['core', 'channel'],
+  fixed: body => ({ contractChoices: body.contractChoices, resolverPin: body.resolverPin }),
+  facts: ({ sourceCommit: _commit, observed: _observed, plans: _plans, smoke: _smoke, activatedAt: _at, ...facts }) =>
+    facts,
+  parseBody: (r, { id, environment, stage, requires }) => {
+    requireDependency(requires, 'core', 'bridge', 'identity');
+    requireDependency(requires, 'channel', 'channel', 'identity');
+    if (stage === 'activated') {
+      requireDependency(requires, 'relayer', 'relayer', 'identity');
+      requireValue(parseRevisionRef(r.provisioned, environment, 'nameStack', 'provisioned name stack').id === id,
+        'activated name stack names another provisioned name stack');
+    }
+    return { ...r, contractChoices: parseContractChoices(r.contractChoices), resolverPin: parseResolverPin(r.resolverPin) };
+  },
+};
+
+// The fixed values a prepared name stack would have.
+export function nameStackAnchor(requires: Requires, contractChoices: ContractChoices, resolverPin: ResolverPin): string {
+  return anchorSha256(nameStackUnit, { contractChoices, resolverPin }, requires);
 }
 
 // The anchors no longer pin the source commit, so a re-provision must show that it reused every contract. A rebuilt
@@ -170,35 +159,24 @@ export function parseContractChoices(value: unknown): ContractChoices {
 
 export type ResolvedNameStack = {
   channelRef: CatalogRef; core: CoreReceipt; coreRef: CatalogRef;
-  chain: ChainIdentity; seed: BridgeSeed; channel: Record<string, unknown>;
+  chain: ChainIdentity; seed: BridgeSeed; channel: ChannelReceipt; requires: Requires;
 };
 
-export function resolveNameStack(coreRef: CatalogRef, channelRef: CatalogRef, environment: string, id: string,
-  fetch: (ref: CatalogRef) => unknown): ResolvedNameStack {
+// The core revision and channel a name stack is built on. Each record's parser checks that it is on the
+// environment's chain, and a channel serves every bridge on that chain. `recorded` is the dependencies a name stack
+// receipt recorded, which must still name these identities.
+export function resolveNameStack(store: Store, coreRef: CatalogRef, channelRef: CatalogRef, id: string,
+  recorded?: Requires): ResolvedNameStack {
   parseUnitId('nameStack', id);
-  const core = parseCoreReceipt(fetch(coreRef));
-  requireValue(coreRef.path === catalogPath(environment,
-    `deployments/bridge/${core.bridgeId}/${coreRef.sha256}.json`), 'invalid core receipt path');
-  const chain = environmentChain(environment);
-  requireChain(chain, core, 'core receipt was deployed on another chain than the environment');
-  const seed = parseSeed(fetch(core.seed));
-  const channel = record(fetch(channelRef), 'channel receipt');
-  requireValue(channel.stage === 'verified' && channel.environment === environment,
-    'channel receipt is not a verified channel');
-  // A channel serves its environment's chain, so any bridge on that chain can use it.
-  requireChain(chain, channel, 'channel is on another chain');
-  const channelId = parseUnitId('channel', channel.channelId);
-  requireValue(channelRef.path === catalogPath(environment,
-    `deployments/channel/${channelId}/${channelRef.sha256}.json`), 'invalid channel path');
-  const executor = record(channel.executor, 'executor');
-  const broadcaster = record(channel.broadcaster, 'broadcaster');
-  stringField(executor.address, 'executor address', address);
-  stringField(executor.codeHash, 'executor code hash', bytes32);
-  stringField(broadcaster.address, 'broadcaster address', bytes32);
-  stringField(broadcaster.classId, 'broadcaster class ID', bytes32);
-  requireValue(broadcaster.verifiedAt === 'checkpointed', 'Broadcaster is not checkpointed');
-  parseRef(broadcaster.artifact, environment, 'artifacts/contracts/l2-broadcaster/');
-  return { channelRef, core, coreRef, chain, seed, channel };
+  const core = readCore(store, coreRef);
+  const seed = parseSeed(store.fetch(core.seed));
+  const channel = readRecord(store, channelUnit, channelRef);
+  const requires = { core: dependency('identity', coreRef, core), channel: dependency('identity', channelRef, channel) };
+  if (recorded) {
+    requireValue(sameIdentity(recorded.core, core) && sameIdentity(recorded.channel, channel),
+      'name stack dependencies differ from the records they name');
+  }
+  return { channelRef, core, coreRef, chain: environmentChain(store.environment), seed, channel, requires };
 }
 
 function cast(rpc: string, contract: string, signature: string, args: string[] = []): string {
@@ -290,12 +268,11 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     extra.length === 0,
   'usage: prepare_name_stack CORE_REF CHANNEL_REF BUCKET ENVIRONMENT NAMESTACK_ID OUTPUT_DIR');
   const profile = readContractProfile(environment, id);
-  const coreRef = parseCatalogRef(parseJson(readFileSync(coreFile), 'core reference'), environment,
-    'deployments/bridge/');
-  const channelRef = parseCatalogRef(parseJson(readFileSync(channelFile), 'channel reference'),
-    environment, 'deployments/channel/');
-  const resolved = resolveNameStack(coreRef, channelRef, environment, id,
-    ref => fetchCatalogJson(bucket, ref));
+  const coreRef = parseRevisionRef(parseJson(readFileSync(coreFile), 'core reference'), environment, 'bridge').ref;
+  const channelRef = parseRevisionRef(parseJson(readFileSync(channelFile), 'channel reference'),
+    environment, 'channel').ref;
+  const store = s3Store(bucket, environment);
+  const resolved = resolveNameStack(store, coreRef, channelRef, id);
   const choices = profile.choices;
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
   const azs = parseJson(stringField(process.env.RESOLVER_AVAILABILITY_ZONES,
@@ -327,14 +304,11 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     db_schema: 'resolver',
   };
   const sourceCommit = cleanCommit();
-  const anchorsSha256 = nameStackAnchors(bridgeAnchor(resolved.core), channelRef, choices, resolverPins());
-  const { readNameStackCurrent, currentProvisioned } = await import('./name_stack_receipt.js');
-  const current = readNameStackCurrent(bucket, environment, id);
-  requireValue(!current ||
-    provisionedAnchors(currentProvisioned(bucket, environment, id, current), environment) === anchorsSha256,
-  'name stack immutable anchors differ from current verified deployment');
-  const broadcaster = record(resolved.channel.broadcaster, 'broadcaster');
-  fetchCatalogBytes(bucket, parseCatalogRef(broadcaster.artifact, environment,
+  const anchor = nameStackAnchor(resolved.requires, choices, resolverPins());
+  const current = readCurrent(store, nameStackUnit, id);
+  // A name stack ID keeps its bridge, channel, choices and pins, before anything deploys.
+  requireAnchor(nameStackUnit, current, { contractChoices: choices, resolverPin: resolverPins() }, resolved.requires);
+  fetchCatalogBytes(bucket, parseCatalogRef(resolved.channel.broadcaster.artifact, environment,
     'artifacts/contracts/l2-broadcaster/'));
   const observed = await liveNamePreflight(resolved, choices);
   const { core, chain, seed, channel } = resolved;
@@ -345,10 +319,9 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   mkdirSync(directory, { recursive: true });
   // `previous` tells the contract applies that an existing name stack must plan reuse only.
   writeJson(path.join(directory, 'selection.json'), {
-    core: coreRef, bridge: bridgeAnchor(core),
-    channel: channelRef, sourceCommit, contractChoices: choices,
+    core: coreRef, channel: channelRef, requires: resolved.requires, sourceCommit, contractChoices: choices,
     contractProfileSha256: profile.sha256,
-    resolverPin: resolverPins(), anchorsSha256, previous: current?.ref ?? null, observed,
+    resolverPin: resolverPins(), anchorSha256: anchor, previous: current?.ref ?? null, observed,
   });
   writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'foundation.tfvars.json'), foundation);

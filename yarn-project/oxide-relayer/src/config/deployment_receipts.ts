@@ -47,26 +47,25 @@ export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Pro
   const channel = parse('channel', paths.channel, await readFile(paths.channel));
   const fleet = parse('fleet', paths.fleet, await readFile(paths.fleet));
 
-  const label = text(core, 'core', 'bridgeId');
+  const label = text(core, 'core', 'id');
   try {
-    if (core.stage !== 'core') {
+    if (core.kind !== 'bridge' || core.stage !== 'core') {
       throw new Error('core receipt has the wrong stage');
     }
-    if (channel.stage !== 'verified' || channel.environment !== core.environment) {
+    if (channel.kind !== 'channel' || channel.stage !== 'verified' || channel.environment !== core.environment) {
       throw new Error('channel receipt belongs to another environment');
     }
     // A channel serves its environment's chain, so any bridge on that chain can use it.
     if (!sameChain(channel, core)) {
       throw new Error('channel receipt is on another chain');
     }
-    if (object(fleet, 'fleet', 'readiness').ready !== true) {
+    if (fleet.kind !== 'fleet' || object(fleet, 'fleet', 'readiness').ready !== true) {
       throw new Error('fleet receipt is not ready');
     }
-    // The fleet keeps the core revision its host release was built with, which can predate this one; the deploy
-    // stage checks that both revisions share the bridge's fixed facts. Here the fleet must name this bridge.
-    const fleetCore = object(fleet, 'fleet', 'core');
-    const revision = /\/deployments\/bridge\/([a-z0-9-]+)\/([a-f0-9]{64})\.json$/.exec(String(fleetCore.path));
-    if (revision?.[1] !== label || revision[2] !== fleetCore.sha256) {
+    // The fleet keeps the core revision its host release was built with, which can predate this one. It depends on
+    // the bridge by identity: the same bridge ID and the same anchor, which every revision of a bridge shares.
+    const fleetCore = object(object(fleet, 'fleet', 'requires'), 'fleet requires', 'core');
+    if (fleetCore.kind !== 'bridge' || fleetCore.id !== label || fleetCore.anchorSha256 !== core.anchorSha256) {
       throw new Error('fleet receipt was published for another bridge');
     }
 
