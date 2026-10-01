@@ -1,6 +1,8 @@
-# Local L1 operations deployment
+# Channel deployment: the L1 executor and L2 Broadcaster
 
-This release deploys the L1 `OperationExecutor` and the L2 `Broadcaster`. The executor has no constructor arguments or owner. Its `execute` function is permissionless and pays the caller the increase in the selected payout token. The Broadcaster has no constructor arguments. Use one reviewed address for each contract across the resolver watcher, clients, and the relayer.
+This release deploys the L1 `OperationExecutor` and the L2 `Broadcaster`, which together are a **channel**. The executor has no constructor arguments or owner. Its `execute` function is permissionless and pays the caller the increase in the selected payout token. The Broadcaster has no constructor arguments. Use one reviewed address for each contract across the resolver watcher, clients, and the relayer.
+
+A channel is a unit with the common record shape ([unit workflow contracts](deployment-workflow-contracts.md#one-record-shape)): its ID is `chn-<digits>`, its revisions live under `deployments/channel/<channel ID>/` behind a `current.json`, and its anchor is the executor's address and code hash and the Broadcaster's address and class ID. A rerun that reuses both contracts publishes nothing; a different contract under the same ID is refused. The relayer and the name stack depend on a channel by identity, and the relayer's anchor includes it, so moving a relayer to another channel needs a new relayer ID.
 
 ## Build and verify the L1 executor
 
@@ -14,7 +16,7 @@ corepack yarn deploy build_l1_operation_executor_contract
 (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 ```
 
-The dedicated build writes `dist/l1_operation_executor/artifacts/`. The [Etherplan spec](../etherplan/l1-operations/main.ethp) has its own state and transaction journal. Its chain ID and `operations_id` mixer are local examples. Review both against the target network before planning. With a running local network, save and review the plan, apply it with the deployer key in the environment, and verify:
+The dedicated build writes `dist/l1_operation_executor/artifacts/`. The [Etherplan spec](../etherplan/l1-operations/main.ethp) has its own state and transaction journal. Its chain ID and `mixer` are local examples. Review both against the target network before planning. With a running local network, save and review the plan, apply it with the deployer key in the environment, and verify:
 
 ```sh
 export ETH_RPC_URL=http://localhost:8545
@@ -26,13 +28,15 @@ corepack yarn deploy run_etherplan apply etherplan/l1-operations local
 corepack yarn deploy run_etherplan verify etherplan/l1-operations local
 ```
 
-Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and `operations_id` are examples.
+Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and mixer are examples.
 
-For a persistent environment, give the channel its own `operations_id`.
-A pair belongs to its environment's chain, not to a bridge: neither contract
-knows about one, so every bridge, name stack, relayer, and resolver on that
-chain can use the same pair, and its ID is not derived from a `bridge_id`.
-Relayers that share a pair see each other's broadcasts and can execute them.
+For a persistent environment, give the channel its own ID (`chn-<digits>`);
+the helper passes its mixer, `oxide/<environment>/<channel ID>`, to
+Etherplan. A channel belongs to its environment's chain, not to a bridge:
+neither contract knows about one, so every bridge, name stack, relayer, and
+resolver on that chain can use the same channel, and its ID is not derived
+from a bridge ID. Relayers that share a channel see each other's broadcasts
+and can execute them.
 For example, after filling in
 `etherplan/backends/dev.json` and preparing reviewed `.ethpvars`:
 
@@ -43,12 +47,12 @@ corepack yarn deploy run_l1_operations verify dev chn-001 --var-file path/to/ope
 ```
 
 The helper selects the dev backend settings and scopes the executor's remote
-state and journal to `dev__chn-001`. Use the same `operations_id` in the
-reviewed record for the separately deployed Broadcaster. For a persistent
-environment, `ensure-channel.yml` runs these L1 steps together with
-the L2 Broadcaster deployment and publishes a verified channel receipt
-under `deployments/channel/<operations_id>/`. Dispatch it with the
-environment and `channel_id`. Nothing else is reviewed: the Broadcaster salt
+state and journal to `dev__chn-001`. Use the same channel ID for the
+separately deployed Broadcaster. For a persistent environment,
+`ensure-channel.yml` runs these L1 steps together with the L2 Broadcaster
+deployment and publishes a verified channel receipt under
+`deployments/channel/<channel ID>/`, moving its `current.json`. Dispatch it
+with the environment and `channel_id`. Nothing else is reviewed: the Broadcaster salt
 is derived from the two (see below). It takes the
 chain from the environment's `chain` in `infra/root/env.json` and checks the
 L1 RPC and Aztec node against it. The receipt pins that chain (chain ID,

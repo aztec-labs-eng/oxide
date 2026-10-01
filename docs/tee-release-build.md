@@ -1,10 +1,12 @@
 # TEE host and service releases
 
-A new deployment starts with a checked-in bridge seed, `deployments/seeds/<bridge-id>.json`.
-The core workflow publishes the L2 token artifact and a core receipt. Every
-catalog reference is `{path,sha256}`; `path` begins with `oxide-poc/dev/` and
-is read from the private releases bucket configured for the job. Readers hash
-the bytes after downloading them.
+A new deployment starts with a checked-in bridge seed,
+`deployments/seeds/<environment>/<bridge ID>.json`, such as
+`deployments/seeds/dev/brg-008.json`. The core workflow publishes the L2
+token artifact and a core receipt. Every catalog reference is
+`{path,sha256}`; `path` begins with `oxide-poc/<environment>/` and is read
+from the private releases bucket configured for the job. Readers hash the
+bytes after downloading them.
 
 ## Host release
 
@@ -14,11 +16,16 @@ Portal, builds the EIF twice and compares the builds, rebuilds and publishes
 the host runtime and proxy bundles, and publishes one host record. The build
 does not select an AMI, approve PCR0, or apply Terraform.
 
-The host record names the same core receipt and contains the host release ID,
-source and builder identity, EIF reference and PCR measurements, bridge context,
-and the runtime and proxy references. Its key is
-`oxide-poc/dev/deployments/host/<host-release-id>/<json-sha>.json`. The
-artifacts are under `oxide-poc/dev/artifacts/host/{eif,runtime,proxy}/<file-sha>/`.
+The host record is an artifact, not a unit: it has no `current.json`, and
+its ID, `enc-<12 hex>`, hashes the bridge ID, source commit, core revision,
+EIF, runtime and proxy bundles. It records its bridge as `requires.core`, an
+identity dependency whose `ref` is the core revision the enclave was built
+with, so every fleet of that bridge can run the same release and share its
+one approved PCR0. The record also contains the source and builder identity,
+EIF reference and PCR measurements, bridge context, and the runtime and
+proxy references. Its key is
+`oxide-poc/<environment>/deployments/host/<host release ID>/<json-sha>.json`. The
+artifacts are under `oxide-poc/<environment>/artifacts/host/{eif,runtime,proxy}/<file-sha>/`.
 The job prints `dist/tee-release/host-ref.json` and runs PCR0 simulation
 against that record. Local equivalents are:
 
@@ -62,8 +69,12 @@ live at `oxide-poc/dev/deployments/service/<service>/<json-sha>.json`.
 ## Fleet selection
 
 The [infrastructure workflow](../.github/workflows/tee-infra.yml) takes the
-fleet ID and all four references for a first deployment. After a verified
-rollout, `current.json` supplies the previous selection; a dispatch may
-specify only the references it changes. A service-only update leaves the host
-and AMI pinned. A host update keeps both service records. The fleet record
-is published only after Terraform outputs and runtime readiness agree.
+fleet ID (`flt-<digits>`) and all four references for a first rollout,
+which fixes the fleet's bridge. After a verified rollout, `current.json`
+supplies the previous selection; a dispatch may specify only the references
+it changes, and a core reference must name a revision of the fleet's own
+bridge. A service-only update leaves the host and AMI pinned. A host update
+keeps both service records. A second fleet of the same bridge takes the same
+host release. The fleet record is published only after Terraform outputs and
+runtime readiness agree, and a rollout that changes nothing publishes
+nothing.

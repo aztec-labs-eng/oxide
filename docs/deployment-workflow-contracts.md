@@ -1,28 +1,30 @@
 # Unit deployment workflows: contract with the request coordinator
 
 This document describes a future request-coordinator interface. It is not
-the current operator interface. The implemented name-stack workflow takes
-host and channel receipt references directly and publishes a verified
-[name-stack receipt](name-stack-deployment.md#output-json-for-consumers); it
-does not require a separate operator-authored spec.
+the current operator interface. The implemented workflows take unit IDs and
+catalog references directly: the name-stack workflow, for example, takes core
+and channel receipt references and publishes a
+[name-stack receipt](name-stack-deployment.md#output-json-for-consumers)
+without a separate operator-authored spec.
 
-This is the design boundary for the four workflows being developed now:
-**bridge**, **fleet**, **relayer**, and **name stack**. The future request
-coordinator chooses which units to create or reuse, allocates their IDs and
-salts, persists remote desired state, and invokes these workflows. The unit
-workflows can also be run directly with a concrete test spec while the
-coordinator does not exist. They do not need to understand a `full-stack`
-request or choose what other units to deploy.
+This is the design boundary for the five units: **bridge**, **channel**,
+**fleet**, **relayer** and **name stack**. The future request coordinator
+chooses which units to create or reuse, allocates their IDs, and invokes
+these workflows. The unit workflows can also be run directly with concrete
+inputs while the coordinator does not exist. They do not need to understand
+a `full-stack` request or choose what other units to deploy.
 
 ## Names and identity
 
 | Term | Meaning |
 | --- | --- |
-| Environment | Operational scope: AWS account/region, secrets, state backend, signer and approval policy, and the one chain it deploys to. `staging` is an example. |
+| Environment | Operational scope: AWS account/region, secrets, state backend, catalog root, signer and approval policy, and the one chain it deploys to. `dev` is an example. |
 | Chain | The environment's on-chain network pair: L1 chain ID and genesis, Aztec Registry, rollup version and verified Rollup/Inbox/Outbox addresses. It is the `chain` block of the environment in `infra/root/env.json`. RPC URLs are connectivity, not identity. A different rollup is a different chain, so moving to it changes the environment's chain. |
-| Bridge seed | One bridge's own parameters: underlying token and code hash, subsidy owner, rate, global limit, FPC funding cut and withdrawal subsidy feed. It is checked in as `deployments/seeds/<bridge ID>.json`. |
-| Unit ID | Stable identity of one bridge, fleet, relayer or name stack within an environment. Its state keys and receipts are derived from this ID, not a composition name. |
-| Desired revision | Version of the concrete inputs for that unit. Changing a mutable input creates a new revision; changing an immutable anchor requires a new unit ID. |
+| Bridge seed | One bridge's own parameters: underlying token and code hash, subsidy owner, rate, global limit, FPC funding cut and withdrawal subsidy feed. It is checked in as `deployments/seeds/<environment>/<bridge ID>.json`. |
+| Unit ID | The name of one bridge, channel, fleet, relayer, name stack or deployment entry: `<prefix>-<digits>`, such as `brg-008`, at most 32 characters. The prefixes are `brg`, `chn`, `flt`, `rly`, `ns` and `dep`. An ID carries no environment; tooling combines the two wherever uniqueness needs both. Everything that holds the unit's state hangs off the ID: its catalog directory, Etherplan workspace and mixer, Terraform state keys, SSM overrides and AWS names. |
+| Revision | One published receipt of a unit. Revisions are content addressed under `deployments/<unit>/<ID>/`, each names the one before it in `previous`, and `current.json` names the latest. There are no version numbers: a unit's in-place updates are its revision history. |
+| Anchor | The values fixed for the life of an ID, hashed into the receipt's `anchorSha256`. Every revision of a unit has the same anchor. A different value needs a new ID. |
+| Dependency | A unit's recorded use of another unit, under `requires.<role>`. It is pinned `exact` (the upstream must be on the recorded revision) or `identity` (any revision with the same ID and anchor serves). |
 | Receipt | Immutable evidence of what a unit workflow actually built, applied and verified. A dependent workflow consumes a receipt, not an address copied into a request. |
 
 The environment pins the chain facts above. Each receipt records the chain it
@@ -30,45 +32,103 @@ was deployed against, and a workflow checks both the receipt and its RPCs
 against the environment's chain before using an upstream receipt. Multiple
 bridges and complete stacks share the environment's chain.
 
+## One record shape
+
+Every unit publishes the same envelope, filled in by one library,
+[`unit_record.ts`](../tools/deploy/src/unit_record.ts):
+
+```json
+{
+  "kind": "relayer",
+  "id": "rly-008",
+  "environment": "dev",
+  "stage": "verified",
+  "anchorSha256": "…",
+  "previous": { "path": "oxide-poc/dev/deployments/relayer/rly-008/<sha256>.json", "sha256": "…" },
+  "requires": {
+    "core": { "kind": "bridge", "id": "brg-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "fleet": { "kind": "fleet", "id": "flt-008", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "channel": { "kind": "channel", "id": "chn-008", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
+  }
+}
+```
+
+The rest of the record is the unit's own fields. `anchorSha256` hashes the
+unit's own fixed values together with the identity (kind, ID and anchor) of
+each upstream the unit is anchored by. A dependency's `ref` always records
+the revision the unit was built with, whatever its pin.
+
+| Unit | Stages | Own fixed values | Anchored by | Depends on | A rerun publishes when these change |
+| --- | --- | --- | --- | --- | --- |
+| Bridge | `core` | Seed, chain, Portal and everything built into it, token (by class ID) | nothing | nothing | The periphery: executor, subsidies and feed |
+| Channel | `verified` | Executor address and code hash, Broadcaster address and class ID | nothing | nothing | Nothing: a rerun that reuses both contracts publishes nothing |
+| Fleet | `ready` | none | core | core: identity | Host, services, AMI and Terraform outputs |
+| Relayer | `deployed`, `verified` | none | core, channel | core: exact; fleet and channel: identity | Image, Terraform outputs and manifest URL |
+| Name stack | `provisioned`, `activated` | Contract choices and resolver pin | core, channel | core and channel: identity; activation adds relayer: identity | Contracts, runtime, image, plans and watcher state |
+| Deployment entry | `composed` | none | core | core, fleet, relayer and name stack: exact | The public entry fields |
+
+Artifacts are not units: bridge seeds, host releases, registrar and router
+image records, the L2 contract artifacts and saved plans. They are named by
+their content, referenced as `{path, sha256}`, and have no `current.json`.
+A host release does record its bridge as `requires.core`, by identity,
+because the Portal, token and chain are built into the enclave.
+
+Three rules follow from the shape:
+
+- **Prepare checks the anchor before anything deploys.** A run that would
+  change an anchored value under an existing ID is refused: "`<field>` is
+  fixed for `<ID>`; a new value needs a new ID".
+- **Publish is conditional.** A revision is published only when the stage,
+  the dependencies or the unit's facts changed, and only if `current.json`
+  still names the revision the prepare step saw. Timestamps, commits and
+  evidence are not facts, so an unchanged rerun publishes nothing.
+- **Every reader checks the dependency it was given.** A consumer compares
+  the revision a request chose with what the unit recorded: the same
+  revision for an exact pin, the same ID and anchor for an identity pin.
+  Nothing reads the upstream's `current.json` for that; the composer
+  separately requires every revision it composes to be current.
+
 ## Common workflow interface
 
-Each unit workflow should accept a **concrete unit spec**, already assigned a
-unit ID and desired revision, and references to verified upstream receipts.
-The coordinator will eventually supply these from remote desired state; direct
-unit runs can supply the same shape from a test fixture. A small wrapper could
-expose `plan`, `apply`, `verify`, and `resume`. The transport can be an immutable
-object URI plus SHA-256 rather than a large GitHub Actions input payload.
+Each unit workflow takes an environment, its own unit ID, and `{path,
+sha256}` references to the upstream revisions it builds on. It resolves each
+reference against the environment's catalog, hashes the bytes, parses the
+record and checks the dependency rules above before planning. The
+coordinator will eventually supply these from remote desired state; direct
+unit runs supply them by hand. A small wrapper could expose `plan`, `apply`,
+`verify`, and `resume`.
 
 An internal invocation envelope could be as small as this (illustrative, not
 an operator request):
 
 ```yaml
 unit: fleet
-phase: apply
-spec: { uri: "<immutable fleet spec URI>", sha256: "<digest>" }
+id: flt-008
+environment: dev
 requires:
-  bridge: { uri: "<final bridge receipt URI>", sha256: "<digest>" }
+  core: { path: "<bridge revision key>", sha256: "<digest>" }
 ```
 
 The workflow loads and validates those objects, rather than trusting copied
-Portal addresses in the invocation. The same interface can use local fixture
-URIs during direct development runs.
+Portal addresses in the invocation.
 
-The common spec contains `environmentId` (which fixes the chain), `unitId`,
-`desiredRevision`, a pinned build/profile revision, public salts allocated
-once where needed, deployment parameters, secret **references**, and backend
-state keys.
-The unit workflow must not generate a replacement ID or salt on retry. It
-verifies existing resources and resumes its transaction/apply journal before
-submitting anything again. It locks its own state and any exclusive signer.
+The unit workflow must not generate a replacement ID or salt on retry. Public
+salts are derived from the environment and the ID
+(`oxide:<purpose>:salt:v2:<environment>/<ID>`, reduced into the field): the
+L2 token and ClaimFPC salts from the bridge ID, the Broadcaster salt from the
+channel ID. Etherplan's CREATE2 salts derive from the unit's mixer,
+`oxide/<environment>/<ID>`. A retry verifies existing resources and resumes
+its transaction/apply journal before submitting anything again. It locks its
+own state and any exclusive signer.
 
-The result is a versioned receipt containing the spec hash, source and artifact
-digests, upstream receipt IDs/hashes, plans and transactions, verified on-chain
-state, Terraform outputs and state keys, and readiness checks. Intermediate
-receipts capture irreversible stages; a final `verified` receipt is emitted
-only when that unit's promised result is true. The coordinator may then pass
-the receipt to another workflow. A unit never moves a product alias or decides
-that a whole composition is live.
+The result is a receipt in the shape above: source and artifact digests,
+upstream dependencies, plans and transactions, verified on-chain state,
+Terraform outputs and state keys, and readiness checks. Intermediate stages
+capture irreversible steps; a `verified` or `activated` revision is
+published only when that unit's promised result is true. The coordinator may
+then pass the revision to another workflow. A unit never moves a product
+alias or decides that a whole composition is live; the
+[composer](deployment-composition.md) does that.
 
 Plans are **staged**. An initial bridge plan can predict the Portal address;
 a fleet release plan cannot be final until the Portal, Token and EIF have
@@ -79,11 +139,11 @@ verified receipts. Save and check the exact plan at each stage before apply.
 **Input:** the environment chain and a bridge seed; underlying token address/code/decimals; Portal
 economics, caps and temporary owner; trust-set choice; optional FPC funding
 choice; persistent subsidy owner and prover subsidy salt; optional withdrawal
-subsidy choice, salt, and pinned ETH/USD feed; contract and L2 Token salts;
-token metadata; enclave build selection; signer secret references and state
-keys. A reused trust set is an explicit receipt reference. Otherwise the bridge
-workflow creates the CertManager, NitroValidator and refund verifier set that
-it needs.
+subsidy choice, salt, and pinned ETH/USD feed; token metadata; signer secret
+references and state keys. The contract and L2 token salts derive from the
+bridge ID. A reused trust set is an explicit receipt reference. Otherwise the
+bridge workflow creates the CertManager, NitroValidator and refund verifier
+set that it needs.
 
 **Work:** verify the chain and underlying; build/pin Solidity, Noir and refund
 artifacts; plan/apply the L1 contracts; deploy and verify the universal L2
@@ -100,8 +160,8 @@ and [PCR0 preflight](tee-release-approval.md) show the current seams.
 
 **Verified receipt:** Portal and Token addresses, trust/verifier addresses,
 underlying, seed and chain, plain withdrawal executor, prover subsidy, optional
-withdrawal subsidy and feed pin, FPC choice, exact EIF lock and PCR0, all
-creation/initialization/approval proofs and Portal owner readback. An optional
+withdrawal subsidy and feed pin, FPC choice, and all
+creation/initialization proofs and Portal owner readback. An optional
 renunciation record in the approval run artifact holds the owner transaction and
 zero-owner readback; composed entries read `portalOwner` live. Subsidy
 ownership remains with the separate `subsidyOwner`; rates and token balances need their own operational readbacks
@@ -109,15 +169,19 @@ before a relayer assumes a nonzero subsidy. This receipt can exist without a
 fleet or public endpoint. A different Portal, Token, or constructor input gets
 a new bridge ID. The executor and subsidies only point at the Portal, so a new
 [core revision](deployment-composition.md#core-revisions) can replace them on
-the same bridge ID. The selected host PCR0 must be approved; the owner can approve
-additional PCR0s while ownership remains, and cannot do so after renunciation.
+the same bridge ID. PCR0 approval is on-chain and add-only, so it is not part
+of the bridge's receipt: the selected host PCR0 must be approved; the owner
+can approve additional PCR0s while ownership remains, and cannot do so after
+renunciation.
 
 ## Fleet workflow
 
-**Input:** an approved bridge receipt; independent network and endpoint
-settings; router/registrar images; registrar signer references; host and proxy
-bundle pins; Nitro host sizing, pool revisions/capacity and Terraform state
-keys. A fleet serves exactly one bridge context.
+**Input:** a bridge revision; a host release built for that bridge;
+independent network and endpoint settings; router/registrar images;
+registrar signer references; Nitro host sizing, pool revisions/capacity and
+Terraform state keys. A fleet serves exactly one bridge: its anchor is the
+bridge's identity, fixed by its first rollout. Many fleets can serve one
+bridge, and they share one host release and its approved PCR0.
 
 **Work:** verify the Portal/Token/PCR0 and EIF lock; apply its own TEE platform,
 services and releases Terraform states; populate secret values outside
@@ -131,15 +195,16 @@ current admission boundary.
 pool/release pins, approved PCR0 match, and the requested ready host capacity
 when that capacity is nonzero. A second fleet referencing the same bridge gets
 independent VPC, registrar, router, identity state, credentials and endpoint.
-More hosts or a router image change revises that fleet rather than the bridge.
+More hosts or a router image change revises that fleet rather than the bridge;
+a rollout that changes nothing publishes nothing. The fleet depends on the
+bridge by identity, so a core periphery revision leaves it alone.
 
 ## Relayer workflow
 
-**Input:** an approved bridge receipt, a ready fleet receipt for that bridge,
-a channel receipt, immutable image digest, enabled modes, signer and
-RPC references, scan floor, durable SQLite identity and infrastructure state
-keys. Name-stack state is not an input unless a selected mode actually uses
-it.
+**Input:** a bridge revision, a ready fleet of that bridge, a channel,
+immutable image digest, enabled modes, signer and RPC references, scan floor,
+durable SQLite identity and infrastructure state keys. Name-stack state is
+not an input unless a selected mode actually uses it.
 
 **Work:** verify Portal, Token, rollup, fleet URL and OperationExecutor/
 Broadcaster pins; apply relayer foundation/runtime Terraform states; start
@@ -153,18 +218,23 @@ address in the manifest. Relayer preflight checks each nonzero subsidy against
 its Portal or withdrawal executor and the Portal's underlying token. A
 deployed subsidy starts with zero payout and no funding, so enabling a mode
 that depends on a positive quote requires separate configuration and balance
-readbacks. A durable verified relayer receipt pins the core, fleet and
-operations catalog references after submission and readiness checks pass.
+readbacks. A durable verified relayer receipt records its dependencies after
+submission and readiness checks pass: the core revision exactly, because the
+relayer runs on its periphery addresses, and the fleet and channel by
+identity.
 
-**Final receipt:** Portal and fleet URL consumed, operations addresses, image
+**Final receipt:** Portal and fleet URL consumed, channel addresses, image
 and modes, signer identity (never the key), state volume and cursor identity,
 health/readiness observations and scan floor. An image or policy update keeps
-the relayer ID and cursor if state compatibility checks pass. A different
-Portal needs a different relayer ID and state identity.
+the relayer ID and cursor if state compatibility checks pass. A core
+periphery revision redeploys the relayer in place on the same ID, and the
+composer refuses the old relayer until then. A different bridge or channel
+needs a different relayer ID: the relayer's anchor is both identities,
+because its L2 cursor follows one Broadcaster.
 
 ## Name-stack workflow
 
-**Current input:** a core receipt reference (which names the bridge seed), an
+**Current input:** a core receipt reference (which names the bridge seed), a
 channel receipt for the watcher, a stable
 name-stack ID, and an environment. A checked-in Etherplan profile supplies
 reviewed constructor parameters for that environment and ID. The GitHub
@@ -189,43 +259,53 @@ addresses; the `(Portal, intent)` blessing readbacks; circuit/VK and image
 pins; gateway URL, watcher state and the current resolver-pointer readback.
 The workflow can verify these resources without a fleet. An **activated
 receipt** additionally includes the proof/funded-deposit smoke result and
-resolver-pointer transaction/readback. The automatic funded-sweep path needs
+resolver-pointer transaction/readback, and depends on the relayer that served
+the smoke test by identity. The automatic funded-sweep path needs
 a compatible relayer; without one, report that external dependency and stop
 at provisioned instead of claiming the whole product path is live.
+The name stack's anchor is its bridge and channel identities, the profile's
+contract choices and the resolver pins, so a core periphery revision, a
+fleet update or a runtime rebuild keeps the name stack, while a changed
+contract choice needs a new ID. An activated stack can be re-provisioned:
+that publishes a `provisioned` revision, and a fresh smoke test publishes
+`activated` again.
 Creating a new name stack for an old bridge leaves the old name stack and its
 records intact; migrating names and switching clients is a separate decision.
 
 ## Shared channel
 
-The L1 `OperationExecutor` and L2 `Broadcaster` are consumed by both relayer
-and resolver watcher. They need an independent environment-scoped ID, state and
-receipt even if operators never see a separate top-level workflow. Provide a
-reusable `ensure-channel` step or callable workflow that either verifies a
-named existing pair or creates a new one with its own L1/L2 salts. A full-stack
-request can allocate one pair and pass the same receipt to relayer and name
-stack. The pair records the chain, not a bridge, so later bridges on the
-chain can reuse it. The
-[operations deployment guide](l1-operations-deployment.md) covers both
-contracts. This is the cross-workflow dependency the four-unit design must
-make explicit.
+The L1 `OperationExecutor` and L2 `Broadcaster` form the **channel**, a unit
+in its own right: it has an ID (`chn-<digits>`), a `current.json` and an
+anchor, which is the executor's address and code hash and the Broadcaster's
+address and class ID. Both the relayer and the resolver watcher consume it.
+The `ensure-channel` workflow either verifies a named existing pair or
+creates a new one; the Broadcaster's salt derives from the environment and
+channel ID, so one channel ID names one Broadcaster address per environment.
+A rerun that reuses both contracts publishes nothing, and a different
+contract under the same ID is refused. A full-stack request can allocate one
+channel and pass it to the relayer and name stack, which depend on it by
+identity. The channel records the chain, not a bridge, so later bridges on
+the chain can reuse it. The
+[channel deployment guide](l1-operations-deployment.md) covers both
+contracts.
 
 ## What remains for the request coordinator
 
 The later coordinator accepts an operator intent such as `full-stack`,
 `bridge`, `fleet`, `relayer`, or `name-stack` with existing IDs where required.
 It validates the graph, chooses `create`/`use`/`omit` for each dependency,
-resolves versioned profiles, allocates stable IDs/salts/state keys, and saves
-the remote desired revision before side effects. It invokes the unit
-workflows in dependency order using verified receipts, resumes by request ID,
-and publishes a composition/alias only after cross-unit readiness checks. A
-request is submitted through an eventual CLI/API; GitHub Actions can execute
-the request ID and pinned revision. The unit workflows should not depend on
-which submission UI is chosen.
+resolves versioned profiles, allocates stable IDs (salts and state keys
+follow from them), and saves the expanded request before side effects. It
+invokes the unit workflows in dependency order using verified receipts,
+resumes by request ID, and publishes a composition/alias only after
+cross-unit readiness checks. A request is submitted through an eventual
+CLI/API; GitHub Actions can execute the request ID. The unit workflows should
+not depend on which submission UI is chosen.
 
-For `full-stack`, a new environment-scoped channel and bridge can run their
+For `full-stack`, a new channel and bridge can run their
 independent early stages, then the fleet uses the approved bridge, the
-relayer uses bridge + fleet + operations, and the name stack uses bridge +
-operations. A name stack cannot be requested without a bridge. A bridge-only
+relayer uses bridge + fleet + channel, and the name stack uses bridge +
+channel. A name stack cannot be requested without a bridge. A bridge-only
 request finishes after Portal/Token/PCR0 approval; optional ownership
 renunciation is a separate policy decision. It does not provision a fleet,
 relayer or name stack. No request or receipt is maintained by hand in

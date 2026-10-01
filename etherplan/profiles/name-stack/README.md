@@ -1,14 +1,17 @@
 # Name-stack Etherplan profiles
 
-Use one checked-in profile at `<environment>/<namestack_id>.ethpvars` for each
-name stack. The name-stack workflow reads the exact file from its checkout,
-validates its seven quoted string assignments, and records the file SHA-256
-and parsed choices in the provisioned receipt. It fails before any apply if
-the file is absent or invalid. The profile contains only owners and fees.
-Portal, token, Registry, OperationExecutor, and Broadcaster data come from
-verified receipts, and bytecode comes from the contract builds. The
+Use one checked-in profile at `<environment>/<name stack ID>.ethpvars` for
+each name stack; the ID is `ns-<digits>` and carries no environment, so the
+directory supplies it. The name-stack workflow reads the exact file from its
+checkout, validates its seven quoted string assignments, and records the file
+SHA-256 and parsed choices in the provisioned receipt. It fails before any
+apply if the file is absent or invalid. The profile contains only owners and
+fees. Portal, token, Registry, OperationExecutor, and Broadcaster data come
+from verified receipts, and bytecode comes from the contract builds. The
 AccountFactory creation-proof pins are computed during provision, so a new
-`namestack_id` needs only owners and fees.
+name stack ID needs only owners and fees. The parsed choices are part of the
+name stack's anchor: changing a value in an existing profile is refused
+under that ID, and needs a new ID and profile.
 
 `local/ns-001.ethpvars` mirrors the local rehearsal inputs.
 The dev profile (`dev/ns-008.ethpvars`) uses

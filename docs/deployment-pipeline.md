@@ -1,6 +1,6 @@
 # Oxide local deployment
 
-For the fresh Sepolia `brg-dev-cust-004` core-to-TEE run, use the
+For a fresh Sepolia core-to-TEE run, use the
 [dev fleet rerun runbook](dev-fleet-rerun.md). It records the same script entry
 points used by the workflows and has a run record for actual results.
 
@@ -22,7 +22,7 @@ corepack yarn deploy build_l2_contracts
 corepack yarn etherplan --version
 ```
 
-Review the spec and its `.ethpvars` file for chain ID, `bridge_id`, owner, registry, underlying token, external code hashes, rollup addresses/version, caps, funding inputs, library links, and Portal getter checks. Etherplan derives the core L1 CREATE2 salt from `bridge_id`; no per-contract L1 salts are supplied. Use `aztec get-node-info --json` and `cast codehash <address> --rpc-url http://localhost:8545` to confirm network inputs. Signer keys belong in the process environment, never in these files. The L1 build checks the Solidity mirror constants against Noir and generated TypeScript. The Noir SHA-256 Brillig constraint warning still needs resolution before mainnet use.
+Review the spec and its `.ethpvars` file for chain ID, `mixer`, owner, registry, underlying token, external code hashes, rollup addresses/version, caps, funding inputs, library links, and Portal getter checks. Etherplan derives every core L1 CREATE2 salt from the mixer, which for a deployed bridge is `oxide/<environment>/<bridge ID>` (the local overlay keeps its original `brg-local-test-001` string so the rehearsal's addresses stay put); no per-contract L1 salts are supplied. Use `aztec get-node-info --json` and `cast codehash <address> --rpc-url http://localhost:8545` to confirm network inputs. Signer keys belong in the process environment, never in these files. The L1 build checks the Solidity mirror constants against Noir and generated TypeScript. The Noir SHA-256 Brillig constraint warning still needs resolution before mainnet use.
 
 Set `subsidyOwner` to the persistent operator of the subsidy contracts. The
 Portal's temporary owner can later be renounced without removing the subsidy
@@ -101,7 +101,7 @@ corepack yarn deploy run_etherplan verify etherplan/core local
 Set `DEPLOYER_PRIVATE_KEY` for `apply`. The example Portal owner, subsidy owner,
 and deployer are the first funded local L1 account. If the predicted Portal
 address differs from the intended address, review the changed artifact,
-constructor inputs, external contracts, or `bridge_id` before deploying L2. A repeat
+constructor inputs, external contracts, or `mixer` before deploying L2. A repeat
 local plan should show only `reuse` actions for twelve contracts and two
 externals. A withdrawal-enabled plan includes thirteen contracts and three
 externals.

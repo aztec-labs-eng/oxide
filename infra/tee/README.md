@@ -3,12 +3,23 @@
 ## Fleet apply entry point
 
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
-fleet by ID. For a first deployment, pass the four catalog references from
-the core, host, registrar, and router publishers. Each reference is
-`{path,sha256}` under `oxide-poc/<environment>/`; the private bucket is the
-`RELEASE_BUCKET` input that `infra/root` exports to SSM. The helper downloads and checks the records, requires
-the host to name the selected core, and writes temporary Terraform inputs.
-There is no checked-in fleet selection.
+fleet by ID (`flt-<digits>`, such as `flt-008`). For a first rollout, pass
+the four catalog references from the core, host, registrar, and router
+publishers. Each reference is `{path,sha256}` under
+`oxide-poc/<environment>/`; the private bucket is the `RELEASE_BUCKET` input
+that `infra/root` exports to SSM. The helper downloads and checks the
+records, requires the host release to have been built for the selected
+bridge (any revision of it), and writes temporary Terraform inputs. There is
+no checked-in fleet selection.
+
+The first rollout fixes the fleet's bridge: the fleet record depends on the
+bridge by identity, and a later rollout that names another bridge is refused
+before anything is applied. Several fleets can serve one bridge; they share
+its host release and the release's approved PCR0, and each gets its own VPC,
+services, host pool, state keys and hostname (`<fleet ID>.<domain>`).
+Resources are named `oxide-tee-<environment>-<fleet ID>`, shortened with a
+hash suffix where an AWS limit requires. The three state keys are
+`tee/<environment>/<fleet ID>/<root>/terraform.tfstate`.
 
 Local commands use the same inputs:
 
@@ -21,8 +32,8 @@ export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
 export TEE_REGISTRAR_REFERENCE=$(jq -c . registrar-ref.json)
 export TEE_ROUTER_REFERENCE=$(jq -c . router-ref.json)
 corepack yarn deploy:build
-fleet=flt-dev-cust-005
-out=.context/tee-infra-005
+fleet=flt-008
+out=.context/008/tee-infra
 bash tools/deploy/bash/tee/apply_tee.sh platform "$fleet" "$out"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
 # The fleet's own registrar keys win over the environment's; seed them with seed_env.mjs --stack.
@@ -48,12 +59,15 @@ HPKE-sealed RPC response from that READY host, then publishes an immutable
 fleet record. It advances
 `oxide-poc/dev/deployments/fleet/<fleet-id>/current.json` only after those
 checks pass. The pointer update uses S3 `If-None-Match` for a new fleet or
-`If-Match` against the previously read ETag for an update. A failed apply or
-readiness check leaves the pointer unchanged. The registrar itself requires a
+`If-Match` against the revision the prepare step read for an update. A
+failed apply or readiness check leaves the pointer unchanged, and a rollout
+that changes nothing publishes nothing. The registrar itself requires a
 fresh sealed host probe before writing READY.
 
-For a later deployment, `current.json` supplies omitted component references.
-Set only the override you want, for example:
+For a later rollout, `current.json` supplies omitted component references:
+the bridge revision from the fleet's `requires.core`, and the host and
+service records from the current revision. Set only the override you want,
+for example:
 
 ```sh
 unset TEE_CORE_REFERENCE TEE_HOST_REFERENCE TEE_REGISTRAR_REFERENCE
@@ -83,13 +97,15 @@ interface endpoints, identity registry, and role policies. `services/` defines
 the ECS services, public HTTPS ingress, lifecycle worker resources, and
 registrar secret. `releases/` reads and hashes the selected host record and
 creates a Nitro host pool. The three state keys are
-`tee/dev/<fleet-id>/<root>/terraform.tfstate` in the restricted state bucket.
+`tee/<environment>/<fleet ID>/<root>/terraform.tfstate` in the restricted
+state bucket.
 
 The host instance role reads only its selected host record, EIF, runtime, and
 proxy paths. User data verifies the host record and bundles before installing
 code. `boot-tee` verifies the record, EIF hash, and measured PCRs before
-launch. The registrar reads the selected host and core records and the core's
-L2 artifact; its attestation and sealed readiness checks control admission.
+launch. The registrar reads the selected host record, the core revision that
+host was built with (its `requires.core`) and that revision's L2 artifact;
+its attestation and sealed readiness checks control admission.
 
 The release root reads platform outputs for subnets, security group, and proxy
 port. The services root reads the same platform state and the ingress

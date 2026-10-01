@@ -20,8 +20,21 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
-`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, and `compose_deployment`
-([deployment composer](../../docs/deployment-composition.md)).
+`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`
+([deployment composer](../../docs/deployment-composition.md)), and `unit_id`.
+
+`unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
+unit shares, `<prefix>-<digits>` of at most 32 characters (`brg`, `chn`,
+`flt`, `rly`, `ns`, `dep`), and prints it, or with `--mixer` the unit's
+Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`. Bash
+scripts and workflows call it instead of carrying their own regexes;
+`lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal
+copies in Terraform, shell and the registrar against it. Every unit's
+receipts share one record shape and one revision library, `unit_record.ts`
+([unit workflow contracts](../../docs/deployment-workflow-contracts.md#one-record-shape)):
+a prepare step refuses to change an anchored value under an existing ID, and
+a publish step writes a revision only when the stage, dependencies or facts
+changed and `current.json` still names the revision prepare saw.
 
 Relayer deployment uses TypeScript commands `relayer_prepare`,
 `relayer_current_refs`, `relayer_check_inputs`, `relayer_check_secrets`,
@@ -57,8 +70,9 @@ saved-plan retry. Also set `AZTEC_NODE_URL` and, when the node requires an
 `x-api-key` header, `AZTEC_NODE_API_KEY`. Set the `ETHERPLAN_*` planning inputs,
 `L2_TOKEN_NAME`, `L2_TOKEN_SYMBOL`, `L2_TOKEN_DECIMALS`, and
 `L2_DEPLOYMENT_SALT`. The core
-Etherplan vars must include `bridge_id`; Etherplan 0.0.8-beta derives each L1
-CREATE2 salt from that ID. The L2 deployment salt remains a separate input. Supply
+Etherplan vars must include `mixer`, the bridge's `oxide/<environment>/<bridge ID>`;
+Etherplan 0.0.8-beta derives each L1 CREATE2 salt from it. The L2 deployment
+salt remains a separate input. Supply
 `DEPLOYER_PRIVATE_KEY`, `AZTEC_DEPLOYER_SECRET`, and `OWNER_KEYSTORE` when their
 respective deployment steps need them. `AZTEC_LOCAL=true` selects sponsored
 local deployment; remote networks use real proofs. Both wait for a checkpoint
@@ -78,11 +92,13 @@ The core dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
 Set environment variable `CORE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled
 class ID and secret `CORE_CLAIM_FPC_PASSWORD_HASH` to its private constructor
 input. `derive_claim_fpc_address BRIDGE_ID` computes a stable, public salt from
-the bridge ID and prints the beneficiary, class ID, and salt without printing the
-password hash. The workflow writes the beneficiary to `main.ethpvars` and puts
-the three public values in `core.json`. It separately derives the
-L2 token's public salt from the same bridge ID and records it under
-`l2Deployment.salt`; `CORE_TOKEN_SALT` is not needed for the target-file workflow.
+`TARGET_ENVIRONMENT` and the bridge ID (`oxide:claim-fpc:salt:v2:<environment>/<bridge ID>`,
+reduced into the field) and prints the beneficiary, class ID, and salt
+without printing the password hash. The workflow writes the beneficiary to
+`main.ethpvars` and puts the three public values in `core.json`. It
+separately derives the L2 token's public salt from the same environment and
+ID with the `l2-token` purpose and records it under `l2Deployment.salt`;
+`CORE_TOKEN_SALT` is not needed for the target-file workflow.
 The wallet team's ClaimFPC deployment must use its published salt and the same
 class ID and password hash.
 
@@ -91,9 +107,13 @@ writes generated inputs, logs, `core.json`, and `core-ref.json` under ignored
 `dist/core-deployment/<environment>/<bridge-id>/`. The receipt records the
 source commit, target SHA256, L1 genesis, rollup version, deployment addresses,
 and verification results. `publish_core_receipt CORE_JSON RELEASES_BUCKET`
-stores it at `oxide-poc/<environment>/deployments/bridge/<bridge-id>/<sha256>.json` and
-returns `{path,sha256}`. On a rerun, it returns the existing
-receipt if the bridge facts match, preserving the original transaction hashes.
+stores it at `oxide-poc/<environment>/deployments/bridge/<bridge ID>/<sha256>.json`,
+moves the bridge's `current.json` and returns `{path,sha256}`. On a rerun,
+it returns the current revision if the bridge facts match, preserving the
+original transaction hashes; a run whose periphery contracts differ
+publishes a new revision ([core revisions](../../docs/deployment-composition.md#core-revisions)).
+`core_current BUCKET BRIDGE_ID OUT_DIR` writes the current revision and its
+reference for the core run's plan check.
 `fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that catalog path and checks its byte hash and namespace before writing to an ignored path.
 The TEE release workflow consumes this reference.
 
@@ -124,11 +144,11 @@ also runs that check explicitly; pass `--reconfigure` to that phase after
 reviewing a changed backend target. Init needs `ETH_RPC_URL`, AWS credentials
 with initializer permissions, and the same variable arguments as plan. Existing
 local state, journal, or recovery plans in that workspace must be removed
-separately if they are disposable; the helper does not migrate them. For an ID-scoped workspace such as
-`dev__alpha`, set `TARGET_ENVIRONMENT=dev` to use
+separately if they are disposable; the helper does not migrate them. For a unit's workspace such as
+`dev__brg-008`, set `TARGET_ENVIRONMENT=dev` to use
 `etherplan/backends/dev.json` while keeping state and journals separate. Use
-`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT DEPLOYMENT_ID` to derive
-the workspace consistently. Remote apply uses
+`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` to derive
+the workspace consistently; it checks the ID against the shared grammar. Remote apply uses
 `tools/deploy/etherplan_env_signer.mjs` with the existing signer-key environment
 variables; set `ETHERPLAN_SIGNER_MODULE` to use another signer. Set
 `ETHERPLAN_REQUIRE_BACKEND=1` in CI to fail if the selected backend config is
@@ -190,9 +210,9 @@ activation. Its catalog commands include `publish_seed`, `publish_channel`,
 `apply_resolver_runtime`, `check_resolver_watcher_account`,
 `configure_resolver_db_url`, `start_resolver_watcher`, and
 `check_resolver_pre_relayer`.
-`apply_name_stack_release` passes `NAMESTACK_ID` as the `namestack_id` mixer
-when that environment variable is set, including for plan, schedule, apply,
-and verify.
+`apply_name_stack_release` passes the name stack's mixer,
+`oxide/<environment>/<name stack ID>`, as `mixer` when `NAMESTACK_ID` is set,
+including for plan, schedule, apply, and verify.
 
 `build_tee_host_bundle OUTPUT_FILE` packages the fixed host executable and
 four systemd units into a repeatable tar.gz archive.
@@ -210,8 +230,10 @@ the local image ID. The integrated workflow and local sequence are in
 SHA-named artifact keys. `publish_host_release` combines the core reference,
 EIF, measurements, and host bundles into one record without selecting an AMI.
 `prepare_fleet` reads the explicit references or the last verified S3 pointer,
-validates the selected records, and writes temporary Terraform variables.
+validates the selected records, refuses a bridge other than the fleet's own
+after its first rollout, and writes temporary Terraform variables.
 `publish_fleet` requires applied outputs and readiness evidence before it
-publishes an immutable fleet record and conditionally advances `current.json`.
+publishes an immutable fleet record and conditionally advances `current.json`;
+a rollout that changes nothing publishes nothing.
 The [release guide](../../docs/tee-release-build.md) and
 [Terraform guide](../../infra/tee/README.md) show the workflow handoffs.

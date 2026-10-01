@@ -13,8 +13,11 @@ dependency order: TEE releases, services, platform, then any applied resolver
 and relayer runtime/foundation roots. Preserve the root bucket, keys, ECR,
 certificates, and other root resources. Historical on-chain contracts remain.
 
-Create and commit a fresh bridge seed, `deployments/seeds/<bridge-id>.json`, and
-check the environment's `chain` in `infra/root/env.json`. Use clean
+Create and commit a fresh bridge seed,
+`deployments/seeds/<environment>/<bridge ID>.json`, and check the
+environment's `chain` in `infra/root/env.json`. Every unit ID is
+`<prefix>-<digits>`, for example `brg-008`, `flt-008`, `chn-008`, `rly-008`,
+`ns-008` and `dep-008`; the environment is not part of the ID. Use clean
 checkouts for core and host builds. Keep generated JSON and logs in ignored
 `dist/` or `.context/`. Check the dev AWS account, region, SSM secrets,
 Etherplan backend, releases bucket, ECR repositories, host AMI, and ingress
@@ -23,9 +26,10 @@ fees as described by the core workflow.
 
 ## Publish the four inputs
 
-1. Run the real [core workflow](../.github/workflows/core-contract-deploy.yml).
-   Save its `core-ref.json`, inspect the Portal creation proof, and verify the
-   L2 token artifact at `oxide-poc/dev/artifacts/contracts/l2-token/...`.
+1. Run the real [core workflow](../.github/workflows/core-contract-deploy.yml)
+   with the bridge ID. Save its `core-ref.json`, inspect the Portal creation
+   proof, and verify the L2 token artifact at
+   `oxide-poc/dev/artifacts/contracts/l2-token/...`.
 2. Run the [host build](../.github/workflows/tee-release.yml) for the
    environment with that `{path,sha256}`. Review `dist/tee-release/host-release.json` and
    `host-ref.json`, including the core reference, EIF hash, and PCRs.
@@ -42,7 +46,9 @@ workflow.
 ## Deploy and verify
 
 Dispatch [Apply TEE infrastructure](../.github/workflows/tee-infra.yml) with
-`fleet_id` and the four JSON references. For a first run, use stages
+`fleet_id` and the four JSON references. The first rollout fixes the fleet's
+bridge; a second fleet of the same bridge reuses the same host release and
+PCR0 approval. For a first run, use stages
 `platform`, `services-bootstrap`, `seed-registrar`, `services-start`,
 `releases`, then `verify-publish`. The seed stage takes the funded registrar
 secret from the GitHub environment. The final stage records the applied
@@ -63,10 +69,14 @@ host update keeps the old pool in the registrar's reviewed set until the new
 release is READY, then drains the old pool before removing its selection. The final gate
 checks running ECS task revisions and repeats public readiness before advancing
 `current.json`.
-These update runs start from the last verified `current.json`. Public CDN
-catalog delivery is a separate later change after the whole stack succeeds.
+These update runs start from the last verified `current.json`, and a run
+that changes nothing publishes nothing. Public CDN catalog delivery is a
+separate later change after the whole stack succeeds.
 
 ## Historical 004 run
+
+The IDs, paths and resource names below predate the unit ID grammar and the
+environment-scoped names; they are kept as recorded.
 
 ## Run record
 

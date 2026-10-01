@@ -38,7 +38,7 @@ profile: usdc-standard
 ```yaml
 operation: name-stack
 environment: staging
-bridgeId: brg-01j... # required existing, finalized bridge
+bridgeId: brg-052 # required existing, finalized bridge
 profile: names-standard
 ```
 
@@ -78,34 +78,40 @@ the `full-stack` request might return:
 
 ```yaml
 requestId: req-204
-desiredRevision: 1
 created:
-  trust: trust-37
   channel: chn-18
   bridge: brg-52
   fleet: flt-61
   relayer: rly-43
-  nameStack: name-29
-  resolver: res-29
-  composition: cmp-26
+  nameStack: ns-29
+  deployment: dep-26
 ```
 
+Every unit ID is `<prefix>-<digits>` and carries no environment
+([unit workflow contracts](deployment-workflow-contracts.md#names-and-identity)).
+The trust contracts belong to the bridge and the resolver to the name stack;
+neither is a unit of its own.
+
 The remote desired records contain the exact target identity, chosen economics
-and metadata, selected build/profile revision, generated salts, secret
-*references*, symbolic component references, Terraform state keys and owner
-policy. A stage plan resolves contract addresses and exact constructor inputs
-from built artifacts and verified upstream receipts before any transaction.
-Desired records are versioned independently per instance. A separate receipt
-records actual artifact hashes, addresses, PCR0, code/state readbacks, transactions,
-Terraform outputs and the desired revision that was applied. A composition
-record names instances; an alias points to a verified composition receipt.
+and metadata, selected build/profile revision, secret *references*, symbolic
+component references and owner policy. Salts and state keys are not stored:
+they derive from the environment and each unit's ID. A stage plan resolves
+contract addresses and exact constructor inputs from built artifacts and
+verified upstream receipts before any transaction. Each unit's receipts are
+its revisions, linked by `previous` behind a `current.json` pointer; they
+record actual artifact hashes, addresses, PCR0, code/state readbacks,
+transactions, Terraform outputs and the dependencies the unit was built on.
+A deployment entry pins the exact revision of each unit it composes; an
+alias would point at an entry.
 
 The first backing store can use versioned S3 objects for immutable desired
-snapshots, plans and receipts, and DynamoDB for request idempotency, current
-revision pointers and locks. Etherplan and Terraform retain separate backend
+snapshots, plans and receipts, and DynamoDB for request idempotency and
+locks; the catalog already keeps each unit's revisions and `current.json`
+pointer in S3. Etherplan and Terraform retain separate backend
 state per instance. The storage implementation can change without changing the
-request API. Retrying `req-204` must reuse its IDs, salts and state keys; it
-must never allocate a second bridge because a job timed out. Concurrent
+request API. Retrying `req-204` must reuse its IDs, from which the salts and
+state keys follow; it must never allocate a second bridge because a job timed
+out. Concurrent
 requests use conditional writes and per-instance/signer locks.
 
 ## How an operation runs
@@ -116,14 +122,16 @@ requests use conditional writes and per-instance/signer locks.
    artifacts, verifies upstream receipts and then shows predicted contract
    addresses, proposed state namespaces and required approvals. It rejects
    missing references or incompatible Portal/token/rollup inputs.
-2. **Apply in dependency order.** The GitHub workflow receives the request ID
-   and pinned desired revision. It plans and applies each independent unit
+2. **Apply in dependency order.** The GitHub workflow receives the request
+   ID. It plans and applies each independent unit
    against verified upstream receipts. The full-stack path deploys trust and
    operations; Portal and L2 Token; initializes their binding; builds and
    measures the EIF; presents PCR0 for owner review; approves it once and
    renounces; then admits a fleet, provisions names/resolver, starts the
    relayer, and activates the name resolver after the funded-deposit check.
-   The alias moves only after readiness checks.
+   Each unit workflow refuses to change an anchored value under an existing
+   ID and publishes a revision only when something changed. The alias moves
+   only after readiness checks.
 3. **Resume or inspect.** Every stage has a durable plan, journal and receipt.
    A failed run resumes the same request rather than recreating resources.
    `list`/`describe` query the remote desired state and receipts, so an
@@ -138,39 +146,47 @@ state and approved inputs again before each apply.
 ## Identity and change rules
 
 An **environment** is an operational policy scope: account, region, secrets,
-state backend and approvals. A **chain target** is the on-chain network pair,
-not the environment: L1 chain ID/genesis plus Aztec Registry, rollup version
-and resolved Rollup/Inbox/Outbox addresses. RPC URLs are connectivity inputs,
-not chain identity. A
-bridge ID is permanently bound to its Portal, Token, underlying, target,
-approved PCR0 and renounced owner. New Portal inputs, Token or PCR0 mean a new
-bridge ID. Multiple fleets can serve one bridge only with its approved PCR0;
-each fleet gets its own VPC, registrar, router, identity store, endpoint and
-Terraform states. Separate fleets on one Portal remain one on-chain signer
-trust domain.
+state backend, catalog and approvals. A **chain target** is the on-chain
+network pair, not the environment: L1 chain ID/genesis plus Aztec Registry,
+rollup version and resolved Rollup/Inbox/Outbox addresses. RPC URLs are
+connectivity inputs, not chain identity.
 
-Mutable changes such as fleet capacity or a relayer image create a new desired
-revision of that instance and reconcile its existing state. Immutable changes
-allocate a new instance and deliberately move consumers or aliases after
-verification. Salts are public stable address inputs, not credentials; owner
-and deployer signing keys remain secret. A predicted CREATE2 address occupied
-without verified creation proof is a conflict, never automatic adoption.
+A unit ID is `<prefix>-<digits>` and carries no environment. The environment
+comes from the request, and tooling combines the two wherever uniqueness
+needs both: catalog paths, Etherplan workspaces and mixers, Terraform state
+keys, SSM overrides and AWS resource names. A bridge ID is permanently bound
+to its Portal, token, underlying and chain, and to everything constructed
+into the Portal. New Portal inputs or a new token mean a new bridge ID. PCR0
+approval is on-chain and add-only; the approved host release is a fleet
+choice, not part of the bridge's identity. Multiple fleets can serve one
+bridge with its approved PCR0, sharing one host release; each fleet gets its
+own VPC, registrar, router, identity store, endpoint and Terraform states.
+Separate fleets on one Portal remain one on-chain signer trust domain.
+
+Mutable changes such as fleet capacity, a relayer image or a bridge's
+periphery contracts create a new revision of that unit in place. A change to
+an anchored value allocates a new ID and deliberately moves consumers or
+aliases after verification. Salts are public stable address inputs derived
+from the environment and the unit ID, not credentials; owner and deployer
+signing keys remain secret. A predicted CREATE2 address occupied without
+verified creation proof is a conflict, never automatic adoption.
 
 Profile revisions, source commits, contract bytecode, verifier/VK, EIF, image
 and host bundle digests are separate version anchors. Receipts pin the exact
-combination used. A human stack label is an alias, not a substitute for those
-anchors or for state identity.
+combination used. Human labels come later: they attach to IDs and must never
+feed a state key, mixer or salt. How the composer records them in the
+deployment entry is a separate design.
 
 ## Work needed in this tree
 
-The current Etherplan specs, L2 deploy commands, TEE release workflow and
-Terraform roots are building blocks, not this coordinator. Implement request
-admission/validation, remote desired records, idempotent ID/salt allocation,
-profile resolution, staged planning, receipts and resume. Generate
-instance-specific Etherplan inputs from those records; split reusable trust
-from bridge deployment, handle zero-cut FPC variants, and verify the final
-Portal state after owner renunciation. Parameterize Terraform backend keys and
-resource names per fleet, relayer and resolver. Add the receipt-backed PCR0
-approval/renunciation gate and mode-scoped relayer inputs. The core bridge
+The current unit workflows, Etherplan specs, L2 deploy commands and
+Terraform roots are building blocks, not this coordinator. Receipts,
+revisions, derived salts, per-unit state keys and resource names, and the
+dependency checks exist. Implement request admission/validation, remote
+request records, idempotent ID allocation, profile resolution, staged
+planning and resume. Generate instance-specific Etherplan inputs from those
+records; split reusable trust from bridge deployment, handle zero-cut FPC
+variants, and verify the final Portal state after owner renunciation. Add
+mode-scoped relayer inputs. The core bridge
 recipe now includes `ProverSubsidy` and can include `WithdrawalSubsidy` with a
 verified feed. `DepositSubsidy` still needs its own deployment recipe.

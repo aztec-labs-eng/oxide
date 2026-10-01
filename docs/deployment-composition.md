@@ -3,8 +3,9 @@
 Status: implemented 2026-09-30 as `compose_deployment`
 ([compose_deployment.ts](../tools/deploy/src/compose_deployment.ts)) and the
 [`deployment-compose.yml`](../.github/workflows/deployment-compose.yml)
-workflow. [Decisions](#decisions) records the choices made for the first
-version.
+workflow, and moved to the common unit record shape on 2026-10-01
+([unit workflow contracts](deployment-workflow-contracts.md#one-record-shape)).
+[Decisions](#decisions) records the choices made for the first version.
 
 The composer turns unit receipts into one **deployment entry**. Its input is a
 deployment ID, a deployment type, and one receipt reference for each part
@@ -16,8 +17,11 @@ that a deployment is live
 stage that makes that decision.
 
 An entry describes one Portal and the parts that make it usable. It is keyed
-by its deployment ID, not by its bridge, so several entries can share a
-bridge: for example, one per fleet, or a bridge-only entry next to a full one.
+by its deployment ID (`dep-<digits>`), not by its bridge, so several entries
+can share a bridge: for example, one per fleet, or a bridge-only entry next
+to a full one. The entry is a unit like the others: its anchor is the
+bridge's identity, and its `requires` pins the exact revision of every part
+it composes.
 
 ## Deployment types
 
@@ -45,29 +49,34 @@ repeats them for two reasons. First, it chooses the whole set at once, and a
 unit can publish a new revision after a dependent receipt pinned an old one.
 Second, live state changes after a receipt is written.
 
+A **dependency check** compares what a unit recorded in `requires.<role>`
+with the revision the request chose. For an `exact` pin the revision must be
+the recorded one; for an `identity` pin it must have the recorded kind, ID
+and `anchorSha256`, so any revision of the same unit serves.
+
 ### `oxide-bridge`
 
 **Errors:**
 
 1. **Core receipt:** it is fetched by `{path, sha256}` with a matching hash,
-   and it passes `parseCoreReceipt`. That parser requires stage `core`, a
-   checkpointed L2 token, an initialized Portal, every field in
+   and it parses as a bridge record: stage `core`, a checkpointed L2 token,
+   an initialized Portal, every field in
    [Receipt additions](#receipt-additions), and an `anchorSha256` that
-   matches the receipt's fixed fields. The core's chain ID, genesis hash,
-   rollup and rollup version are the environment's `chain` in
+   recomputes from the receipt's fixed fields. The core's chain ID, genesis
+   hash, rollup and rollup version are the environment's `chain` in
    `infra/root/env.json`.
 2. **Core revision:** the core reference is the bridge's `current.json`
    revision. Every revision of a bridge has the same Portal and fixed fields
    ([Core revisions](#core-revisions)), so the bridge ID and the Portal stay
    one-to-one.
-3. **Fleet receipt:** it has a matching hash and `readiness.ready`, and
-   `fleet.core` is a revision of the same bridge (`requireSameBridge`). A
+3. **Fleet receipt:** it has a matching hash and `readiness.ready`, and its
+   `requires.core` (an identity pin) is satisfied by the entry's bridge. A
    fleet keeps the revision its host release was built with.
 4. **Fleet revision:** the fleet reference is that fleet's `current.json`
    revision.
-5. **Host release:** the host release named by the fleet names a revision of
-   this bridge. It was also built for this Portal, chain, token and rollup
-   version (`requireHostBridge`).
+5. **Host release:** the host release named by the fleet records this bridge
+   as its `requires.core` (identity), and it was built for this Portal,
+   chain, token and rollup version (`requireHostBridge`).
 6. **Service records:** the registrar and router records named by the fleet
    exist, and their images are the images the fleet applied.
 7. *Live* **Portal:** its code hash equals `core.portalDeployment.codeHash`,
@@ -102,20 +111,22 @@ Every `oxide-bridge` check applies, plus the following.
 
 **Errors:**
 
-10. **Channel receipt:** it has a matching hash, stage `verified`, and the
-    entry's environment. Its chain ID, genesis hash, rollup and rollup
-    version are the environment chain's. A pair belongs to its chain, not
-    to a bridge, so several bridges can share one.
+10. **Channel receipt:** the channel the relayer's `requires.channel` names
+    has a matching hash, stage `verified`, and the entry's environment. Its
+    chain ID, genesis hash, rollup and rollup version are the environment
+    chain's. A channel belongs to its chain, not to a bridge, so several
+    bridges can share one.
 11. **Relayer receipt:** it has a matching hash, stage `verified` and
-    `readiness.submission`. `relayer.core` is exactly the entry's core
-    revision, because the relayer runs on its periphery addresses.
-    `relayer.channel` is the entry's channel reference.
+    `readiness.submission`. Its `requires.core` (an exact pin) is the
+    entry's core revision, because the relayer runs on its periphery
+    addresses, and its runtime Portal is the entry's Portal.
 12. **Relayer revision:** the relayer reference is that relayer's
     `current.json` revision.
-13. **Relayer's fleet:** `relayer.fleet` is a revision of the entry's fleet
-    ID. Its `outputs.services.router_url` equals the current fleet's. The
+13. **Relayer's fleet:** the relayer's `requires.fleet` (identity) is
+    satisfied by the entry's fleet, and the fleet revision the relayer was
+    built with has the current fleet's `outputs.services.router_url`. The
     relayer takes its enclave URL from that field.
-14. *Live* **Operations contracts:** the executor's code hash equals the
+14. *Live* **Channel contracts:** the executor's code hash equals the
     receipt's, and the Broadcaster is visible at the checkpointed tip.
 15. *Live* **Relayer running:** `relayer_check … submission` passes. That
     means submission is enabled and the cursor is fresh.
@@ -132,13 +143,16 @@ Every `oxide-relayed` check applies, plus the following.
 **Errors:**
 
 16. **Name-stack receipt:** it has a matching hash, stage `activated`, and is
-    that name stack's `current.json` revision. The provisioned receipt it
-    names has a matching hash, and `contracts.portalAddress` is the Portal.
-17. **Name-stack anchors:** the name stack's channel reference is the
-    entry's, and its core references are revisions of the entry's bridge.
-18. **Name-stack relayer:** `nameStack.relayer` is a revision of the entry's
-    relayer ID. The name stack does not name a host release. The PCR0 check
-    runs against the fleet's host (check 8).
+    that name stack's `current.json` revision. The provisioned revision it
+    names in `provisioned` belongs to the same name stack, and its
+    `contracts.portalAddress` is the Portal.
+17. **Name-stack dependencies:** the name stack's `requires.core` (identity)
+    is satisfied by the entry's bridge, and its `requires.channel`
+    (identity) by the relayer's channel.
+18. **Name-stack relayer:** the name stack's `requires.relayer` (identity)
+    is satisfied by the entry's relayer, so a redeployed relayer on the same
+    ID still serves. The name stack does not name a host release. The PCR0
+    check runs against the fleet's host (check 8).
 19. *Live* **Name-stack contracts:** `NameRegistry.resolver()` is the name
     stack's Resolver. `RegistrationController.NAME_PORTAL()` and
     `ENTRY_POINT()` match the provisioned receipt. The deposit and
@@ -149,7 +163,8 @@ Every `oxide-relayed` check applies, plus the following.
 ## Entry shape
 
 The entry is flat. Every field is a scalar, except `warnings`, which is a
-list of codes. The entry carries no receipt references. The composer fetches
+list of codes. The entry carries no receipt references: the record that
+wraps it does ([Revisions](#revisions)). The composer fetches
 the chosen receipts and every record they reference, and parses them into the
 type's full list of fields. It reads receipts and live state only, never
 Etherplan state or Terraform outputs directly. Every field therefore comes
@@ -161,8 +176,8 @@ An `oxide-full` entry looks like this. Every type has the fields from
 
 ```json
 {
-  "deploymentId": "dep-dev-…",
-  "bridgeId": "brg-dev-…",
+  "deploymentId": "dep-008",
+  "bridgeId": "brg-008",
   "deploymentType": "oxide-full",
   "warnings": [],
   "gitSha": "…",
@@ -219,7 +234,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
 | Field | Source |
 | --- | --- |
 | `deploymentId` | Request; see decision 1 |
-| `bridgeId` | Core `bridgeId` |
+| `bridgeId` | Core `id` |
 | `deploymentType` | Request |
 | `warnings` | Checks |
 | `gitSha` | The composer's source commit; see decision 5 |
@@ -245,8 +260,8 @@ An `oxide-full` entry looks like this. Every type has the fields from
 
 | Field | Source |
 | --- | --- |
-| `operationExecutor` | Operations `executor.address` |
-| `l2Broadcaster` | Operations `broadcaster.address` |
+| `operationExecutor` | Channel `executor.address` |
+| `l2Broadcaster` | Channel `broadcaster.address` |
 | `withdrawalProtocol` | The constant `l1-operation`. The relayer's manifest reader watches only entries that carry it |
 | `relayerAddress` | Relayer `signerAddress` (added) |
 
@@ -273,8 +288,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
 
 Entries have no fields for these contracts until we deploy them:
 `depositSubsidy`, `firstProverProofSubmitter`,
-`updateMetadataSIPAImplementation`, `swapEscrowFactory`,
-`environmentGeneration`.
+`updateMetadataSIPAImplementation`, `swapEscrowFactory`.
 
 ## Receipt additions
 
@@ -290,7 +304,7 @@ throwaway, do not parse.
 | Core | `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | `deploy_bridge.sh` | Etherplan output `contract:frozenNotesVerifier`, `contract:frozenDepositVerifier` and `contract:unprocessedDepositVerifier` |
 | Core | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | `deploy_bridge.sh` | SHA-256 of `dist/refund_verifiers/keys/<circuit>/vk`. `build_refund_verifiers` writes this file earlier in the same run and checks the verifier it generates against the checked-in one |
 | Core | `peripheryDeployment` | `deploy_bridge_contracts.sh` | The verified plan's creation proofs (block, transaction, code hash) for the executor, prover subsidy and withdrawal subsidy |
-| Core | `anchorSha256`, `previous`, `retiredExecutors` | `publish_core_receipt` | See [Core revisions](#core-revisions) |
+| Core | `retiredExecutors` | `publish_core_receipt` | See [Core revisions](#core-revisions). The envelope fields (`kind`, `id`, `environment`, `stage`, `anchorSha256`, `previous`, `requires`) come from the unit record library |
 | Relayer (`verified`) | `signerAddress` | `relayer_publish_verified` | Derived from the `l1-private-key` secret. Activation already reads that secret to check it's seeded (`relayer_check_secrets … require-signer`) |
 | Name stack (`provisioned`) | `contracts.namePortalAddress` | `name_stack_inputs runtime` | Name-registration output `contract:namePortal` |
 | Name stack (`provisioned`) | `contracts.resolverTranscriptAddress` | `name_stack_inputs runtime` | Resolver output `contract:resolverTranscript`, the `ZKTranscriptLib` that the resolver verifier links |
@@ -308,56 +322,81 @@ against the new name-stack fields when the stack is provisioned.
 A bridge's core receipt has revisions, so its periphery contracts can be
 replaced in place. The Portal and everything it was constructed with are
 fixed for the life of the bridge: the FPC funder, CertManager,
-NitroValidator, the three refund verifiers and their keys, the token, the
-seed and the chain. `anchorSha256` hashes these fixed fields, and every
-revision of a bridge has the same value. The executor, the prover subsidy,
-the withdrawal subsidy and its price feed are the periphery. They only point
-at the Portal, so a new revision may redeploy them. A different value for a
-fixed field needs a new bridge ID.
+NitroValidator, the three refund verifiers and their keys, the token (by its
+class ID), the seed and the chain. `anchorSha256` hashes these fixed fields,
+and every revision of a bridge has the same value. The executor, the prover
+subsidy, the withdrawal subsidy and its price feed are the periphery. They
+only point at the Portal, so a new revision may redeploy them; they are the
+bridge's facts, the fields whose change publishes a revision. A different
+value for a fixed field needs a new bridge ID.
 
 `publish_core_receipt` publishes the bridge's first revision and moves
-`deployments/bridge/<bridgeId>/current.json` to it. A rerun that verifies the
-same facts publishes nothing and prints the current reference. A run whose
-periphery differs publishes a new revision. That revision copies the fixed
-fields from the current one, takes the new periphery, names the current one
-in `previous` and moves the pointer only if nobody else moved it since it was
-read. When the executor changes, the old executor and the withdrawal subsidy
-bound to it are added to `retiredExecutors`, a record for operators. The
-relayer finalizes withdrawals for the current executor only. Withdrawals
-burned on L2 name their executor, so a relayer on the new revision drops any
-withdrawal burned toward a retired one. Drain the old executor before
-replacing it ([runbook](core-deployment-shell-coordinator.md#revising-core-periphery)).
+`deployments/bridge/<bridge ID>/current.json` to it. A rerun that verifies
+the same facts publishes nothing and prints the current reference. A run
+whose periphery differs publishes a new revision. That revision carries the
+fixed fields and token evidence from the current one, takes the new
+periphery, names the current one in `previous` and moves the pointer only if
+nobody else moved it since it was read. When the executor changes, the old
+executor and the withdrawal subsidy bound to it are added to
+`retiredExecutors`, a record for operators. The relayer finalizes
+withdrawals for the current executor only. Withdrawals burned on L2 name
+their executor, so a relayer on the new revision drops any withdrawal burned
+toward a retired one. Drain the old executor before replacing it
+([runbook](core-deployment-shell-coordinator.md#revising-core-periphery)).
 
 Once a bridge has a current revision, the core run checks its Etherplan plan
 before apply (`check_core_plan`). Every fixed contract must be `reuse`, and
 only the periphery may `deploy`. A run against a renounced Portal plans with
 `portalOwnerRenounced`, so the owner check expects the zero address.
 
-Units that use only the Portal keep the revision they were built with: the
-host release and fleet, and the name stack (whose identity hashes the bridge
-ID and `anchorSha256`, not a core reference). The composer and the relayer
-compare them by bridge (`requireSameBridge`). The channel names no
-bridge, so a core revision leaves it alone. The
-relayer is the one unit that uses the periphery, so a new revision redeploys
-it in place on the same relayer ID, and the composer requires it to be on
-the current revision.
+Units that use only the Portal depend on the bridge by identity (the bridge
+ID and `anchorSha256`), and keep the revision they were built with in their
+`requires.core.ref`: the host release, the fleet and the name stack. The
+channel names no bridge, so a core revision leaves it alone. The relayer is
+the one unit that uses the periphery, so it pins the core revision exactly.
+A new revision redeploys it in place on the same relayer ID, and the
+composer refuses the relayer until it is on the current revision, while the
+fleets and the name stack carry on.
 
 ## Revisions
 
-A deployment ID stays on the bridge it was first composed with. A new
-revision of the entry is composed when:
+The published record wraps the flat entry:
+
+```json
+{
+  "kind": "entry",
+  "id": "dep-008",
+  "environment": "dev",
+  "stage": "composed",
+  "anchorSha256": "…",
+  "previous": null,
+  "requires": {
+    "core": { "kind": "bridge", "id": "brg-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "fleet": { "kind": "fleet", "id": "flt-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "relayer": { "kind": "relayer", "id": "rly-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "nameStack": { "kind": "nameStack", "id": "ns-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
+  },
+  "entry": { "deploymentId": "dep-008", "…": "…" }
+}
+```
+
+A future manifest publisher copies `entry` as it is, so no catalog path can
+reach the public manifest. The record's anchor is the bridge's identity, so
+a deployment ID stays on the bridge it was first composed with; `requires`
+pins the exact revision of every part. A new revision of the entry is
+composed when:
 - a part publishes a new revision, such as a fleet update, a new relayer
-  image or a core revision with new periphery;
+  image or a core revision with new periphery, because the pinned revision
+  in `requires` moves;
 - the type is raised, from bridge to relayed to full;
-- the warnings change.
+- any public field or the warnings change.
 
 A new Portal is a new bridge, and therefore needs a new deployment ID. Composing a revision
 repeats every check, and `deployedAt` carries over from the first revision.
-The composer publishes nothing when a revision would be identical to the
-current one apart from `gitSha`, `deployedAt` and `updatedAt`. The entry
-carries no receipt references,
-so a part revision that changes no field, such as a new relayer image, passes
-the checks and publishes nothing.
+The composer reads the current entry before the live checks and refuses to
+publish if another run moved it meanwhile. It publishes nothing when the
+pinned revisions are unchanged and the entry would be identical to the
+current one apart from `gitSha`, `deployedAt` and `updatedAt`.
 
 ## Running it
 
@@ -369,8 +408,8 @@ corepack yarn deploy compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR 
 Each `*_REF` is a file holding one `{path, sha256}` reference, and `TYPE`
 decides how many there are. Both modes run every check and write
 `request.json` and `entry.json` to `OUT_DIR`. `publish` also requires a clean
-checkout, publishes the entry and its request record, and moves the entry's
-`current.json`. The command needs AWS credentials for the catalog and for the
+checkout, publishes the entry record, writes its reference to
+`entry-ref.json`, and moves the entry's `current.json`. The command needs AWS credentials for the catalog and for the
 fleet, relayer and resolver accounts, and `ETH_RPC_URL`, `AZTEC_NODE_URL` and
 `AWS_REGION`. It also needs the built `tee-registrar` probe, which
 `verify_tee_fleet.sh` runs.
@@ -382,12 +421,13 @@ without touching the unit workflows.
 
 1. **Paths and namespacing.**
    - An entry is keyed by a deployment ID from the request, such as
-     `dep-dev-007`. Several deployment IDs can name the same bridge.
+     `dep-008`. Several deployment IDs can name the same bridge.
    - Each revision is published at
-     `deployments/entry/<deploymentId>/<sha256>.json`, and `current.json`
-     points to the current one.
-   - Each revision's request (its receipt references, `gitSha` and time) is
-     published at `deployments/entry/<deploymentId>/requests/<sha256>.json`.
+     `deployments/entry/<deployment ID>/<sha256>.json`, and `current.json`
+     points to the current one. The record's `requires` holds the receipt
+     references the revision was composed from; there is no separate
+     request record (decided 2026-10-01). The local `request.json` in
+     `OUT_DIR` stays.
    - Entries are private to the catalog. No reader consumes them yet.
 2. **Fields per type.** The deployment type decides which fields an entry
    has.

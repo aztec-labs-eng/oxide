@@ -18,6 +18,17 @@ The channel receipt records the chain, not a bridge or target, so any
 bridge on the chain can share it. Passages below about the target and a
 target-scoped channel record the original plan.
 
+Update 2026-10-01, unit identity: the name stack is a unit with the common
+record shape ([unit workflow contracts](deployment-workflow-contracts.md#one-record-shape)).
+Its ID is `ns-<digits>`, with no environment in it. Its dependencies are
+`requires.core` and `requires.channel`, both identity pins, and activation
+adds `requires.relayer`, also by identity. Its anchor is those two
+identities plus the profile's contract choices and the resolver pins; a
+changed anchor under an existing ID is refused before any apply. An
+activated stack can be re-provisioned and re-activated. Passages below that
+speak of "operations" mean the channel, and references held as top-level
+`host`, `core` or `channel` fields are now entries of `requires`.
+
 ## Boundary and order
 
 ```text
@@ -25,7 +36,7 @@ remote target -> core receipt -> host release -> PCR0 approval on Portal
                      |              |                    |
                      +--------------+--------------------+--> name stack provision
 channel receipt -----------------------------------> watcher runtime
-verified fleet + operations -> relayer --------------> name stack activation
+verified fleet + channel -> relayer -----------------> name stack activation
 ```
 
 Provisioning creates and verifies the name contracts, resolver infrastructure,
@@ -65,8 +76,8 @@ Secrets Manager containers.
 | --- | --- | --- |
 | Target | Target publication before core | Chain ID/genesis, Aztec Registry and code hash, rollup/Inbox/Outbox, underlying token and code hash, bridge economics. Publish the exact bytes at an immutable key. |
 | Core receipt | Core workflow | Existing Portal, L2 token, deployment and initialization evidence, plus `target: {path, sha256}`. Its existing `targetSha256` must equal `target.sha256`. |
-| Channel receipt | Reusable operations workflow | Target identity, `operations_id`, L1 OperationExecutor address/code/deployment proof, L2 Broadcaster address/artifact/salt and checkpointed deployment proof. |
-| Name stack receipt | Name stack workflow after live verification | Host, core, target and channel references; deployed contracts, resolver image and proof pins, gateway URL, Terraform outputs, plans and readiness evidence. |
+| Channel receipt | `ensure-channel` workflow | Chain identity, channel ID, L1 OperationExecutor address/code/deployment proof, L2 Broadcaster address/artifact/salt and checkpointed deployment proof. The channel is a unit: its anchor is the executor and Broadcaster, and the Broadcaster salt derives from the environment and channel ID. |
+| Name stack receipt | Name stack workflow after live verification | Core and channel dependencies (`requires`); deployed contracts, resolver image and proof pins, gateway URL, Terraform outputs, plans and readiness evidence. |
 
 The core receipt's target reference replaces copied target fields in the
 name-stack handoff. The current core target hash is computed from raw file
@@ -131,19 +142,20 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
   approval readback to the name stack preflight for the selected host PCR0;
   reject an unapproved host before any name-stack apply. Keep the fleet's
   existing core/host catalog inputs and readiness gates.
-- Add a target-scoped `ensure-channel` path. Use the existing L1 Etherplan
-  project and L2 Broadcaster command, then publish one verified operations
-  receipt. A name stack may reuse an explicitly named compatible pair.
+- Add an `ensure-channel` path. Use the existing L1 Etherplan project and
+  L2 Broadcaster command, then publish one verified channel receipt. A name
+  stack may reuse an explicitly named compatible channel.
 
 ### 2. Compile and plan the name contracts
 
 - Replace the current multiline GitHub variables containing Portal, token,
-  Registry, and operations addresses with generated temporary variable files
+  Registry, and channel addresses with generated temporary variable files
   from verified references. Use built artifacts and reviewed constructor inputs
   for the name contracts.
 - Keep the three separate Etherplan projects and their order:
   `stealth-deposit`, `name-registration`, `resolver`. Keep their shared
-  `namestack_id` mixer, separate remote states, and transaction journals.
+  mixer (`oxide/<environment>/<name stack ID>`), separate remote states, and
+  transaction journals.
 - Build and pin artifacts, check the resolver circuit, and save each exact
   plan before applying it. Review CREATE2 addresses, account-factory creation
   proof pins, registry pointer calls, and the two one-time SIPA blessings.
@@ -176,10 +188,10 @@ Before any Terraform apply or L1 transaction, the name stack entrypoint must:
 
 ### 4. Activate after the relayer is ready
 
-- Consume a verified relayer deployment for the same core, fleet, and
-  channel. The relayer workflow needs a durable verified receipt to
-  make this a catalog handoff; until then, activation remains a separate
-  explicit gate.
+- Consume a verified relayer deployment for the same bridge and channel
+  identities; its fleet is the relayer's own dependency. The relayer workflow
+  needs a durable verified receipt to make this a catalog handoff; until
+  then, activation remains a separate explicit gate.
 - Install a reviewed operator record for a test name and the public gateway
   URL/key. From an external client, complete CCIP lookup and on-chain proof
   verification. Fund a test SIPA and observe screening, watcher broadcast,
@@ -203,6 +215,6 @@ select the intended state keys, and a failed runtime check cannot advance
 
 Activation has its own completion gate: an external proof and funded-deposit
 exercise passes through the selected relayer, the resolver pointer is read
-back, and the activated receipt names the exact provisioned and relayer
-revisions. A provisioned stack remains a valid intermediate result when a
-relayer is not yet ready.
+back, and the activated receipt names the provisioned revision it activates
+and depends on the relayer by identity. A provisioned stack remains a valid
+intermediate result when a relayer is not yet ready.
