@@ -183,12 +183,10 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'Alice cannot use frozen-deposit-refund because her deposit was already spent on L2',
     async () => {
-      // Alice's deposit was spent in the test setup — her deposit-message nullifier lives in the
-      // L2 nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion
-      // witness for that nullifier; the node can't produce one (it returns the leaf itself as the
-      // low-leaf, and the `nullifier < target` check the circuit/signer runs fails), so the
-      // helper rejects client-side — there's no proof an attacker could mint that the L1 verifier
-      // would accept.
+      // Alice's deposit was spent in the test setup, so the frozen nullifier tree holds her deposit
+      // nullifier. The node refuses to give a non-membership witness for it, so the refund stops
+      // before the TEE or the circuit sees it. The signer and circuit tests cover a claim that
+      // does not come from the node.
       await expect(
         portalA.refundFrozenDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
@@ -198,7 +196,7 @@ describe('e2e_frozen_deposit_refund', () => {
           messageKey: aliceDepositOnA.messageKey,
           messageLeafIndex: aliceDepositOnA.messageLeafIndex,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Cannot prove nullifier non-inclusion: nullifier \d+ already exists in the tree/);
 
       // No funds moved — Alice's L1 recipient is still empty.
       expect(await portalA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);

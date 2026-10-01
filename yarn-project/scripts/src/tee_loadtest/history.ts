@@ -32,6 +32,7 @@ import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
@@ -42,7 +43,6 @@ import type {
 
 import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
 import { CreationTee, type FabricatedWithdrawal, buildCreationTx } from './creation_tx.js';
-import { SparseTree } from './sparse_tree.js';
 
 /** A spendable note plus the position of its creation tx inside the fabricated anchor block. */
 export interface SpendableNote {
