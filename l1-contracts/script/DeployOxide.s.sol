@@ -10,6 +10,7 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
@@ -147,14 +148,13 @@ contract DeployOxide is OxideScript {
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.updateMetadataSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
-      DepositSubsidy depositSubsidyContract =
-        new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
+      DepositSubsidy depositSubsidyContract = new DepositSubsidy(
+        i.owner, d.portal, IOperationExecutor(d.operationExecutor), i.priceFeed, SIPAFactory(i.sipaFactory)
+      );
       depositSubsidyContract.setDepositConfig(
-        uint128(_envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(_envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
-        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
-        uint128(_envOr("OXIDE_DEPOSIT_MIN_CREDITED_AMOUNT", uint256(1e18))),
-        uint128(_envOr("OXIDE_DEPOSIT_OVERHEAD_GAS", uint256(0)))
+        uint128(_envOr("OXIDE_DEPOSIT_TARGET_RELAYER_PROFIT", uint256(0.1e18))),
+        uint128(_envOr("OXIDE_DEPOSIT_MAX_SUBSIDY_PER_OPERATION", uint256(12e18))),
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_CREDITED_AMOUNT", uint256(1e18)))
       );
       if (i.postDeployOwner != i.owner) {
         depositSubsidyContract.transferOwnership(i.postDeployOwner);

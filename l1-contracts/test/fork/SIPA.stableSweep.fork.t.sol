@@ -6,6 +6,7 @@ import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationS
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
@@ -360,9 +361,11 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     vm.fee(4e8);
     vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidy(OWNER, address(daiPortal), aggregator, sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER, address(daiPortal), IOperationExecutor(address(operationExecutor)), aggregator, sipaFactory
+    );
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(_fee), type(uint128).max, uint128(_fee), 0, 0);
+    sm.setDepositConfig(uint128(_fee), type(uint128).max, 0);
     deal(address(DAI), address(sm), 100e18);
   }
 

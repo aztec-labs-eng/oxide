@@ -9,6 +9,7 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -229,11 +230,15 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
   function setUp() public virtual override {
     super.setUp();
     manager = new DepositSubsidy(
-      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))), sipaFactory
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
+      sipaFactory
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);
-    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
   }

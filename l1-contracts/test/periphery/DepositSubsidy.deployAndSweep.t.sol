@@ -6,6 +6,7 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -221,10 +222,12 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
   }
 
   function _newSubsidy(address _portal, SIPAFactory _factory) internal returns (DepositSubsidy subsidy) {
-    subsidy = new DepositSubsidy(OWNER, _portal, AggregatorV3Interface(address(feed)), _factory);
+    subsidy = new DepositSubsidy(
+      OWNER, _portal, IOperationExecutor(address(operationExecutor)), AggregatorV3Interface(address(feed)), _factory
+    );
     underlying.mint(address(subsidy), 1_000_000 ether);
     vm.prank(OWNER);
-    subsidy.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    subsidy.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
   }
 
   function _burningSubsidy() internal returns (DepositSubsidy subsidy, BurningSIPAFactory factory) {

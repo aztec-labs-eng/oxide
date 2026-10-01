@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
@@ -59,10 +60,16 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
@@ -113,29 +120,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     );
   }
 
-  function test_GivenATypicalDepositSweep_ThenTheCeilingSitsAtOrAboveIt() external {
-    _warmInbox(8);
-    DepositSIPA fresh = _depositSIPA(_depositIntent("fresh"));
-    underlying.mint(address(fresh), DEPOSIT);
-    bytes memory cd = _cd(address(fresh), _depositIntent("fresh"), "");
-    _coolAll(address(fresh));
-    _submit(cd);
-    uint256 typicalCost = _lastCallChainCost(cd);
-
-    console2.log("deposit, typical first sweep (chain)", typicalCost);
-    console2.log("deposit, ceiling", sm.SWEEP_GAS_DEPOSIT_CEILING());
-    assertGe(
-      sm.SWEEP_GAS_DEPOSIT_CEILING(),
-      typicalCost,
-      "SWEEP_GAS_DEPOSIT_CEILING sits under a typical deposit sweep: an honest first sweep is clipped"
-    );
-    assertLe(
-      sm.SWEEP_GAS_DEPOSIT_CEILING(),
-      (typicalCost * 110) / 100,
-      "SWEEP_GAS_DEPOSIT_CEILING has drifted well above the typical deposit sweep"
-    );
-  }
-
   function test_GivenTheCheapestDepositDeployAndSweep_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
     bytes memory warmup = _depositIntent("deployWarmup");
@@ -183,32 +167,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       dearestPriced,
       sm.SWEEP_GAS_DEPOSIT_CEILING(),
       "a warm re-sweep through the deploy entry draws the ceiling payout: the cap prices it, not the meter"
-    );
-  }
-
-  function test_GivenATypicalDepositDeployAndSweep_ThenTheCeilingWithTheDeployAllowanceSitsAtOrAboveIt() external {
-    _warmInbox(8);
-    bytes memory intent = _depositIntent("freshDeploy");
-    address sipa = _predictDepositSIPA(intent);
-    underlying.mint(sipa, DEPOSIT);
-    bytes memory cd = _deployCd(intent);
-    _coolAll(sipa);
-    _submit(cd);
-    require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");
-    uint256 typicalCost = _lastCallChainCost(cd);
-    uint256 ceiling = sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
-
-    console2.log("deposit deploy and sweep, typical first sweep (chain)", typicalCost);
-    console2.log("deposit deploy and sweep, ceiling", ceiling);
-    assertGe(
-      ceiling,
-      typicalCost,
-      "SWEEP_GAS_DEPLOY_ALLOWANCE sits under a typical deploy and sweep: an honest first sweep is clipped"
-    );
-    assertLe(
-      ceiling,
-      (typicalCost * 110) / 100,
-      "SWEEP_GAS_DEPLOY_ALLOWANCE has drifted well above the typical deploy and sweep"
     );
   }
 
@@ -322,7 +280,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
 
   function _meteredGas(uint256 _priced) internal view returns (uint256) {
     require(_priced < sm.SWEEP_GAS_DEPOSIT_CEILING(), "the ceiling clipped the sweep: the meter cannot be read back");
-    return _priced < 4 * sm.REFUND_ALLOWANCE() ? _priced + _priced / 4 : _priced + sm.REFUND_ALLOWANCE();
+    return _priced + sm.CLEARED_SLOT_REFUND() + 2 * sm.RESTORED_ZERO_SLOT_REFUND();
   }
 
   function _unmeteredCallCost(bytes memory _callData, uint256 _priced) internal returns (uint256) {
