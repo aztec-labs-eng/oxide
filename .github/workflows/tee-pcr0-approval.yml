@@ -15,6 +15,15 @@ on:
         description: Existing approval transaction hash to verify after an interrupted run
         required: false
         type: string
+      renounce_owner:
+        description: After approval, renounce Portal ownership so no further PCR0 can ever be approved (irreversible)
+        required: false
+        type: boolean
+        default: false
+      fleet_reference:
+        description: Verified fleet receipt {path,sha256} that is ready on this host release; required to renounce
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -65,6 +74,16 @@ jobs:
           source tools/deploy/bash/shared/load_deploy_env.sh \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
           bash tools/deploy/bash/tee/run_tee_pcr0_approval.sh
+
+      - name: Renounce Portal ownership
+        if: inputs.renounce_owner
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+          FLEET_REFERENCE: ${{ inputs.fleet_reference }}
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh \
+            OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          bash tools/deploy/bash/tee/run_tee_pcr0_approval.sh renounce
 
       - name: Save approval record
         if: always()

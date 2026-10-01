@@ -30,4 +30,20 @@ OWNER_KEYSTORE=/path/to/owner.json OWNER_KEYSTORE_PASSWORD_FILE=/path/to/passwor
 If confirmation waiting is interrupted, supply the existing transaction hash
 as the third argument. The workflow stores the transaction hash and approval
 evidence in a run artifact. Approval is an explicit owner decision; a build
-never signs it. Portal ownership is not renounced by this workflow.
+never signs it.
+
+Renounce Portal ownership only once the approved enclave is proven to work.
+After the fleet is verified, dispatch the workflow again with the same
+`host_release_reference`, `renounce_owner` set and the fleet's verified receipt
+as `fleet_reference`. Approval finds the PCR0 already approved; the renounce
+step then runs. Renouncing is irreversible: no further PCR0 can be approved, so
+any enclave change needs a new bridge.
+
+The step requires a fleet receipt that is ready on this host release and names
+its core, and this release's PCR0 approved on the Portal. It simulates and sends
+`renounceOwnership()` with the same keystore, checks the `OwnershipTransferred`
+event and reads back a zero owner. A Portal that is already renounced reports
+`alreadyRenounced` without a transaction. The record joins the approval evidence
+in the run artifact, and the next composed entry reads the zero `portalOwner`
+live. Locally, run `tee_pcr0_approval.sh renounce host-ref.json fleet-ref.json`
+with the same keystore variables.

@@ -88,8 +88,9 @@ it needs.
 artifacts; plan/apply the L1 contracts; deploy and verify the universal L2
 Token; call `Portal.initialize` once; build and measure the EIF against that
 Portal/Token/target tuple; review and approve the selected PCR0; read back
-approval, Token binding and current owner. Ownership renunciation is a
-separate policy stage. The core L1 plan also
+approval, Token binding and current owner. Ownership renunciation is an
+optional step of the approval workflow, run once a fleet is ready on the
+approved release. The core L1 plan also
 deploys the Portal-bound prover subsidy and, when enabled, the withdrawal
 subsidy bound to `PlainWithdrawalExecutor`. Positive FPC funding adds its funder
 before the Portal. The existing core Etherplan example and L2 command cover
@@ -100,9 +101,9 @@ and [PCR0 preflight](tee-release-approval.md) show the current seams.
 underlying, target, plain withdrawal executor, prover subsidy, optional
 withdrawal subsidy and feed pin, FPC choice, exact EIF lock and PCR0, all
 creation/initialization/approval proofs and Portal owner readback. An optional
-renunciation receipt records the separate owner transaction and zero-owner
-readback. Subsidy ownership remains with the separate
-`subsidyOwner`; rates and token balances need their own operational readbacks
+renunciation record in the approval run artifact holds the owner transaction and
+zero-owner readback; composed entries read `portalOwner` live. Subsidy
+ownership remains with the separate `subsidyOwner`; rates and token balances need their own operational readbacks
 before a relayer assumes a nonzero subsidy. This receipt can exist without a
 fleet or public endpoint. A different Portal, Token, or constructor input gets
 a new bridge ID. The selected host PCR0 must be approved; the owner can approve
