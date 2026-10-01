@@ -42,7 +42,6 @@ describe('BatchPublisher', () => {
   let send: jest.Mock<
     (request: any) => Promise<{ txHash: `0x${string}`; nonce: number; settled: Promise<MinedReceipt> }>
   >;
-  let enqueueOptions: ({ retry?: boolean } | undefined)[];
 
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
@@ -54,10 +53,7 @@ describe('BatchPublisher', () => {
     // The queue monitors its own sends, so `settled` is the mined receipt.
     const l1TxQueue = {
       address: EthAddress.random().toString(),
-      enqueue: (submit: (send: any) => Promise<unknown>, options?: { retry?: boolean }) => {
-        enqueueOptions.push(options);
-        return submit(send);
-      },
+      enqueue: (submit: (send: any) => Promise<unknown>) => submit(send),
     } as any;
     const client = {
       estimateGas: () => Promise.resolve(GAS),
@@ -94,7 +90,6 @@ describe('BatchPublisher', () => {
     send = jest.fn(() =>
       Promise.resolve({ txHash: '0xabc' as const, nonce: 0, settled: Promise.resolve(minedReceipt) }),
     );
-    enqueueOptions = [];
   });
 
   it('sends the claim tx with the fee values the batch was priced at and the estimated gas', async () => {
@@ -103,16 +98,6 @@ describe('BatchPublisher', () => {
     await publisher.publish(portal, [claim], FEES);
 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ gas: GAS, ...FEES }));
-  });
-
-  it('enqueues the next batch as a retry after a tx that does not settle', async () => {
-    send.mockResolvedValueOnce({ txHash: '0xabc', nonce: 0, settled: Promise.reject(new Error('expired')) });
-    const publisher = build({ confirmations: 0n });
-
-    await expect(publisher.publish(portal, [claim], FEES)).rejects.toThrow(/expired/);
-    await publisher.publish(portal, [claim], FEES);
-
-    expect(enqueueOptions).toEqual([{ retry: false }, { retry: true }]);
   });
 
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {

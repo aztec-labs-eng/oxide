@@ -1,4 +1,3 @@
-// TODO(benesjan): This portal fixture has functions on it that are not portal related. Clean it up.
 // A single portal instance: one set of L1 contracts (TestERC20 + OxidePortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`

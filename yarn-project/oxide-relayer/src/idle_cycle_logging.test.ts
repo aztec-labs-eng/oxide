@@ -35,7 +35,7 @@ const FUNDER_MINIMUM = 5n * 10n ** 18n;
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TOKEN = EthAddress.random();
-const SENDER = EthAddress.random().toString();
+const SENDER = EthAddress.random();
 
 const HEAD = 10;
 const PROVEN = 4;
@@ -69,7 +69,7 @@ function fakeFunderClient(): PublicClient {
 
 function passThroughL1TxQueue(): FpcFunderCallerConfig['l1TxQueue'] {
   return {
-    address: SENDER,
+    address: SENDER.toString(),
     enqueue: submit => submit(() => Promise.reject(new Error('the measurement never submits'))),
     maxFeePerGasCap: undefined,
   };

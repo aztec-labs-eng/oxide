@@ -1,3 +1,5 @@
+import { startAnvil } from '@aztec/ethereum/test';
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import {
   type Address,
@@ -16,7 +18,6 @@ import { foundry } from 'viem/chains';
 
 import { l1Transport } from './client.js';
 import { L1TxQueue, type SentL1Tx } from './l1_tx_queue.js';
-import { startAnvil } from './test_anvil.js';
 
 /** Anvil's first dev account, funded at genesis. */
 const ACCOUNT = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
@@ -33,7 +34,7 @@ describe('L1 submission broadcasts against anvil', () => {
   let sent: SentL1Tx[];
 
   beforeAll(async () => {
-    ({ rpcUrl: url, stop: stopAnvil } = await startAnvil());
+    ({ rpcUrl: url, stop: stopAnvil } = await startAnvil({ port: 0 }));
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: http(url) }).extend(publicActions);
     // Mining off: blocks come only from the test, which makes the expiry clock deterministic.
     await chain.setAutomine(false);

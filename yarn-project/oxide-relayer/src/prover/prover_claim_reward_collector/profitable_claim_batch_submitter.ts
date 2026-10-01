@@ -151,14 +151,6 @@ export class ProfitableClaimBatchSubmitter {
   }
 
   async #evaluatePortal(portal: ProverClaimPortalConfig, claims: PendingProverClaim[]): Promise<void> {
-    // Only the highest-tipped claims can make a batch, and assembly signs with the TEE, so bound the work to
-    // what a single batch could carry.
-    const shortlist = sortByTipDescending(claims, claim => claim.claim.rewardContext.tip).slice(0, MAX_ITEMS_PER_BATCH);
-    const assembled = await this.#assemble(portal, shortlist);
-    if (assembled.length === 0) {
-      return;
-    }
-
     const feeValues = await this.options.getFeeValues();
     if (isAboveMaxFeePerGas(this.options, feeValues.maxFeePerGas)) {
       // The claims stay backlogged for the next poll, or expire while the fee stays above the cap.
@@ -171,6 +163,14 @@ export class ProfitableClaimBatchSubmitter {
       return;
     }
     this.#aboveMaxFeePerGas = false;
+
+    // Only the highest-tipped claims can make a batch, and assembly signs with the TEE, so bound the work to
+    // what a single batch could carry.
+    const shortlist = sortByTipDescending(claims, claim => claim.claim.rewardContext.tip).slice(0, MAX_ITEMS_PER_BATCH);
+    const assembled = await this.#assemble(portal, shortlist);
+    if (assembled.length === 0) {
+      return;
+    }
 
     const quote = this.#quoteFor(portal, feeValues.maxFeePerGas);
 

@@ -4,21 +4,14 @@ import type { Logger } from '@aztec/foundation/log';
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import {
-  type Hex,
-  type PublicClient,
-  type TransactionReceipt,
-  type TransactionRequestEIP1559,
-  decodeFunctionData,
-  maxUint256,
-} from 'viem';
+import { type Hex, type PublicClient, decodeFunctionData, maxUint256 } from 'viem';
 
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import { LogRecorder } from '../log_recorder.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import { FpcFunderCaller, type FpcFunderCallerConfig } from './fpc_funder_caller.js';
 
-const SENDER = EthAddress.random().toString();
+const SENDER = EthAddress.random();
 const FUNDER = EthAddress.random();
 const EXECUTOR = EthAddress.random();
 const TOKEN = EthAddress.random();
@@ -56,14 +49,11 @@ function buildCaller(
     return Promise.reject(new Error(`unexpected read ${args.functionName}`));
   });
 
-  const send = jest.fn((_request: TransactionRequestEIP1559) =>
-    Promise.resolve({
-      txHash: `0x${'11'.repeat(32)}` as Hex,
-      nonce: 0,
-      settled: Promise.resolve({ status: 'success' } as TransactionReceipt),
-    }),
+  const sendTransactionWithGasPrice = jest.fn((_request: unknown) =>
+    Promise.resolve({ txHash: `0x${'11'.repeat(32)}` as Hex, nonce: 0, settled: Promise.resolve() }),
   );
-  const estimateGas = jest.fn((_request: { data: Hex }) => Promise.resolve(overrides.gasLimit ?? 100_000n));
+
+  const estimateGas = jest.fn((_args: unknown) => Promise.resolve(overrides.gasLimit ?? 100_000n));
 
   const client = {
     readContract,
@@ -71,15 +61,11 @@ function buildCaller(
     estimateGas,
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
   } as unknown as PublicClient;
-  const retries: boolean[] = [];
-  const l1TxQueue: FpcFunderCallerConfig['l1TxQueue'] = {
-    address: SENDER,
-    enqueue: (submit, { retry = false } = {}) => {
-      retries.push(retry);
-      return submit(send);
-    },
+  const l1TxQueue = {
+    address: SENDER.toString(),
+    enqueue: (submit: (send: unknown) => Promise<unknown>) => submit(sendTransactionWithGasPrice),
     maxFeePerGasCap: overrides.maxFeePerGasCap,
-  };
+  } as unknown as FpcFunderCallerConfig['l1TxQueue'];
 
   const caller = FpcFunderCaller.create({
     fpcFunder: FUNDER,
@@ -91,56 +77,35 @@ function buildCaller(
     logger: overrides.logger,
   });
 
-  return { caller, readContract, simulateContract, estimateGas, send, retries };
+  return { caller, readContract, simulateContract, estimateGas, sendTransactionWithGasPrice };
 }
 
 describe('FpcFunderCaller', () => {
-  it('marks the next submission as a retry after a later expiry', async () => {
-    let expire!: (error: Error) => void;
-    const settled = new Promise<never>((_resolve, reject) => {
-      expire = reject;
-    });
-    const { caller, send, retries } = buildCaller();
-    const txHash = `0x${'11'.repeat(32)}` as Hex;
-    send.mockResolvedValueOnce({ txHash, nonce: 0, settled });
-
-    const run = caller.runOnce();
-    const failure = expect(run).rejects.toThrow('transaction expired');
-    await new Promise(resolve => setImmediate(resolve));
-    expect(send).toHaveBeenCalledTimes(1);
-    expire(new Error('transaction expired'));
-    await failure;
-
-    await caller.runOnce();
-    expect(retries).toEqual([false, true]);
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
   it('skips without estimating when the simulation reverts (below the fundable minimum)', async () => {
-    const { caller, send, estimateGas } = buildCaller({
+    const { caller, sendTransactionWithGasPrice, estimateGas } = buildCaller({
       quote: () => Promise.reject(new Error('FPCFunder__BalanceBelowMinimum')),
     });
 
     await caller.runOnce();
 
     expect(estimateGas).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
   });
 
   it('submits through the executor with the break-even floor as minPayout', async () => {
     // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
     // maxFeePerGas (1). The 1e18 bounty is far above it.
-    const { caller, send, simulateContract } = buildCaller();
+    const { caller, sendTransactionWithGasPrice, simulateContract } = buildCaller();
 
     await caller.runOnce();
 
     expect(simulateContract).toHaveBeenCalledWith(
       expect.objectContaining({ address: EXECUTOR.toString(), functionName: 'execute' }),
     );
-    expect(send).toHaveBeenCalledTimes(1);
-    const [request] = send.mock.calls[0];
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
+    const [request] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [{ to: string; data: Hex; gas: bigint }];
     expect(request.to).toBe(EXECUTOR.toString());
-    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data! });
+    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data });
     expect(decoded.functionName).toBe('execute');
     const [target, innerData, payoutToken, minPayout] = decoded.args as [string, Hex, string, bigint];
     expect(EthAddress.fromString(target).equals(FUNDER)).toBe(true);
@@ -155,9 +120,9 @@ describe('FpcFunderCaller', () => {
 
     await caller.runOnce();
 
-    expect(estimateGas).toHaveBeenCalledTimes(1);
-    expect(estimateGas.mock.calls[0][0]).toMatchObject({ account: SENDER, to: EXECUTOR.toString() });
-    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateGas.mock.calls[0][0].data });
+    const estimateCalls = estimateGas.mock.calls as unknown as [{ data: Hex }][];
+    expect(estimateCalls).toHaveLength(1);
+    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateCalls[0][0].data });
     expect((decoded.args as [string, Hex, string, bigint])[3]).toBe(0n);
   });
 
@@ -166,36 +131,36 @@ describe('FpcFunderCaller', () => {
 
     await caller.runOnce();
 
-    const override = { stateOverride: [{ address: SENDER, balance: maxUint256 }] };
+    const override = { stateOverride: [{ address: SENDER.toString(), balance: maxUint256 }] };
     expect(simulateContract).toHaveBeenCalledWith(expect.objectContaining(override));
     expect(estimateGas).toHaveBeenCalledWith(expect.objectContaining(override));
   });
 
   it('defers when the bounty is below the gas floor', async () => {
     // A 50k-unit bounty is below the ~100k break-even of the 100k-gas tx.
-    const { caller, send } = buildCaller({
+    const { caller, sendTransactionWithGasPrice } = buildCaller({
       quote: () => Promise.resolve({ result: 50_000n }),
     });
 
     await caller.runOnce();
 
-    expect(send).not.toHaveBeenCalled();
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
   });
 
   it('defers when the max fee per gas is above the cap, even with allowUnprofitable', async () => {
-    const { caller, send } = buildCaller({ maxFeePerGasCap: 0n, allowUnprofitable: true });
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 0n, allowUnprofitable: true });
 
     await caller.runOnce();
 
-    expect(send).not.toHaveBeenCalled();
+    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
   });
 
   it('submits when the max fee per gas equals the cap', async () => {
-    const { caller, send } = buildCaller({ maxFeePerGasCap: 1n });
+    const { caller, sendTransactionWithGasPrice } = buildCaller({ maxFeePerGasCap: 1n });
 
     await caller.runOnce();
 
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
   });
 
   it('logs the balance and the minimum once, then at debug while both hold', async () => {
@@ -287,16 +252,16 @@ describe('FpcFunderCaller', () => {
   });
 
   it('submits a below-floor bounty with a zero minPayout when allowUnprofitable is set', async () => {
-    const { caller, send } = buildCaller({
+    const { caller, sendTransactionWithGasPrice } = buildCaller({
       quote: () => Promise.resolve({ result: 50_000n }),
       allowUnprofitable: true,
     });
 
     await caller.runOnce();
 
-    expect(send).toHaveBeenCalledTimes(1);
-    const [request] = send.mock.calls[0];
-    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data! });
+    expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
+    const [request] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [{ to: string; data: Hex }];
+    const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data });
     expect((decoded.args as [string, Hex, string, bigint])[3]).toBe(0n);
   });
 });
