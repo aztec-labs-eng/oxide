@@ -85,7 +85,8 @@ const SCENARIOS: Scenario[] = [
 
 /**
  * The relayer's profit floor. It is the same code for every L1 operation: the relayer settles an operation only when
- * the payout covers its gas at the fee ceiling it quotes. It defers a short operation without charging an attempt, and
+ * the payout covers its gas at the gas price it quotes, and the executor enforces that floor at the gas price that the
+ * settlement pays. It defers a short operation without charging an attempt, and
  * it settles the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
  * portal with no subsidy, so the processor tip is the whole payout.
  *
