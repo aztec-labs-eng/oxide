@@ -5,6 +5,7 @@ import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -27,11 +28,17 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    fm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    fm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(fm), 1_000_000 ether);
 
     vm.prank(OWNER);
-    fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
@@ -139,7 +146,7 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     vm.fee(2 gwei);
     vm.txGasPrice(2 gwei);
     vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, 0, 0);
+    fm.setDepositConfig(fee, type(uint128).max, 0);
 
     GasBurningSIPA lean = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 400_000);
     GasBurningSIPA padded = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 700_000);

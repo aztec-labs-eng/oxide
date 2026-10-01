@@ -7,6 +7,8 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
@@ -27,7 +29,13 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
@@ -110,7 +118,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, uint128(_minCreditedAmount), 0);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, uint128(_minCreditedAmount));
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {
@@ -212,7 +220,13 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
     vm.fee(4e9);
     vm.txGasPrice(4e9);
     MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidy(owner, address(daiPortal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      owner,
+      address(daiPortal),
+      IOperationExecutor(address(new OperationExecutor())),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     MintableToken(address(DAI)).mint(address(sm), 1_000_000e18);
   }
 
@@ -251,6 +265,6 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(owner);
-    sm.setDepositConfig(uint128(DEPOSIT_FEE), type(uint128).max, uint128(DEPOSIT_FEE), uint128(_minCreditedAmount), 0);
+    sm.setDepositConfig(uint128(DEPOSIT_FEE), type(uint128).max, uint128(_minCreditedAmount));
   }
 }

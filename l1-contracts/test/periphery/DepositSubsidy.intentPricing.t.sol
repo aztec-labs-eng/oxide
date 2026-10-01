@@ -8,6 +8,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -57,11 +58,17 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
 
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
     metadataGasBurner = new GasBurningSIPA(address(portal), METADATA_UPDATE_SWEEP_FEE, 1_000_000);
@@ -153,7 +160,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     uint128 cap = 1 ether;
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, cap, fee, 0, 0);
+    sm.setDepositConfig(fee, cap, 0);
     feed.setAnswer(1e60);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("absurd"));
@@ -171,11 +178,17 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(wideFeed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee, 0, 0);
+    sm.setDepositConfig(fee, type(uint128).max, 0);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
     underlying.mint(address(sipa), DEPOSIT);
