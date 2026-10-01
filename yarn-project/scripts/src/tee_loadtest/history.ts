@@ -37,6 +37,7 @@ import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hash
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
@@ -292,12 +293,14 @@ export async function buildSpendHistory(args: {
     globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
-  const hintsByTx: TxEffectsHints[] = witnesses.map((witness, t) => ({
-    txBlockHeader: anchorBlockHeader,
-    txBlobFields: txs[t].toBlobFields(),
-    leafIndex: witness.leafIndex,
-    siblingPath: witness.siblingPath.toFields(),
-  }));
+  const hintsByTx: TxEffectsHints[] = await Promise.all(
+    witnesses.map(async (witness, t) => ({
+      txBlockHeader: anchorBlockHeader,
+      txEffect: await toTxEffectHintData(txs[t]),
+      leafIndex: witness.leafIndex,
+      siblingPath: witness.siblingPath.toFields(),
+    })),
+  );
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());
   const frozen = await buildFrozenArchive(
