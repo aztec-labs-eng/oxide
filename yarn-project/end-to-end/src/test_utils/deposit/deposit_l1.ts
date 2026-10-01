@@ -309,8 +309,8 @@ export async function findSweepReceipts(l1Client: ExtendedViemWalletClient, toke
     args: { from: sipa },
     fromBlock: 0n,
   });
-  const receipts = await Promise.all(
-    transfers.map(log => l1Client.getTransactionReceipt({ hash: log.transactionHash })),
-  );
+  // A sweep moves tokens out of the SIPA more than once (the fee and the credit), so each tx is read once.
+  const hashes = [...new Set(transfers.map(log => log.transactionHash))];
+  const receipts = await Promise.all(hashes.map(hash => l1Client.getTransactionReceipt({ hash })));
   return receipts.filter(receipt => receipt.status === 'success');
 }
