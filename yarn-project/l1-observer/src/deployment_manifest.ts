@@ -1,4 +1,6 @@
-import { type Address, getAddress, isAddress } from 'viem';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+
+import { type Address, type PublicClient, getAddress, isAddress } from 'viem';
 
 const MANIFEST_SCHEMA_VERSION = '4';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -91,6 +93,23 @@ function assertUniqueEntries(url: string, deployments: Deployment[]): void {
       );
     }
   });
+}
+
+export async function environmentTokenDeployments(
+  client: Pick<PublicClient, 'readContract'>,
+  manifest: DeploymentManifest,
+): Promise<DeploymentManifest> {
+  const token = singleAddress(manifest, 'token');
+  const underlyings = await Promise.all(
+    manifest.deployments.map(deployment =>
+      client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
+    ),
+  );
+  const deployments = manifest.deployments.filter((_, index) => getAddress(underlyings[index]) === token);
+  if (deployments.length === 0) {
+    throw new Error(`no deployment env manifest entry has a portal that holds the environment token ${token}`);
+  }
+  return { ...manifest, deployments };
 }
 
 export function manifestChainId(manifest: DeploymentManifest): number {

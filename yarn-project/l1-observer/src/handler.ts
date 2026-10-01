@@ -7,7 +7,7 @@ import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import { type DeploymentManifest, readManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, environmentTokenDeployments, readManifest } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -28,8 +28,9 @@ const s3 = new S3Client({});
 
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
-  const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
+  const [rpcUrl, published] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
+  const manifest = await environmentTokenDeployments(client, published);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),
     updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
