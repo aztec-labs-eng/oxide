@@ -23,6 +23,9 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   uint256 internal constant UNBOUND_CAP = 1000 ether;
 
+  uint256 internal constant REFERENCE_GAS_PRICE_WEI = 1 gwei;
+  uint256 internal constant WARM_FEED_READ_BOUND = 3500;
+
   IExecutor.Flow internal constant WITHDRAWAL = IExecutor.Flow.Withdrawal;
   IExecutor.Flow internal constant NOTES_REFUND = IExecutor.Flow.FrozenNotesRefund;
 
@@ -90,12 +93,17 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenTwoPricedFlows_ThenEachQuotesItsOwnModel() external {
+    uint256 withdrawalGas = _warmPricedGas(WITHDRAWAL);
+    uint256 refundGas = _warmPricedGas(NOTES_REFUND);
     _setFlowPricing(WITHDRAWAL, START_WEI, UNBOUND_CAP);
     _setFlowPricing(NOTES_REFUND, START_WEI, UNBOUND_CAP);
     _setGasPrice(GAS_PRICE_WEI);
 
-    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
-    assertEq(fm.quoteSubsidy(NOTES_REFUND), _priced(_flowGas(NOTES_REFUND)));
+    assertEq(
+      withdrawalGas - _flowGas(WITHDRAWAL), refundGas - _flowGas(NOTES_REFUND), "each flow adds the same feed read"
+    );
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(withdrawalGas));
+    assertEq(fm.quoteSubsidy(NOTES_REFUND), _priced(refundGas));
     assertGt(fm.quoteSubsidy(NOTES_REFUND), fm.quoteSubsidy(WITHDRAWAL));
   }
 
@@ -133,10 +141,22 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
     assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenAPricedFlow_ThenTheQuotePricesTheWholeModeledTx() external {
+  function test_GivenAPricedFlow_ThenTheQuotePricesTheModelAndItsFeedRead() external {
+    uint256 pricedGas = _warmPricedGas(WITHDRAWAL);
+    assertGt(pricedGas, _flowGas(WITHDRAWAL), "the quote must price the feed read on top of the model");
+    assertLe(pricedGas, _flowGas(WITHDRAWAL) + WARM_FEED_READ_BOUND, "the quote priced more than a warm feed read");
+
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(pricedGas));
+  }
+
+  function test_GivenAColdFeed_ThenTheQuotePricesTheColdRead() external {
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+    uint256 cold = fm.quoteSubsidy(WITHDRAWAL);
+    uint256 warm = fm.quoteSubsidy(WITHDRAWAL);
+    assertGt(cold, warm, "a cold feed read costs more gas, so the quote must price more");
   }
 
   function test_GivenGasPriceBelowKickIn_ThenZero() external {
@@ -152,8 +172,8 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenGasPriceAboveKickIn_ThenPricesOnlyTheExcess() external {
+    uint256 totalGas = _warmPricedGas(WITHDRAWAL);
     _setPricing(START_WEI);
-    uint256 totalGas = _flowGas(WITHDRAWAL);
 
     _setGasPrice(START_WEI + 1 gwei);
     assertEq(fm.quoteSubsidy(WITHDRAWAL), totalGas * 1 gwei * TOKEN_WEI_PER_ETH / 1e18);
@@ -170,14 +190,16 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenGasCostBelowTheCap_ThenPricedAtTheExcess() external {
+    uint256 pricedGas = _warmPricedGas(WITHDRAWAL);
     _setPricing(START_WEI);
     _setGasPrice(START_WEI + 3 gwei);
-    assertEq(fm.quoteSubsidy(WITHDRAWAL), _flowGas(WITHDRAWAL) * 3 gwei * TOKEN_WEI_PER_ETH / 1e18);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), pricedGas * 3 gwei * TOKEN_WEI_PER_ETH / 1e18);
   }
 
   function test_GivenEthPriceDoubles_ThenAnUncappedQuoteDoubles() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
+    fm.quoteSubsidy(WITHDRAWAL);
     uint256 atThreeThousand = fm.quoteSubsidy(WITHDRAWAL);
 
     priceFeed.setAnswer(6000e8);
@@ -208,20 +230,21 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenTipUnderThePriorityCap_ThenPricedAtTxGasPrice() external {
+    uint256 pricedGas = _warmPricedGas(WITHDRAWAL);
     _setPricing(START_WEI);
     uint256 tip = OxideConstants.MAX_PRIORITY_FEE_WEI / 2;
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + tip);
-    assertEq(fm.quoteSubsidy(WITHDRAWAL), _flowGas(WITHDRAWAL) * (1 gwei + tip) * TOKEN_WEI_PER_ETH / 1e18);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), pricedGas * (1 gwei + tip) * TOKEN_WEI_PER_ETH / 1e18);
   }
 
   function test_GivenTipAboveMaxPriorityFee_ThenPricedAtBasefeePlusMaxPriorityFee() external {
+    uint256 pricedGas = _warmPricedGas(WITHDRAWAL);
     _setPricing(START_WEI);
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + 5 gwei);
     assertEq(
-      fm.quoteSubsidy(WITHDRAWAL),
-      _flowGas(WITHDRAWAL) * (1 gwei + OxideConstants.MAX_PRIORITY_FEE_WEI) * TOKEN_WEI_PER_ETH / 1e18
+      fm.quoteSubsidy(WITHDRAWAL), pricedGas * (1 gwei + OxideConstants.MAX_PRIORITY_FEE_WEI) * TOKEN_WEI_PER_ETH / 1e18
     );
   }
 
@@ -263,8 +286,11 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
     _setPricing(START_WEI);
     vm.warp(10 hours);
     priceFeed.setUpdatedAt(block.timestamp - 1 hours);
+    uint256 pricedGas = _warmPricedGas(WITHDRAWAL);
+    assertGt(pricedGas, _flowGas(WITHDRAWAL), "a feed at its maximum age must still price the withdrawal");
+    _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(pricedGas));
   }
 
   function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
@@ -297,6 +323,7 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenTheExecutor_WhenPaySubsidy_ThenTransfersTheQuote() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
+    fm.quoteSubsidy(WITHDRAWAL);
     uint256 expected = fm.quoteSubsidy(WITHDRAWAL);
     assertGt(expected, 0);
 
@@ -316,6 +343,13 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
     assertEq(paid, 0);
     assertEq(underlying.balanceOf(TIP_RECIPIENT), 0);
+  }
+
+  function _warmPricedGas(IExecutor.Flow _flow) internal returns (uint256) {
+    _setFlowPricing(_flow, 0, UNBOUND_CAP);
+    _setGasPrice(REFERENCE_GAS_PRICE_WEI);
+    fm.quoteSubsidy(_flow);
+    return fm.quoteSubsidy(_flow) * 1e18 / (REFERENCE_GAS_PRICE_WEI * TOKEN_WEI_PER_ETH);
   }
 
   function _priced(uint256 _gas) internal pure returns (uint256) {

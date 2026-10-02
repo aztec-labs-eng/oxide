@@ -31,7 +31,7 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
-  uint256 public constant WITHDRAWAL_TX_GAS = 127_000;
+  uint256 public constant WITHDRAWAL_TX_GAS = 220_600;
   uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 2_350_000;
   uint256 public constant FROZEN_DEPOSIT_REFUND_TX_GAS = 2_245_000;
   uint256 public constant UNPROCESSED_DEPOSIT_REFUND_TX_GAS = 2_270_000;
@@ -73,7 +73,10 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
       return 0;
     }
 
-    uint256 quoted = Math.mulDiv(modeledTxGas(_flow) * (gasPrice - pricing.startPriceWei), _tokenWeiPerEth(), 1e18);
+    uint256 gasBeforeFeed = gasleft();
+    uint256 tokenWeiPerEth = _tokenWeiPerEth();
+    uint256 pricedGas = modeledTxGas(_flow) + gasBeforeFeed - gasleft();
+    uint256 quoted = Math.mulDiv(pricedGas * (gasPrice - pricing.startPriceWei), tokenWeiPerEth, 1e18);
     quoted = Math.min(quoted, pricing.maxSubsidy);
     return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
