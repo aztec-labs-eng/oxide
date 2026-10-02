@@ -11,16 +11,17 @@ import {
   submitEpochProofGas,
 } from './partial_epoch_proof_profit.js';
 
-const GAS_PRICE_WEI = 10n ** 9n;
+// 10 gwei keeps every figure below on whole cents.
+const GAS_PRICE_WEI = 10n * 10n ** 9n;
 const USD_PER_ETH = 2_000n * 10n ** 8n;
 
 /** 18-decimal USD from dollars and cents. */
 const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-// A proof of one checkpoint is 1_525_000 gas, at 1 gwei 0.001525 ETH, or 3.05 USD at 2_000 USD per ETH. Each further
-// checkpoint adds 25_000 gas, or 0.05 USD.
-const GAS_COST = usd(3n, 5n);
-const GAS_COST_PER_CHECKPOINT = usd(0n, 5n);
+// A proof of one checkpoint is 1_537_000 gas, at 10 gwei 0.01537 ETH, or 30.74 USD at 2_000 USD per ETH. Each further
+// checkpoint adds 37_000 gas, or 0.74 USD.
+const GAS_COST = usd(30n, 74n);
+const GAS_COST_PER_CHECKPOINT = usd(0n, 74n);
 
 const NO_TERMS: PartialEpochProofTerms = {
   minEpochProfit: 0n,
@@ -87,11 +88,11 @@ describe('quoteProverTip', () => {
 
   it('asks for nothing when the subsidy covers the gas', () => {
     expect(quoteProverTip({ ...base, subsidyForOneClaim: GAS_COST })).toBe(0n);
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(5n) })).toBe(0n);
+    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(50n) })).toBe(0n);
   });
 
   it('asks for the part of the gas the subsidy does not cover', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(2n, 5n));
+    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(29n, 74n));
   });
 
   it('rounds the gas cost up', () => {
