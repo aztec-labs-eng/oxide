@@ -35,7 +35,7 @@ export async function estimateL1OperationFeesPerGas(
   return { maxFeePerGas: (marketFee * (10_000n + headroomBps)) / 10_000n, maxPriorityFeePerGas };
 }
 
-interface SimulateL1OperationArgs {
+export interface SimulateL1OperationArgs {
   /** The `OperationExecutor` that the operation goes through. */
   executor: Address;
   /** The account that sends the transaction. The simulation gives it an unlimited ETH balance. */

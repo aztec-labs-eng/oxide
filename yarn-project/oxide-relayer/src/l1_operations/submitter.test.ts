@@ -139,6 +139,7 @@ function buildSubmitter(
     /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
     balance?: () => Promise<bigint>;
     telemetry?: RelayerTelemetry;
+    withdrawalCompletion?: WithdrawalCompletion;
   } = {},
 ) {
   const l1 = fakeSender({
@@ -170,7 +171,7 @@ function buildSubmitter(
       maxPendingAgeMs: MAX_PENDING_AGE_MS,
       ...overrides.config,
     },
-    withdrawalCompletion: NO_WITHDRAWALS,
+    withdrawalCompletion: overrides.withdrawalCompletion ?? NO_WITHDRAWALS,
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
@@ -693,6 +694,28 @@ describe('L1OperationSubmitter', () => {
       });
       expect(sendTransaction).not.toHaveBeenCalled();
     });
+  });
+
+  it('defers with completion_error when withdrawal calldata completion fails, without burning an attempt', async () => {
+    await withStore(
+      async store => {
+        const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, {
+          withdrawalCompletion: {
+            resolveCalldata: () => Promise.reject(new Error('aztec node down')),
+          } as unknown as WithdrawalCompletion,
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, submitted: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 0,
+          lastReason: 'completion_error',
+        });
+        expect(simulateBlocks).not.toHaveBeenCalled();
+        expect(sendTransaction).not.toHaveBeenCalled();
+      },
+      { ...OPERATION, condition: L1OperationCondition.messageInOutbox() },
+    );
   });
 
   it('blocks an operation with a listed target before it is priced', async () => {
