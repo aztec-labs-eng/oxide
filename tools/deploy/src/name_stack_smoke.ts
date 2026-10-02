@@ -41,6 +41,7 @@ type State = {
 };
 
 const depositAmount = parseEther('1');
+const balanceConditionKind = 1n; // L1OperationConditionKind.Balance in oxide-lib.
 // The recovery commitment of the test registration SIPA; the smoke never recovers it.
 const recoveryCommitment = padHex('0x5e0c', { size: 32 });
 const pollMs = 30_000;
@@ -72,7 +73,7 @@ function unpackBytes(bytesLen: number, fields: { toBuffer(): Buffer }[]): Buffer
 }
 
 // Whether a tx enqueued, on this Broadcaster, an L1 operation that names the SIPA: as the operation target (a direct
-// sweep), or inside its calldata (a subsidised sweep or a deploy-and-sweep multicall).
+// sweep), the balance condition recipient (a subsidised sweep), or inside its calldata (a deploy-and-sweep multicall).
 export function broadcastsSipa(tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>, broadcaster: AztecAddress,
   selector: FunctionSelector, sipa: string): boolean {
   const wanted = sipa.toLowerCase().slice(2);
@@ -80,6 +81,8 @@ export function broadcastsSipa(tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>
     if (!request.contractAddress.equals(broadcaster) || calldata.length < 7 ||
       !calldata[0]!.equals(selector.toField())) continue;
     if (calldata[1]!.toString().toLowerCase().endsWith(wanted)) return true;
+    if (calldata[4]!.toBigInt() === balanceConditionKind &&
+      calldata[6]!.toString().toLowerCase().endsWith(wanted)) return true;
     const bytesLen = Number(calldata[3]!.toBigInt());
     try {
       if (unpackBytes(bytesLen, calldata.slice(7)).toString('hex').includes(wanted)) return true;

@@ -31,7 +31,8 @@ const broadcaster = AztecAddress.fromStringUnsafe(`0x${'07'.repeat(32)}`);
 
 // The Broadcaster's l1_operation_event() arguments: target, payout token, byte length, condition, then the calldata
 // as big-endian 31-byte chunks (oxide-lib encodeL1OperationCalldata).
-function eventCall(selector: FunctionSelector, target: string, calldata: Buffer, contract = broadcaster) {
+function eventCall(selector: FunctionSelector, target: string, calldata: Buffer, contract = broadcaster,
+  conditionRecipient = `0x${'0'.repeat(40)}`, conditionKind = 0n) {
   const chunks: Fr[] = [];
   for (let at = 0; at < calldata.length; at += 31) {
     chunks.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), calldata.subarray(at, at + 31), Buffer.alloc(31)])
@@ -39,7 +40,8 @@ function eventCall(selector: FunctionSelector, target: string, calldata: Buffer,
   }
   const address = (value: string) => Fr.fromString(`0x${value.slice(2).padStart(64, '0')}`);
   return { request: { contractAddress: contract }, calldata: [selector.toField(), address(target),
-    address(`0x${'1'.repeat(40)}`), new Fr(BigInt(calldata.length)), Fr.ZERO, Fr.ZERO, Fr.ZERO, ...chunks] };
+    address(`0x${'1'.repeat(40)}`), new Fr(BigInt(calldata.length)), new Fr(conditionKind), Fr.ZERO,
+    address(conditionRecipient), ...chunks] };
 }
 
 function tx(...calls: ReturnType<typeof eventCall>[]) {
@@ -57,4 +59,16 @@ test('a watcher broadcast is matched to its SIPA from the operation target or ca
   assert.equal(broadcastsSipa(tx(eventCall(selector, multicall, operation, other)), broadcaster, selector, sipa), false);
   const otherSelector = await FunctionSelector.fromSignature('other_event()');
   assert.equal(broadcastsSipa(tx(eventCall(otherSelector, multicall, operation)), broadcaster, selector, sipa), false);
+});
+
+test('a subsidised watcher broadcast is matched to its balance condition recipient', async () => {
+  const selector = await FunctionSelector.fromSignature('l1_operation_event()');
+  const subsidy = '0x5cb4bf5ea6fe355c399ed85f5cb26170de7994be';
+  const opaqueCalldata = Buffer.from('c90e33b5', 'hex');
+  const balanceCall = eventCall(selector, subsidy, opaqueCalldata, broadcaster, sipa, 1n);
+  assert.equal(broadcastsSipa(tx(balanceCall), broadcaster, selector, sipa), true);
+  assert.equal(broadcastsSipa(tx(eventCall(selector, subsidy, opaqueCalldata, broadcaster, sipa)),
+    broadcaster, selector, sipa), false);
+  assert.equal(broadcastsSipa(tx(eventCall(selector, subsidy, opaqueCalldata, broadcaster,
+    `0x${'2'.repeat(40)}`, 1n)), broadcaster, selector, sipa), false);
 });
