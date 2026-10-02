@@ -12,6 +12,6 @@
     "deploy": "node tools/deploy/dist/cli.js"
   },
   "devDependencies": {
-    "etherplan": "github:randyquaye/etherplan#v0.0.10-beta"
+    "etherplan": "github:randyquaye/etherplan#v0.0.12-beta"
   }
 }
