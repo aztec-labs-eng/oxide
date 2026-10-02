@@ -4,7 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { type Address, type PublicClient, maxUint256 } from 'viem';
 
 import { priceFeedForChainId } from './eth_usd_price_feed.js';
-import { estimateL1OperationFeesPerGas, quoteL1Operation, simulateL1Operation } from './l1_operation_quote.js';
+import { estimateL1OperationFeeValues, quoteL1Operation, simulateL1Operation } from './l1_operation_quote.js';
 
 const EXECUTOR = '0x00000000000000000000000000000000000000e1' as Address;
 const SENDER = '0x00000000000000000000000000000000000000a1' as Address;
@@ -31,28 +31,28 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
   return { client, simulateBlocks, getBlock, readContract };
 }
 
-describe('estimateL1OperationFeesPerGas', () => {
-  it('adds the default headroom to the latest base fee plus the tip', async () => {
+describe('estimateL1OperationFeeValues', () => {
+  it('adds the default headroom to the latest base fee, then the tip', async () => {
     const { client, getBlock } = fakeClient({});
-    const feeValues = await estimateL1OperationFeesPerGas(client);
+    const feeValues = await estimateL1OperationFeeValues(client);
     expect(getBlock).toHaveBeenCalledWith({ blockTag: 'latest' });
-    expect(feeValues).toEqual({ maxFeePerGas: 1_700_000_000n, maxPriorityFeePerGas: PRIORITY_FEE });
+    expect(feeValues).toEqual({ maxFeePerGas: 1_693_750_000n, maxPriorityFeePerGas: PRIORITY_FEE });
   });
 
   it('adds a configured headroom', async () => {
-    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}).client, 50);
-    expect(feeValues.maxFeePerGas).toBe(2_400_000_000n);
+    const feeValues = await estimateL1OperationFeeValues(fakeClient({}).client, 50);
+    expect(feeValues.maxFeePerGas).toBe(2_350_000_000n);
   });
 
   it('signs a tip below the cap as it is', async () => {
-    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}, MAX_PRIORITY_FEE_WEI - 1n).client);
+    const feeValues = await estimateL1OperationFeeValues(fakeClient({}, MAX_PRIORITY_FEE_WEI - 1n).client);
     expect(feeValues.maxPriorityFeePerGas).toBe(MAX_PRIORITY_FEE_WEI - 1n);
   });
 
   it('caps the tip at the max priority fee', async () => {
-    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}, 5_000_000_000n).client);
+    const feeValues = await estimateL1OperationFeeValues(fakeClient({}, 5_000_000_000n).client);
     expect(feeValues.maxPriorityFeePerGas).toBe(MAX_PRIORITY_FEE_WEI);
-    expect(feeValues.maxFeePerGas).toBe(((BASE_FEE + MAX_PRIORITY_FEE_WEI) * 10_625n) / 10_000n);
+    expect(feeValues.maxFeePerGas).toBe((BASE_FEE * 10_625n) / 10_000n + MAX_PRIORITY_FEE_WEI);
   });
 });
 
@@ -129,12 +129,12 @@ describe('quoteL1Operation', () => {
     expect(request.blocks[0].calls[0].args[3]).toBe(9n);
     expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: args.ethUsdFeed }));
     expect(quote).toEqual({
-      maxFeePerGas: 1_700_000_000n,
+      maxFeePerGas: 1_693_750_000n,
       maxPriorityFeePerGas: PRIORITY_FEE,
       gasUsed: 120_000n,
       baseFeePerGas: BASE_FEE,
       usdPerEth: USD_PER_ETH,
-      minPayout: 613_958_400_000_000_000n,
+      minPayout: 611_701_200_000_000_000n,
     });
   });
 

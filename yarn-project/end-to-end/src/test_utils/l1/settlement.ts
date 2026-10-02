@@ -16,7 +16,7 @@ import {
 
 import { FEED_DECIMALS } from './price_feed_stub.js';
 
-/** The relayer's fee ceiling is the fee it quotes plus this headroom, in basis points. */
+/** The relayer's fee ceiling is the base fee plus this headroom, in basis points, plus the tip. */
 export const MAX_FEE_HEADROOM_BPS = BigInt(Math.round(DEFAULT_MAX_FEE_HEADROOM_PERCENT * 100));
 
 /** The gas of any L1 transaction, before its calldata and execution. */
@@ -120,7 +120,7 @@ export function expectSettlementPaysItsGas(settlement: Settlement, relayer: EthA
 
 /**
  * A lower bound of the relayer's floor for an operation that uses `gas`, quoted at `baseFeePerGas` and the feed answer
- * `ethUsdAnswer`. The relayer's fee ceiling is the base fee plus its priority fee, plus the headroom. This bound leaves
+ * `ethUsdAnswer`. The relayer's fee ceiling is the base fee plus the headroom, plus its priority fee. This bound leaves
  * out the priority fee.
  */
 export function floorAtLeast(gas: bigint, baseFeePerGas: bigint, ethUsdAnswer: bigint): bigint {

@@ -277,7 +277,8 @@ describe('L1OperationSubmitter', () => {
 
   it('does not inflate the estimation floor when the fee ceiling exceeds the effective price', async () => {
     await withStore(async store => {
-      // The latest base fee is 3 and the tip is 1. A 100% headroom puts the ceiling at 8, above the effective 4.
+      // The latest base fee is 3 and the tip is 1. A 100% headroom puts the ceiling at 3 x 2 + 1 = 7, above the
+      // effective 4.
       const feeValues = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
       const tip = PAYOUT;
       const subsidyPerGasPrice = 100_000n;
@@ -315,9 +316,9 @@ describe('L1OperationSubmitter', () => {
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
       expect(estimated.args[3]).toBe(payout);
       const sent = sendTransaction.mock.calls[0];
-      expect(sent[0]).toMatchObject({ maxFeePerGas: 8n, maxPriorityFeePerGas: 1n });
+      expect(sent[0]).toMatchObject({ maxFeePerGas: 7n, maxPriorityFeePerGas: 1n });
       const submitted = decodeFunctionData({ abi: OperationExecutorAbi, data: sent[0].data as Hex });
-      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * 8n);
+      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * 7n);
     });
   });
 
@@ -582,7 +583,7 @@ describe('L1OperationSubmitter', () => {
   it('simulates and estimates with the fee settings the transaction carries', async () => {
     await withStore(async store => {
       const { submitter, simulateBlocks, estimateGas, sendTransaction } = buildSubmitter(store, {
-        feeValues: { maxFeePerGas: 16n, maxPriorityFeePerGas: 2n },
+        feeValues: { maxFeePerGas: 18n, maxPriorityFeePerGas: 2n },
         // Clears the break-even at the ceiling, which the default payout does not.
         quote: () => Promise.resolve({ status: 'success' as const, result: 2_000_000n }),
       });
@@ -592,9 +593,9 @@ describe('L1OperationSubmitter', () => {
       const [simulation] = simulateBlocks.mock.calls[0] as [
         { blocks: [{ calls: [FeeValuesEIP1559 & { gasPrice?: bigint }] }] },
       ];
-      expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
+      expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 19n, maxPriorityFeePerGas: 2n });
       expect(simulation.blocks[0].calls[0].gasPrice).toBeUndefined();
-      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 19n, maxPriorityFeePerGas: 2n });
 
       const [request] = estimateGas.mock.calls[0] as [
         {
@@ -604,8 +605,9 @@ describe('L1OperationSubmitter', () => {
           stateOverride: Array<{ address: string; balance: bigint }>;
         },
       ];
-      // The ceiling the transaction carries is the market fee plus the default 6.25% headroom; `minPayout` follows it.
-      expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
+      // The ceiling the transaction carries is the base fee of 16 plus the default 6.25% headroom, plus the tip of 2;
+      // `minPayout` follows it.
+      expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 19n, maxPriorityFeePerGas: 2n });
       // The balance override is what lets each priced call run without being capped by what the sender holds.
       expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: maxUint256 }]);
     });
@@ -614,8 +616,8 @@ describe('L1OperationSubmitter', () => {
   it('prices the fee ceiling and minPayout with the configured max fee headroom', async () => {
     await withStore(async store => {
       const gasLimit = 100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-      // Break-even at the 12 ceiling that a 50% headroom puts on the market fee of 8.
-      const payout = gasLimit * 12n;
+      // Break-even at the ceiling of 11: the base fee of 6 plus a 50% headroom, plus the tip of 2.
+      const payout = gasLimit * 11n;
       const { submitter, sendTransaction } = buildSubmitter(store, {
         config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
@@ -624,7 +626,7 @@ describe('L1OperationSubmitter', () => {
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
       const [request] = sendTransaction.mock.calls[0];
-      expect(request).toMatchObject({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
+      expect(request).toMatchObject({ maxFeePerGas: 11n, maxPriorityFeePerGas: 2n });
       expect(decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex }).args[3]).toBe(payout);
     });
   });
@@ -635,7 +637,7 @@ describe('L1OperationSubmitter', () => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
         config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 12n - 1n }),
+        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 11n - 1n }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
@@ -646,11 +648,11 @@ describe('L1OperationSubmitter', () => {
   it('defers without simulating when the fee ceiling after headroom is above the max fee per gas', async () => {
     await withStore(async store => {
       const l1OperationOutcome = jest.fn();
-      // A 50% headroom puts the ceiling at 12 on a market fee of 8; a cap of 11 is below the ceiling.
+      // A 50% headroom on the base fee of 6, plus the tip of 2, puts the ceiling at 11; a cap of 10 is below it.
       const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store, {
         config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        maxFeePerGasCap: 11n,
+        maxFeePerGasCap: 10n,
         telemetry: { l1OperationOutcome } as unknown as RelayerTelemetry,
       });
 
@@ -671,12 +673,12 @@ describe('L1OperationSubmitter', () => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
         config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        maxFeePerGasCap: 12n,
-        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 12n }),
+        maxFeePerGasCap: 11n,
+        quote: () => Promise.resolve({ status: 'success' as const, result: gasLimit * 11n }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 12n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 11n, maxPriorityFeePerGas: 2n });
     });
   });
 
