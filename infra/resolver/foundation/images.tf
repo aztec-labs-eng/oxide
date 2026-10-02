@@ -1,8 +1,13 @@
-resource "aws_ecr_repository" "resolver" {
-  name                 = local.name
-  image_tag_mutability = "IMMUTABLE"
-  encryption_configuration { encryption_type = "AES256" }
-  image_scanning_configuration { scan_on_push = true }
+data "aws_ecr_repository" "resolver" {
+  name = "oxide-resolver-${var.environment}"
+}
+
+removed {
+  from = aws_ecr_repository.resolver
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "aws_cloudwatch_log_group" "gateway" {

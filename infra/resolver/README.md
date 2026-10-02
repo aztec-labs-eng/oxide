@@ -2,11 +2,18 @@
 
 The two independent Terraform roots implement the dev stack. `foundation` reads
 the environment's [shared network](../root/NETWORK.md) from SSM and owns
-unit security groups, isolated data services, ECR, secret containers, logs,
+unit security groups, isolated data services, secret containers, logs,
 and the temporary database bootstrap host. `runtime` reads only foundation
 state and owns the proxy, gateway, edge, watcher, and alarms. Neither root
 reads TEE state. The staged [name-stack workflow](../../docs/name-stack-deployment.md)
 selects and applies both roots.
+The environment root owns one `oxide-resolver-<environment>` ECR repository
+shared by every name stack ID. Apply that root before a resolver foundation.
+An existing foundation forgets its old
+`oxide-resolver-<environment>-<namestack_id>` repository without deleting it.
+Publish the image to the shared repository and apply runtime before retiring
+the old repository. Check every name stack's current image URI before removing
+any legacy repository; old repositories remain in AWS until that cleanup.
 
 ## State and inputs
 
@@ -30,7 +37,7 @@ token set, and that the image manifest is `linux/amd64`.
 2. Run `tools/deploy/bash/resolver/prepare-resolver-image.sh`. It compiles the production L1 contracts and generates their ABI modules with `tools/deploy build_resolver_l1_abis`, then installs the Yarn workspace, builds Broadcaster, OxideToken, and three refund circuits, generates their bindings, and checks the pinned resolver circuit. It does not compile L1 test fixtures. The L1 package's release build excludes the test-only entry point.
 3. From the repository root, run `docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -f yarn-project/resolver-service/Dockerfile -t oxide-resolver:local .`. The Dockerfile builds the TypeScript dependency chain and includes the native prover, Noir witness solver, CRS, RDS trust bundle, and Lambda Web Adapter. A local amd64 image build succeeded with production-only generated L1 ABIs; its L1 package import also loaded successfully without mock modules.
 4. Run the pinned proof smoke test on a native amd64 host and record the proof and verifier pin hashes. The host ARM proof passed, but the amd64 container proof could not be validated under ARM emulation (`SIGILL`); this release gate remains open.
-5. After foundation creates the ECR repository, push one amd64 image manifest, record its immutable digest, and use that digest as runtime Terraform's `image_digest`. Lambda does not support a multi-architecture image index.
+5. After the environment root creates the ECR repository and foundation reads it, push one amd64 image manifest, record its immutable digest, and use that digest as runtime Terraform's `image_digest`. Lambda does not support a multi-architecture image index.
 
 Initialize each root with `terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=resolver/<environment>/<namestack_id>/<root>/terraform.tfstate" -input=false`, replacing `<root>` with `foundation` or `runtime`. Use a separate Terraform data directory for each ID when deployments may run concurrently. Then run `terraform fmt -check` and `terraform validate`. A real `terraform plan -var-file=<private inputs> -out=<restricted plan file>` also needs AWS credentials, the S3 state bucket, and operator-supplied values. The runtime plan needs a completed matching foundation state, a pushed image digest, and the seeded application DB credential. The name-stack deployer takes a required `namestack_id`, derives both backend keys, and passes the ID and environment to each root. Local calls to its resolver scripts require `NAMESTACK_ID` and `TARGET_ENVIRONMENT`. No apply is part of this workspace handoff.
 
