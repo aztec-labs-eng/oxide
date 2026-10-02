@@ -12,16 +12,10 @@ export interface SubmitEpochProofGasModel {
 }
 
 /**
- * Gas the FirstProverProofSubmitter adds around the rollup call to prepare and record the first prover: 57,558 when
- * the submitter landed, rounded up. The model below was measured through the submitter and already carries it; the
- * measurement adds it to a proof that was not captured.
- */
-export const FIRST_PROVER_PROOF_SUBMITTER__CAPTURE_GAS = 60_000n;
-
-/**
- * Measured on the Aztec v5 testnet rollup on Sepolia with `@oxide/scripts ops:measure-epoch-proof-gas`: 52 first
- * proofs of 8 to 32 checkpoints, each through the FirstProverProofSubmitter and carrying 33 of 48 committee
- * signatures, cost 1.67M to 2.16M gas, a fit of 1.53M + 18.4k per checkpoint. Both parts round up.
+ * Fitted to the receipts of the Aztec v5 testnet rollup's `L2ProofVerified` transactions on Sepolia: 52 first proofs
+ * of 8 to 32 checkpoints, each through the FirstProverProofSubmitter and carrying 33 of 48 committee signatures,
+ * cost 1.67M to 2.16M gas, 1.53M + 18.4k per checkpoint. Both parts round up. A proof that extends an epoch already
+ * partly proven costs less, so it is left out.
  */
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
   baseGas: 1_550_000n,

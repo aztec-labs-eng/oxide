@@ -54,8 +54,7 @@ export interface ProverProfitEstimate {
   gasCostValue: bigint;
   // Off-chain proving cost: per-checkpoint cost times the proven prefix length, in the common quote currency.
   provingCostValue: bigint;
-  // Gas units of the epoch proof submission for the priced prefix. Claim gas is not counted: claims are made later,
-  // at a low gas price.
+  // Gas units of the epoch proof submission. Claim gas is not counted: claims are made later, at a low gas price.
   gas: bigint;
   // Number of claimable messages found.
   claimCount: number;
