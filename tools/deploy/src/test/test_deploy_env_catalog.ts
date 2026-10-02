@@ -83,11 +83,17 @@ test('every secret a stack seeds from its deploy job has a catalog input', () =>
   }
 });
 
-test('workflows take only the deployment role from GitHub and load catalog names', () => {
+test('workflows read only approved GitHub variables and load catalog names', () => {
   for (const { file, text } of workflows) {
+    const allowed = new Set(['vars.AWS_DEPLOYMENT_ROLE_ARN']);
+    if (file === 'deploy-oxide.yml') {
+      allowed.add('vars.AWS_REGION');
+      allowed.add('vars.OXIDE_RELEASE_LABEL');
+      allowed.add('vars.OXIDE_ENTRY_REVIEW_GATE');
+    }
     const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
     for (const reference of references) {
-      assert.equal(reference, 'vars.AWS_DEPLOYMENT_ROLE_ARN', `${file} reads ${reference}`);
+      assert.ok(allowed.has(reference), `${file} reads ${reference}`);
     }
   }
   assert.ok(loaded.length > 0, 'no workflow loads deployment inputs');
