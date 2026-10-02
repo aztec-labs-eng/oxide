@@ -212,6 +212,110 @@
         "depositAmount": "10000000000000000000000",
         "withdrawalAmount": "10000000000000000000000"
       }
+    },
+    "v2": {
+      "mode": "managed",
+      "rollupVersion": "2914217885",
+      "aztecNodeUrl": "https://aztec-testnet.drpc.org",
+      "owner": "0xd76b652bc36b86c4f3f84319cc148f82f3059ae5",
+      "claimFpc": {
+        "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
+        "passwordHash": {
+          "service": "ssm",
+          "name": "/oxide/dev/shared/claim-fpc/password-hash"
+        },
+        "salt": "0x00000000000000000000000000000000636c61696d5f6670635f6465765f7632"
+      },
+      "fpcFundingCut": "100000000000000000",
+      "caps": {
+        "rate": "578703703703703703",
+        "globalLimit": "50000000000000000000000"
+      },
+      "deposits": {
+        "approximateMinProfit": "100000000000000000",
+        "max": "12000000000000000000",
+        "minFee": "250000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "pricing": {
+        "withdrawalSubsidyStartPriceWei": "130000000",
+        "refundSubsidyStartPriceWei": "100000000",
+        "maxSubsidyPerWithdrawal": "5000000000000000000",
+        "maxSubsidyPerRefund": "100000000000000000000",
+        "subsidyPerProverClaim": "50000000000000000"
+      },
+      "operator": {
+        "key": {
+          "service": "ssm",
+          "name": "/oxide/dev/versions/v2/l2-operator-account-secret",
+          "version": "1",
+          "jsonField": "secret"
+        },
+        "salt": "0x297e071c8c515c367ff7a6b4ec9d67751072fcd1ebc37b68a1c16375ae573931",
+        "feeJuiceAmount": "10000000000000000000",
+        "fundingAttempt": 0
+      },
+      "resolver": {
+        "key": {
+          "service": "ssm",
+          "name": "/oxide/dev/versions/v2/l2-resolver-account-secret",
+          "version": "1",
+          "jsonField": "secret"
+        },
+        "salt": "0x0286ab4ccdd356016f5b725c4771e03cc89c4d344776aa7ecd439417dfd9f40f",
+        "feeJuiceAmount": "10000000000000000000",
+        "fundingAttempt": 0
+      },
+      "registrar": {
+        "address": "0x6c4f716ca96f279c0c2fbf840ca751eac3ee15c8",
+        "key": {
+          "service": "secrets-manager",
+          "name": "oxide/dev/tee-registrar-key"
+        }
+      },
+      "fleet": {
+        "instanceType": "c5.xlarge",
+        "minCapacity": 1,
+        "maxSize": 2,
+        "routerCount": 1,
+        "drainGraceSeconds": 300,
+        "deregisterSettleSeconds": 30,
+        "feeJuiceLowThreshold": 1,
+        "httpsRequired": false,
+        "proxy": {
+          "kind": "source"
+        },
+        "router": {
+          "kind": "source"
+        },
+        "registrar": {
+          "kind": "source"
+        }
+      },
+      "relayer": {
+        "signer": {
+          "address": "0x0282c632fc6d8d5b1c2dd30888613baa811b85d5",
+          "key": {
+            "service": "ssm",
+            "name": "/oxide/dev/versions/v2/relayer-key",
+            "version": "1"
+          }
+        },
+        "image": {
+          "kind": "source"
+        },
+        "modes": [
+          "l1-operations",
+          "fpc-funding"
+        ],
+        "allowUnprofitable": true
+      },
+      "retired": false,
+      "testFunding": {
+        "epoch": 0,
+        "depositAmount": "10000000000000000000000",
+        "withdrawalAmount": "10000000000000000000000"
+      }
     }
   },
   "registrationOwner": {
