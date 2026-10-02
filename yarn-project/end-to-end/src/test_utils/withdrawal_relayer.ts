@@ -7,6 +7,7 @@ import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcas
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
@@ -124,14 +125,13 @@ export async function expectWithdrawalSubsidyWithinGas(
     client: l1Client,
   });
   const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
-  const maxPriorityFee = await subsidy.read.MAX_PRIORITY_FEE_WEI();
   const [startPrice] = await subsidy.read.$flowPricing([WITHDRAWAL_FLOW]);
 
   const { effectiveGasPrice } = settlement.receipt;
   const cappedGasPrice =
-    effectiveGasPrice < settlement.baseFeePerGas + maxPriorityFee
+    effectiveGasPrice < settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI
       ? effectiveGasPrice
-      : settlement.baseFeePerGas + maxPriorityFee;
+      : settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
   const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
   expect(settlement.subsidyPaid).toBeLessThanOrEqual(
     (modeledGas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
