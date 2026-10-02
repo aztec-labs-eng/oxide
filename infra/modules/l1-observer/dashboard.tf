@@ -37,6 +37,7 @@ locals {
     sweeps_open        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.open\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_unswept     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
@@ -294,6 +295,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.sweeps_open, id = "sweeps_open", label = "Open ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_unswept, id = "sweeps_unswept", label = "Unswept ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_dust, id = "sweeps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.sweeps_stranded, id = "sweeps_stranded", label = "Stranded ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
