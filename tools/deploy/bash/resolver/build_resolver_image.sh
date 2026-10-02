@@ -22,17 +22,24 @@ docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
   --build-arg "SOURCE_COMMIT=$source_commit" \
   --iidfile "$image_id_file" --metadata-file "$metadata_file" --tag "$tag" .
 
-image_id=$(cat "$image_id_file")
-[[ $image_id =~ ^sha256:[a-f0-9]{64}$ ]] || {
+build_id=$(cat "$image_id_file")
+[[ $build_id =~ ^sha256:[a-f0-9]{64}$ ]] || {
   echo 'Docker did not report a valid image ID' >&2
   exit 1
 }
-config_digest=$(jq -er '."containerimage.config.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
-  "$metadata_file")
-[[ $image_id == "$config_digest" ]] || {
-  echo 'BuildKit image ID differs from config digest' >&2
+config_digest=$(jq -r '."containerimage.config.digest" // empty' "$metadata_file")
+if [[ -z $config_digest ]]; then
+  config_digest=$(bash tools/deploy/bash/shared/image_config_digest.sh "$tag")
+  expected_build_id=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$metadata_file")
+else
+  [[ $config_digest =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid image config digest' >&2; exit 1; }
+  expected_build_id=$config_digest
+fi
+[[ $build_id == "$expected_build_id" ]] || {
+  echo 'BuildKit image ID differs from build metadata' >&2
   exit 1
 }
+image_id=$config_digest
 local_id=$(docker image inspect "$tag" --format '{{.Id}}')
 [[ $local_id =~ ^sha256:[a-f0-9]{64}$ ]] || {
   echo 'Docker did not report a valid local image ID' >&2

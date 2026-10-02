@@ -15,11 +15,19 @@ docker buildx build --platform linux/amd64 --provenance=false --sbom=false --loa
   --build-arg "OXIDE_RELAYER_VERSION=${commit:0:12}" --iidfile "$out/relayer-image-id" \
   --metadata-file "$out/relayer-image-metadata.json" \
   --tag "$tag" .
-image_id=$(cat "$out/relayer-image-id")
-[[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Docker did not return an image ID' >&2; exit 1; }
-config_digest=$(jq -er '."containerimage.config.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
-  "$out/relayer-image-metadata.json")
-[[ $image_id == "$config_digest" ]] || { echo 'BuildKit image ID differs from config digest' >&2; exit 1; }
+build_id=$(cat "$out/relayer-image-id")
+[[ $build_id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Docker did not return an image ID' >&2; exit 1; }
+config_digest=$(jq -r '."containerimage.config.digest" // empty' "$out/relayer-image-metadata.json")
+if [[ -z $config_digest ]]; then
+  config_digest=$(bash tools/deploy/bash/shared/image_config_digest.sh "$tag")
+  expected_build_id=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
+    "$out/relayer-image-metadata.json")
+else
+  [[ $config_digest =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid image config digest' >&2; exit 1; }
+  expected_build_id=$config_digest
+fi
+[[ $build_id == "$expected_build_id" ]] || { echo 'BuildKit image ID differs from build metadata' >&2; exit 1; }
+image_id=$config_digest
 local_id=$(docker image inspect "$tag" --format '{{.Id}}')
 [[ $local_id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Docker did not return a local image ID' >&2; exit 1; }
 docker run --rm --platform linux/amd64 "$tag" --version
