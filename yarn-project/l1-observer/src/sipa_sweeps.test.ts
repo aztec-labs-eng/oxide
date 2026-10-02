@@ -361,7 +361,13 @@ describe('updateSipaSweeps', () => {
       balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n },
       nowSeconds: NOW + 4_000,
     });
-    expect(stuck.value.get('v6')).toEqual({ open: 1, dust: 0, stranded: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 });
+    expect(stuck.value.get('v6')).toEqual({
+      open: 1,
+      dust: 0,
+      stranded: 0,
+      unswept: 1,
+      oldestUnsweptAgeSeconds: 4_000,
+    });
   });
 
   it('attributes a sweep on a shared broadcaster to the entry whose factory recognises the SIPA', async () => {
