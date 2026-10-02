@@ -1,7 +1,6 @@
 // A hack until v6 handles multi-token Balance conditions properly:
 // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
 import type { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Logger } from '@aztec/foundation/log';
 
 import {
   DepositSubsidyAbi,
@@ -16,7 +15,6 @@ import {
   type BroadcastL1Operation,
   L1OperationCondition,
   L1OperationConditionKind,
-  computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
@@ -29,30 +27,23 @@ import {
 } from 'viem';
 
 /**
- * A Balance operation with the zero token waits on any supported token, so it becomes one copy of its SIPA sweep for
- * each supported token. When it is not a SIPA sweep, it logs an error and returns no copies. Returns every other
- * operation unchanged.
+ * A client does not know which supported token a user sends to a SIPA, so it broadcasts one SIPA sweep with a Balance
+ * condition on any one token. Returns that sweep and one copy of it for each other supported token. Returns every
+ * other operation unchanged.
  */
 export function copyForEachSupportedToken(
   operation: BroadcastL1Operation,
   supportedTokens: EthAddress[],
-  log: Logger,
-  l2TxHash: string,
 ): BroadcastL1Operation[] {
-  if (operation.condition.kind !== L1OperationConditionKind.Balance || !operation.condition.token.isZero()) {
+  const { condition } = operation;
+  if (condition.kind !== L1OperationConditionKind.Balance) {
     return [operation];
   }
-  const copies = supportedTokens.flatMap(token => withSweepToken(operation, token) ?? []);
-  if (copies.length === 0) {
-    log.error('Skipping Balance L1 operation with the zero token because it is not a SIPA sweep', {
-      event: 'l1_operation_zero_token_not_sweep',
-      operationId: computeL1OperationId(operation),
-      target: operation.target.toString().toLowerCase(),
-      recipient: operation.condition.recipient.toString().toLowerCase(),
-      l2TxHash,
-    });
-  }
-  return copies;
+  // Empty when the operation is not a SIPA sweep.
+  const copies = supportedTokens
+    .filter(token => !token.equals(condition.token))
+    .flatMap(token => withSweepToken(operation, token) ?? []);
+  return [operation, ...copies];
 }
 
 /** A copy of the SIPA sweep `operation` that sweeps `token` and waits for it. Undefined when it is not a sweep. */

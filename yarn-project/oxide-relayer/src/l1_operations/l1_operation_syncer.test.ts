@@ -24,7 +24,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, type PublicClient, keccak256, zeroAddress } from 'viem';
+import { type Address, type Hex, type PublicClient, keccak256 } from 'viem';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -46,27 +46,31 @@ const L1_TIP = 4_321n;
 
 const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(WATCHED_TOKEN, SIPA);
 
-async function fakeTx(
-  condition: L1OperationCondition,
-  payoutToken: EthAddress,
-  calldata: Buffer = CALLDATA,
-): Promise<Tx> {
+/** An operation that `fakeNode` broadcasts. Its target defaults to `TARGET`. */
+interface FakeOperation {
+  target?: EthAddress;
+  condition: L1OperationCondition;
+  calldata: Buffer;
+}
+
+async function fakeTx(operations: FakeOperation[], payoutToken: EthAddress): Promise<Tx> {
   const selector = await l1OperationEventSelector();
-  const { bytesLen, fields } = encodeL1OperationCalldata(calldata);
-  const { kind, token, recipient } = condition;
-  const values = [
-    selector.toField(),
-    TARGET.toField(),
-    payoutToken.toField(),
-    new Fr(bytesLen),
-    new Fr(kind),
-    token.toField(),
-    recipient.toField(),
-    ...fields,
-  ];
-  return {
-    getPublicCallRequestsWithCalldata: () => [{ request: { contractAddress: BROADCASTER }, calldata: values }],
-  } as unknown as Tx;
+  const requests = operations.map(({ target = TARGET, condition, calldata }) => {
+    const { bytesLen, fields } = encodeL1OperationCalldata(calldata);
+    const { kind, token, recipient } = condition;
+    const values = [
+      selector.toField(),
+      target.toField(),
+      payoutToken.toField(),
+      new Fr(bytesLen),
+      new Fr(kind),
+      token.toField(),
+      recipient.toField(),
+      ...fields,
+    ];
+    return { request: { contractAddress: BROADCASTER }, calldata: values };
+  });
+  return { getPublicCallRequestsWithCalldata: () => requests } as unknown as Tx;
 }
 
 function fakeNode(
@@ -76,7 +80,8 @@ function fakeNode(
     txAvailable?: boolean;
     condition?: L1OperationCondition;
     payoutToken?: EthAddress;
-    calldata?: Buffer;
+    /** The operations in the broadcast tx. Defaults to one operation with `condition` and `CALLDATA`. */
+    operations?: FakeOperation[];
     broadcastBlock?: number;
     txHashes?: TxHash[];
   } = {},
@@ -99,7 +104,10 @@ function fakeNode(
     getTxByHash: jest.fn(() =>
       opts.txAvailable === false
         ? Promise.resolve(undefined)
-        : fakeTx(opts.condition ?? L1OperationCondition.immediate(), opts.payoutToken ?? PAYOUT_TOKEN, opts.calldata),
+        : fakeTx(
+            opts.operations ?? [{ condition: opts.condition ?? L1OperationCondition.immediate(), calldata: CALLDATA }],
+            opts.payoutToken ?? PAYOUT_TOKEN,
+          ),
     ),
     getTxReceipt: jest.fn(() => Promise.resolve({ blockNumber: block, blockHash: BlockHash.random() })),
   } as unknown as AztecNode;
@@ -405,23 +413,22 @@ describe('L1OperationSyncer', () => {
 
   // TODO: Drop this ugly thing with
   // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-  describe('Balance operation with the zero token', () => {
+  describe('Balance SIPA sweep', () => {
     const TOKENS = [EthAddress.random(), EthAddress.random(), EthAddress.random()];
-    const ZERO_TOKEN = L1OperationCondition.balance(EthAddress.ZERO, SIPA);
     const DEPOSIT_SUBSIDY = EthAddress.random().toString() as Address;
-    const SWEEP = {
+    const sweep = (token: EthAddress) => ({
       sipa: SIPA.toString() as Address,
       sweepArgs: {
-        token: zeroAddress,
+        token: token.toString() as Address,
         relayer: TARGET.toString() as Address,
         intentData: '0x1234' as Hex,
         proofs: '0x' as Hex,
       },
       payoutToken: PAYOUT_TOKEN.toString() as Address,
-      condition: ZERO_TOKEN,
-    };
-    const DEPLOY = {
-      ...SWEEP,
+      condition: L1OperationCondition.balance(token, SIPA),
+    });
+    const deploy = (token: EthAddress) => ({
+      ...sweep(token),
       sipaFactory: EthAddress.random().toString() as Address,
       intent: SipaIntent.Deposit,
       deployArgs: {
@@ -431,45 +438,60 @@ describe('L1OperationSyncer', () => {
         rollupVersion: 1n,
         resweepable: true,
       },
-    };
+    });
+
+    /** Checks that the waiting operations are one sweep for each of `TOKENS`, which sweeps the token it waits on. */
+    async function expectOneSweepForEachToken(store: StateStore) {
+      const copies = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+      const tokens = copies.map(copy => copy.condition.token.toString());
+      expect(tokens.sort()).toEqual(TOKENS.map(token => token.toString()).sort());
+      for (const copy of copies) {
+        const swept = decodeSipaSweepOperation(copy) ?? decodeSubsidizedDeployAndSweep(copy);
+        expect(swept?.token.toLowerCase()).toBe(copy.condition.token.toString());
+      }
+    }
 
     it.each([
-      ['sweep', buildSipaSweepOperation(SWEEP)],
-      ['sweepForSubsidy', buildSipaSweepOperation({ ...SWEEP, depositSubsidy: DEPOSIT_SUBSIDY })],
-      ['deployAndSweepForSubsidy', buildSipaDeployAndSweepOperation({ ...DEPLOY, depositSubsidy: DEPOSIT_SUBSIDY })],
-      ['deploy-and-sweep batch', buildSipaDeployAndSweepOperation(DEPLOY)],
-    ])('stores a waiting copy of a %s for each supported token', async (_shape, operation) => {
+      ['sweep', buildSipaSweepOperation(sweep(TOKENS[1]))],
+      ['sweepForSubsidy', buildSipaSweepOperation({ ...sweep(TOKENS[1]), depositSubsidy: DEPOSIT_SUBSIDY })],
+      [
+        'deployAndSweepForSubsidy',
+        buildSipaDeployAndSweepOperation({ ...deploy(TOKENS[1]), depositSubsidy: DEPOSIT_SUBSIDY }),
+      ],
+      ['deploy-and-sweep batch', buildSipaDeployAndSweepOperation(deploy(TOKENS[1]))],
+    ])('stores a %s and a copy of it for each other supported token', async (_shape, operation) => {
       await withStore(async store => {
-        const node = fakeNode(10, 4, { condition: ZERO_TOKEN, calldata: operation.calldata });
+        const node = fakeNode(10, 4, { operations: [operation] });
         const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
         await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
 
-        const copies = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
-        const tokens = copies.map(copy => copy.condition.token.toString());
-        expect(tokens.sort()).toEqual(TOKENS.map(token => token.toString()).sort());
-        for (const copy of copies) {
-          const swept = decodeSipaSweepOperation(copy) ?? decodeSubsidizedDeployAndSweep(copy);
-          expect(swept?.token.toLowerCase()).toBe(copy.condition.token.toString());
-        }
+        await expectOneSweepForEachToken(store);
+        // The broadcast operation keeps its ID, so a client can follow its status.
+        const broadcast = await store.getPendingL1Operation(computeL1OperationId(operation));
+        expect(broadcast?.calldata.equals(operation.calldata)).toBe(true);
       });
     });
 
-    it('never stores one that is not a SIPA sweep, and logs an error', async () => {
+    it('stores each copy once when a tx has one sweep for each supported token', async () => {
       await withStore(async store => {
-        const error = jest.fn();
-        const logger = {
-          info: jest.fn(),
-          debug: jest.fn(),
-          warn: jest.fn(),
-          error,
-        } as unknown as L1OperationSyncerDeps['logger'];
-        const node = fakeNode(10, 4, { condition: ZERO_TOKEN });
-        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS, logger });
-        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
-        expect(error).toHaveBeenCalledWith(
-          expect.stringContaining('not a SIPA sweep'),
-          expect.objectContaining({ event: 'l1_operation_zero_token_not_sweep', l2TxHash: TX_HASH.toString() }),
-        );
+        const operations = TOKENS.map(token => buildSipaSweepOperation(sweep(token)));
+        const node = fakeNode(10, 4, { operations });
+        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
+        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
+
+        await expectOneSweepForEachToken(store);
+      });
+    });
+
+    it('stores a Balance operation that is not a SIPA sweep only for its own token', async () => {
+      await withStore(async store => {
+        const condition = L1OperationCondition.balance(TOKENS[1], SIPA);
+        const node = fakeNode(10, 4, { condition });
+        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
+        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+
+        const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+        expect(waiting.condition).toEqual(condition);
       });
     });
   });

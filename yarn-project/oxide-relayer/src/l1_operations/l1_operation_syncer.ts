@@ -147,12 +147,14 @@ export class L1OperationSyncer {
       return 0;
     }
 
-    const copies = operations.flatMap(operation =>
-      copyForEachSupportedToken(operation, this.deps.supportedTokens, this.log, l2TxHash),
+    // A tx with one sweep for each token gets the same copies once for each sweep, so key them by ID to drop duplicates.
+    const copies = new Map(
+      operations
+        .flatMap(operation => copyForEachSupportedToken(operation, this.deps.supportedTokens))
+        .map(operation => [computeL1OperationId(operation, txHash), operation] as const),
     );
     const pending: PendingL1Operation[] = [];
-    for (const operation of copies) {
-      const operationId = computeL1OperationId(operation, txHash);
+    for (const [operationId, operation] of copies) {
       // The broadcaster chooses the payout token, and a token it controls can report any payout.
       if (!operation.payoutToken.equals(this.deps.payoutToken)) {
         this.log.debug('Skipping L1 operation that pays out in a token this relayer does not accept', {

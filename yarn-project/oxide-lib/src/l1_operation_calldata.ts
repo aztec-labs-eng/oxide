@@ -58,13 +58,10 @@ export class L1OperationCondition {
         rejectUnused('Immediate');
         return L1OperationCondition.immediate();
       case L1OperationConditionKind.Balance:
-        if (usedRecipient === undefined) {
-          throw new Error('A Balance condition needs a recipient.');
+        if (usedToken === undefined || usedRecipient === undefined) {
+          throw new Error('A Balance condition needs both a token and a recipient.');
         }
-        // The zero token means any token that the relayer accepts deposits in.
-        // This ^ is quite ugly. Reevaluate with
-        // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-        return L1OperationCondition.balance(usedToken ?? EthAddress.ZERO, usedRecipient);
+        return L1OperationCondition.balance(usedToken, usedRecipient);
       case L1OperationConditionKind.MessageInOutbox:
         rejectUnused('MessageInOutbox');
         return L1OperationCondition.messageInOutbox();
