@@ -17,6 +17,7 @@ const token = EthAddress.fromString('0x0000000000000000000000000000000000000001'
 const otherToken = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 (baseUrl ? describe : describe.skip)('resolver generation store', () => {
+  // Split-mode stores require their schema to be bootstrapped before they open.
   const database = `oxide_generation_${randomBytes(6).toString('hex')}`;
   let control: pg.Pool;
   beforeAll(async () => {
@@ -33,13 +34,16 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
   it('keeps legacy and generation state separate, including reconnects and a URL with another search path', async () => {
     const suffix = randomBytes(6).toString('hex');
     const schemas = [`oxide_a_${suffix}`, `oxide_b_${suffix}`];
+    const admin = new pg.Pool({ connectionString: databaseUrl! });
+    for (const schema of schemas) {
+      await admin.query(`CREATE SCHEMA "${schema}"`);
+    }
     const legacy = await PgResolverStore.open(databaseUrl!, { poolMax: 1 });
     const url = new URL(databaseUrl!);
     url.searchParams.set('options', '-c search_path=public');
     const first = await PgResolverStore.open(url.toString(), { poolMax: 2, schema: schemas[0] });
     const second = await PgResolverStore.open(databaseUrl!, { poolMax: 1, schema: schemas[1] });
     let reopened: PgResolverStore | undefined;
-    const admin = new pg.Pool({ connectionString: databaseUrl! });
     const day = Number.parseInt(suffix.slice(0, 6), 16);
     try {
       expect(await legacy.nextNonce(user, day)).toBe(0);
@@ -82,6 +86,7 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
   it('does not migrate public legacy tables during concurrent startup or reconnect', async () => {
     const admin = new pg.Pool({ connectionString: databaseUrl });
     const schema = `oxide_legacy_check_${randomBytes(6).toString('hex')}`;
+    await admin.query(`CREATE SCHEMA "${schema}"`);
     await admin.query('DROP TABLE IF EXISTS public.resolutions');
     await admin.query(`CREATE TABLE public.resolutions (
       sipa TEXT PRIMARY KEY, recipient_commitment TEXT NOT NULL, shared_secret_salt TEXT NOT NULL,
