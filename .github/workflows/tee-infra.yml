@@ -144,7 +144,7 @@ jobs:
         run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
 
       - name: Read TEE services outputs
-        if: inputs.stage == 'seed-registrar'
+        if: inputs.stage == 'seed-registrar' || inputs.stage == 'releases'
         run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" outputs
 
       - name: Seed registrar funded keys
