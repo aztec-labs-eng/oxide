@@ -109,7 +109,8 @@ function fakeSender(opts: FakeSenderOpts = {}) {
 
   const client = {
     getBlock: jest.fn(() =>
-      Promise.resolve({ number: 10n, baseFeePerGas: gasPrice.maxFeePerGas - gasPrice.maxPriorityFeePerGas }),
+      Promise.resolve({ number: 10n, gasLimit: 30_000_000n,
+        baseFeePerGas: gasPrice.maxFeePerGas - gasPrice.maxPriorityFeePerGas }),
     ),
     estimateMaxPriorityFeePerGas: jest.fn(() => Promise.resolve(gasPrice.maxPriorityFeePerGas)),
   } as unknown as PublicClient;
@@ -339,7 +340,8 @@ describe('L1OperationSubmitter', () => {
             blockOverrides: { baseFeePerGas: 0n },
             stateOverrides: [{ address: SENDER.toString(), balance: maxUint256 }],
             calls: [
-              expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString() }),
+              expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString(),
+                gas: 15_000_000n }),
             ],
           },
         ],

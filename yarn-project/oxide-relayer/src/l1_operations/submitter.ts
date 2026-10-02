@@ -38,6 +38,9 @@ export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
 /** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
 const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
 
+/** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
+const MAX_SIMULATION_GAS = 15_000_000n;
+
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
@@ -473,6 +476,7 @@ export class L1OperationSubmitter {
   ) {
     const from = this.deps.l1TxQueue.address;
     const latestBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
+    const gas = latestBlock.gasLimit < MAX_SIMULATION_GAS ? latestBlock.gasLimit : MAX_SIMULATION_GAS;
     const [block] = await this.deps.client.simulateBlocks({
       blockNumber: latestBlock.number,
       blocks: [
@@ -487,6 +491,7 @@ export class L1OperationSubmitter {
               functionName: 'execute',
               args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
               from,
+              gas,
               ...feeValues,
             },
           ],
