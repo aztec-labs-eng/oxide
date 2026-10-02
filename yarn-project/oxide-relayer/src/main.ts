@@ -172,7 +172,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           store,
           broadcaster: publicConfig.broadcaster,
           payoutToken: deploymentPayoutToken,
-          supportedTokens: depositTokensFor(chainId, deploymentPayoutToken),
+          watchedTokens: depositTokensFor(chainId, deploymentPayoutToken),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,

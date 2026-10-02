@@ -30,7 +30,7 @@ export interface L1OperationRelayerConfig {
   store: StateStore;
   broadcaster: AztecAddress;
   payoutToken: EthAddress;
-  supportedTokens: EthAddress[];
+  watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
   allowUnprofitable?: boolean;
@@ -74,11 +74,11 @@ export class L1OperationRelayer {
       store: config.store,
       broadcaster: config.broadcaster,
       payoutToken: config.payoutToken,
-      supportedTokens: config.supportedTokens,
+      watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.supportedTokens,
+        tokens: config.watchedTokens,
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         maxAgeMs: config.l1OperationsSubmission.maxPendingAgeMs,
         telemetry: config.telemetry,

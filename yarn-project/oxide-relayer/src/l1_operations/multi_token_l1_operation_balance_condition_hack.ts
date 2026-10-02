@@ -28,19 +28,19 @@ import {
 
 /**
  * A client does not know which supported token a user sends to a SIPA, so it broadcasts one SIPA sweep with a Balance
- * condition on any one token. Returns that sweep and one copy of it for each other supported token. Returns every
+ * condition on any one token. Returns that sweep and one copy of it for each other watched token. Returns every
  * other operation unchanged.
  */
-export function copyForEachSupportedToken(
+export function copyForEachWatchedToken(
   operation: BroadcastL1Operation,
-  supportedTokens: EthAddress[],
+  watchedTokens: EthAddress[],
 ): BroadcastL1Operation[] {
   const { condition } = operation;
   if (condition.kind !== L1OperationConditionKind.Balance) {
     return [operation];
   }
   // Empty when the operation is not a SIPA sweep.
-  const copies = supportedTokens
+  const copies = watchedTokens
     .filter(token => !token.equals(condition.token))
     .flatMap(token => withSweepToken(operation, token) ?? []);
   return [operation, ...copies];

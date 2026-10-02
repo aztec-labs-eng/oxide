@@ -132,7 +132,7 @@ function buildSyncer(
   node: AztecNode,
   opts: {
     balance?: bigint;
-    supportedTokens?: EthAddress[];
+    watchedTokens?: EthAddress[];
     outboxStatus?: OutboxStatus;
     telemetry?: L1OperationSyncerDeps['telemetry'];
     logger?: L1OperationSyncerDeps['logger'];
@@ -143,13 +143,13 @@ function buildSyncer(
     store,
     broadcaster: BROADCASTER,
     payoutToken: PAYOUT_TOKEN,
-    supportedTokens: opts.supportedTokens ?? [WATCHED_TOKEN],
+    watchedTokens: opts.watchedTokens ?? [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
-      tokens: opts.supportedTokens ?? [WATCHED_TOKEN],
+      tokens: opts.watchedTokens ?? [WATCHED_TOKEN],
       logWindow: 1_000n,
       maxAgeMs: 48 * 60 * 60_000,
     }),
@@ -255,7 +255,7 @@ describe('L1OperationSyncer', () => {
         store,
         broadcaster: BROADCASTER,
         payoutToken: PAYOUT_TOKEN,
-        supportedTokens: [WATCHED_TOKEN],
+        watchedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
@@ -459,10 +459,10 @@ describe('L1OperationSyncer', () => {
         buildSipaDeployAndSweepOperation({ ...deploy(TOKENS[1]), depositSubsidy: DEPOSIT_SUBSIDY }),
       ],
       ['deploy-and-sweep batch', buildSipaDeployAndSweepOperation(deploy(TOKENS[1]))],
-    ])('stores a %s and a copy of it for each other supported token', async (_shape, operation) => {
+    ])('stores a %s and a copy of it for each other watched token', async (_shape, operation) => {
       await withStore(async store => {
         const node = fakeNode(10, 4, { operations: [operation] });
-        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
+        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
         await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
 
         await expectOneSweepForEachToken(store);
@@ -472,11 +472,11 @@ describe('L1OperationSyncer', () => {
       });
     });
 
-    it('stores each copy once when a tx has one sweep for each supported token', async () => {
+    it('stores each copy once when a tx has one sweep for each watched token', async () => {
       await withStore(async store => {
         const operations = TOKENS.map(token => buildSipaSweepOperation(sweep(token)));
         const node = fakeNode(10, 4, { operations });
-        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
+        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
         await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
 
         await expectOneSweepForEachToken(store);
@@ -487,7 +487,7 @@ describe('L1OperationSyncer', () => {
       await withStore(async store => {
         const condition = L1OperationCondition.balance(TOKENS[1], SIPA);
         const node = fakeNode(10, 4, { condition });
-        const syncer = buildSyncer(store, node, { supportedTokens: TOKENS });
+        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
         await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
 
         const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);

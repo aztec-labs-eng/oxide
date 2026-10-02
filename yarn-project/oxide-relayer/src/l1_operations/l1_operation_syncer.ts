@@ -24,7 +24,7 @@ import {
   type StateStore,
 } from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
-import { copyForEachSupportedToken } from './multi_token_l1_operation_balance_condition_hack.js';
+import { copyForEachWatchedToken } from './multi_token_l1_operation_balance_condition_hack.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -37,7 +37,7 @@ export interface L1OperationSyncerDeps {
   store: StateStore;
   broadcaster: AztecAddress;
   payoutToken: EthAddress;
-  supportedTokens: EthAddress[];
+  watchedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
   /** Marks waiting `MessageInOutbox` operations pending. */
@@ -150,7 +150,7 @@ export class L1OperationSyncer {
     // A tx with one sweep for each token gets the same copies once for each sweep, so key them by ID to drop duplicates.
     const copies = new Map(
       operations
-        .flatMap(operation => copyForEachSupportedToken(operation, this.deps.supportedTokens))
+        .flatMap(operation => copyForEachWatchedToken(operation, this.deps.watchedTokens))
         .map(operation => [computeL1OperationId(operation, txHash), operation] as const),
     );
     const pending: PendingL1Operation[] = [];
@@ -214,7 +214,7 @@ export class L1OperationSyncer {
 
   private watchesToken(token: EthAddress): boolean {
     const key = addressKey(token);
-    return this.deps.supportedTokens.some(watched => addressKey(watched) === key);
+    return this.deps.watchedTokens.some(watched => addressKey(watched) === key);
   }
 
   private async eventSelector(): Promise<FunctionSelector> {

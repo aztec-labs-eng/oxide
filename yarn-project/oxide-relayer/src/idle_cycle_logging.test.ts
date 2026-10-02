@@ -144,7 +144,7 @@ describe('idle-cycle logging', () => {
         store,
         broadcaster: BROADCASTER,
         payoutToken: TOKEN,
-        supportedTokens: [TOKEN],
+        watchedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
         l1TxQueue: passThroughL1TxQueue(),
