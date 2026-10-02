@@ -84,7 +84,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   // The executor's entry, the executor's calldata outside the sweep call, the call to the subsidy, the subsidy's
   // pricing and payment after the sweep, and the executor's payout to the relayer. DepositSubsidy.executorPath.t.sol
   // calibrates it against relayer transactions to a relayer that already holds TOKEN.
-  uint256 public constant EXECUTOR_PATH_GAS = 46_000;
+  uint256 public constant EXECUTOR_PATH_GAS = 32_500;
   // The executor's payout to a relayer that holds no TOKEN writes a new balance (20,000 gas) instead of changing one
   // (2,900 gas). EXECUTOR_PATH_GAS does not include this difference.
   uint256 public constant FRESH_BALANCE_GAS = 17_100;
@@ -190,9 +190,13 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 fee = _sipa.depositFee();
     _meter.sipaHeldToken = _token == address(TOKEN) || TOKEN.balanceOf(address(_sipa)) > 0;
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
+    bool eligible =
+      credited >= $depositConfig.minCreditedAmount && _meter.relayerTransaction
+      && _sweepGasCeilingFor(intent, _token, _meter.deployed) != 0;
+    uint256 tokenWeiPerEth = eligible ? _tokenWeiPerEth() : 0;
     _meter.frameGas = _meter.startGas - gasleft();
-    uint256 pricedGas = credited >= $depositConfig.minCreditedAmount ? _pricedGas(intent, _token, _meter) : 0;
-    subsidy = quoteSubsidy(fee, pricedGas);
+    uint256 pricedGas = eligible ? _pricedGas(intent, _token, _meter) : 0;
+    subsidy = _quoteSubsidy(fee, pricedGas, tokenWeiPerEth);
 
     if (subsidy > 0) {
       TOKEN.safeTransfer(_relayer, subsidy);
@@ -308,6 +312,13 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function quoteSubsidy(uint256 _fee, uint256 _reimbursableGas) public view returns (uint256) {
+    if (_reimbursableGas == 0) {
+      return 0;
+    }
+    return _quoteSubsidy(_fee, _reimbursableGas, _tokenWeiPerEth());
+  }
+
+  function _quoteSubsidy(uint256 _fee, uint256 _reimbursableGas, uint256 _tokenPerEth) internal view returns (uint256) {
     Config memory cfg = $depositConfig;
 
     if (_reimbursableGas == 0) {
@@ -316,7 +327,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
     uint256 gasPrice = Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
 
-    uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenWeiPerEth(), 1e18);
+    uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);
 
     uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);
     if (targetPayout <= _fee) {
