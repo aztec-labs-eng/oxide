@@ -105,6 +105,23 @@ resource "check" "oxidePortalState" {
   GLOBAL_LIMIT = var.globalLimit
 }
 
+# Proof submission
+
+resource "contract" "firstProverProofSubmitter" {
+  artifact = "../../dist/l1_contracts/artifacts/FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json"
+  source = "src/periphery/FirstProverProofSubmitter.sol"
+  name = "FirstProverProofSubmitter"
+  salt = derive
+  args = [var.rollup, contracts.oxidePortal.address]
+  after = [contracts.oxidePortal]
+}
+
+resource "check" "firstProverProofSubmitterState" {
+  target = contracts.firstProverProofSubmitter
+  ROLLUP = var.rollup
+  PORTAL = contracts.oxidePortal.address
+}
+
 # Withdrawal executor
 
 resource "contract" "plainWithdrawalExecutor" {

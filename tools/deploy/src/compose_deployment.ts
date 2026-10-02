@@ -56,6 +56,7 @@ export type BridgeEntry = {
   proverSubsidy: string;
   withdrawalSubsidy: string;
   plainWithdrawalExecutor: string;
+  firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -81,6 +82,8 @@ export type FullEntry = RelayedEntry & {
   sipaFactory: string;
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
+  updateMetadataSIPAImplementation: string;
+  depositSubsidy?: string;
   sipaResolver: string;
   resolverProofVerifier: string;
   zkTranscriptLib: string;
@@ -88,6 +91,7 @@ export type FullEntry = RelayedEntry & {
   entryPoint: string;
   paymaster: string;
   resolverGatewayUrl: string;
+  resolverOperator: string;
   ensDomain: string;
   ensNode: string;
   accountServiceUrl: string;
@@ -239,6 +243,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     proverSubsidy: core.proverSubsidy,
     withdrawalSubsidy: core.withdrawalSubsidy ?? zeroAddress,
     plainWithdrawalExecutor: core.plainWithdrawalExecutor,
+    firstProverProofSubmitter: core.firstProverProofSubmitter,
     frozenNotesRefundVerifier: core.frozenNotesRefundVerifier,
     frozenDepositRefundVerifier: core.frozenDepositRefundVerifier,
     unprocessedDepositRefundVerifier: core.unprocessedDepositRefundVerifier,
@@ -271,6 +276,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     sipaFactory: contract('sipaFactoryAddress'),
     depositSIPAImplementation: contract('depositSIPAAddress'),
     registrationSIPAImplementation: contract('registrationSIPAAddress'),
+    updateMetadataSIPAImplementation: contract('updateMetadataSIPAAddress'),
+    ...(contracts.depositSubsidyAddress ? { depositSubsidy: contract('depositSubsidyAddress') } : {}),
     sipaResolver: contract('resolverAddress'),
     resolverProofVerifier: contract('resolverVerifierAddress'),
     zkTranscriptLib: contract('resolverTranscriptAddress'),
@@ -279,6 +286,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     entryPoint: contract('entryPointAddress'),
     paymaster: zeroAddress,
     resolverGatewayUrl: `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`,
+    resolverOperator: stringField(records.nameStack!.resolverOperator, 'resolver operator', address),
     ensDomain: '',
     ensNode: '',
     accountServiceUrl: '',

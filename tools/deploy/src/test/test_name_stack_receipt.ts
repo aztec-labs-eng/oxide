@@ -8,7 +8,8 @@ import { addChannel, addCore, dependsOn, hex, memoryStore, portal } from './fixt
 type Json = Record<string, unknown>;
 
 const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal,
-  depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10' };
+  depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10',
+  metadataUpdateFee: '5' };
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 const resolver = hex('5', 40);
 

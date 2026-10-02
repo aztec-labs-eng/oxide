@@ -82,3 +82,29 @@ variable "fpcBeneficiary" {
 variable "fpcFundingCut" {
   type = string
 }
+
+variable "subsidyPolicyEnabled" {
+  type = bool
+  default = false
+}
+
+variable "withdrawalSubsidyStartPriceWei" {
+  type = string
+  default = "0"
+}
+variable "refundSubsidyStartPriceWei" {
+  type = string
+  default = "0"
+}
+variable "maxSubsidyPerWithdrawal" {
+  type = string
+  default = "0"
+}
+variable "maxSubsidyPerRefund" {
+  type = string
+  default = "0"
+}
+variable "subsidyPerProverClaim" {
+  type = string
+  default = "0"
+}

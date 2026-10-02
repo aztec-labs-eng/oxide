@@ -11,7 +11,7 @@ import { address, cleanCommit, parseJson, record, requireValue,
   root, run, stringField } from './lib/commands.js';
 import { environmentChain, environmentName, type ChainIdentity } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
-import { parseSeed, type BridgeSeed } from './seed_catalog.js';
+import { deploymentSeedSha256, parseSeed, parseSeedDocument, seedFile, type BridgeSeed } from './seed_catalog.js';
 import { anchorSha256, dependency, parseRevisionRef, readCurrent, readRecord, requireAnchor, requireDependency,
   s3Store, sameIdentity, type Requires, type Store, type UnitRecord, type UnitSpec } from './unit_record.js';
 
@@ -21,12 +21,12 @@ const zeroAddress = `0x${'0'.repeat(40)}`;
 export type ContractChoices = {
   owner: string; domainOwner: string; initialBeneficiary: string;
   depositFee: string; registrationMin: string; registrationFee: string;
-  registrationDepositFee: string;
+  registrationDepositFee: string; metadataUpdateFee: string;
 };
 
 const contractProfileFields: (keyof ContractChoices)[] = [
   'owner', 'domainOwner', 'initialBeneficiary', 'depositFee', 'registrationMin',
-  'registrationFee', 'registrationDepositFee',
+  'registrationFee', 'registrationDepositFee', 'metadataUpdateFee',
 ];
 
 export type ContractProfile = {
@@ -149,6 +149,7 @@ export function parseContractChoices(value: unknown): ContractChoices {
     registrationMin: positive(c.registrationMin, 'registration minimum'),
     registrationFee: positive(c.registrationFee, 'registration fee'),
     registrationDepositFee: stringField(c.registrationDepositFee, 'registration deposit fee', decimal),
+    metadataUpdateFee: stringField(c.metadataUpdateFee, 'metadata update fee', decimal),
   };
   requireValue([contracts.owner, contracts.domainOwner, contracts.initialBeneficiary].every(a =>
     a.toLowerCase() !== zeroAddress), 'name stack owner addresses must be nonzero');
@@ -313,6 +314,13 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   const observed = await liveNamePreflight(resolved, choices);
   const { core, chain, seed, channel } = resolved;
   const c = choices;
+  const document = parseSeedDocument(parseJson(readFileSync(seedFile(environment, core.id)), 'bridge seed'));
+  requireValue(deploymentSeedSha256(document) === core.seed.sha256,
+    'checked-in deployment seed differs from the core receipt');
+  if (seed.withdrawalSubsidyEnabled) {
+    requireValue(c.owner.toLowerCase() === seed.subsidyOwner.toLowerCase(),
+      'name-stack owner must sign deposit subsidy configuration as the bridge subsidy owner');
+  }
   const common = { chainId: core.l1ChainId, underlyingAddress: seed.underlyingAddress,
     underlyingCodeHash: seed.underlyingCodeHash, portalAddress: core.portal,
     portalCodeHash: core.portalDeployment!.codeHash, rollupVersion: core.rollupVersion };
@@ -327,13 +335,22 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   writeJson(path.join(directory, 'foundation.tfvars.json'), foundation);
   writeJson(path.join(directory, 'runtime.tfvars.json'), runtime);
   writeFileSync(path.join(directory, 'stealth.ethpvars'), vars({ ...common,
-    owner: c.owner, depositFee: c.depositFee }), { mode: 0o600 });
+    owner: c.owner, depositFee: c.depositFee, depositSubsidyEnabled: seed.withdrawalSubsidyEnabled,
+    ...(seed.withdrawalSubsidyEnabled ? {
+      depositPriceFeedAddress: seed.withdrawalPriceFeedAddress,
+      depositPriceFeedCodeHash: seed.withdrawalPriceFeedCodeHash,
+      depositApproximateMinProfit: document.policies.deposits.approximateMinProfit,
+      depositMaxSubsidy: document.policies.deposits.max,
+      depositMinFee: document.policies.deposits.minFee,
+      depositMinCreditedAmount: document.policies.deposits.minCreditedAmount,
+      depositOverheadGas: document.policies.deposits.overheadGas,
+    } : {}) }), { mode: 0o600 });
   writeFileSync(path.join(directory, 'registration.ethpvars'), vars({ ...common,
     aztecRegistryAddress: chain.registryAddress,
     aztecRegistryCodeHash: chain.registryCodeHash, owner: c.owner,
     domainOwner: c.domainOwner, initialBeneficiary: c.initialBeneficiary,
     registrationMin: c.registrationMin, registrationFee: c.registrationFee,
-    registrationDepositFee: c.registrationDepositFee }), { mode: 0o600 });
+    registrationDepositFee: c.registrationDepositFee, metadataUpdateFee: c.metadataUpdateFee }), { mode: 0o600 });
   writeFileSync(path.join(directory, 'resolver.ethpvars'), vars({ chainId: core.l1ChainId,
     owner: c.owner }), { mode: 0o600 });
   console.log(JSON.stringify({ core: coreRef, channel: channelRef,

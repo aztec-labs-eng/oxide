@@ -30,8 +30,7 @@ import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity } fro
 type Json = Record<string, unknown>;
 type State = {
   label?: string;
-  keys?: { operator: Hex; bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
-  operatorFundingTx?: Hex;
+  keys?: { bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
   operator?: { address: Address; txHash: Hex };
   name?: string;
   nameHash?: Hex;
@@ -41,7 +40,6 @@ type State = {
     relayerTx?: Hex; sweepBlock?: string; l2TxHash?: Hex };
 };
 
-const operatorFunding = parseEther('0.003');
 const depositAmount = parseEther('1');
 // The recovery commitment of the test registration SIPA; the smoke never recovers it.
 const recoveryCommitment = padHex('0x5e0c', { size: 32 });
@@ -219,20 +217,14 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
     const scalar = (value: string | undefined) => padHex(toHex(Buffer.from(stringField(value, 'P-256 key part'),
       'base64url')), { size: 32 });
-    state.keys = { operator: generatePrivateKey(), bootstrap: generatePrivateKey(), user: generatePrivateKey(),
+    state.keys = { bootstrap: generatePrivateKey(), user: generatePrivateKey(),
       r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) } };
     state.label = `smoke-${id}-${Math.floor(Date.now() / 1000)}`;
     save();
   }
   const keys = state.keys;
-  const operatorAccount = privateKeyToAccount(keys.operator);
-  if (!state.operatorFundingTx) {
-    const hash = await ownerWallet.sendTransaction({ to: operatorAccount.address, value: operatorFunding, chain,
-      account: owner });
-    requireValue((await publicClient.waitForTransactionReceipt({ hash })).status === 'success', 'operator funding failed');
-    state.operatorFundingTx = hash; save();
-    log('operator funded', { operator: operatorAccount.address, hash });
-  }
+  // The domain owner is a stable operator address that normal registrations can select after activation.
+  const operatorAccount = owner;
 
   if (!state.operator) {
     const entry = { publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex), l2Address: watcherL2,

@@ -197,6 +197,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
   "proverSubsidy": "0x…",
   "withdrawalSubsidy": "0x…",
   "plainWithdrawalExecutor": "0x…",
+  "firstProverProofSubmitter": "0x…",
   "frozenNotesRefundVerifier": "0x…",
   "frozenDepositRefundVerifier": "0x…",
   "unprocessedDepositRefundVerifier": "0x…",
@@ -216,6 +217,8 @@ An `oxide-full` entry looks like this. Every type has the fields from
   "sipaFactory": "0x…",
   "depositSIPAImplementation": "0x…",
   "registrationSIPAImplementation": "0x…",
+  "updateMetadataSIPAImplementation": "0x…",
+  "depositSubsidy": "0x…",
   "sipaResolver": "0x…",
   "resolverProofVerifier": "0x…",
   "zkTranscriptLib": "0x…",
@@ -223,6 +226,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
   "entryPoint": "0x4337084d9e255ff0702461cf8895ce9e3b5ff108",
   "paymaster": "0x0000000000000000000000000000000000000000",
   "resolverGatewayUrl": "https://…/{sender}/{data}.json",
+  "resolverOperator": "0x…",
   "ensDomain": "",
   "ensNode": "",
   "accountServiceUrl": ""
@@ -251,6 +255,7 @@ An `oxide-full` entry looks like this. Every type has the fields from
 | `proverSubsidy` | Core `proverSubsidy` |
 | `withdrawalSubsidy` | Core `withdrawalSubsidy`, or the zero address when disabled |
 | `plainWithdrawalExecutor` | Core `plainWithdrawalExecutor` |
+| `firstProverProofSubmitter` | Core `firstProverProofSubmitter` |
 | `frozenNotesRefundVerifier`, `frozenDepositRefundVerifier`, `unprocessedDepositRefundVerifier` | Core fields of the same names (added) |
 | `frozenNotesRefundVkSha256`, `frozenDepositRefundVkSha256`, `unprocessedDepositRefundVkSha256` | Core fields of the same names (added) |
 | `pcr0` | Host release `measurements.PCR0`, through the fleet |
@@ -276,6 +281,8 @@ An `oxide-full` entry looks like this. Every type has the fields from
 | `sipaFactory` | Provisioned `contracts.sipaFactoryAddress` |
 | `depositSIPAImplementation` | Provisioned `contracts.depositSIPAAddress` |
 | `registrationSIPAImplementation` | Provisioned `contracts.registrationSIPAAddress` |
+| `updateMetadataSIPAImplementation` | Provisioned `contracts.updateMetadataSIPAAddress` |
+| `depositSubsidy` | Provisioned `contracts.depositSubsidyAddress` when enabled |
 | `sipaResolver` | Provisioned `contracts.resolverAddress`, which `NameRegistry.resolver()` points to |
 | `resolverProofVerifier` | Provisioned `contracts.resolverVerifierAddress` |
 | `zkTranscriptLib` | Provisioned `contracts.resolverTranscriptAddress` (added) |
@@ -283,12 +290,11 @@ An `oxide-full` entry looks like this. Every type has the fields from
 | `entryPoint` | Provisioned `contracts.entryPointAddress` (added) |
 | `paymaster` | Zero address; not deployed |
 | `resolverGatewayUrl` | Provisioned `runtime.public_url` plus `/{sender}/{data}.json` |
+| `resolverOperator` | Activated name stack's verified operator address |
 | `ensDomain`, `ensNode` | Empty until ENS convergence |
 | `accountServiceUrl` | Empty; the account service is deferred |
 
-Entries have no fields for these contracts until we deploy them:
-`depositSubsidy`, `firstProverProofSubmitter`,
-`updateMetadataSIPAImplementation`, `swapEscrowFactory`.
+Entries have no `swapEscrowFactory` field until that contract is deployed.
 
 ## Receipt additions
 

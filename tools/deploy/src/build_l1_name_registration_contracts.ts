@@ -20,5 +20,6 @@ export function buildL1NameRegistrationContracts(args: string[]): void {
     'src/periphery/OxideAccountFactory.sol',
     'src/periphery/RegistrationController.sol',
     'src/periphery/RegistrationSIPA.sol',
+    'src/periphery/UpdateMetadataSIPA.sol',
   ], l1);
 }

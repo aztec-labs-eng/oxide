@@ -5,7 +5,7 @@ import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, 
 import { deployEnvironment, environmentChain, environmentName, requireChain } from './lib/environment.js';
 import { parseUnitId } from './lib/unit_id.js';
 import { bucketPattern } from './release_schema.js';
-import { parseSeed, seedFile } from './seed_catalog.js';
+import { deploymentSeedBytes, parseSeed, parseSeedDocument, seedFile } from './seed_catalog.js';
 import { parseRevisionRef, publishRevision, readCurrent, readRecord, s3Store, type Store, type UnitRecord,
   type UnitSpec } from './unit_record.js';
 
@@ -34,6 +34,7 @@ export type CoreBody = {
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
   plainWithdrawalExecutor: string;
+  firstProverProofSubmitter: string;
   fpcFunder: string;
   certManager: string;
   nitroValidator: string;
@@ -47,7 +48,8 @@ export type CoreBody = {
   portalDeployment: DeploymentProof;
   l2Artifact: CatalogRef & { classId: string };
   peripheryDeployment: {
-    plainWithdrawalExecutor: DeploymentProof; proverSubsidy: DeploymentProof; withdrawalSubsidy: DeploymentProof | null;
+    plainWithdrawalExecutor: DeploymentProof; firstProverProofSubmitter: DeploymentProof;
+    proverSubsidy: DeploymentProof; withdrawalSubsidy: DeploymentProof | null;
   };
 };
 
@@ -65,7 +67,8 @@ const fixedFields = ['seed', 'l1ChainId', 'l1GenesisHash', 'rollupVersion', 'rol
   'unprocessedDepositRefundVkSha256', 'claimFpc', 'portalDeployment'] as const satisfies readonly (keyof CoreBody)[];
 
 // The contracts that only point at the Portal. A new revision may redeploy them.
-const peripheryFields = ['plainWithdrawalExecutor', 'proverSubsidy', 'withdrawalSubsidy', 'withdrawalPriceFeed',
+const peripheryFields = ['plainWithdrawalExecutor', 'firstProverProofSubmitter',
+  'proverSubsidy', 'withdrawalSubsidy', 'withdrawalPriceFeed',
   'peripheryDeployment'] as const satisfies readonly (keyof CoreBody)[];
 
 const pick = (body: CoreBody, fields: readonly (keyof CoreBody)[]) =>
@@ -129,6 +132,7 @@ function parseCoreBody(value: unknown, environment: string, bridgeId: string): C
     withdrawalSubsidy,
     withdrawalPriceFeed,
     plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
+    firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
     certManager: stringField(r.certManager, 'certManager', address),
     nitroValidator: stringField(r.nitroValidator, 'nitroValidator', address),
@@ -150,6 +154,8 @@ function parseCoreBody(value: unknown, environment: string, bridgeId: string): C
     peripheryDeployment: {
       plainWithdrawalExecutor: deploymentProof(periphery.plainWithdrawalExecutor,
         'peripheryDeployment.plainWithdrawalExecutor'),
+      firstProverProofSubmitter: deploymentProof(periphery.firstProverProofSubmitter,
+        'peripheryDeployment.firstProverProofSubmitter'),
       proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
       withdrawalSubsidy: periphery.withdrawalSubsidy === null ? null :
         deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
@@ -221,8 +227,9 @@ export async function publishCoreReceipt(args: string[]): Promise<void> {
   requireValue(facts.environment === environment, 'core receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(facts.sourceCommit === sourceCommit, 'core receipt source commit differs from clean HEAD');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
-  requireValue(remoteSeed.equals(readFileSync(seedFile(environment, facts.bridgeId))),
-    'remote seed differs from checked-in seed');
+  const checkedIn = parseSeedDocument(parseJson(readFileSync(seedFile(environment, facts.bridgeId)), 'bridge seed'));
+  requireValue(remoteSeed.equals(deploymentSeedBytes(checkedIn)),
+    'remote deployment seed differs from checked-in deployment');
   parseSeed(parseJson(remoteSeed, 'bridge seed'));
   requireChain(env.chain, raw, 'core receipt chain differs from the environment chain');
   // The facts file's other fields, such as the token and Portal initialization evidence, pass through. The record
@@ -269,8 +276,11 @@ const fixedResources = ['external:registry', 'external:underlying', 'contract:ce
   'contract:fpcFunder', 'contract:oxidePortal', 'contract:frozenNotesRelations', 'contract:frozenNotesVerifier',
   'contract:frozenDepositRelations', 'contract:frozenDepositVerifier', 'contract:unprocessedDepositRelations',
   'contract:unprocessedDepositVerifier'];
-const peripheryResources = ['contract:plainWithdrawalExecutor', 'contract:proverSubsidy', 'contract:withdrawalSubsidy',
-  'external:withdrawalPriceFeed'];
+const peripheryResources = ['contract:plainWithdrawalExecutor', 'contract:firstProverProofSubmitter',
+  'contract:proverSubsidy', 'contract:withdrawalSubsidy',
+  'external:withdrawalPriceFeed', 'call:setProverSubsidy', 'call:setWithdrawalPricing',
+  'call:setFrozenNotesRefundPricing', 'call:setFrozenDepositRefundPricing',
+  'call:setUnprocessedDepositRefundPricing'];
 
 // Run between plan and apply once a bridge has a core revision: the Portal and everything constructed into it are
 // reused, and only periphery contracts may deploy.
@@ -290,7 +300,8 @@ export function checkCorePlan(args: string[]): void {
         'constructor inputs are fixed for this bridge, so changing them needs a new bridge ID');
     } else {
       requireValue(peripheryResources.includes(id), `unknown core resource ${id}`);
-      requireValue(resource.action === 'reuse' || resource.action === 'deploy',
+      requireValue(resource.action === 'reuse' || resource.action === 'deploy' ||
+        (id.startsWith('call:') && resource.action === 'call'),
         `${id} would ${String(resource.action)}`);
     }
   }

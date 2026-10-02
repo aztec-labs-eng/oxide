@@ -67,6 +67,11 @@ printf '%s' "$OWNER_KEYSTORE_JSON" > "$temp_dir/owner.json"
 printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$temp_dir/owner-password"
 export OWNER_KEYSTORE="$temp_dir/owner.json"
 export OWNER_KEYSTORE_PASSWORD_FILE="$temp_dir/owner-password"
+OWNER_PRIVATE_KEY=$(bash tools/deploy/bash/shared/decrypt_keystore.sh)
+export OWNER_PRIVATE_KEY
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  printf '::add-mask::%s\n' "$OWNER_PRIVATE_KEY"
+fi
 
 # Once the bridge has a core revision, the plan may redeploy only periphery contracts (check_core_plan), and a
 # renounced Portal's owner check expects the zero owner.
@@ -95,7 +100,7 @@ corepack yarn deploy publish_l2_token_artifact \
 # A fresh plan reads Etherplan's verified creation proof from remote state.
 # Keep the deployment plan as evidence before replacing its local saved path.
 cp "etherplan/core/.etherplan/$WORKSPACE/plan.json" "$CORE_OUTPUT_DIR/deployment-plan.json"
-ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} ETHERPLAN_OWNER='' \
+ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} \
   corepack yarn deploy run_etherplan plan etherplan/core "$WORKSPACE" \
     --pipeline "${core_var_args[@]}" \
   > "$CORE_OUTPUT_DIR/post-apply-plan.log"
@@ -123,6 +128,7 @@ jq -e --slurpfile result "$core_result_file" '
     {blockNumber, transactionHash, blockHash, codeHash};
   $result[0] as $core |
   {plainWithdrawalExecutor: proof("contract:plainWithdrawalExecutor"; $core.plainWithdrawalExecutor),
+   firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $core.firstProverProofSubmitter),
    proverSubsidy: proof("contract:proverSubsidy"; $core.proverSubsidy),
    withdrawalSubsidy: (if $core.withdrawalSubsidy == null then null
      else proof("contract:withdrawalSubsidy"; $core.withdrawalSubsidy) end)}
@@ -137,7 +143,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile peripheryDeployment "$CORE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$CORE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$CORE_OUTPUT_DIR/seed-ref.json" \
-    'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .fpcFunder and
+  'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
       .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
     . + {stage: "core", environment: $environment,

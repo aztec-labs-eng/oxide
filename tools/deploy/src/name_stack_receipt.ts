@@ -390,6 +390,8 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const metadata = stringField(contracts.accountMetadataRegistryAddress,
     'metadata registry', /^0x[a-fA-F0-9]{40}$/);
   const operatorAddress = stringField(operator.address, 'operator address', /^0x[a-fA-F0-9]{40}$/);
+  requireValue(operatorAddress.toLowerCase() === choices.domainOwner.toLowerCase(),
+    'resolver operator must be the persistent domain-owner address');
   const operatorTx = l1Receipt(rpc, stringField(operator.txHash,
     'operator transaction', /^0x[a-fA-F0-9]{64}$/), metadata);
   requireValue(String(operatorTx.from).toLowerCase() === operatorAddress.toLowerCase(),
@@ -397,7 +399,9 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const operatorRecord = await client.readContract({ address: metadata.toLowerCase() as Address, abi: activationAbi,
     functionName: 'getResolverOperator', args: [operatorAddress.toLowerCase() as Address] });
   requireValue(operatorRecord.url === operatorGatewayUrl(publicUrl) &&
-    operatorRecord.oxidePortal.toLowerCase() === String(contracts.portalAddress).toLowerCase(),
+    operatorRecord.oxidePortal.toLowerCase() === String(contracts.portalAddress).toLowerCase() &&
+    operatorRecord.l2Address.toLowerCase() ===
+      String(record(provisioned.watcherAccount, 'watcher account').account).toLowerCase(),
   'operator record does not use selected gateway and Portal');
   const deposit = record(evidence.fundedDeposit, 'funded-deposit exercise');
   const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
@@ -497,7 +501,8 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const receipt = { stage: 'activated',
     requires: { ...provisioned.requires, relayer: dependency('identity', relayerRef, relayer) },
     provisioned: current.ref, contractChoices: choices, resolverPin: provisioned.resolverPin,
-    smoke: evidence, resolverTxHash, resolverPointer: resolver, activatedAt: new Date().toISOString() };
+    smoke: evidence, resolverOperator: operatorAddress, resolverTxHash,
+    resolverPointer: resolver, activatedAt: new Date().toISOString() };
   const { ref, record: published } = publishRevision(store, nameStackUnit, id, receipt, { expected: current.ref });
   writeFileSync(path.join(path.dirname(evidenceFile), 'name-stack-output.json'),
     `${JSON.stringify(published, null, 2)}\n`, { mode: 0o600 });

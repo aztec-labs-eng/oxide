@@ -85,6 +85,13 @@ export async function checkResolverPreRelayer(args: string[]): Promise<Record<st
     stringField(contracts.depositSIPAAddress, 'DepositSIPA', address), 'deposit blessing');
   equalAddress(call(rpcUrl, factory, 'implementationFor(address,uint8)(address)', [portal, '2']),
     stringField(contracts.registrationSIPAAddress, 'RegistrationSIPA', address), 'registration blessing');
+  equalAddress(call(rpcUrl, factory, 'implementationFor(address,uint8)(address)', [portal, '3']),
+    stringField(contracts.updateMetadataSIPAAddress, 'UpdateMetadataSIPA', address), 'metadata blessing');
+  if (contracts.depositSubsidyAddress !== null && contracts.depositSubsidyAddress !== undefined) {
+    const subsidy = stringField(contracts.depositSubsidyAddress, 'DepositSubsidy', address);
+    equalAddress(call(rpcUrl, subsidy, 'PORTAL()(address)'), portal, 'deposit subsidy Portal');
+    equalAddress(call(rpcUrl, subsidy, 'SIPA_FACTORY()(address)'), factory, 'deposit subsidy factory');
+  }
   equalAddress(call(rpcUrl, resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
   equalAddress(call(rpcUrl, resolver, 'SIPA_FACTORY()(address)'), factory, 'Resolver factory');
   equalAddress(call(rpcUrl, resolver, 'VERIFIER()(address)'),

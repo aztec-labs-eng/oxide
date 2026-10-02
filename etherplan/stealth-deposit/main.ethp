@@ -82,6 +82,48 @@ resource "check" "blessDepositSIPAResult" {
   equals = contracts.depositSIPA.address
 }
 
+resource "external" "depositPriceFeed" {
+  enabled = var.depositSubsidyEnabled
+  address = var.depositPriceFeedAddress
+  code_hash = var.depositPriceFeedCodeHash
+}
+
+resource "contract" "depositSubsidy" {
+  enabled = var.depositSubsidyEnabled
+  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"
+  source = "src/periphery/DepositSubsidy.sol"
+  name = "DepositSubsidy"
+  salt = derive
+  args = [var.owner, externals.portal.address, externals.depositPriceFeed.address, contracts.sipaFactory.address]
+  after = [externals.portal, externals.depositPriceFeed, contracts.sipaFactory]
+}
+
+resource "check" "depositSubsidyState" {
+  target = contracts.depositSubsidy
+  owner = var.owner
+  PORTAL = externals.portal.address
+  TOKEN = externals.underlying.address
+  ROLLUP_VERSION = var.rollupVersion
+  SIPA_FACTORY = contracts.sipaFactory.address
+  PRICE_FEED = externals.depositPriceFeed.address
+}
+
+resource "call" "setDepositConfig" {
+  enabled = var.depositSubsidyEnabled
+  target = contracts.depositSubsidy
+  method = "setDepositConfig"
+  args = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+  owner_only = true
+  after = [contracts.depositSubsidy]
+}
+
+resource "check" "setDepositConfigResult" {
+  target = calls.setDepositConfig
+  getter = "$depositConfig"
+  before = [0, 0, 0, 0, 0]
+  equals = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+}
+
 # Inputs
 
 variable "chainId" {
@@ -118,4 +160,44 @@ variable "depositFee" {
 
 variable "rollupVersion" {
   type = string
+}
+
+variable "depositSubsidyEnabled" {
+  type = bool
+  default = false
+}
+
+variable "depositPriceFeedAddress" {
+  type = address
+  default = null
+}
+
+variable "depositPriceFeedCodeHash" {
+  type = bytes32
+  default = null
+}
+
+variable "depositApproximateMinProfit" {
+  type = string
+  default = "0"
+}
+
+variable "depositMaxSubsidy" {
+  type = string
+  default = "0"
+}
+
+variable "depositMinFee" {
+  type = string
+  default = "0"
+}
+
+variable "depositMinCreditedAmount" {
+  type = string
+  default = "0"
+}
+
+variable "depositOverheadGas" {
+  type = string
+  default = "0"
 }

@@ -17,7 +17,8 @@ type Ref = { path: string; sha256: string };
 
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal,
-  depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10' };
+  depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10',
+  metadataUpdateFee: '5' };
 
 // A full deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
 function fixture() {
@@ -50,6 +51,7 @@ function fixture() {
     accountMetadataRegistryAddress: hex('E', 40), registrationControllerAddress: hex('F', 40),
     namePortalAddress: hex('0', 39) + '1', sipaFactoryAddress: hex('0', 39) + '2',
     depositSIPAAddress: hex('0', 39) + '3', registrationSIPAAddress: hex('0', 39) + '4',
+    updateMetadataSIPAAddress: hex('0', 39) + '9', depositSubsidyAddress: hex('0', 39) + 'a',
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
   const nameStackRequires = { core: dependsOn(store, 'identity', coreRef),
@@ -60,7 +62,8 @@ function fixture() {
   { current: false });
   const nameStackRef = store.addRecord(nameStackUnit, 'ns-007', { stage: 'activated',
     requires: { ...nameStackRequires, relayer: dependsOn(store, 'identity', relayerRef) },
-    provisioned: provisionedRef, contractChoices: choices, resolverPin: pin }, { previous: provisionedRef });
+    provisioned: provisionedRef, contractChoices: choices, resolverPin: pin,
+    resolverOperator: choices.domainOwner }, { previous: provisionedRef });
   const request: ComposeRequest = { deploymentId: 'dep-007', deploymentType: 'oxide-full', core: coreRef,
     fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
   return { store, request, core, channelRef, coreRef, fleetRef, relayerRef, provisionedRef, fleetCandidate,

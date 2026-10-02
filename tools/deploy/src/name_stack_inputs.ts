@@ -129,12 +129,15 @@ export async function nameStackInputs(args: string[]): Promise<void> {
     portalAddress: stealthPortal,
     sipaFactoryAddress: factory,
     depositSIPAAddress: contract(stealth.addresses, 'depositSIPA'),
+    depositSubsidyAddress: stealth.addresses['contract:depositSubsidy'] ?
+      contract(stealth.addresses, 'depositSubsidy') : null,
     nameRegistryAddress: registry,
     registryResolverPointerBefore: stringField(output('cast', ['call', registry,
       'resolver()(address)', '--rpc-url', rpcUrl]), 'NameRegistry resolver pointer', address),
     accountMetadataRegistryAddress: metadata,
     registrationControllerAddress: controller,
     registrationSIPAAddress: contract(registration.addresses, 'registrationSIPA'),
+    updateMetadataSIPAAddress: contract(registration.addresses, 'updateMetadataSIPA'),
     namePortalAddress: contract(registration.addresses, 'namePortal'),
     // A compile-time constant of RegistrationController, not a deployment output.
     entryPointAddress: stringField(output('cast', ['call', controller, 'ENTRY_POINT()(address)',
