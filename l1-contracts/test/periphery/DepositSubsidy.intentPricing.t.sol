@@ -21,6 +21,7 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 
@@ -66,6 +67,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       sipaFactory
     );
     underlying.mint(address(sm), 1_000_000 ether);
+    underlying.mint(relayer, 1);
 
     vm.prank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
@@ -91,8 +93,18 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     );
   }
 
-  function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256) {
-    return sm.sweepForSubsidy(ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs);
+  function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(_sipa, address(underlying), _intentData, _proofs));
+  }
+
+  function _sweepCd(address _sipa, address _token, bytes memory _intentData, bytes memory _proofs)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
+    );
   }
 
   function test_GivenANonSIPATarget_ThenTheSweepIsRefused() external {
@@ -292,14 +304,15 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - METADATA_UPDATE_SWEEP_FEE;
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
-    uint256 subsidy = sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), token, relayer, "", "");
+    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(metadataGasBurner), token, "", ""));
 
     assertEq(subsidy, expectedSubsidy, "metadata subsidy must reach its cap with the token swap allowance");
     assertEq(_pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE), ceiling);
     assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 
-  function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256) {
-    return sm.sweepForSubsidy{gas: _gas}(ISIPA(address(_sipa)), address(underlying), relayer, "", "");
+  function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256 subsidy) {
+    (subsidy,) =
+      RelayerTransaction.sendWithGas(relayer, sm, _sweepCd(address(_sipa), address(underlying), "", ""), _gas);
   }
 }

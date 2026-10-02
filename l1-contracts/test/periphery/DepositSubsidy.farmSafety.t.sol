@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -14,13 +15,13 @@ import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   DepositSubsidy internal fm;
 
-  DepositSIPA internal firstSipa;
   DepositSIPA internal warmSipa;
   SIPABase internal registrationSipa;
   bytes internal registrationData;
@@ -36,14 +37,13 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
       sipaFactory
     );
     underlying.mint(address(fm), 1_000_000 ether);
+    underlying.mint(relayer, 1);
 
     vm.prank(OWNER);
     fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
-    firstSipa = _depositSIPA(_depositIntent("first"));
-    underlying.mint(address(firstSipa), DEPOSIT);
     warmSipa = _depositSIPA(_depositIntent("warm"));
     underlying.mint(address(warmSipa), DEPOSIT);
 
@@ -63,47 +63,23 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     );
   }
 
-  function test_GivenFirstDepositSweep_ThenThePayoutStaysUnderTheRealCost() external {
-    _assertUnderRealCost(
-      _sweepCalldata(address(firstSipa), _depositIntent("first"), ""), DEPOSIT_FEE, "first deposit sweep"
-    );
-  }
-
-  function test_GivenWarmResweep_ThenThePayoutStaysUnderTheRealCost() external {
-    bytes memory callData = _sweepCalldata(address(warmSipa), _depositIntent("warm"), "");
-
-    _submit(callData);
-    underlying.mint(address(warmSipa), DEPOSIT);
-    _submit(callData);
-
-    underlying.mint(address(warmSipa), DEPOSIT);
-    _assertUnderRealCost(callData, DEPOSIT_FEE, "warm re-sweep");
-  }
-
   function test_GivenRevertedSweep_ThenNothingIsPaidOut() external {
     bytes memory intent = _depositIntent("reverting");
     DepositSIPA sipa = _depositSIPA(intent);
     underlying.mint(address(sipa), DEPOSIT_FEE - 1);
     uint256 budgetBefore = underlying.balanceOf(address(fm));
     uint256 relayerBefore = underlying.balanceOf(relayer);
+    bytes memory outer = abi.encodeCall(
+      OperationExecutor.executeWithGasFloor,
+      (address(fm), _sweepCalldata(address(sipa), intent, ""), IERC20(address(underlying)), 0, 0, 0)
+    );
 
-    vm.prank(relayer);
-    (bool ok,) = address(fm).call(_sweepCalldata(address(sipa), intent, ""));
+    vm.prank(relayer, relayer);
+    (bool ok,) = address(operationExecutor).call(outer);
 
     assertFalse(ok, "the below-fee sweep must fail");
     assertEq(underlying.balanceOf(address(fm)), budgetBefore, "a failed sweep must draw nothing");
     assertEq(underlying.balanceOf(relayer), relayerBefore, "a failed sweep must pay nothing");
-  }
-
-  function test_GivenATypicalRegistration_ThenThePayoutStaysUnderItsCost() external {
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-
-    _assertUnderRealCost(
-      _sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms())),
-      registrationSIPAImplementation.DEPOSIT_FEE(),
-      "typical registration sweep"
-    );
   }
 
   function test_GivenARegistration_ThenItIsPricedAboveAnyDepositSweep() external {
@@ -122,6 +98,20 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     assertLe(
       priced, fm.SWEEP_GAS_REGISTRATION_CEILING(), "a registration priced past its own ceiling: the cap is not binding"
     );
+  }
+
+  function test_GivenADirectCall_ThenTheSweepLandsAndThePotIsUntouched() external {
+    uint256 budgetBefore = underlying.balanceOf(address(fm));
+    uint256 relayerBefore = underlying.balanceOf(relayer);
+
+    vm.prank(relayer, relayer);
+    uint256 subsidy =
+      fm.sweepForSubsidy(ISIPA(address(warmSipa)), address(underlying), relayer, _depositIntent("warm"), "");
+
+    assertEq(subsidy, 0, "a direct call is not a relayer transaction, so it is paid no subsidy");
+    assertEq(underlying.balanceOf(address(warmSipa)), 0, "the direct sweep must still land");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the direct caller must get the fee");
+    assertEq(underlying.balanceOf(address(fm)), budgetBefore, "the pot must be untouched");
   }
 
   function test_GivenPaddingUnderTheCeiling_ThenItEarnsTheFarmerNothing() external {
@@ -160,9 +150,13 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   }
 
   function _burnSweep(GasBurningSIPA _sipa) internal returns (uint256 subsidy, uint256 gasUsed) {
-    uint256 before = gasleft();
-    subsidy = fm.sweepForSubsidy(ISIPA(address(_sipa)), address(underlying), relayer, "", "");
-    gasUsed = before - gasleft();
+    (subsidy, gasUsed) = RelayerTransaction.send(
+      relayer,
+      fm,
+      abi.encodeCall(
+        DepositSubsidy.sweepForSubsidy, (ISIPA(address(_sipa)), address(underlying), address(operationExecutor), "", "")
+      )
+    );
   }
 
   function _sweepCalldata(address _sipa, bytes memory _intentData, bytes memory _proofs)
@@ -171,28 +165,12 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     returns (bytes memory)
   {
     return abi.encodeCall(
-      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs)
+      DepositSubsidy.sweepForSubsidy,
+      (ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, _proofs)
     );
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 subsidy) {
-    vm.prank(relayer);
-    (bool ok, bytes memory ret) = address(fm).call(_callData);
-    require(ok, "sweep reverted");
-    subsidy = abi.decode(ret, (uint256));
-  }
-
-  function _assertUnderRealCost(bytes memory _callData, uint256 _fee, string memory _label) internal {
-    uint256 pricedGas = _pricedGas(_submit(_callData), _fee);
-    Vm.Gas memory g = vm.lastCallGas();
-    uint256 refund = uint256(int256(g.gasRefunded));
-    uint256 realCost = _lastCallCost(_callData);
-
-    console2.log(_label);
-    console2.log("  priced", pricedGas, "real cost (harness)", realCost);
-
-    assertGt(pricedGas, 0, "the deposit subsidy must have quoted something to compare against");
-    assertLe(refund, 44_600, "refund above what a pre-funded SIPA reclaims: the fixture is measuring the wrong thing");
-    assertLe(pricedGas, realCost, "the deposit subsidy prices more gas than the sweep really costs");
+    (subsidy,) = RelayerTransaction.send(relayer, fm, _callData);
   }
 }

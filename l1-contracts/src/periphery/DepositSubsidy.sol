@@ -37,7 +37,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 frameGas;
     bool deployed;
     bool sipaHeldToken;
-    bool directExecution;
+    bool relayerTransaction;
     bool executorStartedEmpty;
     uint256 executorHeadGas;
     uint256 calldataGas;
@@ -145,7 +145,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
       return meter;
     }
-    meter.directExecution = true;
+    meter.relayerTransaction = true;
     meter.executorStartedEmpty = context.startedEmpty;
     meter.executorHeadGas = context.headGas;
     meter.calldataGas = _calldataGas();
@@ -207,23 +207,19 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   function _pricedGas(SIPABase.Intent _intent, address _token, Meter memory _meter) internal view returns (uint256) {
     uint256 ceiling = _sweepGasCeilingFor(_intent, _token, _meter.deployed);
-    if (ceiling == 0) {
+    if (!_meter.relayerTransaction || ceiling == 0) {
       return 0;
     }
-    uint256 gross = _meter.frameGas;
-    uint256 refund = _sweepRefund(_token, _meter.sipaHeldToken);
-    if (_meter.directExecution) {
-      gross += TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXECUTOR_PATH_GAS;
-      if (TOKEN.balanceOf(tx.origin) == 0) {
-        gross += FRESH_BALANCE_GAS;
-        ceiling += FRESH_BALANCE_GAS;
-      }
-      refund += _meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND;
-      refund = Math.min(refund, gross / 5);
-    } else {
-      refund += RESTORED_ZERO_SLOT_REFUND;
+    uint256 gross = _meter.frameGas + TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXECUTOR_PATH_GAS;
+    if (TOKEN.balanceOf(tx.origin) == 0) {
+      gross += FRESH_BALANCE_GAS;
+      ceiling += FRESH_BALANCE_GAS;
     }
-    return Math.min(gross > refund ? gross - refund : 0, ceiling);
+    uint256 refund =
+      _sweepRefund(_token, _meter.sipaHeldToken)
+      + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
+    refund = Math.min(refund, gross / 5);
+    return Math.min(gross - refund, ceiling);
   }
 
   function _sweepRefund(address _token, bool _sipaHeldToken) internal view returns (uint256 refund) {

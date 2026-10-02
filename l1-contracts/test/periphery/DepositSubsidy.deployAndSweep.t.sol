@@ -15,6 +15,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -95,6 +96,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = _newSubsidy(address(portal), sipaFactory);
+    underlying.mint(relayer, 1);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
   }
@@ -206,7 +208,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     DepositSubsidy reentered = _newSubsidy(address(portal), SIPAFactory(address(factory)));
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
-    _deployAndSweepOn(reentered, address(underlying));
+    reentered.deployAndSweepForSubsidy(SIPABase.Intent.Deposit, bytes32(0), true, address(underlying), relayer, "", "");
   }
 
   function test_GivenASweepThatReentersDeployAndSweep_ThenItIsRefused() external {
@@ -245,14 +247,33 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     );
   }
 
-  function _deployAndSweep(bytes memory _intent) internal returns (uint256) {
-    vm.prank(relayer);
-    return sm.deployAndSweepForSubsidy(
-      SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), true, address(underlying), relayer, _intent, ""
+  function _deployAndSweep(bytes memory _intent) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(
+      relayer,
+      sm,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (
+          SIPABase.Intent.Deposit,
+          _recoveryCommitment("recovery"),
+          true,
+          address(underlying),
+          address(operationExecutor),
+          _intent,
+          ""
+        )
+      )
     );
   }
 
-  function _deployAndSweepOn(DepositSubsidy _subsidy, address _token) internal returns (uint256) {
-    return _subsidy.deployAndSweepForSubsidy(SIPABase.Intent.Deposit, bytes32(0), true, _token, relayer, "", "");
+  function _deployAndSweepOn(DepositSubsidy _subsidy, address _token) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(
+      relayer,
+      _subsidy,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (SIPABase.Intent.Deposit, bytes32(0), true, _token, address(operationExecutor), "", "")
+      )
+    );
   }
 }

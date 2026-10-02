@@ -25,6 +25,7 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   using SafeERC20 for IERC20;
@@ -338,7 +339,13 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     if (_sm == address(0)) {
       SIPABase(sipa).sweep(address(_token), relayer, data, proofs);
     } else {
-      DepositSubsidy(_sm).sweepForSubsidy(ISIPA(sipa), address(_token), relayer, data, proofs);
+      RelayerTransaction.send(
+        relayer,
+        DepositSubsidy(_sm),
+        abi.encodeCall(
+          DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
+        )
+      );
     }
   }
 
@@ -399,7 +406,14 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     returns (uint256)
   {
     deal(address(_token), address(_sipaContract), _amount);
-    return
-      DepositSubsidy(_sm).sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      DepositSubsidy(_sm),
+      abi.encodeCall(
+        DepositSubsidy.sweepForSubsidy,
+        (ISIPA(address(_sipaContract)), address(_token), address(operationExecutor), _depositIntent(), "")
+      )
+    );
+    return subsidy;
   }
 }

@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -253,9 +254,22 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
     bytes memory callData = abi.encodeCall(
       DepositSubsidy.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), relayer, data, proofs)
     );
-    uint256 subsidy = manager.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, data, proofs);
+    uint256 snapshot = vm.snapshotState();
+    vm.prank(relayer);
+    (bool ok,) = address(manager).call(callData);
+    require(ok, "direct sweep reverted");
     uint256 chainGas = _lastCallChainCost(callData);
+    vm.revertToState(snapshot);
     console2.log("metadata sweep chain gas", chainGas);
+
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      manager,
+      abi.encodeCall(
+        DepositSubsidy.sweepForSubsidy,
+        (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+      )
+    );
     uint256 pricedGas = _pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE);
     assertLe(pricedGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING(), "metadata pricing must stay within its ceiling");
     assertLe(chainGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING());
