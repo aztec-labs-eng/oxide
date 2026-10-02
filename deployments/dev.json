@@ -142,6 +142,11 @@
     },
     "v2": {
       "mode": "managed",
+      "bindingWrites": [
+        "bless depositSIPAImplementation",
+        "bless registrationSIPAImplementation",
+        "bless updateMetadataSIPAImplementation"
+      ],
       "rollupVersion": "2914217885",
       "aztecNodeUrl": "https://aztec-testnet.drpc.org",
       "owner": "0xd76b652bc36b86c4f3f84319cc148f82f3059ae5",
