@@ -30,18 +30,28 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     // Minimum amount the portal credits on L2 for a sweep to get a subsidy, in token units.
     uint128 minCreditedAmount;
   }
-  // solhint-enable oxide/no-comments
 
+  // What the subsidy reads during one call. _pricedGas prices the call from it.
   struct Meter {
+    // Gas left when the call starts.
     uint256 startGas;
+    // Gas that the call used from its start to the end of the sweep.
     uint256 frameGas;
+    // The call deployed the SIPA, so the ceiling includes SWEEP_GAS_DEPLOY_ALLOWANCE.
     bool deployed;
+    // The SIPA held TOKEN before the sweep. This selects the refund of the SIPA's TOKEN balance.
     bool sipaHeldToken;
+    // The call is a relayer transaction: a code-free EOA sent the sweep through EXECUTOR, with the payout in TOKEN.
+    // The subsidy pays only a relayer transaction, for all of its gas.
     bool relayerTransaction;
+    // The executor held no TOKEN before the sweep. This selects the refund of the executor's TOKEN balance.
     bool executorStartedEmpty;
+    // Gas that the executor used before it called the subsidy.
     uint256 executorHeadGas;
+    // Gas of the calldata of this call. The transaction carries this calldata inside the executor call.
     uint256 calldataGas;
   }
+  // solhint-enable oxide/no-comments
 
   address public immutable PORTAL;
   IERC20 public immutable TOKEN;
@@ -67,13 +77,27 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 77_000;
 
+  // solhint-disable oxide/no-comments
+  // Gas of a relayer transaction that no meter reads.
+  // The base gas of every transaction.
   uint256 public constant TX_INTRINSIC_GAS = 21_000;
+  // The executor's entry, the executor's calldata outside the sweep call, the call to the subsidy, the subsidy's
+  // pricing and payment after the sweep, and the executor's payout to the relayer. DepositSubsidy.executorPath.t.sol
+  // calibrates it against relayer transactions to a relayer that already holds TOKEN.
   uint256 public constant EXECUTOR_PATH_GAS = 46_000;
+  // The executor's payout to a relayer that holds no TOKEN writes a new balance (20,000 gas) instead of changing one
+  // (2,900 gas). EXECUTOR_PATH_GAS does not include this difference.
   uint256 public constant FRESH_BALANCE_GAS = 17_100;
 
+  // EIP-3529 gas refunds for one storage slot. The EVM gives them back at the end of the transaction, and no contract
+  // can read them, so the subsidy subtracts them from the gas that it measures. See "Gas refunds" in README.md.
+  // A slot that held a value at the start of the transaction is zero at the end.
   uint256 public constant CLEARED_SLOT_REFUND = 4800;
+  // A slot that was zero at the start of the transaction gets a value and goes back to zero: 20,000 - 100.
   uint256 public constant RESTORED_ZERO_SLOT_REFUND = 19_900;
+  // A slot that held a value at the start of the transaction changes and goes back to that value: 5,000 - 2,100 - 100.
   uint256 public constant RESTORED_SLOT_REFUND = 2800;
+  // solhint-enable oxide/no-comments
 
   Config public $depositConfig;
 
@@ -210,21 +234,35 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (!_meter.relayerTransaction || ceiling == 0) {
       return 0;
     }
+    // solhint-disable-next-line oxide/no-comments
+    // A relayer transaction is paid its whole gas, so add the gas outside this call.
     uint256 gross = _meter.frameGas + TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXECUTOR_PATH_GAS;
     if (TOKEN.balanceOf(tx.origin) == 0) {
+      // solhint-disable-next-line oxide/no-comments
+      // The payout writes a new balance for a relayer with no TOKEN, outside the sweep, so the ceiling grows too.
       gross += FRESH_BALANCE_GAS;
       ceiling += FRESH_BALANCE_GAS;
     }
+    // solhint-disable-next-line oxide/no-comments
+    // The refunds of the sweep, and of the executor's TOKEN balance, which pays the fee and the subsidy out.
     uint256 refund =
       _sweepRefund(_token, _meter.sipaHeldToken)
       + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
+    // solhint-disable-next-line oxide/no-comments
+    // The EVM gives back at most one fifth of the gas that the transaction used.
     refund = Math.min(refund, gross / 5);
     return Math.min(gross - refund, ceiling);
   }
 
   function _sweepRefund(address _token, bool _sipaHeldToken) internal view returns (uint256 refund) {
+    // solhint-disable oxide/no-comments
+    // The SIPA's TOKEN balance: cleared if the SIPA held TOKEN, or zero again if the swap brought TOKEN in.
+    // The SIPA's allowance to the portal, which the portal spends in full.
+    // solhint-enable oxide/no-comments
     refund = (_sipaHeldToken ? CLEARED_SLOT_REFUND : RESTORED_ZERO_SLOT_REFUND) + RESTORED_ZERO_SLOT_REFUND;
     if (_token != address(TOKEN)) {
+      // solhint-disable-next-line oxide/no-comments
+      // The SIPA's balance of the swapped token is cleared, and the 3pool spends the SIPA's allowance in full.
       refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
     }
   }
