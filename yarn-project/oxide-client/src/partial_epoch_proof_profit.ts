@@ -1,15 +1,33 @@
 import { weiToUSD } from './eth_usd_price_feed.js';
 
-// Gas to call Rollup.submitEpochRootProof with a real proof.
-// Measured in aztec-packages/end-to-end/src/e2e_prover/full.test.ts with a real proof.
-// const ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS = 575_113n;
-// Overhead the FirstProverProofSubmitter adds around the proof for first-prover capture.
-// Measured in l1-contracts test/periphery/FirstProverProofSubmitter.gas.t.sol.
-// const FIRST_PROVER_PROOF_SUBMITTER__CAPTURE_OVERHEAD_GAS = 57_558n;
+/**
+ * Gas of one epoch proof submission through the FirstProverProofSubmitter: a part every proof pays and a part for
+ * each checkpoint it covers. The fixed part is the Honk verification, the committee attestations, the blob point
+ * evaluation and the first-prover capture. Each checkpoint adds its header in calldata, the check of that header
+ * against its stored hash, its public inputs and its turn in the reward loop.
+ */
+export interface SubmitEpochProofGasModel {
+  baseGas: bigint;
+  gasPerCheckpoint: bigint;
+}
 
-// Gas to submit through the FirstProverProofSubmitter:
-// ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS + FIRST_PROVER_PROOF_SUBMITTER__CAPTURE_OVERHEAD_GAS
-export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS = 640_000n; // 632_671n
+/**
+ * Measured on the Aztec v5 testnet rollup on Sepolia with `@oxide/scripts ops:measure-epoch-proof-gas`: 52 first
+ * proofs of 8 to 32 checkpoints, each carrying 33 of 48 committee signatures, cost 1.67M to 2.16M gas, a fit of
+ * 1.53M + 18.4k per checkpoint. The base adds the submitter's first-prover capture (about 58k); both parts round up.
+ */
+export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
+  baseGas: 1_600_000n,
+  gasPerCheckpoint: 20_000n,
+};
+
+/** Gas of a proof that covers `checkpointCount` checkpoints. */
+export function submitEpochProofGas(
+  checkpointCount: bigint,
+  model: SubmitEpochProofGasModel = ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL,
+): bigint {
+  return model.baseGas + model.gasPerCheckpoint * checkpointCount;
+}
 
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT = 0n;
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS = 0n;
@@ -59,10 +77,10 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   usdPerEth: bigint;
   /** The prover subsidy's quote for one claim. */
   subsidyForOneClaim: bigint;
-  /** Number of checkpoints the proof covers. The relayer default proving cost is 0, so then it has no effect. */
+  /** Number of checkpoints the proof covers: the burn's index in its epoch. Sets the gas and the proving cost. */
   checkpointCount: bigint;
-  /** Default to {@link ROLLUP__SUBMIT_EPOCH_PROOF_GAS}. */
-  rollupSubmitEpochProofGas?: bigint;
+  /** Default to {@link ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL}. */
+  submitEpochProofGasModel?: SubmitEpochProofGasModel;
 }
 
 /**
@@ -76,7 +94,7 @@ export function quoteProverTip(input: ProverTipQuoteInput): bigint {
   const minEpochProfit = input.minEpochProfit ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT;
   const marginBps = input.minEpochProfitMarginBps ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS;
   const provingCostPerCheckpoint = input.provingCostPerCheckpoint ?? EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT;
-  const gas = input.rollupSubmitEpochProofGas ?? ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
+  const gas = submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel);
   if (marginBps >= BPS_DENOMINATOR) {
     throw new Error(`no prover tip meets a min epoch profit margin of ${marginBps} bps`);
   }

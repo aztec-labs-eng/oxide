@@ -92,4 +92,6 @@ After finalize, `<l1-recipient>` is up 100 TST on Sepolia.
 - `src/deploy/` — one-shot setup scripts (L1+L2 deploys, enclave registration, account
   creation, env-key generation).
 - `src/ops/` — the lifecycle ops above (`deposit-only`, `mint-and-deposit`, `transfer`,
-  `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`).
+  `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`), and
+  `measure-epoch-proof-gas`, which fits the rollup's proof submission gas per checkpoint from recent
+  L1 proofs to re-derive `ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL` after a rollup upgrade.

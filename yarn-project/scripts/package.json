@@ -33,6 +33,7 @@
     "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js",
     "ops:sponsored-fpc-address": "yarn build && node ./dest/ops/sponsored_fpc_address.js",
     "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js",
+    "ops:measure-epoch-proof-gas": "yarn build && node ./dest/ops/measure_epoch_proof_gas.js",
     "tee-loadtest:generate": "yarn build && node ./dest/tee_loadtest/generate.js",
     "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js"
   },

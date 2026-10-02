@@ -6,9 +6,9 @@ import {
   EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
   EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
   type PartialEpochProofTerms,
-  ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
   computePartialEpochProofProfit,
   quoteProverTip,
+  submitEpochProofGas,
 } from './partial_epoch_proof_profit.js';
 
 const GAS_PRICE_WEI = 10n ** 9n;
@@ -17,8 +17,10 @@ const USD_PER_ETH = 2_000n * 10n ** 8n;
 /** 18-decimal USD from dollars and cents. */
 const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-// 640_000 gas at 1 gwei is 0.00064 ETH, or 1.28 USD at 2_000 USD per ETH.
-const GAS_COST = usd(1n, 28n);
+// A proof of one checkpoint is 1_620_000 gas, at 1 gwei 0.00162 ETH, or 3.24 USD at 2_000 USD per ETH. Each further
+// checkpoint adds 20_000 gas, or 0.04 USD.
+const GAS_COST = usd(3n, 24n);
+const GAS_COST_PER_CHECKPOINT = usd(0n, 4n);
 
 const NO_TERMS: PartialEpochProofTerms = {
   minEpochProfit: 0n,
@@ -58,10 +60,12 @@ describe('computePartialEpochProofProfit', () => {
 
 describe('quoteProverTip', () => {
   const base = { gasPriceWei: GAS_PRICE_WEI, usdPerEth: USD_PER_ETH, subsidyForOneClaim: 0n, checkpointCount: 1n };
+  /** A proof of one gas unit, so a case can price a single unit. */
+  const ONE_GAS = { baseGas: 1n, gasPerCheckpoint: 0n };
 
   /** Whether the relayer rule accepts a lone claim with `tip`. */
   const accepts = (tip: bigint, input: Parameters<typeof quoteProverTip>[0]): boolean => {
-    const gas = input.rollupSubmitEpochProofGas ?? ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
+    const gas = submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel);
     return computePartialEpochProofProfit({
       rewardValue: tip + input.subsidyForOneClaim,
       gasCostValue: weiToUSD(gas * input.gasPriceWei, input.usdPerEth),
@@ -76,24 +80,29 @@ describe('quoteProverTip', () => {
     expect(quoteProverTip(base)).toBe(GAS_COST);
   });
 
+  it('charges the submission gas of every checkpoint the proof covers', () => {
+    expect(quoteProverTip({ ...base, checkpointCount: 2n })).toBe(GAS_COST + GAS_COST_PER_CHECKPOINT);
+    expect(quoteProverTip({ ...base, checkpointCount: 32n })).toBe(GAS_COST + 31n * GAS_COST_PER_CHECKPOINT);
+  });
+
   it('asks for nothing when the subsidy covers the gas', () => {
     expect(quoteProverTip({ ...base, subsidyForOneClaim: GAS_COST })).toBe(0n);
     expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(5n) })).toBe(0n);
   });
 
   it('asks for the part of the gas the subsidy does not cover', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(0n, 28n));
+    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(2n, 24n));
   });
 
   it('rounds the gas cost up', () => {
     // 1 gas at 1 wei is 2_000.00000001 USD-18 units, which rounds up to 2_001.
-    const input = { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, rollupSubmitEpochProofGas: 1n };
+    const input = { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, submitEpochProofGasModel: ONE_GAS };
     expect(quoteProverTip(input)).toBe(2_001n);
   });
 
   it('adds the proving cost and the profit floor', () => {
     const input = { ...base, provingCostPerCheckpoint: usd(1n), checkpointCount: 3n, minEpochProfit: usd(0n, 50n) };
-    expect(quoteProverTip(input)).toBe(GAS_COST + usd(3n) + usd(0n, 50n));
+    expect(quoteProverTip(input)).toBe(GAS_COST + 2n * GAS_COST_PER_CHECKPOINT + usd(3n) + usd(0n, 50n));
   });
 
   it('meets the margin', () => {
@@ -115,7 +124,8 @@ describe('quoteProverTip', () => {
       { ...base, minEpochProfit: usd(2n), minEpochProfitMarginBps: 1_234n },
       { ...base, minEpochProfit: usd(0n, 1n), minEpochProfitMarginBps: 8_000n },
       { ...base, provingCostPerCheckpoint: 333n, checkpointCount: 7n, minEpochProfitMarginBps: 7n },
-      { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, rollupSubmitEpochProofGas: 1n },
+      { ...base, checkpointCount: 32n, minEpochProfitMarginBps: 2_500n, subsidyForOneClaim: usd(1n) },
+      { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, submitEpochProofGasModel: ONE_GAS },
     ];
     for (const input of cases) {
       const tip = quoteProverTip(input);
