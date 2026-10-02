@@ -41,6 +41,8 @@ const keystore = '{\n  "address": "abc",\n  "crypto": "it\'s secret"\n}';
 const store: Record<string, { Value: string; Type: string }> = {
   [`${prefix}/L1_RPC_URL`]: { Value: 'https://l1.invalid/key', Type: 'SecureString' },
   [`${prefix}/AZTEC_NODE_URL`]: { Value: 'https://node.invalid', Type: 'String' },
+  [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
+  [`${prefix}/UNLISTED_SECRET`]: { Value: 'opaque-secret', Type: 'SecureString' },
   [`${prefix}/AZTEC_NODE_API_KEY`]: { Value: 'api%key', Type: 'SecureString' },
   [`${prefix}/RESOLVER_PRIVATE_KEY`]: { Value: 'environment-key', Type: 'SecureString' },
   [`${prefix}/ns-v9/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
@@ -95,6 +97,16 @@ test('values resolve from the stack, then the environment, then the default', ()
     { RESOLVER_PRIVATE_KEY: 'environment-key', RESOLVER_AZTEC_NODE_URL: 'https://node.invalid' });
 });
 
+test('Terraform-owned settings load directly from SSM without catalog entries', () => {
+  const result = load(['RELEASE_BUCKET']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "export RELEASE_BUCKET='releases-bucket'");
+
+  const secure = load(['UNLISTED_SECRET'], { GITHUB_ACTIONS: 'true' });
+  assert.equal(secure.status, 0, secure.stderr);
+  assert.match(secure.stdout, /::add-mask::opaque-secret/);
+});
+
 test('GitHub mode masks only secrets and writes multi-line values to GITHUB_ENV', () => {
   const githubEnv = path.join(directory, 'github-env');
   writeFileSync(githubEnv, '');
@@ -119,7 +131,7 @@ test('shell mode registers masks when running in GitHub Actions', () => {
   assert.match(result.stdout, /^export AZTEC_NODE_API_KEY='api%key'$/m);
 });
 
-test('missing, unsafe, and unknown inputs are rejected; optional ones are skipped', () => {
+test('missing and unsafe inputs are rejected; optional ones are skipped', () => {
   const missing = load(['RELAYER_AMI_ID']);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /Missing deployment inputs in SSM for environment dev: RELAYER_AMI_ID/);
@@ -130,7 +142,7 @@ test('missing, unsafe, and unknown inputs are rejected; optional ones are skippe
 
   assert.match(load(['L2_DEPLOYER_SECRET']).stderr, /holds a secret but is not a SecureString/);
   assert.match(load(['RESOLVER_SDN_URL']).stderr, /is still a placeholder/);
-  assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input: NOT_IN_CATALOG/);
+  assert.match(load(['NOT_IN_CATALOG']).stderr, /Missing deployment inputs in SSM for environment dev: NOT_IN_CATALOG/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
   assert.match(load(['L1_RPC_URL'], { STACK_ID: 'Bad Stack' }).stderr, /Invalid STACK_ID/);
   assert.match(load(['L1_RPC_URL'], { TARGET_ENVIRONMENT: 'prod' }).stderr, /no environment prod/);

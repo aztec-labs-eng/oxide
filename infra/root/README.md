@@ -46,6 +46,7 @@ repository does not manage the bucket or its access policy.
 | SNS topic | An alarm destination ARN for the downstream roots. A subscription is needed before notifications reach an operator. |
 | Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/<environment>/shared/tee-host/ami`. |
 | Shared TEE ingress certificate and SSM parameter | A DNS-validated regional ACM certificate for the domain wildcard, published at `/oxide/<environment>/shared/tee/ingress-certificate-arn`. |
+| Deployment SSM parameters | Bucket names, KMS ARN, ECR URLs, and alarm topic ARN at `/oxide/<environment>/deploy/<NAME>`. Terraform updates them during root apply. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.
@@ -97,8 +98,7 @@ The unit state layout remains separate:
   as a review placeholder.
 - Deployment workflows load `releases_bucket`, the three state buckets, the TEE
   ECR repositories, `alerts_topic_arn`, and `releases_kms_key_arn` from SSM.
-  After every apply, run `node infra/root/scripts/export_outputs.mjs dev` to copy
-  them there.
+  This root writes those SSM parameters during apply.
 
 Each TEE services root reads the shared certificate ARN from SSM and creates
 its own one-label hostname from the fleet ID, such as
@@ -144,23 +144,42 @@ profile, bucket, and key from its `deployments/environments/<environment>.json` 
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
+```
+
+The dev deployment parameters already exist in SSM. Before the first apply
+with Terraform-managed deployment parameters,
+import them into this root's state after `init`:
+
+```sh
+for name in RELEASE_BUCKET RELAYER_STATE_BUCKET RESOLVER_STATE_BUCKET TEE_STATE_BUCKET \
+  RELEASES_KMS_KEY_ARN TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY \
+  ALERTS_TOPIC_ARN; do
+  infra/root/scripts/root_terraform.sh dev import \
+    "aws_ssm_parameter.deploy[\"$name\"]" "/oxide/dev/deploy/$name"
+done
+```
+
+New environments have no existing deployment parameters to import.
+
+Then review a plan:
+
+```sh
 infra/root/scripts/root_terraform.sh dev plan
 ```
 
-A plan reads the account, hosted zone, and
-remote state and uses an S3 `.tflock` object, but does not create managed
-resources. Save plan files outside version control. Review any proposed changes
-before another apply.
+A plan reads the account, hosted zone, and remote state and uses an S3
+`.tflock` object, but does not create managed resources. Save plan files
+outside version control. Review any proposed changes before another apply.
 
 ## Deployment inputs in SSM
 
-Every deployment input lives in SSM Parameter Store at
-`/oxide/<environment>/deploy/<NAME>`. [`env.json`](env.json) is the catalog.
-Entries are identified by their parameter names. Each says whether its
-parameters are secrets (`SecureString`) or settings (`String`) and where the
-value comes from: an operator input, a generator, or a Terraform output of
-this root. An entry can also name the `default` names it falls back to, or a
-`stack` kind it is seeded for. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
+Deployment workflows read values from SSM Parameter Store at
+`/oxide/<environment>/deploy/<NAME>`. Terraform writes the root-owned settings
+in [`deploy_parameters.tf`](deploy_parameters.tf). [`env.json`](env.json) lists
+only operator inputs and generated credentials for the seeder. It also tells
+the loader which of those inputs are secrets, optional, or have a fallback
+name. The loader can read a requested SSM setting without an `env.json` entry;
+if it is absent, the load fails. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
 `AWS_REGION`. The root's `ci_role_arn` output supplies the role ARN. Its OIDC
 trust is limited to `aztec-labs-eng/poc` (including its immutable repository
 ID), the matching GitHub environment, and `main`. The role has
@@ -221,9 +240,8 @@ check both if an owner rotation is interrupted. Rotation changes generated
 addresses and can invalidate a deployment's existing owner or deployer
 assumptions.
 
-Entries of kind `root-output` come from this root's Terraform outputs. Run
-`node infra/root/scripts/export_outputs.mjs dev` after every apply to copy them
-into SSM.
+Terraform-owned deployment settings are not in `env.json`; applying the root
+writes them to SSM.
 
 ## Setting up a new environment
 
@@ -234,8 +252,7 @@ into SSM.
 3. Create the root state bucket by hand, as was done for `dev`.
 4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
    for that environment.
-5. `node infra/root/scripts/export_outputs.mjs <env>` and
-   `node infra/root/scripts/seed_env.mjs <env>`.
+5. Run `node infra/root/scripts/seed_env.mjs <env>` for the remaining inputs.
 6. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
 7. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
    and `AWS_REGION` from `deployments/environments/<env>.json`; every workflow

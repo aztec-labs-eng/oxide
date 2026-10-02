@@ -1,4 +1,5 @@
-// Shared reader for the deployment input catalog (infra/root/env.json) and its SSM parameters.
+// Shared reader for deployment SSM values. env.json describes seedable inputs,
+// their defaults, and which are secrets; Terraform-owned settings need no catalog entry.
 // Environment facts live in deployments/environments/<environment>.json. Values live at
 // /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
 // /oxide/<environment>/deploy/<stack-id>/<NAME>.
@@ -93,11 +94,12 @@ export function getParameters(environment, paths) {
 // A name, then the names it defaults to, in lookup order.
 function fallbackChain(name) {
   const chain = [name];
-  for (let entry = entryFor(name); entry.default !== undefined;) {
+  for (let entry = entriesByParameter.get(name); entry?.default !== undefined;) {
     const next = defaultsOf(entry)[parametersOf(entry).indexOf(chain.at(-1))];
     if (!next || chain.includes(next)) throw new Error(`Invalid default for ${chain.at(-1)}`);
     chain.push(next);
-    entry = entryFor(next);
+    entry = entriesByParameter.get(next);
+    if (!entry) throw new Error(`Unknown default deployment input: ${next}`);
   }
   return chain;
 }
@@ -113,14 +115,17 @@ export function resolve(environment, stack, names) {
   const values = new Map();
   const missing = [];
   for (const name of names) {
+    const requestedEntry = entriesByParameter.get(name);
     const path = candidates(name).find(candidate => found.has(candidate));
     if (!path) {
-      if (!entryFor(name).optional) missing.push(name);
+      if (!requestedEntry?.optional) missing.push(name);
       continue;
     }
     const parameter = found.get(path);
-    const secret = Boolean(entryFor(name).secret || entryFor(path.slice(path.lastIndexOf('/') + 1)).secret);
-    if (secret && parameter.Type !== 'SecureString') throw new Error(`${path} holds a secret but is not a SecureString`);
+    const sourceEntry = entriesByParameter.get(path.slice(path.lastIndexOf('/') + 1));
+    const expectedSecret = Boolean(requestedEntry?.secret || sourceEntry?.secret);
+    if (expectedSecret && parameter.Type !== 'SecureString') throw new Error(`${path} holds a secret but is not a SecureString`);
+    const secret = expectedSecret || parameter.Type === 'SecureString';
     if (parameter.Value.startsWith('REPLACE_')) throw new Error(`${path} is still a placeholder`);
     values.set(name, { value: parameter.Value, secret, path });
   }

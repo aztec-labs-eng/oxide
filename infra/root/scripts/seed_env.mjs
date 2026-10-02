@@ -42,7 +42,6 @@ checkAccount(environment);
 // A stack seeds only its own kind of entry. The environment creates its shared entries and can rotate
 // any entry, including a shared copy of a per-stack identity.
 const selected = catalog.entries.filter(entry => {
-  if (entry.kind === 'root-output') return false;
   if (stack) return entry.stack === kind;
   return rotated.has(entry) || !entry.stack;
 });

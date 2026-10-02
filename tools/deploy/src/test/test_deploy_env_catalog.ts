@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 interface Entry {
   kind: string; parameter?: string; parameters?: string[]; secret?: boolean;
-  default?: string | string[]; stack?: string; output?: string; value?: string;
+  default?: string | string[]; stack?: string; value?: string;
 }
 interface Catalog { stacks: Record<string, string>; entries: Entry[] }
 interface StackManifest { secrets: Record<string, { managedBy?: string; fields?: string[] }> }
@@ -16,9 +16,11 @@ const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const catalog = JSON.parse(read('infra/root/env.json')) as Catalog;
 const parametersOf = (entry: Entry) => entry.parameters ?? [entry.parameter ?? ''];
 const parameters = new Set(catalog.entries.flatMap(parametersOf));
+const terraformParameters = new Set([...read('infra/root/deploy_parameters.tf').matchAll(/^\s+([A-Z][A-Z0-9_]*)\s*=/gm)]
+  .map(match => match[1]!));
 const defaultsOf = (entry: Entry) => entry.default === undefined ? [] : [entry.default].flat();
 const byName = new Map(catalog.entries.flatMap(entry => parametersOf(entry).map(name => [name, entry])));
-const kinds = new Set(['input', 'root-output', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
+const kinds = new Set(['input', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
   'aztec-initializerless-account', 'aztec-schnorr-account', 'db-credential']);
 
 const workflowDirectory = path.join(root, '.github/workflows');
@@ -40,7 +42,7 @@ function commands(text: string): string[] {
   }
   return lines.join('\n').replace(/\s*\\\n\s*/g, ' ').split('\n');
 }
-// Catalog names each workflow loads, from `load_env.mjs --github-env ...` and `load_deploy_env.sh ...`.
+// Workflow requests from `load_env.mjs --github-env ...` and `load_deploy_env.sh ...`.
 const loaded = workflows.flatMap(({ file, text }) => commands(text).flatMap(line =>
   [...line.matchAll(/(?:load_env\.mjs --github-env|load_deploy_env\.sh)((?:\s+(?:[A-Z][A-Z0-9_]*=)?[A-Z][A-Z0-9_]*(?=\s|$))+)/g)]
     .flatMap(match => (match[1] ?? '').trim().split(/\s+/)
@@ -62,10 +64,14 @@ test('catalog entries are well formed', () => {
       }
     }
     if (entry.stack) assert.ok(entry.stack in catalog.stacks, `${label}: unknown stack kind ${entry.stack}`);
-    assert.equal(entry.kind === 'root-output', Boolean(entry.output), `${label}: output belongs to root-output`);
-    if (entry.kind === 'root-output') assert.ok(!entry.secret, `${label}: root outputs are settings`);
+    assert.ok(!Object.hasOwn(entry, 'output'), `${label}: Terraform output mapping belongs in .tf`);
     assert.ok(!(entry.secret && entry.value), `${label}: a secret must not have a committed value`);
   }
+});
+
+test('Terraform-owned settings stay out of the seeding catalog', () => {
+  assert.ok(terraformParameters.size > 0);
+  for (const name of terraformParameters) assert.ok(!parameters.has(name), `${name} is also in env.json`);
 });
 
 test('environment facts are stored separately from the shared input catalog', () => {
@@ -96,7 +102,7 @@ test('every secret a stack seeds from its deploy job has a catalog input', () =>
   }
 });
 
-test('workflows read only approved GitHub variables and load catalog names', () => {
+test('workflows read only approved GitHub variables and load known SSM names', () => {
   const deploymentWorkflows = workflows.filter(({ file, text }) =>
     file === 'deploy-oxide.yml' || text.includes('aws-actions/configure-aws-credentials'));
   assert.ok(deploymentWorkflows.length > 0, 'no deployment workflows found');
@@ -114,7 +120,9 @@ test('workflows read only approved GitHub variables and load catalog names', () 
     }
   }
   assert.ok(loaded.length > 0, 'no workflow loads deployment inputs');
-  for (const { file, name } of loaded) assert.ok(parameters.has(name), `${file} loads ${name}, which env.json does not list`);
+  for (const { file, name } of loaded) {
+    assert.ok(parameters.has(name) || terraformParameters.has(name), `${file} loads unknown SSM setting ${name}`);
+  }
 });
 
 test('every catalog name is loaded somewhere or backs a default', () => {
