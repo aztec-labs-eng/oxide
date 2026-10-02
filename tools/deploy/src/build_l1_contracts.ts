@@ -25,6 +25,7 @@ export function buildL1Contracts(args: string[]): void {
     'src/core/lib/CertManager.sol',
     'src/core/lib/NitroValidator.sol',
     'src/periphery/PlainWithdrawalExecutor.sol',
+    'src/periphery/FirstProverProofSubmitter.sol',
     'src/periphery/WithdrawalSubsidy.sol',
     'src/periphery/ProverSubsidy.sol',
     'src/periphery/fpc_funder/FPCFunderTestnet.sol',

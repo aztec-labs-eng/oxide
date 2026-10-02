@@ -30,19 +30,19 @@ import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity } fro
 type Json = Record<string, unknown>;
 type State = {
   label?: string;
-  keys?: { operator: Hex; bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
-  operatorFundingTx?: Hex;
+  keys?: { bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
   operator?: { address: Address; txHash: Hex };
   name?: string;
   nameHash?: Hex;
   registrationSweepTx?: Hex;
   ccip?: { url: string; extraData: Hex; response: Hex; expectedResult: Hex; sipa: Address };
+  usedSipas?: Address[];
   deposit?: { sipa: Address; amount: string; fundingTx: Hex; fundingBlock: string; l2FromBlock: number;
     relayerTx?: Hex; sweepBlock?: string; l2TxHash?: Hex };
 };
 
-const operatorFunding = parseEther('0.003');
 const depositAmount = parseEther('1');
+const balanceConditionKind = 1n; // L1OperationConditionKind.Balance in oxide-lib.
 // The recovery commitment of the test registration SIPA; the smoke never recovers it.
 const recoveryCommitment = padHex('0x5e0c', { size: 32 });
 const pollMs = 30_000;
@@ -74,7 +74,7 @@ function unpackBytes(bytesLen: number, fields: { toBuffer(): Buffer }[]): Buffer
 }
 
 // Whether a tx enqueued, on this Broadcaster, an L1 operation that names the SIPA: as the operation target (a direct
-// sweep), or inside its calldata (a subsidised sweep or a deploy-and-sweep multicall).
+// sweep), the balance condition recipient (a subsidised sweep), or inside its calldata (a deploy-and-sweep multicall).
 export function broadcastsSipa(tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>, broadcaster: AztecAddress,
   selector: FunctionSelector, sipa: string): boolean {
   const wanted = sipa.toLowerCase().slice(2);
@@ -82,6 +82,8 @@ export function broadcastsSipa(tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>
     if (!request.contractAddress.equals(broadcaster) || calldata.length < 7 ||
       !calldata[0]!.equals(selector.toField())) continue;
     if (calldata[1]!.toString().toLowerCase().endsWith(wanted)) return true;
+    if (calldata[4]!.toBigInt() === balanceConditionKind &&
+      calldata[6]!.toString().toLowerCase().endsWith(wanted)) return true;
     const bytesLen = Number(calldata[3]!.toBigInt());
     try {
       if (unpackBytes(bytesLen, calldata.slice(7)).toString('hex').includes(wanted)) return true;
@@ -121,6 +123,16 @@ export async function findSipaBroadcast(node: Node, broadcaster: AztecAddress, s
 
 function write(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Reserve before sending tokens so an interrupted transfer cannot silently be repeated. A finalized watcher
+// broadcast retires its resolution, even when the underlying SIPA contract is resweepable.
+export function reserveSmokeSipa(state: { usedSipas?: Address[]; deposit?: { sipa: Address } }, sipa: Address): Address[] {
+  const used = [...(state.usedSipas ?? []), ...(state.deposit ? [state.deposit.sipa] : [])];
+  requireValue(!used.some(previous => previous.toLowerCase() === sipa.toLowerCase()),
+    `SIPA ${sipa} was already funded or reserved by this smoke; inspect its previous transfer and broadcast, ` +
+    'then obtain a fresh CCIP resolution and SIPA before another deposit');
+  return [...used, sipa];
 }
 
 export async function nameStackSmoke(args: string[]): Promise<void> {
@@ -219,20 +231,14 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
     const scalar = (value: string | undefined) => padHex(toHex(Buffer.from(stringField(value, 'P-256 key part'),
       'base64url')), { size: 32 });
-    state.keys = { operator: generatePrivateKey(), bootstrap: generatePrivateKey(), user: generatePrivateKey(),
+    state.keys = { bootstrap: generatePrivateKey(), user: generatePrivateKey(),
       r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) } };
     state.label = `smoke-${id}-${Math.floor(Date.now() / 1000)}`;
     save();
   }
   const keys = state.keys;
-  const operatorAccount = privateKeyToAccount(keys.operator);
-  if (!state.operatorFundingTx) {
-    const hash = await ownerWallet.sendTransaction({ to: operatorAccount.address, value: operatorFunding, chain,
-      account: owner });
-    requireValue((await publicClient.waitForTransactionReceipt({ hash })).status === 'success', 'operator funding failed');
-    state.operatorFundingTx = hash; save();
-    log('operator funded', { operator: operatorAccount.address, hash });
-  }
+  // The domain owner is a stable operator address that normal registrations can select after activation.
+  const operatorAccount = owner;
 
   if (!state.operator) {
     const entry = { publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex), l2Address: watcherL2,
@@ -346,7 +352,16 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     log('CCIP lookup resolved', { sipa });
   }
 
+  // Preserve the funding history of smoke-state files written before usedSipas existed.
+  if (state.deposit && !state.usedSipas?.some(sipa => sipa.toLowerCase() === state.deposit!.sipa.toLowerCase())) {
+    state.usedSipas = [...(state.usedSipas ?? []), state.deposit.sipa];
+    save();
+  }
   if (!state.deposit) {
+    const held = await read<bigint>(a.token, abis.token, 'balanceOf', [state.ccip.sipa]);
+    requireValue(held === 0n, `SIPA ${state.ccip.sipa} already holds the smoke token; inspect it before funding`);
+    state.usedSipas = reserveSmokeSipa(state, state.ccip.sipa);
+    save();
     const l2FromBlock = Number(await node.getBlockNumber());
     const receipt = await send(owner, a.token, abis.token, 'transfer', [state.ccip.sipa, depositAmount]);
     state.deposit = { sipa: state.ccip.sipa, amount: depositAmount.toString(), fundingTx: receipt.transactionHash,
@@ -384,7 +399,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   // The relayer swept an operation it read from L2, so the broadcast is in a block by now.
   await findBroadcast();
   requireValue(deposit.l2TxHash, `no Broadcaster transaction since L2 block ${deposit.l2FromBlock} names the SIPA;` +
-    ' its calldata may have left the node, so fund a new deposit');
+    ' inspect the watcher and relayer evidence; do not re-fund this SIPA after its broadcast finalizes');
   for (let waited = 0; ; waited += pollMs) {
     const receipt = await node.getTxReceipt(TxHash.fromString(deposit.l2TxHash!));
     requireValue(receipt.executionResult !== TxExecutionResult.REVERTED &&

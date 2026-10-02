@@ -1,0 +1,164 @@
+name: ci-forge
+
+# Two gates:
+#   1. `forge test -vvv` — correctness, no coverage instrumentation, all
+#      gas-regression guards intact.
+#   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
+#      set so the gas-asserting test in `TeeRegistry.t.sol` skips its gas
+#      bound (coverage instrumentation inflates gas ~3-4× and would
+#      otherwise fail that assert). lcov is filtered to
+#      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
+#
+# Coverage upload to Codecov / CloudWatch is deferred.
+# lcov is uploaded as a workflow artifact for inspection.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
+  push:
+    branches: [main, next]
+
+permissions: read-all
+
+concurrency:
+  group: ci-forge-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OXIDE_COVERAGE_MIN: "80"
+
+jobs:
+  forge:
+    name: forge test + coverage (l1-contracts)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Restore Node modules
+        id: node-modules
+        uses: ./.github/actions/restore-node-modules
+
+      - name: yarn install (yarn-project, for repin.sh --check)
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: yarn-project
+        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec/bb.js through
+        # yarn-project/resolver-proof, the runtime prover's pinned version.
+        run: yarn install --immutable
+
+      - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: l1-contracts
+        run: yarn install
+
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          # The step below builds only the circuits whose vks the verifiers need, so this job must not save them under
+          # the key of every package.
+          save: "false"
+
+      - name: Build noir circuits (produce vks)
+        if: steps.noir-build-cache.outputs.cache-hit != 'true'
+        # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
+        # `src/generated/*Verifier.sol`.
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
+
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
+      - name: l1-contracts bootstrap (generate verifier + aztec-forge build)
+        env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+        run: ./l1-contracts/bootstrap.sh
+
+      - name: Assert verifiers and generated constants are up-to-date
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts; then
+            echo "::error::Generated file(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
+            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            exit 1
+          fi
+          echo "Generated verifiers + constants are in sync with their sources."
+
+      - name: Check resolver pin
+        # Assert the pin is internally consistent: vk and verifier must
+        # reproduce from the pinned bytecode with resolver-proof's @aztec/bb.js.
+        run: ./noir-projects/resolver_circuit/repin.sh --check
+
+      - name: forge test
+        working-directory: l1-contracts
+        # Plain `aztec-forge test` — no coverage instrumentation, the gas guard in
+        # TeeRegistry.t.sol still enforces its bound.
+        run: aztec-forge test -vvv
+
+      - name: forge coverage (lcov)
+        working-directory: l1-contracts
+        env:
+          # Suppresses gas-regression guards in tests that would otherwise
+          # fail under coverage instrumentation (see comment in
+          # TeeRegistry.t.sol). Correctness assertions still run.
+          FORGE_COVERAGE: "1"
+        # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
+        # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
+        # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
+        # can't compile — while --ir-minimum, the usual workaround, overflows the periphery's stack under
+        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads. The
+        # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
+        # dependency through the registration fixtures, so they are skipped for the same reason.
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
+
+      - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
+        working-directory: l1-contracts
+        # Filter lcov to the funds-custody core. Excludes the vendored nitro-validator
+        # attestation forks (CertManager / NitroValidator / Asn1Decode / ECDSA384Jacobian)
+        # — upstream-derived and exercised indirectly. `src/generated/*` (bb-emitted) lives
+        # in its own top-level dir, so it's already outside `src/core/`. Sum DA hit/total
+        # over filtered records; fail below threshold.
+        run: |
+          set -euo pipefail
+          awk -v MIN="$OXIDE_COVERAGE_MIN" '
+            /^SF:/ {
+              sf = substr($0, 4)
+              keep = (sf ~ /^src\/core\//) && (sf !~ /\/(Asn1Decode|CertManager|ECDSA384Jacobian|NitroValidator)\.sol$/)
+              if (keep) files++
+              next
+            }
+            keep && /^DA:/ {
+              split(substr($0, 4), parts, ",")
+              total++
+              if (parts[2] > 0) hit++
+            }
+            END {
+              if (total == 0) {
+                print "no core src lines found in lcov.info" > "/dev/stderr"
+                exit 1
+              }
+              pct = (hit * 100.0 / total)
+              printf "core src coverage: %d/%d files measured, %d/%d lines hit = %.2f%%\n", files, files, hit, total, pct
+              printf "gate: %d%%\n", MIN
+              if (pct < MIN + 0) exit 1
+            }
+          ' lcov.info
+
+      - name: Upload lcov artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-coverage
+          path: l1-contracts/lcov.info
+          if-no-files-found: ignore
+          retention-days: 7

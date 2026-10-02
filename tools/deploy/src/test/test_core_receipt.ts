@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { root } from '../lib/commands.js';
+import { deploymentSeedBytes, parseSeedDocument } from '../seed_catalog.js';
 import { fakeAws } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
@@ -29,7 +30,8 @@ function fixture(t: { after(fn: () => void): void }) {
   const catalog = fakeAws(fake);
   writeFileSync(path.join(fake, 'bin', 'git'), fakeGit, { mode: 0o755 });
   const seedRef = catalog.addBytes('deployments/seeds/brg-008',
-    readFileSync(path.join(root, 'deployments/seeds/dev/brg-008.json')));
+    deploymentSeedBytes(parseSeedDocument(JSON.parse(readFileSync(
+      path.join(root, 'deployments/seeds/dev/brg-008.json'), 'utf8')))));
   const objects = () => catalog.keys();
   const stored = (key: string): Record<string, unknown> => catalog.read(key);
   const invoke = (command: string, args: string[], commit: string, dirty = false) =>
@@ -50,7 +52,8 @@ function fixture(t: { after(fn: () => void): void }) {
     rollupVersion: chain.rollupVersion, rollup: chain.rollup, portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`, proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null, withdrawalPriceFeed: null,
-    plainWithdrawalExecutor: `0x${'e'.repeat(40)}`, fpcFunder: `0x${'f'.repeat(40)}`,
+    plainWithdrawalExecutor: `0x${'e'.repeat(40)}`, firstProverProofSubmitter: `0x${'8'.repeat(40)}`,
+    fpcFunder: `0x${'f'.repeat(40)}`,
     certManager: `0x${'a'.repeat(40)}`, nitroValidator: `0x${'b'.repeat(40)}`,
     frozenNotesRefundVerifier: `0x${'c'.repeat(40)}`, frozenDepositRefundVerifier: `0x${'d'.repeat(40)}`,
     unprocessedDepositRefundVerifier: `0x${'1'.repeat(40)}`, frozenNotesRefundVkSha256: 'c'.repeat(64),
@@ -60,7 +63,8 @@ function fixture(t: { after(fn: () => void): void }) {
       classId: `0x${'a'.repeat(64)}`, verifiedAt: 'checkpointed' },
     initialization: { action: 'initialized', txHash: `0x${'6'.repeat(64)}` },
     portalDeployment: proof('b'),
-    peripheryDeployment: { plainWithdrawalExecutor: proof('e'), proverSubsidy: proof('4'), withdrawalSubsidy: null },
+    peripheryDeployment: { plainWithdrawalExecutor: proof('e'), firstProverProofSubmitter: proof('8'),
+      proverSubsidy: proof('4'), withdrawalSubsidy: null },
     l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
       sha256: 'e'.repeat(64), classId: `0x${'a'.repeat(64)}` },
     claimFpc: { beneficiary: `0x${'7'.repeat(64)}`,
@@ -101,7 +105,8 @@ test('a bridge publishes its first core revision once and reruns reuse it', t =>
   assert.equal(sameClass.status, 0, sameClass.stderr);
   assert.deepEqual(JSON.parse(sameClass.stdout), ref);
 
-  for (const field of ['plainWithdrawalExecutor', 'certManager', 'peripheryDeployment'] as const) {
+  for (const field of ['plainWithdrawalExecutor', 'firstProverProofSubmitter',
+    'certManager', 'peripheryDeployment'] as const) {
     const { [field]: _omitted, ...missing } = rerun;
     const result = publish(missing, rerun.sourceCommit);
     assert.notEqual(result.status, 0);

@@ -60,7 +60,7 @@ The current config requires `OXIDE_RESOLVER_PRIVATE_KEY` even in `watcher` mode,
 4. **Start the gateway without on-chain cutover.** Publish the Lambda alias and public HTTPS URL. Install the operator record with the gateway's public key, Portal, L2 address, and URL. From an external client, resolve a registered name through CloudFront, validate the proof through `Resolver.resolveWithProof`, and fund a test SIPA. Confirm the watcher sees the ERC20 transfer, retains funder evidence, broadcasts to L2, and the relayer sweeps it.
 5. **Cut over last.** Have the NameRegistry owner call `updateResolver` only after those checks pass. The setter rejects zero, so the first pointer change cannot simply be undone by clearing it. Keep a working gateway endpoint or replacement Resolver available for recovery. Verify client discovery and watch resolve failures, proof duration, watcher lag, unscreenable funders, broadcast failures, and Fee Juice balance.
 
-The local rehearsal's `127.0.0.1` operator URL and test scalar are not deployment inputs. The current `NameRegistry.resolver` remains zero until step 5. DepositSubsidy can be added later; the basic resolver path does not need it.
+The local rehearsal's `127.0.0.1` operator URL and test scalar are not deployment inputs. The current `NameRegistry.resolver` remains zero until step 5. The staged name-stack release now deploys DepositSubsidy when the bridge has a verified price feed and passes its address to the watcher; its token reserve is funded separately.
 
 ## Terraform implementation boundary
 

@@ -1,0 +1,67 @@
+import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+
+import { jest } from '@jest/globals';
+
+import { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+
+const TIMEOUT = 1_200_000;
+
+const DEPOSIT_AMOUNT = 1_000n;
+const TRANSFER_AMOUNT = 400n;
+const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
+
+// A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
+const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
+
+// Bob submits txs that spend Alice's balance. `l2Ops.submit` creates and attaches Alice's authwits
+// transparently because the shared test wallet manages both accounts; the negative cases (missing /
+// self-nonzero-nonce authwit) live in the Noir TXE tests.
+describe('delegated (authwit) operations', () => {
+  let rollupSetup: RollupSetup;
+  let portal: Portal;
+  let alice: AztecAddress;
+  let bob: AztecAddress;
+
+  jest.setTimeout(TIMEOUT);
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create();
+    [alice, bob] = rollupSetup.context.accounts;
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
+  }, TIMEOUT);
+
+  afterAll(() => rollupSetup.teardown());
+
+  it(
+    "Bob transfers Alice's funds to himself with her authwit",
+    async () => {
+      const result = await portal.transferOps(alice, bob, TRANSFER_AMOUNT).submit(bob);
+
+      expect(result.tokenOperation.deposits).toHaveLength(1);
+      // Bob's note plus Alice's change note.
+      expect(result.tokenOperation.createdNotes).toHaveLength(2);
+
+      expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
+      expect(await portal.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "Bob initiates Alice's withdrawal with her authwit and finalizes it on L1",
+    async () => {
+      const initiation = await portal.withdrawOps(alice, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT).submit(bob);
+      // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
+      await rollupSetup.waitForReceiptProven(initiation.receipt);
+      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+
+      expect(await portal.getPrivateBalance(alice)).toBe(0n);
+      expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(WITHDRAW_AMOUNT);
+    },
+    TIMEOUT,
+  );
+});

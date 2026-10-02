@@ -73,3 +73,7 @@ variable "registrationFee" {
 variable "registrationDepositFee" {
   type = string
 }
+
+variable "metadataUpdateFee" {
+  type = string
+}

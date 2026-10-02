@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { FunctionSelector } from '@aztec/stdlib/abi';
-import { broadcastsSipa } from '../name_stack_smoke.js';
+import { broadcastsSipa, reserveSmokeSipa } from '../name_stack_smoke.js';
 
 // The L1 operation the 007 relayer executed for the smoke deposit: a Multicall3 deploy-and-sweep of the SIPA below,
 // taken from its OperationExecutor.execute call (Sepolia tx 0x4f1a8039…2970).
@@ -31,7 +31,8 @@ const broadcaster = AztecAddress.fromStringUnsafe(`0x${'07'.repeat(32)}`);
 
 // The Broadcaster's l1_operation_event() arguments: target, payout token, byte length, condition, then the calldata
 // as big-endian 31-byte chunks (oxide-lib encodeL1OperationCalldata).
-function eventCall(selector: FunctionSelector, target: string, calldata: Buffer, contract = broadcaster) {
+function eventCall(selector: FunctionSelector, target: string, calldata: Buffer, contract = broadcaster,
+  conditionRecipient = `0x${'0'.repeat(40)}`, conditionKind = 0n) {
   const chunks: Fr[] = [];
   for (let at = 0; at < calldata.length; at += 31) {
     chunks.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), calldata.subarray(at, at + 31), Buffer.alloc(31)])
@@ -39,7 +40,8 @@ function eventCall(selector: FunctionSelector, target: string, calldata: Buffer,
   }
   const address = (value: string) => Fr.fromString(`0x${value.slice(2).padStart(64, '0')}`);
   return { request: { contractAddress: contract }, calldata: [selector.toField(), address(target),
-    address(`0x${'1'.repeat(40)}`), new Fr(BigInt(calldata.length)), Fr.ZERO, Fr.ZERO, Fr.ZERO, ...chunks] };
+    address(`0x${'1'.repeat(40)}`), new Fr(BigInt(calldata.length)), new Fr(conditionKind), Fr.ZERO,
+    address(conditionRecipient), ...chunks] };
 }
 
 function tx(...calls: ReturnType<typeof eventCall>[]) {
@@ -57,4 +59,27 @@ test('a watcher broadcast is matched to its SIPA from the operation target or ca
   assert.equal(broadcastsSipa(tx(eventCall(selector, multicall, operation, other)), broadcaster, selector, sipa), false);
   const otherSelector = await FunctionSelector.fromSignature('other_event()');
   assert.equal(broadcastsSipa(tx(eventCall(otherSelector, multicall, operation)), broadcaster, selector, sipa), false);
+});
+
+test('a subsidised watcher broadcast is matched to its balance condition recipient', async () => {
+  const selector = await FunctionSelector.fromSignature('l1_operation_event()');
+  const subsidy = '0x5cb4bf5ea6fe355c399ed85f5cb26170de7994be';
+  const opaqueCalldata = Buffer.from('c90e33b5', 'hex');
+  const balanceCall = eventCall(selector, subsidy, opaqueCalldata, broadcaster, sipa, 1n);
+  assert.equal(broadcastsSipa(tx(balanceCall), broadcaster, selector, sipa), true);
+  assert.equal(broadcastsSipa(tx(eventCall(selector, subsidy, opaqueCalldata, broadcaster, sipa)),
+    broadcaster, selector, sipa), false);
+  assert.equal(broadcastsSipa(tx(eventCall(selector, subsidy, opaqueCalldata, broadcaster,
+    `0x${'2'.repeat(40)}`, 1n)), broadcaster, selector, sipa), false);
+});
+
+test('a smoke retry cannot fund the same SIPA after its deposit state is cleared', () => {
+  const first = '0xE6e06b426A2Cf180FFA2301F9b59691AcDf3cac3';
+  const fresh = '0xe205972d40F238a15dBE9524A8deCb7C2d568c47';
+  const usedSipas = reserveSmokeSipa({}, first);
+  assert.throws(() => reserveSmokeSipa({ usedSipas }, first.toLowerCase() as typeof first),
+    /already funded or reserved/);
+  assert.deepEqual(reserveSmokeSipa({ usedSipas }, fresh), [first, fresh]);
+  assert.throws(() => reserveSmokeSipa({ deposit: { sipa: first } }, first),
+    /already funded or reserved/);
 });

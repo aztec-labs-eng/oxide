@@ -3,7 +3,7 @@
 Use one checked-in profile at `<environment>/<name stack ID>.ethpvars` for
 each name stack; the ID is `ns-<digits>` and carries no environment, so the
 directory supplies it. The name-stack workflow reads the exact file from its
-checkout, validates its seven quoted string assignments, and records the file
+checkout, validates its eight quoted string assignments, and records the file
 SHA-256 and parsed choices in the provisioned receipt. It fails before any
 apply if the file is absent or invalid. The profile contains only owners and
 fees. Portal, token, Registry, OperationExecutor, and Broadcaster data come

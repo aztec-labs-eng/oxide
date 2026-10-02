@@ -2,8 +2,8 @@
 
 The [Etherplan spec](../etherplan/name-registration/main.ethp)
 deploys the name registry, metadata registry, name portal, account factory,
-registration controller, and registration SIPA implementation. It then sets
-the registry's two required pointers and blesses the registration SIPA under
+registration controller, registration SIPA, and metadata-update SIPA. It then sets
+the registry's two required pointers and blesses both SIPAs under
 the existing factory. It does not set a resolver. The spec has its own
 Etherplan state and journal, separate from the core and stealth-deposit releases.
 
@@ -36,12 +36,9 @@ the Portal, pays 250,000 to the allowlisted beneficiary, and pays 250,000 to
 the transaction caller as the SIPA relayer. The Portal may separately deduct
 its configured FPC funding cut from the credited L2 amount.
 
-This first release follows the active production registration path: a funded
-SIPA clone is swept by a caller or relayer. `RegistrationRouter` and
-`UpdateMetadataSIPA` remain copied Solidity sources, but are outside this
-build and deployment spec. The published production `v6` manifest has no
-router or metadata-update implementation address, and the live factory's
-metadata-update slot is empty.
+This release follows the funded SIPA clone path: a caller or relayer sweeps it.
+`RegistrationRouter` remains outside this build and deployment spec. The
+metadata-update SIPA fills intent slot 3 in the new factory.
 
 The example uses the first funded local account for registry owner, domain
 owner, and initial beneficiary. With a nonzero domain owner, every name claim
@@ -106,11 +103,11 @@ spec also reads `SIPAFactory.json` from `dist/l1_stealth_deposit/artifacts/`.
 
 ## Plan and apply
 
-Review the predicted addresses, external checks, six deploys, and three owner
+Review the predicted addresses, external checks, seven deploys, and four owner
 calls in the plan before signing it. In particular, the owner calls must set
 `accountMetadataRegistry`, then `registrationController`, then bless the
-registration SIPA. The one-shot blessing occupies `(Portal, Registration)` in
-the factory.
+registration and metadata-update SIPAs. The one-shot blessings occupy the
+`(Portal, Registration)` and `(Portal, UpdateMetadata)` slots in the factory.
 
 ```sh
 export ETH_RPC_URL=http://localhost:8545

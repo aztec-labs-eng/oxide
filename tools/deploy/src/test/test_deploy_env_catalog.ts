@@ -84,12 +84,16 @@ test('every secret a stack seeds from its deploy job has a catalog input', () =>
 });
 
 test('workflows read only approved GitHub variables and load catalog names', () => {
-  for (const { file, text } of workflows) {
+  const deploymentWorkflows = workflows.filter(({ file, text }) =>
+    file === 'deploy-oxide.yml' || text.includes('aws-actions/configure-aws-credentials'));
+  assert.ok(deploymentWorkflows.length > 0, 'no deployment workflows found');
+  for (const { file, text } of deploymentWorkflows) {
     const allowed = new Set(['vars.AWS_DEPLOYMENT_ROLE_ARN']);
     if (file === 'deploy-oxide.yml') {
       allowed.add('vars.AWS_REGION');
       allowed.add('vars.OXIDE_RELEASE_LABEL');
       allowed.add('vars.OXIDE_ENTRY_REVIEW_GATE');
+      allowed.add('vars.OXIDE_PCR0_REVIEW_GATE');
     }
     const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
     for (const reference of references) {

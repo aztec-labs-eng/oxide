@@ -2,7 +2,8 @@
 
 The [Etherplan spec](../etherplan/stealth-deposit/main.ethp)
 deploys `SIPAFactory` and `DepositSIPA`, then makes the factory owner's
-`bless(DepositSIPA)` call. It treats the initialized core Portal and its
+`bless(DepositSIPA)` call. When enabled, it also deploys `DepositSubsidy`
+against a verified ETH/USD feed and sets its deposit policy. It treats the initialized core Portal and its
 underlying token as verified externals. The spec lives in its own directory so
 Etherplan keeps a separate `.etherplan/` state and transaction journal from the
 core deployment.
@@ -38,8 +39,9 @@ before using it.
 
 ## Plan and apply
 
-Start the local network, then review the exact two deploy transactions and
-one owner call in a saved plan:
+Start the local network, then review the local overlay's two deploy transactions and
+one owner call in a saved plan. The dev profile also plans a subsidy deployment
+and owner configuration call:
 
 ```sh
 export ETH_RPC_URL=http://localhost:8545
@@ -54,6 +56,10 @@ Supply `DEPLOYER_PRIVATE_KEY` and `OWNER_PRIVATE_KEY` to `apply` through the
 operator's secret environment. The local example uses the first funded L1
 account for both roles. A repeat plan should reuse both contracts and find the
 blessed DepositSIPA in `implementationFor(portal, 1)`.
+
+The subsidy contract uses the Portal's underlying token as its reserve. Fund
+that address separately to pay relayers; with an empty reserve, it quotes zero
+and the sweep can still complete.
 
 The factory permits one blessing for each Portal and intent. A different
 DepositSIPA implementation or fee cannot replace that slot. A later generation

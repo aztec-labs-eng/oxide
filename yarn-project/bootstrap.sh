@@ -137,9 +137,8 @@ function lint_fix {
 }
 
 # Runs the `test` script of every scoped workspace that defines one, skipping @oxide/end-to-end
-# (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
-# `end-to-end/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
-# broken package doesn't hide failures in the others, then exits non-zero if any package failed.
+# (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle). Continues across workspaces on
+# failure so a broken package doesn't hide failures in the others, then exits non-zero if any package failed.
 function test_cmd {
   local failed=()
   # `yarn workspaces list --json` emits one `{location, name}` object per line. We want every

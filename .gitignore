@@ -9,5 +9,7 @@
 /l1-contracts/.deps/
 /l1-contracts/.cache/
 /noir-projects/*/target/
+/noir-projects/*/.bb/
+/noir-projects/*/.bb-crs/
 **/.etherplan/
 .DS_Store

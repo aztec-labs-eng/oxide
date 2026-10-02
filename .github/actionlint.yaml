@@ -1,2 +1,4 @@
 self-hosted-runner:
-  labels: [gantry-oxide-builder]
+  labels: [gantry-oxide-builder, enclave-builder, nitro-builder, nitro-builder-staging, nitro-builder-prod]
+
+config-variables: null

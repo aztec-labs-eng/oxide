@@ -7,7 +7,8 @@ import { readRecord, unitDirectory } from '../unit_record.js';
 import { addChannel, addCore, chain, coreCandidate, dependsOn, hex, memoryStore, portal, seed } from './fixtures.js';
 
 const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal,
-    depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10' };
+    depositFee: '1', registrationMin: '100', registrationFee: '20', registrationDepositFee: '10',
+    metadataUpdateFee: '5' };
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 
 function fixture() {
@@ -96,10 +97,12 @@ test('checked-in local Etherplan profile supplies choices and a byte hash', () =
 });
 
 test('checked-in dev Etherplan profile uses the dev owner key and staging economics', () => {
-  const profile = readContractProfile('dev', 'ns-008');
-  assert.equal(profile.choices.owner, '0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A');
-  assert.equal(profile.choices.domainOwner, profile.choices.owner);
-  assert.equal(profile.choices.registrationMin, '9500000000000000000');
+  for (const id of ['ns-008', 'ns-010']) {
+    const profile = readContractProfile('dev', id);
+    assert.equal(profile.choices.owner, '0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A');
+    assert.equal(profile.choices.domainOwner, profile.choices.owner);
+    assert.equal(profile.choices.registrationMin, '9500000000000000000');
+  }
 });
 
 test('Etherplan profile rejects the retired creation-proof pins', () => {

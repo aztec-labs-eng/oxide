@@ -24,9 +24,18 @@ fi
 variable_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --var|--var-file)
+    --var)
       [[ $# -ge 2 ]] || usage
       variable_args+=("$1" "$2")
+      shift 2
+      ;;
+    --var-file)
+      [[ $# -ge 2 ]] || usage
+      if [[ $2 = /* ]]; then
+        variable_args+=(--var-file "$2")
+      else
+        variable_args+=(--var-file "$PWD/$2")
+      fi
       shift 2
       ;;
     *) usage ;;
@@ -63,12 +72,16 @@ fi
 "${deploy_cli[@]}" build_l1_contracts
 "${deploy_cli[@]}" build_l2_contracts
 
-# Core has no Etherplan owner actions; Portal initialization uses its separate keystore.
-# Do not pin an owner signer in the pipeline plan when apply has none to supply.
-ETHERPLAN_OWNER='' "${deploy_cli[@]}" run_etherplan plan etherplan/core "$workspace" --pipeline "${variable_args[@]}"
+"${deploy_cli[@]}" run_etherplan plan etherplan/core "$workspace" --pipeline "${variable_args[@]}"
 # A bridge with a core revision keeps its Portal; only periphery contracts may deploy.
 if [[ -n ${CORE_CURRENT_PORTAL:-} ]]; then
   "${deploy_cli[@]}" check_core_plan "etherplan/core/.etherplan/$workspace/plan.json" "$CORE_CURRENT_PORTAL"
+fi
+if jq -e '.signers.owner != null' "etherplan/core/.etherplan/$workspace/plan.json" >/dev/null; then
+  : "${ETHERPLAN_OWNER:?ETHERPLAN_OWNER is required for subsidy policy calls}"
+  (cd etherplan/core && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
+    --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
+    --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${variable_args[@]}")
 fi
 "${deploy_cli[@]}" run_etherplan apply etherplan/core "$workspace" --pipeline "${variable_args[@]}"
 backend_args=()
@@ -88,6 +101,7 @@ etherplan_output_file="$deployment_output_dir/etherplan.json"
 portal=$(jq -er '.addresses["contract:oxidePortal"]' "$etherplan_output_file")
 prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
 plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor"]' "$etherplan_output_file")
+first_prover_proof_submitter=$(jq -er '.addresses["contract:firstProverProofSubmitter"]' "$etherplan_output_file")
 fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_subsidy=$(jq -r '.addresses["contract:withdrawalSubsidy"] // ""' "$etherplan_output_file")
 withdrawal_price_feed=$(jq -r '.addresses["external:withdrawalPriceFeed"] // ""' "$etherplan_output_file")
@@ -98,7 +112,8 @@ frozen_deposit_verifier=$(jq -er '.addresses["contract:frozenDepositVerifier"]' 
 unprocessed_deposit_verifier=$(jq -er '.addresses["contract:unprocessedDepositVerifier"]' "$etherplan_output_file")
 chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
 [[ $portal =~ ^0x[[:xdigit:]]{40}$ && $prover_subsidy =~ ^0x[[:xdigit:]]{40}$ &&
-   $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ && $fpc_funder =~ ^0x[[:xdigit:]]{40}$ &&
+   $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ &&
+   $first_prover_proof_submitter =~ ^0x[[:xdigit:]]{40}$ && $fpc_funder =~ ^0x[[:xdigit:]]{40}$ &&
    $cert_manager =~ ^0x[[:xdigit:]]{40}$ && $nitro_validator =~ ^0x[[:xdigit:]]{40}$ &&
    $frozen_notes_verifier =~ ^0x[[:xdigit:]]{40}$ && $frozen_deposit_verifier =~ ^0x[[:xdigit:]]{40}$ &&
    $unprocessed_deposit_verifier =~ ^0x[[:xdigit:]]{40}$ &&
@@ -190,6 +205,7 @@ jq -cn --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal
   --arg proverSubsidy "$prover_subsidy" --arg withdrawalSubsidy "$withdrawal_subsidy" \
   --arg withdrawalPriceFeed "$withdrawal_price_feed" \
   --arg plainWithdrawalExecutor "$plain_withdrawal_executor" --arg fpcFunder "$fpc_funder" \
+  --arg firstProverProofSubmitter "$first_prover_proof_submitter" \
   --arg certManager "$cert_manager" --arg nitroValidator "$nitro_validator" \
   --arg frozenNotesVerifier "$frozen_notes_verifier" --arg frozenDepositVerifier "$frozen_deposit_verifier" \
   --arg unprocessedDepositVerifier "$unprocessed_deposit_verifier" \
@@ -201,7 +217,8 @@ jq -cn --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal
     token: $token, proverSubsidy: $proverSubsidy,
     withdrawalSubsidy: (if $withdrawalSubsidy == "" then null else $withdrawalSubsidy end),
     withdrawalPriceFeed: (if $withdrawalPriceFeed == "" then null else $withdrawalPriceFeed end),
-    plainWithdrawalExecutor: $plainWithdrawalExecutor, fpcFunder: $fpcFunder,
+    plainWithdrawalExecutor: $plainWithdrawalExecutor, firstProverProofSubmitter: $firstProverProofSubmitter,
+    fpcFunder: $fpcFunder,
     certManager: $certManager, nitroValidator: $nitroValidator,
     frozenNotesRefundVerifier: $frozenNotesVerifier, frozenDepositRefundVerifier: $frozenDepositVerifier,
     unprocessedDepositRefundVerifier: $unprocessedDepositVerifier,

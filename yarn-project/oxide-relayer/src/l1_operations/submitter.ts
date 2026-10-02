@@ -5,38 +5,47 @@ import { DateProvider } from '@aztec/foundation/timer';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
+import {
+  type FeeValuesEIP1559,
+  type Hex,
+  type PublicClient,
+  type TransactionReceipt,
+  encodeFunctionData,
+  erc20Abi,
+  maxUint256,
+} from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import {
-  type L1SubmissionBatchSender,
-  type L1SubmissionBatcher,
-  L1SubmissionType,
-  enqueueL1Submission,
-} from '../l1_submission_batcher.js';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1_utils.js';
+import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils, SentL1Tx } from '../relayer_l1_tx_utils.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /**
- * The fee ceiling is 112.5% of the market fee.
+ * Default percentage by which the fee ceiling (maxFeePerGas) is above the market fee. The headroom keeps the tx valid
+ * if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%.
  *
- * Against this fee we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout is not
- * satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and realyers will retry
- * this.
+ * Against the fee ceiling we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout
+ * is not satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and relayers will
+ * retry this.
  */
-const FEE_CEILING_BUMP = 1_125n;
+export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
+
+/** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
+const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
+
+/** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
+const MAX_SIMULATION_GAS = 15_000_000n;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
-  l1TxUtils: RelayerL1TxUtils;
-  l1SubmissionBatcher?: L1SubmissionBatcher;
+  client: PublicClient;
+  l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
   screener: L1OperationScreener;
@@ -80,23 +89,22 @@ export class L1OperationSubmitter {
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
+  private readonly maxFeeHeadroomBps: bigint;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-submitter');
     this.dateProvider = deps.dateProvider ?? new DateProvider();
+    const headroomPercent = deps.config.maxFeeHeadroomPercent ?? DEFAULT_MAX_FEE_HEADROOM_PERCENT;
+    this.maxFeeHeadroomBps = BigInt(Math.round(headroomPercent * 100));
   }
 
   async runOnce(): Promise<L1OperationRunSummary> {
     const retry = this.retryNextBatch;
     this.retryNextBatch = false;
-    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
-      kind: L1SubmissionType.L1Operation,
-      retry,
-      submit: sender => this.runBatch(sender),
-    });
+    return await this.deps.l1TxQueue.enqueue(send => this.runBatch(send), { retry });
   }
 
-  private async runBatch(sender: L1SubmissionBatchSender): Promise<L1OperationRunSummary> {
+  private async runBatch(send: SendL1Tx): Promise<L1OperationRunSummary> {
     const summary = this.drainBackgroundSummary();
     const due = await this.deps.store.listPendingL1Operations({ dueAt: this.now() });
     if (due.length === 0) {
@@ -105,13 +113,13 @@ export class L1OperationSubmitter {
 
     this.log.debug('Processing due L1 operations', { event: 'l1_operation_poll', dueCount: due.length });
     for (const operation of due) {
-      await this.processOperation(sender, operation, summary);
+      await this.processOperation(send, operation, summary);
     }
     return summary;
   }
 
   private async processOperation(
-    sender: L1SubmissionBatchSender,
+    send: SendL1Tx,
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
@@ -129,15 +137,13 @@ export class L1OperationSubmitter {
       return;
     }
 
-    let simulation: Simulation;
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+    let simulation: Awaited<ReturnType<L1OperationSubmitter['simulateExecution']>> | undefined;
+    let feeValues: FeeValuesEIP1559;
     try {
-      const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
-      gasPrice = {
-        maxFeePerGas: (price.maxFeePerGas * FEE_CEILING_BUMP) / 1_000n,
-        maxPriorityFeePerGas: price.maxPriorityFeePerGas,
-      };
-      simulation = await this.simulateExecution(operation, calldata, gasPrice);
+      feeValues = await this.estimateFeeValues();
+      if (!isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
+        simulation = await this.simulateExecution(operation, calldata, feeValues);
+      }
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -149,11 +155,26 @@ export class L1OperationSubmitter {
       await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
       return;
     }
+    if (simulation === undefined) {
+      const changed = await this.defer(operation, undefined, summary, {
+        cause: 'gas_price_above_max',
+        deferReason: 'gas_price_above_max',
+      });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'L1 operation deferred by the max fee per gas', {
+        event: 'l1_operation_deferred',
+        cause: 'gas_price_above_max',
+        maxFeePerGas: feeValues.maxFeePerGas.toString(),
+        maxFeePerGasCap: this.deps.l1TxQueue.maxFeePerGasCap?.toString(),
+        ...operationLogFields(operation),
+      });
+      return;
+    }
     if (simulation.status === 'failure') {
       await this.handleSimulationFailure(operation, simulation.error, summary);
       return;
     }
-    const { payout, logs } = simulation;
+    const { result: payout, logs = [], blockNumber } = simulation;
 
     let listed: EthAddress[];
     try {
@@ -177,21 +198,34 @@ export class L1OperationSubmitter {
     let minPayout: bigint;
     try {
       // Require the quoted payout so an inner failure cannot produce a cheaper estimate.
-      const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-      const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
-        account: sender,
+      const from = this.deps.l1TxQueue.address;
+      const estimatedGas = await this.deps.client.estimateGas({
+        // We run the estimation here at the same block as the simulation. Not strictly necessary but anyway seems
+        // reasonable to have these 2 rpc calls pinned.
+        blockNumber,
+        account: from,
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, calldata, payout),
-        maxFeePerGas: gasPrice.maxFeePerGas,
-        maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
-        stateOverride: [{ address: sender, balance: maxUint256 }],
+        maxFeePerGas: feeValues.maxFeePerGas,
+        maxPriorityFeePerGas: feeValues.maxPriorityFeePerGas,
+        stateOverride: [{ address: from, balance: maxUint256 }],
       });
       // The submitted minimum can have more non-zero bytes than the quoted payout.
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-      // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
-      minPayout = this.deps.allowUnprofitable
-        ? 0n
-        : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+      if (this.deps.allowUnprofitable) {
+        minPayout = 0n;
+      } else {
+        // The floor is the gas used after refunds at the fee ceiling the tx carries (see DEFAULT_MAX_FEE_HEADROOM_PERCENT).
+        // The quoted payout is the minimum payout, so an inner failure cannot produce a cheaper run.
+        const gasSimulation = await this.simulateExecution(operation, calldata, feeValues, payout);
+        if (gasSimulation.status === 'failure') {
+          throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
+        }
+        const gasUsed = gasSimulation.gasUsed;
+        minPayout = await this.deps.priceOracle.weiToUSD(
+          (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
+        );
+      }
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
@@ -217,12 +251,12 @@ export class L1OperationSubmitter {
     }
 
     await this.broadcast(
-      sender,
+      send,
       operation,
       this.executeCalldata(operation, calldata, minPayout),
       payout,
       gasLimit,
-      gasPrice,
+      feeValues,
       summary,
     );
   }
@@ -245,21 +279,17 @@ export class L1OperationSubmitter {
   }
 
   private async broadcast(
-    sender: L1SubmissionBatchSender,
+    send: SendL1Tx,
     operation: PendingL1Operation,
     data: Hex,
     payout: bigint,
     gasLimit: bigint,
-    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+    feeValues: FeeValuesEIP1559,
     summary: L1OperationRunSummary,
   ): Promise<void> {
     let sent: SentL1Tx;
     try {
-      sent = await sender.sendTransactionWithGasPrice(
-        { to: this.deps.executor.toString(), data },
-        { gasLimit },
-        gasPrice,
-      );
+      sent = await send({ to: this.deps.executor.toString(), data, gas: gasLimit, ...feeValues });
     } catch (err) {
       this.log.warn('L1 operation broadcast failed; deferring', {
         event: 'l1_operation_deferred',
@@ -273,11 +303,11 @@ export class L1OperationSubmitter {
       });
       return;
     }
-    const { txHash, state, settled } = sent;
+    const { txHash, nonce, settled } = sent;
     this.log.info('Submitted L1 operation', {
       event: 'l1_operation_submitted',
       txHash,
-      nonce: state.nonce,
+      nonce,
       payout: payout.toString(),
       gasLimit: gasLimit.toString(),
       ...operationLogFields(operation),
@@ -303,17 +333,17 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    const { txHash, state, settled } = sent;
+    const { txHash, nonce, settled } = sent;
     let receipt: TransactionReceipt;
     try {
       receipt = await settled;
     } catch (err) {
       // A dropped tx (private mempools drop reverting txs silently) or a monitor error: defer without charging
-      // an attempt. If someone else executed the operation, the next simulation reverts and the retry budget drops it.
+      // an attempt. If someone else executed the operation, the next simulation reverts
       this.log.warn('L1 operation tx finished without success; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
-        nonce: state.nonce,
+        nonce,
         error: errMessage(err),
         ...operationLogFields(operation),
       });
@@ -328,7 +358,7 @@ export class L1OperationSubmitter {
       this.log.warn('L1 operation tx reverted; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
-        nonce: state.nonce,
+        nonce,
         receiptStatus: receipt.status,
         ...operationLogFields(operation),
       });
@@ -346,7 +376,7 @@ export class L1OperationSubmitter {
     this.log.info('L1 operation executed on L1', {
       event: 'l1_operation_executed',
       txHash,
-      nonce: state.nonce,
+      nonce,
       ...operationLogFields(operation),
     });
   }
@@ -363,77 +393,116 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A reverting simulation usually means the operation was executed by someone else or was never valid; either way it
-   * burns one attempt and the operation is dropped once the retry budget is spent.
+   * A reverting simulation can succeed later, for example once the portal refills its global deposit limit. It can
+   * also mean that someone else executed the operation, or that it was never valid. A `Balance` operation whose
+   * recipient no longer holds the token is dropped, because the funds it waited for are gone. Otherwise the backoff
+   * doubles on each revert up to `MAX_REVERT_BACKOFF_MS`, and the max pending age drops the operation.
    */
   private async handleSimulationFailure(
     operation: PendingL1Operation,
     err: unknown,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    const attempts = operation.attempts + 1;
-    if (attempts >= this.deps.config.maxRetries) {
-      await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
-      this.deferrals.forget(operation.operationId);
-      summary.dropped++;
-      this.deps.telemetry?.l1OperationOutcome('dropped');
-      this.log.warn('L1 operation dropped after exhausting simulation retries', {
-        event: 'l1_operation_dropped',
-        attempts,
+    if (await this.isBalanceConditionCleared(operation)) {
+      await this.drop(operation, summary, 'L1 operation dropped because its balance condition no longer holds', {
+        cause: 'condition_cleared',
+        token: operation.condition.token.toString().toLowerCase(),
+        recipient: operation.condition.recipient.toString().toLowerCase(),
         error: errMessage(err),
-        ...operationLogFields(operation),
       });
       return;
     }
+    const attempts = operation.attempts + 1;
+    const backoffMs = Math.min(this.deps.config.retryBackoffMs * 2 ** (attempts - 1), MAX_REVERT_BACKOFF_MS);
     this.log.info('L1 operation simulation reverted; deferring', {
       event: 'l1_operation_deferred',
       cause: 'simulation_reverted',
       attempts,
+      backoffMs,
       error: errMessage(err),
       ...operationLogFields(operation),
     });
     await this.defer(operation, 'simulation_reverted', summary, {
       cause: 'simulation_reverted',
       incrementAttempts: true,
+      backoffMs,
     });
   }
 
+  private async isBalanceConditionCleared(operation: PendingL1Operation): Promise<boolean> {
+    if (operation.condition.kind !== L1OperationConditionKind.Balance) {
+      return false;
+    }
+    try {
+      const balance = await this.deps.client.readContract({
+        address: operation.condition.token.toString(),
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [operation.condition.recipient.toString()],
+      });
+      return balance === 0n;
+    } catch (err) {
+      // A failed read returns false, so the operation keeps its revert backoff.
+      this.log.warn('L1 operation balance condition read failed', {
+        event: 'l1_operation_condition_read_failed',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      return false;
+    }
+  }
+
   /**
-   * Simulates the payout and transfer logs with the submission fee settings and a zero minimum payout.
+   * The market fee, which is the latest base fee plus the `eth_maxPriorityFeePerGas` tip, with the max fee headroom on
+   * top. The tip is signed as it is.
+   */
+  private async estimateFeeValues(): Promise<FeeValuesEIP1559> {
+    const [latestBlock, maxPriorityFeePerGas] = await Promise.all([
+      this.deps.client.getBlock({ blockTag: 'latest' }),
+      this.deps.client.estimateMaxPriorityFeePerGas(),
+    ]);
+    const marketFee = (latestBlock.baseFeePerGas ?? 0n) + maxPriorityFeePerGas;
+    return { maxFeePerGas: (marketFee * (10_000n + this.maxFeeHeadroomBps)) / 10_000n, maxPriorityFeePerGas };
+  }
+
+  /**
+   * Simulates the payout, transfer logs, and gas used with the submission fee settings.
    */
   private async simulateExecution(
     operation: PendingL1Operation,
     calldata: Hex,
-    gasPrice: GasPrice,
-  ): Promise<Simulation> {
-    const sender = this.deps.l1TxUtils.getSenderAddress().toString();
-    const latestBlock = await this.deps.l1TxUtils.client.getBlock({ blockTag: 'latest' });
-    const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+    feeValues: FeeValuesEIP1559,
+    minPayout = 0n,
+  ) {
+    const from = this.deps.l1TxQueue.address;
+    const latestBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
+    const gas = latestBlock.gasLimit < MAX_SIMULATION_GAS ? latestBlock.gasLimit : MAX_SIMULATION_GAS;
+    const [block] = await this.deps.client.simulateBlocks({
       blockNumber: latestBlock.number,
       blocks: [
         {
           // Keep the base fee consistent with gas estimation.
           blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
-          stateOverrides: [{ address: sender, balance: maxUint256 }],
+          stateOverrides: [{ address: from, balance: maxUint256 }],
           calls: [
             {
               to: this.deps.executor.toString(),
               abi: OperationExecutorAbi,
               functionName: 'execute',
-              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), 0n],
-              from: sender,
-              ...gasPrice,
+              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
+              from,
+              gas,
+              ...feeValues,
             },
           ],
         },
       ],
       traceTransfers: true,
+      // Without validation, eth_simulateV1 sets BASEFEE to zero, which changes the subsidy payout.
+      validation: true,
     });
     const [call] = block.calls;
-    if (call.status === 'failure') {
-      return { status: 'failure', error: call.error };
-    }
-    return { status: 'success', payout: call.result, logs: call.logs ?? [] };
+    return { ...call, blockNumber: latestBlock.number };
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
@@ -445,7 +514,7 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with an empty batch; every other condition
+   * A `MessageInOutbox` broadcast carries `OxidePortal.withdraw` with zeroed arguments; every other condition
    * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
    */
   private async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
@@ -460,12 +529,26 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     reason: PendingL1OperationReason | undefined,
     summary: L1OperationRunSummary,
-    opts: { cause: string; countDeferred?: boolean; incrementAttempts?: boolean; deferReason?: RelayerDeferReason },
+    opts: {
+      cause: string;
+      countDeferred?: boolean;
+      incrementAttempts?: boolean;
+      deferReason?: RelayerDeferReason;
+      backoffMs?: number;
+    },
   ): Promise<boolean> {
     const now = this.now();
+    if (this.isStale(operation, now)) {
+      await this.drop(operation, summary, 'L1 operation dropped after exceeding the max pending age', {
+        cause: opts.cause,
+        attempts: operation.attempts,
+        createdAt: operation.createdAt.toISOString(),
+      });
+      return false;
+    }
     const updated = await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
       lastCheckedAt: now,
-      nextCheckAt: new Date(now.getTime() + this.deps.config.retryBackoffMs),
+      nextCheckAt: new Date(now.getTime() + (opts.backoffMs ?? this.deps.config.retryBackoffMs)),
       lastReason: reason,
       incrementAttempts: opts.incrementAttempts,
     });
@@ -486,13 +569,31 @@ export class L1OperationSubmitter {
     return changed;
   }
 
+  /**
+   * The age counts from when the operation was recorded, so it includes time spent `waiting` for its condition. Only
+   * a deferral checks it: an operation that executes on its first pending check is never dropped for its age.
+   */
+  private isStale(operation: PendingL1Operation, now: Date): boolean {
+    return now.getTime() - operation.createdAt.getTime() >= this.deps.config.maxPendingAgeMs;
+  }
+
+  private async drop(
+    operation: PendingL1Operation,
+    summary: L1OperationRunSummary,
+    message: string,
+    fields: Record<string, unknown>,
+  ): Promise<void> {
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
+    this.deferrals.forget(operation.operationId);
+    summary.dropped++;
+    this.deps.telemetry?.l1OperationOutcome('dropped');
+    this.log.warn(message, { event: 'l1_operation_dropped', ...fields, ...operationLogFields(operation) });
+  }
+
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
 }
-
-type Simulation = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
-type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

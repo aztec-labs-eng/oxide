@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -8,7 +7,7 @@ import { claimFpcSalt, deriveClaimFpcAddress } from './dist/derive_claim_fpc_add
 import { deriveL2TokenSalt } from './dist/derive_l2_token_salt.js';
 import { environmentChain, environmentName } from './dist/lib/environment.js';
 import { etherplanMixer, parseUnitId } from './dist/lib/unit_id.js';
-import { parseSeed, seedFile } from './dist/seed_catalog.js';
+import { deploymentSeedSha256, parseSeedDocument, seedFile } from './dist/seed_catalog.js';
 
 // Core Etherplan inputs: the environment's chain from infra/root/env.json and the bridge's seed.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -46,10 +45,14 @@ try {
   const bridgeId = parseUnitId('bridge', bridgeIdArg);
   const mixer = etherplanMixer(environment, 'bridge', bridgeId);
   const seedBytes = readFileSync(seedFile(environment, bridgeId));
-  const seedSha256 = createHash('sha256').update(seedBytes).digest('hex');
-  const seed = parseSeed(JSON.parse(seedBytes.toString('utf8')));
+  const document = parseSeedDocument(JSON.parse(seedBytes.toString('utf8')));
+  const seedSha256 = deploymentSeedSha256(document);
+  const seed = document.deployment;
   const chain = environmentChain(environment);
   const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
+  if (seed.subsidyOwner.toLowerCase() !== owner.toLowerCase()) {
+    fail('Subsidy policy calls require the bridge subsidy owner to be the Portal owner signer');
+  }
   const claimFpcClassId = required(process.env.CORE_CLAIM_FPC_CLASS_ID, 'CORE_CLAIM_FPC_CLASS_ID', bytes32);
   const passwordHash = required(process.env.CORE_CLAIM_FPC_PASSWORD_HASH, 'CORE_CLAIM_FPC_PASSWORD_HASH', bytes32);
   const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
@@ -76,6 +79,12 @@ try {
     ['fpcBeneficiary', fpcBeneficiary],
     ['fpcFundingCut', seed.fpcFundingCut],
     ['withdrawalSubsidyEnabled', seed.withdrawalSubsidyEnabled],
+    ['subsidyPolicyEnabled', true],
+    ['withdrawalSubsidyStartPriceWei', document.policies.pricing.withdrawalSubsidyStartPriceWei],
+    ['refundSubsidyStartPriceWei', document.policies.pricing.refundSubsidyStartPriceWei],
+    ['maxSubsidyPerWithdrawal', document.policies.pricing.maxSubsidyPerWithdrawal],
+    ['maxSubsidyPerRefund', document.policies.pricing.maxSubsidyPerRefund],
+    ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
   ];
   if (seed.withdrawalSubsidyEnabled) {
     fields.push(

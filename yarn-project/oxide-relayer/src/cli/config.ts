@@ -12,17 +12,22 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 
 /**
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
- * enabled and submission is not disabled.
+ * enabled.
  *
  * Operations submit through the OperationExecutor named in the deployment's channel receipt. Wherever
- * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
+ * the chain has a Flashbots Protect endpoint (see `l1/flashbots_protect.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** Backoff before re-checking a deferred operation. */
+  /** Backoff before re-checking a deferred operation. After a reverting simulation it doubles on each revert. */
   retryBackoffMs: number;
-  /** Failed executor simulations before an operation is dropped. */
-  maxRetries: number;
+  /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
+  maxPendingAgeMs: number;
+  /**
+   * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
+   * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   */
+  maxFeeHeadroomPercent?: number;
 }
 
 /**
@@ -37,12 +42,13 @@ export interface RunConfig extends ProverRunConfig {
   deploymentEnvManifestUrl?: string;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
-   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
+   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1/flashbots_protect.ts`).
    */
   readL1RpcUrl: string;
-  /** Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia. */
+  /** Block window of an L1 tx on every chain: the Protect drop window, and the window the relayer expires a tx on. */
   flashbotsBlockRange: number;
-  l1MinPriorityFeeGwei?: number;
+  /** Cap on the `maxFeePerGas` of every relayer tx. Unset means no relayer cap. */
+  l1MaxFeePerGasGwei?: number;
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
   modes: RelayerMode[];
@@ -51,19 +57,26 @@ export interface RunConfig extends ProverRunConfig {
   sdnUrl?: string;
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
+  /**
+   * Run every check up to the L1 send, then skip the send: nothing is signed or broadcast. The flows continue as if
+   * the tx was mined, so metrics show what a real relayer would do. With no signer key configured, the signer is an
+   * ephemeral key.
+   */
   disableSubmission: boolean;
+  /** Discover and persist L1 operations without screening, simulating, or submitting them. */
+  disableExecution: boolean;
   /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
-  /** Present only when the l1-operations mode is enabled and submission is not disabled. */
+  /** Present only when the l1-operations mode is enabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
   predicate?: PredicateScreenerConfig;
 }
 
-/** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
+/** Local L1 signing configuration. Optional for fisherman or watch-only mode: a random key is then used. */
 export interface SignerConfig {
   backend: SignerBackend;
   privateKeyEnvVar: string;
@@ -115,7 +128,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   deploymentEnvManifest?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
-  l1MinPriorityFeeGwei?: number;
+  l1MaxFeePerGasGwei?: number;
   aztecNode?: string;
   modes?: string;
   signer?: SignerBackend;
@@ -128,10 +141,12 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
+  disableExecution?: boolean;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
-  l1OperationsMaxRetries?: number;
+  l1OperationsMaxPendingAgeSeconds?: number;
+  l1OperationsMaxFeeHeadroomPercent?: number;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
   predicateVerificationHash?: string;

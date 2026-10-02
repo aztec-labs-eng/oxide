@@ -8,6 +8,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 import {
   L1OperationCondition,
   L1OperationConditionKind,
+  computeL1OperationId,
   encodeL1OperationCalldata,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -129,6 +130,7 @@ function buildSyncer(
       store,
       tokens: [WATCHED_TOKEN],
       logWindow: 1_000n,
+      maxAgeMs: 48 * 60 * 60_000,
     }),
     outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? 'waiting'), store }),
   });
@@ -199,16 +201,30 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  it('never stores an operation that pays out in a token this relayer does not accept', async () => {
-    await withStore(async store => {
-      const node = fakeNode(10, 4, { payoutToken: EthAddress.random() });
-      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 0 });
+  it.each([
+    ['Immediate', L1OperationCondition.immediate()],
+    ['Balance', BALANCE_CONDITION],
+    ['MessageInOutbox', L1OperationCondition.messageInOutbox()],
+  ])(
+    'never stores a %s operation that pays out in a token this relayer does not accept',
+    async (_kind, condition: L1OperationCondition) => {
+      // The lookup finds the same operation when it pays out in the accepted token, at whatever status it gets.
+      await withStore(async store => {
+        await buildSyncer(store, fakeNode(10, 4, { condition })).runOnce();
+        await expect(storedOperation(store, condition, PAYOUT_TOKEN)).resolves.toBeDefined();
+      });
 
-      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      // The broadcast is still consumed: the cursor moves past it.
-      await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
-    });
-  });
+      await withStore(async store => {
+        const payoutToken = EthAddress.random();
+        const node = fakeNode(10, 4, { condition, payoutToken });
+        await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 0 });
+
+        await expect(storedOperation(store, condition, payoutToken)).resolves.toBeUndefined();
+        // The broadcast is still consumed: the cursor moves past it.
+        await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
+      });
+    },
+  );
 
   it('stores a Balance operation waiting when there is no balance watcher', async () => {
     await withStore(async store => {
@@ -306,6 +322,7 @@ describe('L1OperationSyncer', () => {
         condition: L1OperationCondition.messageInOutbox(),
         status: 'waiting',
         attempts: 0,
+        createdAt: new Date(),
       });
       const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox() });
       await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
@@ -373,6 +390,12 @@ describe('L1OperationSyncer', () => {
     });
   });
 });
+
+/** The stored row, at any status, for the operation that `fakeNode` broadcasts with `condition` and `payoutToken`. */
+function storedOperation(store: StateStore, condition: L1OperationCondition, payoutToken: EthAddress) {
+  const operationId = computeL1OperationId({ target: TARGET, payoutToken, calldata: CALLDATA, condition }, TX_HASH);
+  return store.getPendingL1Operation(operationId);
+}
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-sync-'));

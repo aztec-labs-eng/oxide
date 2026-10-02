@@ -148,8 +148,25 @@ jobs:
       environment: ${{ inputs.environment }}
       core_receipt_reference: ${{ needs.core.outputs.ref }}
 
-  pcr0_approval:
+  pcr0_review:
     needs: host_release
+    runs-on: ubuntu-24.04
+    environment: ${{ format('{0}-pcr0-review', inputs.environment) }}
+    timeout-minutes: 5
+    steps:
+      - name: Require configured PCR0 review gate
+        env:
+          REVIEW_GATE: ${{ vars.OXIDE_PCR0_REVIEW_GATE }}
+          HOST_REFERENCE: ${{ needs.host_release.outputs.ref }}
+        run: |
+          [[ $REVIEW_GATE == enabled ]] || {
+            echo 'Configure the protected PCR0 review environment and OXIDE_PCR0_REVIEW_GATE=enabled' >&2
+            exit 1
+          }
+          echo "Reviewed host release: $HOST_REFERENCE" >> "$GITHUB_STEP_SUMMARY"
+
+  pcr0_approval:
+    needs: [host_release, pcr0_review]
     uses: ./.github/workflows/tee-pcr0-approval.yml
     with:
       environment: ${{ inputs.environment }}
@@ -358,7 +375,7 @@ jobs:
 
   report:
     if: always()
-    needs: [preflight, core, channel, registrar_image, router_image, host_release, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, core, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -390,6 +407,7 @@ jobs:
       REGISTRAR_IMAGE_RESULT: ${{ needs.registrar_image.result }}
       ROUTER_IMAGE_RESULT: ${{ needs.router_image.result }}
       HOST_RELEASE_RESULT: ${{ needs.host_release.result }}
+      PCR0_REVIEW_RESULT: ${{ needs.pcr0_review.result }}
       PCR0_RESULT: ${{ needs.pcr0_approval.result }}
       FLEET_PLATFORM_RESULT: ${{ needs.fleet_platform.result }}
       FLEET_BOOTSTRAP_RESULT: ${{ needs.fleet_services_bootstrap.result }}
@@ -432,7 +450,7 @@ jobs:
             --arg preflightResult "$PREFLIGHT_RESULT" --arg coreResult "$CORE_RESULT" \
             --arg channelResult "$CHANNEL_RESULT" --arg registrarImageResult "$REGISTRAR_IMAGE_RESULT" \
             --arg routerImageResult "$ROUTER_IMAGE_RESULT" \
-            --arg hostReleaseResult "$HOST_RELEASE_RESULT" \
+            --arg hostReleaseResult "$HOST_RELEASE_RESULT" --arg pcr0ReviewResult "$PCR0_REVIEW_RESULT" \
             --arg pcr0Result "$PCR0_RESULT" \
             --arg fleetPlatformResult "$FLEET_PLATFORM_RESULT" --arg fleetBootstrapResult "$FLEET_BOOTSTRAP_RESULT" \
             --arg fleetSeedResult "$FLEET_SEED_RESULT" --arg fleetStartResult "$FLEET_START_RESULT" \
@@ -460,7 +478,8 @@ jobs:
                  nameActivated: ref($nameActivated), entry: ref($entry)},
                results: {preflight: $preflightResult, core: $coreResult, channel: $channelResult,
                  registrarImage: $registrarImageResult, routerImage: $routerImageResult,
-                 hostRelease: $hostReleaseResult, pcr0Approval: $pcr0Result,
+                 hostRelease: $hostReleaseResult, pcr0Review: $pcr0ReviewResult,
+                 pcr0Approval: $pcr0Result,
                  fleetPlatform: $fleetPlatformResult, fleetServicesBootstrap: $fleetBootstrapResult,
                  fleetSeedRegistrar: $fleetSeedResult, fleetServicesStart: $fleetStartResult,
                  fleetReleases: $fleetReleasesResult, fleetVerify: $fleetResult,

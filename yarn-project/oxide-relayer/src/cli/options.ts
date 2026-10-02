@@ -6,18 +6,18 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1/flashbots_protect.js';
 import {
   DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
   DEFAULT_LOG_SCAN_WINDOW,
 } from '../l1_operations/l1_operation_relayer.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
-import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
+import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '../l1_operations/submitter.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
-const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
+const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS = 72 * 60 * 60;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_CORE_RECEIPT',
@@ -28,7 +28,7 @@ export const RELAYER_ENV_VARS = [
   'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
-  'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
+  'OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'AZTEC_NODE_API_KEY',
@@ -45,10 +45,12 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_SDN_URL',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
+  'DISABLE_EXECUTION',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
-  'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
+  'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
+  'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
@@ -94,17 +96,16 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--flashbots-block-range <blocks>',
-    description: 'Protect drop window on mainnet; also sets local tx expiry on Sepolia (12s per block)',
+    description: 'block window of an L1 tx on every chain: the Flashbots Protect drop window, and the relayer expiry',
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
   },
   {
-    flags: '--l1-min-priority-fee-gwei <gwei>',
-    description: 'floor for the L1 priority fee; a market tip above it still wins',
-    env: 'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
-    defaultValue: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
-    parseVal: value => parsePositiveGwei(value, 'L1 priority fee'),
+    flags: '--l1-max-fee-per-gas-gwei <gwei>',
+    description: 'cap on the L1 max fee per gas; a tx whose fee ceiling is above it is deferred, not sent',
+    env: 'OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI',
+    parseVal: value => parsePositiveGwei(value, 'L1 max fee per gas'),
   },
   {
     flags: '--aztec-node <url>',
@@ -174,10 +175,17 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--disable-submission [value]',
-    description: 'disable L1 signing and broadcasting',
+    description: 'run all checks but skip each L1 tx send, and continue as if it was mined',
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
+  },
+  {
+    flags: '--disable-execution [value]',
+    description: 'discover and persist operations without screening, simulating, or submitting them',
+    env: 'DISABLE_EXECUTION',
+    defaultValue: false,
+    parseVal: value => parseBoolean(value, 'DISABLE_EXECUTION'),
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',
@@ -195,17 +203,25 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--l1-operations-retry-backoff-ms <ms>',
-    description: 'backoff before re-checking a deferred L1 operation',
+    description:
+      'backoff before re-checking a deferred L1 operation; doubles on each reverting simulation, up to 15 min',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
     defaultValue: DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS,
     parseVal: value => parsePositiveInteger(value, 'L1 operations retry backoff'),
   },
   {
-    flags: '--l1-operations-max-retries <n>',
-    description: 'failed executor simulations before an L1 operation is dropped',
-    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
-    defaultValue: DEFAULT_L1_OPERATIONS_MAX_RETRIES,
-    parseVal: value => parsePositiveInteger(value, 'L1 operations max retries'),
+    flags: '--l1-operations-max-pending-age-seconds <seconds>',
+    description: 'age after which a deferred L1 operation is dropped, whatever the defer cause',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
+    defaultValue: DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS,
+    parseVal: value => parsePositiveInteger(value, 'L1 operations max pending age'),
+  },
+  {
+    flags: '--l1-operations-max-fee-headroom-percent <percent>',
+    description: 'percentage by which the L1 operation max fee is above the market fee; minPayout covers it',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
+    defaultValue: DEFAULT_MAX_FEE_HEADROOM_PERCENT,
+    parseVal: value => parsePercent(value, 'L1 operations max fee headroom'),
   },
   {
     flags: '--allow-unprofitable [value]',
@@ -287,6 +303,14 @@ function parsePositiveInteger(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive integer.`);
   }
   return result.data;
+}
+
+/** A non-negative percentage, to basis-point precision. */
+function parsePercent(value: string | boolean, label: string): number {
+  if (typeof value !== 'string' || !/^\d+(\.\d{1,2})?$/.test(value.trim())) {
+    throw new InvalidArgumentError(`${label} must be a non-negative percentage with at most two decimal places.`);
+  }
+  return Number(value.trim());
 }
 
 function parsePositiveGwei(value: string | boolean, label: string): number {

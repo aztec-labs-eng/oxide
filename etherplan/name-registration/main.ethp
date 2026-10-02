@@ -117,6 +117,24 @@ resource "check" "registrationSIPAState" {
   INTENT = 2
 }
 
+resource "contract" "updateMetadataSIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json"
+  source = "src/periphery/UpdateMetadataSIPA.sol"
+  name = "UpdateMetadataSIPA"
+  salt = derive
+  args = [externals.portal.address, contracts.nameRegistry.address, var.metadataUpdateFee]
+  after = [contracts.nameRegistry, externals.portal]
+}
+
+resource "check" "updateMetadataSIPAState" {
+  target = contracts.updateMetadataSIPA
+  PORTAL = externals.portal.address
+  UNDERLYING = externals.underlying.address
+  NAME_REGISTRY = contracts.nameRegistry.address
+  DEPOSIT_FEE = var.metadataUpdateFee
+  INTENT = 3
+}
+
 # Configuration
 
 resource "call" "setAccountMetadataRegistry" {
@@ -163,6 +181,22 @@ resource "check" "blessRegistrationSIPAResult" {
   args = [externals.portal.address, 2]
   before = "0x0000000000000000000000000000000000000000"
   equals = contracts.registrationSIPA.address
+}
+
+resource "call" "blessUpdateMetadataSIPA" {
+  target = contracts.sipaFactory
+  method = "bless"
+  args = [contracts.updateMetadataSIPA.address]
+  owner_only = true
+  after = [contracts.updateMetadataSIPA, calls.blessRegistrationSIPA]
+}
+
+resource "check" "blessUpdateMetadataSIPAResult" {
+  target = calls.blessUpdateMetadataSIPA
+  getter = "implementationFor"
+  args = [externals.portal.address, 3]
+  before = "0x0000000000000000000000000000000000000000"
+  equals = contracts.updateMetadataSIPA.address
 }
 
 # Existing dependencies

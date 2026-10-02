@@ -6,8 +6,8 @@ const required: Record<string, string[]> = {
   'stealth-deposit': ['contract:sipaFactory', 'contract:depositSIPA', 'call:blessDepositSIPA'],
   'name-registration': ['contract:nameRegistry', 'contract:accountMetadataRegistry',
     'contract:namePortal', 'contract:accountFactory', 'contract:registrationController',
-    'contract:registrationSIPA', 'call:setAccountMetadataRegistry',
-    'call:setRegistrationController', 'call:blessRegistrationSIPA'],
+    'contract:registrationSIPA', 'contract:updateMetadataSIPA', 'call:setAccountMetadataRegistry',
+    'call:setRegistrationController', 'call:blessRegistrationSIPA', 'call:blessUpdateMetadataSIPA'],
   resolver: ['contract:resolverRelations', 'contract:resolverTranscript',
     'contract:resolverVerifier', 'contract:resolver'],
 };
@@ -26,6 +26,11 @@ export function reviewNameStackPlan(args: string[]): void {
   const ids = new Set(resources.map(value => stringField(value.id, 'resource ID')));
   for (const id of required[release]!) {
     requireValue(ids.has(id), `${release} plan omits ${id}`);
+  }
+  if (release === 'stealth-deposit' && ids.has('external:depositPriceFeed')) {
+    for (const id of ['contract:depositSubsidy', 'call:setDepositConfig']) {
+      requireValue(ids.has(id), `stealth-deposit plan omits ${id}`);
+    }
   }
   requireValue(resources.every(value => !['destroy', 'replace', 'delete'].includes(String(value.action))),
     `${release} plan contains a destructive action`);

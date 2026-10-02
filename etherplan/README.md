@@ -46,12 +46,16 @@ receipt outside Etherplan.
 | Resolver | [resolver](resolver/main.ethp) |
 | L1 operations | [l1-operations](l1-operations/main.ethp) |
 
-The core project deploys `ProverSubsidy` for its Portal. It also deploys
+The core project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. It also deploys
 `WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the core
 `PlainWithdrawalExecutor` and a verified ETH/USD feed. New workspaces default
 to enabled. The local overlay leaves withdrawal disabled because that
-rehearsal has no feed. `SIPAFactory` stays in
-the stealth-deposit project; `DepositSubsidy` is not in these release specs.
+rehearsal has no feed. `SIPAFactory` stays in the stealth-deposit project;
+that project deploys `DepositSubsidy` when its feed and policy inputs are
+enabled. The name-registration project deploys and blesses `UpdateMetadataSIPA`.
+Subsidy rates come from the checked-in seed's `policies` object, while only
+the serialized `deployment` object is published and hashed as the bridge seed.
+Subsidy balances must be funded separately; an empty reserve quotes zero.
 The local overlays still pin external addresses and code hashes from the
 earlier rehearsal. Refresh those pins from verified outputs when deploying
 with a new mixer or on a fresh chain.

@@ -1,7 +1,9 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { DomainSeparator } from '@aztec/constants';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { FunctionSelector } from '@aztec/stdlib/abi';
+import { EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeLogTag } from '@aztec/stdlib/hash';
 import { TxHash } from '@aztec/stdlib/tx';
 import type { Tx } from '@aztec/stdlib/tx';
 
@@ -18,6 +20,7 @@ import {
   encodeL1OperationCalldata,
   extractL1Operations,
   l1OperationEventSelector,
+  l1OperationLogTag,
 } from './l1_operation_calldata.js';
 
 const [TIER_2K, TIER_4K, TIER_16K, TIER_32K, , TIER_128K] = L1_OPERATION_BROADCAST_TIERS;
@@ -240,4 +243,15 @@ test('withdrawal identities require and retain the burn transaction while other 
   expect(computeL1OperationId(operation, second)).not.toBe(computeL1OperationId(operation, first));
   const immediate = { ...operation, condition: L1OperationCondition.immediate() };
   expect(computeL1OperationId(immediate, first)).toBe(computeL1OperationId(immediate, second));
+});
+
+describe('l1OperationLogTag', () => {
+  it('derives the tag from the L1Operation event selector the generated Broadcaster binding pins', async () => {
+    const selector = await EventSelector.fromSignature('L1Operation()');
+    expect(selector.toString()).toBe('0x103c3e90');
+
+    const tag = await l1OperationLogTag();
+
+    expect(tag.value).toEqual(await computeLogTag(selector.toField(), DomainSeparator.EVENT_LOG_TAG));
+  });
 });
