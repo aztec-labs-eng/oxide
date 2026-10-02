@@ -133,9 +133,9 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 # resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-# Pin bb.js to the native binary from resolver-proof's nested 5.0.0 dependency.
-# Fail the image build if the focused install changes this path.
-ENV BB_BINARY_PATH=/repo/yarn-project/resolver-proof/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+# Pin bb.js to the native binary of resolver-proof's 5.0.0 dependency. No other workspace uses `@aztec/bb.js`, so the
+# install hoists it to the root. Fail the image build if the focused install changes this path.
+ENV BB_BINARY_PATH=/repo/yarn-project/node_modules/@aztec/bb.js/build/amd64-linux/bb
 RUN test -x "$BB_BINARY_PATH"
 
 COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
