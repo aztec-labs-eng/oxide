@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { FunctionSelector } from '@aztec/stdlib/abi';
-import { broadcastsSipa } from '../name_stack_smoke.js';
+import { broadcastsSipa, reserveSmokeSipa } from '../name_stack_smoke.js';
 
 // The L1 operation the 007 relayer executed for the smoke deposit: a Multicall3 deploy-and-sweep of the SIPA below,
 // taken from its OperationExecutor.execute call (Sepolia tx 0x4f1a8039…2970).
@@ -71,4 +71,15 @@ test('a subsidised watcher broadcast is matched to its balance condition recipie
     broadcaster, selector, sipa), false);
   assert.equal(broadcastsSipa(tx(eventCall(selector, subsidy, opaqueCalldata, broadcaster,
     `0x${'2'.repeat(40)}`, 1n)), broadcaster, selector, sipa), false);
+});
+
+test('a smoke retry cannot fund the same SIPA after its deposit state is cleared', () => {
+  const first = '0xE6e06b426A2Cf180FFA2301F9b59691AcDf3cac3';
+  const fresh = '0xe205972d40F238a15dBE9524A8deCb7C2d568c47';
+  const usedSipas = reserveSmokeSipa({}, first);
+  assert.throws(() => reserveSmokeSipa({ usedSipas }, first.toLowerCase() as typeof first),
+    /already funded or reserved/);
+  assert.deepEqual(reserveSmokeSipa({ usedSipas }, fresh), [first, fresh]);
+  assert.throws(() => reserveSmokeSipa({ deposit: { sipa: first } }, first),
+    /already funded or reserved/);
 });

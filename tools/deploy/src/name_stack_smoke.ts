@@ -36,6 +36,7 @@ type State = {
   nameHash?: Hex;
   registrationSweepTx?: Hex;
   ccip?: { url: string; extraData: Hex; response: Hex; expectedResult: Hex; sipa: Address };
+  usedSipas?: Address[];
   deposit?: { sipa: Address; amount: string; fundingTx: Hex; fundingBlock: string; l2FromBlock: number;
     relayerTx?: Hex; sweepBlock?: string; l2TxHash?: Hex };
 };
@@ -122,6 +123,16 @@ export async function findSipaBroadcast(node: Node, broadcaster: AztecAddress, s
 
 function write(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Reserve before sending tokens so an interrupted transfer cannot silently be repeated. A finalized watcher
+// broadcast retires its resolution, even when the underlying SIPA contract is resweepable.
+export function reserveSmokeSipa(state: { usedSipas?: Address[]; deposit?: { sipa: Address } }, sipa: Address): Address[] {
+  const used = [...(state.usedSipas ?? []), ...(state.deposit ? [state.deposit.sipa] : [])];
+  requireValue(!used.some(previous => previous.toLowerCase() === sipa.toLowerCase()),
+    `SIPA ${sipa} was already funded or reserved by this smoke; inspect its previous transfer and broadcast, ` +
+    'then obtain a fresh CCIP resolution and SIPA before another deposit');
+  return [...used, sipa];
 }
 
 export async function nameStackSmoke(args: string[]): Promise<void> {
@@ -341,7 +352,16 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     log('CCIP lookup resolved', { sipa });
   }
 
+  // Preserve the funding history of smoke-state files written before usedSipas existed.
+  if (state.deposit && !state.usedSipas?.some(sipa => sipa.toLowerCase() === state.deposit!.sipa.toLowerCase())) {
+    state.usedSipas = [...(state.usedSipas ?? []), state.deposit.sipa];
+    save();
+  }
   if (!state.deposit) {
+    const held = await read<bigint>(a.token, abis.token, 'balanceOf', [state.ccip.sipa]);
+    requireValue(held === 0n, `SIPA ${state.ccip.sipa} already holds the smoke token; inspect it before funding`);
+    state.usedSipas = reserveSmokeSipa(state, state.ccip.sipa);
+    save();
     const l2FromBlock = Number(await node.getBlockNumber());
     const receipt = await send(owner, a.token, abis.token, 'transfer', [state.ccip.sipa, depositAmount]);
     state.deposit = { sipa: state.ccip.sipa, amount: depositAmount.toString(), fundingTx: receipt.transactionHash,
@@ -379,7 +399,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   // The relayer swept an operation it read from L2, so the broadcast is in a block by now.
   await findBroadcast();
   requireValue(deposit.l2TxHash, `no Broadcaster transaction since L2 block ${deposit.l2FromBlock} names the SIPA;` +
-    ' its calldata may have left the node, so fund a new deposit');
+    ' inspect the watcher and relayer evidence; do not re-fund this SIPA after its broadcast finalizes');
   for (let waited = 0; ; waited += pollMs) {
     const receipt = await node.getTxReceipt(TxHash.fromString(deposit.l2TxHash!));
     requireValue(receipt.executionResult !== TxExecutionResult.REVERTED &&
