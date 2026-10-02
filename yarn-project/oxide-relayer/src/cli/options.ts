@@ -1,6 +1,7 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
 import { schemas } from '@aztec/foundation/schemas';
 
+import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-client/l1_operation_quote.js';
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { type Command, InvalidArgumentError, Option } from 'commander';
@@ -11,7 +12,6 @@ import {
   DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
   DEFAULT_LOG_SCAN_WINDOW,
 } from '../l1_operations/l1_operation_relayer.js';
-import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '../l1_operations/submitter.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
