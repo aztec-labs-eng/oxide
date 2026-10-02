@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import type { Address } from 'viem';
 
-import { S3SipaSweepStore, type SipaSweepState, emptySipaSweepState } from './sipa_sweep_store.js';
+import { S3SipaSweepStore, type SipaSweepState, emptySipaSweepState, parseSipaSweepState } from './sipa_sweep_store.js';
 
 const LOCATION = { bucket: 'oxide-l1-observer-state-dev', key: 'l1-observer/sipa-sweeps.json' };
 
@@ -27,6 +27,7 @@ describe('S3SipaSweepStore', () => {
           firstSeen: 5,
           l2TxHash: '0x01',
           depositFee: '3',
+          status: 'dust',
         },
       ],
     };
@@ -35,6 +36,21 @@ describe('S3SipaSweepStore', () => {
 
     expect(s3.writes).toEqual([{ Bucket: LOCATION.bucket, Key: LOCATION.key, ContentType: 'application/json' }]);
     await expect(store.load()).resolves.toEqual(state);
+  });
+
+  it('gives a status to a row stored before the status field', () => {
+    const base = { label: 'v1', sipa: '0x1', token: '0x2', firstSeen: 5, l2TxHash: '0x01', depositFee: '3' };
+    const raw = JSON.stringify({
+      schemaVersion: 1,
+      cursorByBroadcaster: {},
+      processedTxs: {},
+      rows: [{ ...base, unfunded: true }, base],
+    });
+
+    expect(parseSipaSweepState(raw, 'test').rows).toEqual([
+      { ...base, status: 'unfunded' },
+      { ...base, status: 'sweepable' },
+    ]);
   });
 });
 

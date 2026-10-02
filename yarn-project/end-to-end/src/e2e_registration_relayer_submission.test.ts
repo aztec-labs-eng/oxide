@@ -78,6 +78,7 @@ import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import {
   expectContractCode,
   expectNoContractCode,
@@ -227,6 +228,8 @@ describe('e2e_registration_relayer_submission', () => {
     );
     operationExecutor = await deployOperationExecutor(l1Client);
 
+    // The relayer's cut of the production registration fee clears its floor at this price.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-registration-e2e-',
@@ -244,7 +247,8 @@ describe('e2e_registration_relayer_submission', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        allowUnprofitable: true,
+        // The production profit policy: the relayer's cut of the registration fee has to cover its gas.
+        allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },

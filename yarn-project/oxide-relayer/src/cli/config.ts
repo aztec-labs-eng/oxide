@@ -1,3 +1,5 @@
+import type { EthAddress } from '@aztec/foundation/eth-address';
+
 import type { DeploymentReceiptPaths } from '../config/deployment_receipts.js';
 import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
 import type { ProverCommanderOptions, ProverRunConfig } from '../prover/cli.js';
@@ -24,8 +26,8 @@ export interface L1OperationsSubmissionConfig {
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
   /**
-   * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
-   * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
+   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
    */
   maxFeeHeadroomPercent?: number;
 }
@@ -69,6 +71,8 @@ export interface RunConfig extends ProverRunConfig {
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
+  /** Accepted payout tokens for L1 operations. Defaults to the manifest entry's `token` if unset. */
+  l1OperationsPayoutTokens?: EthAddress[];
   /** Present only when the l1-operations mode is enabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
@@ -101,6 +105,7 @@ export function redactRunConfig(config: RunConfig): Record<string, unknown> {
   const redacted = {
     ...config,
     deploymentEnvManifestUrl: config.deploymentEnvManifestUrl && urlOrigin(config.deploymentEnvManifestUrl),
+    l1OperationsPayoutTokens: config.l1OperationsPayoutTokens?.map(token => token.toString()),
     sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
     aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
@@ -147,6 +152,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsMaxFeeHeadroomPercent?: number;
+  l1OperationsPayoutTokens?: string;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
   predicateVerificationHash?: string;

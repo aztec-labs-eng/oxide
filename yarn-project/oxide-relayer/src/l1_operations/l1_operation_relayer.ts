@@ -29,8 +29,8 @@ export interface L1OperationRelayerConfig {
   publicClient: PublicClient;
   store: StateStore;
   broadcaster: AztecAddress;
-  payoutToken: EthAddress;
-  supportedTokens: EthAddress[];
+  payoutTokens: EthAddress[];
+  watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
   /** Sync operations into the durable store, leaving them pending for a later execution-enabled run. */
@@ -75,12 +75,12 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       broadcaster: config.broadcaster,
-      payoutToken: config.payoutToken,
-      supportedTokens: config.supportedTokens,
+      payoutTokens: config.payoutTokens,
+      watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.supportedTokens,
+        tokens: config.watchedTokens,
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         maxAgeMs: config.l1OperationsSubmission.maxPendingAgeMs,
         telemetry: config.telemetry,

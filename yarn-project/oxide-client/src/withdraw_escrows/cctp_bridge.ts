@@ -18,6 +18,7 @@ import {
   swappedAtFloor,
   swappedAtPeg,
 } from './escrow_withdrawal.js';
+import { type HyperliquidApiOptions, fetchHyperCoreAccountExists } from './hypercore_api.js';
 
 export type CctpBridgeDestination = {
   name: string;
@@ -25,6 +26,8 @@ export type CctpBridgeDestination = {
   route: CctpBridgeRoute;
   /** The smallest USDC (6 decimals) the recipient must receive, after all fees. */
   minReceived: bigint;
+  /** USDC (6 decimals) that the destination takes from the delivery. */
+  deliveryFee: bigint;
 };
 
 /** The CCTP domains of the EVM chains the Circle Forwarding Service delivers to. */
@@ -57,16 +60,27 @@ export function cctpEvmDestination(chain: CctpForwardingEvmChain): CctpBridgeDes
     domain: CCTP_FORWARDING_EVM_DOMAINS[chain],
     route: CctpBridgeRoute.Direct,
     minReceived: 1_000_000n,
+    deliveryFee: 0n,
   };
 }
 
-export const HYPERCORE_DESTINATION: CctpBridgeDestination = {
-  name: 'HyperCore',
-  domain: CCTP_HYPEREVM_DOMAIN,
-  route: CctpBridgeRoute.HyperCoreSpot,
-  // A new HyperCore account costs 1 USDC.
-  minReceived: 2_000_000n,
-};
+/** Hyperliquid takes this USDC from the first deposit to a new HyperCore account. */
+export const HYPERCORE_ACCOUNT_ACTIVATION_FEE = 1_000_000n;
+
+/** Asks Hyperliquid whether `account` exists, because the first deposit to a new account pays the activation fee. */
+export async function hyperCoreDestination(
+  account: EthAddress,
+  options: HyperliquidApiOptions = {},
+): Promise<CctpBridgeDestination> {
+  const accountExists = await fetchHyperCoreAccountExists(account, options);
+  return {
+    name: 'HyperCore',
+    domain: CCTP_HYPEREVM_DOMAIN,
+    route: CctpBridgeRoute.HyperCoreSpot,
+    minReceived: 1_000_000n,
+    deliveryFee: accountExists ? 0n : HYPERCORE_ACCOUNT_ACTIVATION_FEE,
+  };
+}
 
 const BPS_DENOMINATOR = 10_000n;
 /** `CctpFee.minimumFee` is fractional, so it is scaled to hundredths of a basis point. */
@@ -92,7 +106,7 @@ export function quoteCctpBridge(args: CctpBridgeQuoteArgs, fees: CctpFee[]): Cct
 export interface CctpBridgeOnWithdrawArgs extends EscrowWithdrawalArgs {
   cctpBridgeEscrowFactory: EthAddress;
   destination: CctpBridgeDestination;
-  /** For `HYPERCORE_DESTINATION`, the HyperCore account. */
+  /** For `hyperCoreDestination`, the HyperCore account. */
   recipient: EthAddress;
   minFinalityThreshold: CctpFinality;
   /** From `quoteCctpBridge`. */
@@ -151,11 +165,11 @@ function checkedMinReceived(
       `the burn at the swap floor (${minBurnAmount}) must be above maxFee (${maxFee}), or the escrow reverts`,
     );
   }
-  const minReceived = minBurnAmount - maxFee;
+  const minReceived = minBurnAmount - maxFee - destination.deliveryFee;
   if (minReceived < destination.minReceived) {
     throw new Error(
-      `${destination.name} needs at least ${destination.minReceived} USDC units to arrive, ` +
-        `but at the swap floor and a maxFee of ${maxFee} only ${minReceived} would`,
+      `${destination.name} needs at least ${destination.minReceived} USDC units to arrive, but at the swap floor, ` +
+        `after a maxFee of ${maxFee} and a delivery fee of ${destination.deliveryFee}, only ${minReceived} would`,
     );
   }
   return minReceived;
