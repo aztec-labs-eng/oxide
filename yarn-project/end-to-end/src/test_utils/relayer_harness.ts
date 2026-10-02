@@ -1,4 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { TimeoutError } from '@aztec/foundation/error';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
@@ -27,6 +28,9 @@ import {
 } from './aztec_node_rpc.js';
 import type { Portal } from './portal/portal.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
+
+/** What the relayer decided about an operation it evaluated: settled it, or deferred it below its profit floor. */
+export type RelayerDecision = 'executed' | 'unprofitable';
 
 export interface RelayerHarnessDeployment {
   chainId: bigint;
@@ -205,6 +209,62 @@ export class RelayerHarness {
       180,
       1,
     );
+  }
+
+  /**
+   * Waits for what the relayer decides about `operationId` in evaluations it writes after `after` (epoch ms):
+   * `executed`, or `unprofitable` once two consecutive evaluations defer the operation. The second evaluation starts
+   * after the first one is written, so it reads only inputs from after `after`, even when the first one was already
+   * running. An evaluation that fails, for example because an input changed while it ran, only makes this wait. So
+   * does a charged attempt: the relayer can quote an operation again after its settlement lands and before it records
+   * the operation as executed, and that quote reverts. A dropped or blocked operation throws.
+   */
+  async waitForDecision(
+    operationId: Hex,
+    { after = Date.now(), store = this.store }: { after?: number; store?: SqliteStateStore } = {},
+  ): Promise<RelayerDecision> {
+    let deferredAt: number | undefined;
+    let last: PendingL1Operation | undefined;
+    const describeRow = (row: PendingL1Operation | undefined) =>
+      row
+        ? `status ${row.status}, reason ${row.lastReason}, attempts ${row.attempts}, ` +
+          `checked at ${row.lastCheckedAt?.toISOString()}`
+        : 'not stored';
+    try {
+      return await retryUntil(
+        async (): Promise<RelayerDecision | undefined> => {
+          this.assertHealthy();
+          const row = (last = await store.getPendingL1Operation(operationId));
+          if (row?.status === 'executed') {
+            return 'executed';
+          }
+          if (row?.status === 'dropped' || row?.status === 'blocked') {
+            throw new Error(`L1 operation ${operationId} left the relayer's decision: ${describeRow(row)}`);
+          }
+          const checkedAt = row?.lastCheckedAt?.getTime();
+          if (row?.status !== 'pending' || checkedAt === undefined || checkedAt <= after) {
+            return undefined;
+          }
+          if (row.lastReason !== 'unprofitable') {
+            deferredAt = undefined;
+            return undefined;
+          }
+          if (deferredAt !== undefined && checkedAt > deferredAt) {
+            return 'unprofitable';
+          }
+          deferredAt ??= checkedAt;
+          return undefined;
+        },
+        `the relayer's decision on L1 operation ${operationId}`,
+        180,
+        1,
+      );
+    } catch (err) {
+      if (err instanceof TimeoutError) {
+        throw new Error(`No decision on L1 operation ${operationId}; last seen: ${describeRow(last)}`);
+      }
+      throw err;
+    }
   }
 
   /**

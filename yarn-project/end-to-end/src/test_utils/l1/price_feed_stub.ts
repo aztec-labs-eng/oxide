@@ -9,12 +9,16 @@ import { type Address, type Hex, numberToHex } from 'viem';
 
 /** What {@link ChainlinkPriceOracle} assumes every ETH/USD feed answers with; the stub must match. */
 export const FEED_DECIMALS = 8;
+
+/** The feed answer for a price of `ethUsd` whole dollars per ETH, scaled by `10**FEED_DECIMALS`. */
+export const feedAnswer = (ethUsd: bigint): bigint => ethUsd * 10n ** BigInt(FEED_DECIMALS);
+
 /**
  * The one ETH/USD answer every suite runs against. Suites that assert on gas-priced amounts import it instead of
  * declaring their own, so the number the chain answers with and the number the assertion computes with cannot drift
  * apart.
  */
-export const FEED_ANSWER = 2_000n * 10n ** BigInt(FEED_DECIMALS);
+export const FEED_ANSWER = feedAnswer(2_000n);
 
 /** The MockV3Aggregator slots its constructor writes: `feedDecimals` and `answer`. */
 const CONSTRUCTOR_SLOTS = [0n, 1n];

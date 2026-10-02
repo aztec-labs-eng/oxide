@@ -39,7 +39,6 @@ import {
   type PublicClient,
   bytesToHex,
   createPublicClient,
-  createTestClient,
   getContract,
   http,
   keccak256,
@@ -47,6 +46,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import {
   deploy,
   expectContractCode,
@@ -55,7 +55,7 @@ import {
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1/l1.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
+import { FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -69,10 +69,9 @@ const DEPOSIT_AMOUNT = 10n ** 18n;
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /**
- * Basefee the sweep is priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks, and a
- * sweep mined down there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
- * model is written for, and it is low enough that the sender-funded fee still covers the sweep's shortfall over the
- * cheapest-path gas the quote is pinned to.
+ * The base fee the sweep is priced at. Anvil lowers the base fee towards zero across this suite's near-empty blocks,
+ * and a sweep mined there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
+ * subsidy model is written for.
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
@@ -147,6 +146,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     token = depositToken(l1Client, l1.token);
     implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
+    // The production fee clears the relayer's floor at this price, and the subsidy prices its gas leg with it.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-relayer-deposit-l1-op-e2e-',
@@ -172,9 +173,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions
-        // below read back, not the relayer's own floor.
-        allowUnprofitable: true,
+        // The production profit policy: the fee and the subsidy have to cover the relayer's own gas.
+        allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
@@ -211,8 +211,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: SWEEP_BASE_FEE_WEI });
+    await setNextL1BaseFee(rollupSetup, SWEEP_BASE_FEE_WEI);
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
@@ -280,7 +279,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       }).read.DEPOSIT_FEE();
       /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
       const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
-        (gasUsed * gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
+        (gasUsed * gasPrice * FLOOR_CLEARING_ETH_USD * 10n ** TOKEN_DECIMALS) /
+        (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
       /**
        * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
        * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote

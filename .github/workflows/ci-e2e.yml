@@ -335,7 +335,8 @@ jobs:
           - e2e_across_bridge_on_withdraw
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
-          - e2e_withdrawal_relayer_economics
+          - e2e_relayer_floor
+          - e2e_withdrawal_subsidy
           - e2e_epoch_proofs_relayer
           - e2e_proof_validation/refund_proofs
           - name_resolution

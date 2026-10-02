@@ -24,6 +24,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import { type Address, type GetContractReturnType, type Hex, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
@@ -70,6 +71,8 @@ describe('e2e_fpc_funding', () => {
     l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
     // This account receives the fee juice but never sends a transaction in these tests.
     beneficiary = rollupSetup.context.accounts[1];
+    // At this price a bounty that has not ramped, 1 bps of the funded balance, clears the relayer's floor.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -132,8 +135,8 @@ describe('e2e_fpc_funding', () => {
         modes: ['fpc-funding'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // Profit policy is not this test's subject.
-        allowUnprofitable: true,
+        // The production profit policy: the relayer calls the funder once the bounty covers its gas.
+        allowUnprofitable: false,
         fpcFundingPollIntervalMs: 2_000,
       },
     });
