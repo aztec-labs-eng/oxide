@@ -46,7 +46,6 @@ const store: Record<string, { Value: string; Type: string }> = {
   [`${prefix}/ns-009/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
   [`${prefix}/ns-009/RESOLVER_AZTEC_NODE_URL`]: { Value: 'https://stack-node.invalid', Type: 'String' },
   [`${prefix}/PORTAL_OWNER_KEYSTORE_JSON`]: { Value: keystore, Type: 'SecureString' },
-  [`${prefix}/RELAYER_VPC_CIDR`]: { Value: '10.0.0.0/16', Type: 'String' },
   [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'leaked', Type: 'String' },
   [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
 };
@@ -116,13 +115,13 @@ test('shell mode registers masks when running in GitHub Actions', () => {
 });
 
 test('missing, unsafe, and unknown inputs are rejected; optional ones are skipped', () => {
-  const missing = load(['RELAYER_AMI_ID', 'RELAYER_VPC_CIDR']);
+  const missing = load(['RELAYER_AMI_ID']);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /Missing deployment inputs in SSM for environment dev: RELAYER_AMI_ID/);
 
-  const optional = load(['RELAYER_ALLOW_UNPROFITABLE', 'RELAYER_VPC_CIDR']);
+  const optional = load(['RELAYER_ALLOW_UNPROFITABLE', 'AZTEC_NODE_URL']);
   assert.equal(optional.status, 0, optional.stderr);
-  assert.equal(optional.stdout.trim(), "export RELAYER_VPC_CIDR='10.0.0.0/16'");
+  assert.equal(optional.stdout.trim(), "export AZTEC_NODE_URL='https://node.invalid'");
 
   assert.match(load(['L2_DEPLOYER_SECRET']).stderr, /holds a secret but is not a SecureString/);
   assert.match(load(['RESOLVER_SDN_URL']).stderr, /is still a placeholder/);

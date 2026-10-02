@@ -7,6 +7,10 @@ and channel receipt references and publishes a
 [name-stack receipt](name-stack-deployment.md#output-json-for-consumers)
 without a separate operator-authored spec.
 
+The [Deploy Oxide CI workflow](deploy-oxide-ci.md) now coordinates those concrete-ID
+unit workflows and passes their immutable receipt references. Request admission,
+profile resolution and automatic ID allocation described below remain future work.
+
 This is the design boundary for the five units: **bridge**, **channel**,
 **fleet**, **relayer** and **name stack**. The future request coordinator
 chooses which units to create or reuse, allocates their IDs, and invokes

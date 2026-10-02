@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { root } from '../lib/commands.js';
@@ -19,4 +19,12 @@ test('bridge deployment identity ignores policy revisions', () => {
   assert.throws(() => parseSeedDocument({ ...source, policies: { ...source.policies,
     deposits: { ...source.policies.deposits, max: (2n ** 128n).toString() } } }),
   /deposit policy fields must fit uint128/);
+});
+
+test('every checked-in dev bridge seed has deployment and policies', () => {
+  const directory = path.join(root, 'deployments/seeds/dev');
+  for (const file of readdirSync(directory).filter(name => name.endsWith('.json'))) {
+    const document = parseSeedDocument(JSON.parse(readFileSync(path.join(directory, file), 'utf8')));
+    assert.match(deploymentSeedSha256(document), /^[a-f0-9]{64}$/);
+  }
 });

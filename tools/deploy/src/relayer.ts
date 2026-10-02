@@ -57,9 +57,6 @@ function configAt(file: string): Config {
   const receipts = parseReceipts(data.receipts, environment);
   const deployment_env_manifest_url = data.deployment_env_manifest_url === undefined ? undefined :
     manifestUrl(data.deployment_env_manifest_url);
-  field(data.vpc_cidr, 'VPC CIDR');
-  requireValue(Array.isArray(data.availability_zones) && data.availability_zones.length === 2,
-    'two availability zones are required');
   field(data.ami_id, 'AMI ID', /^ami-[a-f0-9]+$/);
   requireValue(!process.env.TARGET_ENVIRONMENT || process.env.TARGET_ENVIRONMENT === environment,
     'workflow environment differs from config');
@@ -286,8 +283,6 @@ export function prepareRelayer(args: string[]): void {
   const store = s3Store(bucket, environment);
   const { core, requires } = resolveReceipts(store, refs);
   requireRelayerAnchor(readRelayerCurrent(store, relayerId), requires);
-  const zones = parseJson(field(process.env.RELAYER_AVAILABILITY_ZONES, 'RELAYER_AVAILABILITY_ZONES'),
-    'availability zones');
   const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
   requireValue(apiKey === 'true' || apiKey === 'false', 'RELAYER_AZTEC_API_KEY_ENABLED must be true or false');
   // Lets dev relayers execute operations whose fixed payout is below Sepolia gas cost.
@@ -304,7 +299,6 @@ export function prepareRelayer(args: string[]): void {
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
     catalog_bucket: bucket, catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: core.portal.toLowerCase(), receipts: refs,
-    vpc_cidr: field(process.env.RELAYER_VPC_CIDR, 'RELAYER_VPC_CIDR'), availability_zones: zones,
     ami_id: field(process.env.RELAYER_AMI_ID, 'RELAYER_AMI_ID'), aztec_api_key_enabled: apiKey === 'true',
     allow_unprofitable: unprofitable === 'true',
     ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),

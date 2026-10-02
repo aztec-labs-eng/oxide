@@ -14,20 +14,6 @@ variable "namestack_id" {
     error_message = "namestack_id must be ns-<digits>, at most 32 characters."
   }
 }
-variable "vpc_cidr" {
-  type = string
-  validation {
-    condition     = can(cidrsubnet(var.vpc_cidr, 3, 7))
-    error_message = "vpc_cidr must leave room for six subnets."
-  }
-}
-variable "availability_zones" {
-  type = list(string)
-  validation {
-    condition     = length(var.availability_zones) == 2 && length(distinct(var.availability_zones)) == 2
-    error_message = "Provide two distinct availability zones."
-  }
-}
 variable "db_name" {
   type    = string
   default = "resolver"

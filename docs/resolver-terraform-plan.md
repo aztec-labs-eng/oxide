@@ -1,5 +1,7 @@
 # Resolver Terraform implementation plan
 
+> Historical plan: its dedicated-VPC design is superseded by the greenfield [shared network](../infra/root/NETWORK.md).
+
 Status: implementation plan for an AWS dev environment, 2026-09-26. This turns the [resolver infrastructure design](resolver-infrastructure-design.md) into a build order and resource inventory. It does not deploy AWS resources or set the on-chain `NameRegistry.resolver` pointer. The local chain 31337 addresses and `127.0.0.1` operator URL in the [contract rehearsal](resolver-deployment.md) are not inputs to an AWS release.
 
 ## Decisions and boundaries

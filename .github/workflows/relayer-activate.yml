@@ -1,6 +1,23 @@
 name: Activate relayer submission
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.activate.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      relayer_id:
+        required: true
+        type: string
+      deployed_reference:
+        required: false
+        type: string
+      operation_id:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -10,6 +27,10 @@ on:
       relayer_id:
         description: Existing relayer deployment ID
         required: true
+        type: string
+      deployed_reference:
+        description: Expected deployed relayer {path,sha256}; used to guard coordinator handoff
+        required: false
         type: string
       operation_id:
         description: Optional operation ID to verify through an L1 receipt after activation
@@ -26,6 +47,8 @@ concurrency:
 
 jobs:
   activate:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
@@ -35,6 +58,8 @@ jobs:
       STACK_ID: ${{ inputs.relayer_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -55,16 +80,23 @@ jobs:
         run: >-
           node infra/root/scripts/load_env.mjs --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-          RELAYER_VPC_CIDR RELAYER_AVAILABILITY_ZONES RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
+          RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Install deployment dependencies
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Resolve receipts from the deployed relayer
+        env:
+          EXPECTED_DEPLOYED_REFERENCE: ${{ inputs.deployed_reference }}
         run: |
           set -euo pipefail
           corepack yarn deploy relayer_current_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$RELAYER_ID" "$RUNNER_TEMP/relayer"
+          if [[ -n $EXPECTED_DEPLOYED_REFERENCE ]]; then
+            jq -e --argjson expected "$EXPECTED_DEPLOYED_REFERENCE" \
+              '.path == $expected.path and .sha256 == $expected.sha256' \
+              "$RUNNER_TEMP/relayer/current-ref.json" > /dev/null
+          fi
           corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
             "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
@@ -87,6 +119,9 @@ jobs:
         run: |
           corepack yarn deploy relayer_publish_verified "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
             > "$RUNNER_TEMP/relayer/verified-ref.json"
+      - name: Export verified relayer receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/verified-ref.json" ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

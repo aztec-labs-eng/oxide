@@ -1,6 +1,32 @@
 name: Apply TEE infrastructure
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.apply.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      fleet_id:
+        required: true
+        type: string
+      core_reference:
+        required: false
+        type: string
+      host_reference:
+        required: false
+        type: string
+      registrar_reference:
+        required: false
+        type: string
+      router_reference:
+        required: false
+        type: string
+      stage:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -50,6 +76,8 @@ concurrency:
 
 jobs:
   apply:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
     runs-on: [self-hosted, Linux, X64]
     environment: ${{ inputs.environment }}
     timeout-minutes: 120
@@ -66,6 +94,8 @@ jobs:
       TEE_ROUTER_REFERENCE: ${{ inputs.router_reference }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -135,6 +165,18 @@ jobs:
         if: inputs.stage == 'verify-publish'
         run: bash tools/deploy/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
+      - name: Export verified fleet receipt
+        id: receipt
+        if: inputs.stage == 'verify-publish'
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
+
       - name: Apply selected component update and publish
         if: inputs.stage == 'update'
         run: bash tools/deploy/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tee-infra-${{ inputs.fleet_id }}-${{ inputs.stage }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/tee-infra/fleet-ref.json
+          if-no-files-found: ignore

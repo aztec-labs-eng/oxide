@@ -22,7 +22,7 @@ export function entryFor(name) {
   return entry;
 }
 
-// The facts block for one environment: accountId, region, profile, rootStateBucket, hostedZoneId, domain, chain.
+// The facts block for one environment: accountId, region, profile, rootStateBucket, rootStateKey, hostedZoneId, domain, chain.
 export function environmentFacts(environment) {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');

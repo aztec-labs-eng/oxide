@@ -14,20 +14,6 @@ variable "relayer_id" {
     error_message = "relayer_id must be rly-<digits>, at most 32 characters."
   }
 }
-variable "vpc_cidr" {
-  type = string
-  validation {
-    condition     = can(cidrnetmask(var.vpc_cidr)) && try(tonumber(split("/", var.vpc_cidr)[1]), 0) >= 16 && try(tonumber(split("/", var.vpc_cidr)[1]), 0) <= 24
-    error_message = "vpc_cidr must be an IPv4 CIDR between /16 and /24."
-  }
-}
-variable "availability_zones" {
-  type = list(string)
-  validation {
-    condition     = length(var.availability_zones) == 2 && length(distinct(var.availability_zones)) == 2
-    error_message = "Choose two distinct availability zones."
-  }
-}
 variable "egress_tcp_ports" {
   type    = set(number)
   default = [443]

@@ -13,6 +13,12 @@ It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
 create GitHub roles.
 
+This root also owns the [shared VPC](NETWORK.md). The configured owner
+environment creates it and publishes each environment's network IDs to SSM.
+Other environments in the same account and Region read their handoff from SSM.
+The network implementation is greenfield and is not an in-place migration of
+the existing VPCs.
+
 **The original root resources were applied on 2026-09-27** in the reviewed
 `zkmoney-dev` account and `eu-west-2`. The TEE host AMI builder was applied on
 2026-09-28; Image Builder produced `ami-054baa8294b59c26a`, and the SSM
@@ -30,7 +36,8 @@ repository does not manage the bucket or its access policy.
 
 | Resource | Purpose |
 | --- | --- |
-| `oxidepoc-tfstate-dev` (CLI prerequisite) | Root state only, at `oxide/root/terraform.tfstate`; it is outside this Terraform root. |
+| `oxidepoc-tfstate-dev` (CLI prerequisite) | Root state only, at the environment's `rootStateKey`; it is outside this Terraform root. |
+| Shared VPC, NAT, endpoints, subnets, and network SSM parameters | One VPC per account and Region, owned by the configured environment's root state. Unit subnets are allocated per environment. |
 | Resolver, relayer, and TEE state buckets | Independent versioned, KMS-encrypted backends. The existing roots keep their current keys; relayer keys include environment and relayer ID. |
 | Etherplan bucket, DynamoDB table, and KMS key | Immutable plans, conditional state/journal/leases, and signed-transaction encryption. The table uses Etherplan's `PK`/`SK` key schema. |
 | One releases bucket and KMS key | Private, versioned EIFs, release manifests, host/proxy bundles, locks, and future public deployment manifests. |
@@ -97,8 +104,8 @@ own endpoint decision.
 ## Shared TEE host AMI
 
 The Image Builder recipe uses an explicitly pinned AL2023 x86_64 parent, Node
-24 archive and SHA256, and the public default-VPC build subnet selected by
-`tee_host_build_subnet_id`. The component installs AWS CLI, Nitro CLI, `socat`,
+24 archive and SHA256, and the shared network's private service subnet with NAT
+egress. The component installs AWS CLI, Nitro CLI, `socat`,
 and archive tools, then checks them in both the build and image test phases.
 It does not put the EIF or release bundles into the AMI. The temporary builder
 is a `t3.medium`; run an enclave launch smoke test separately on an
@@ -127,7 +134,7 @@ Image Builder image resource does not deregister the EC2 AMI.
 ## Local review without AWS resource changes
 
 Run Terraform through the wrapper, which takes the state bucket, region and
-profile from the environment's `env.json` block and sets `var.environment`:
+profile, bucket, and key from the environment's `env.json` block and sets `var.environment`:
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
@@ -209,9 +216,13 @@ into SSM.
 ## Setting up a new environment
 
 1. Add its block to `env.json`: account ID, region, AWS profile, root state
-   bucket, hosted zone ID, domain, and chain.
+   bucket, unique root state key (for example,
+   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, chain, and
+   `networkId`. Add a unique `/20` allocation under the matching `networks`
+   entry.
 2. Create the root state bucket by hand, as was done for `dev`.
-3. `infra/root/scripts/root_terraform.sh <env> init`, then `plan` and `apply`.
+3. Run `infra/root/scripts/root_terraform.sh <owner-env> init`, `plan`, and
+   `apply` for the network owner, then do the same for any other environment.
 4. `node infra/root/scripts/export_outputs.mjs <env>` and
    `node infra/root/scripts/seed_env.mjs <env>`.
 5. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.

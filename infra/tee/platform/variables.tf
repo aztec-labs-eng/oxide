@@ -23,38 +23,6 @@ variable "fleet_id" {
   }
 }
 
-variable "vpc_cidr" {
-  type    = string
-  default = "10.82.0.0/16"
-}
-
-variable "public_subnet_cidrs" {
-  type    = list(string)
-  default = ["10.82.0.0/24", "10.82.1.0/24"]
-  validation {
-    condition     = length(var.public_subnet_cidrs) == 2
-    error_message = "Provide exactly two public subnet CIDRs."
-  }
-}
-
-variable "service_subnet_cidrs" {
-  type    = list(string)
-  default = ["10.82.10.0/24", "10.82.11.0/24"]
-  validation {
-    condition     = length(var.service_subnet_cidrs) == 2
-    error_message = "Provide exactly two service subnet CIDRs."
-  }
-}
-
-variable "host_subnet_cidrs" {
-  type    = list(string)
-  default = ["10.82.20.0/24", "10.82.21.0/24"]
-  validation {
-    condition     = length(var.host_subnet_cidrs) == 2
-    error_message = "Provide exactly two host subnet CIDRs."
-  }
-}
-
 variable "host_proxy_port" {
   type    = number
   default = 3000

@@ -1,6 +1,24 @@
 name: Approve TEE PCR0
 
 on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      host_release_reference:
+        required: true
+        type: string
+      transaction_hash:
+        required: false
+        type: string
+      renounce_owner:
+        required: false
+        type: boolean
+        default: false
+      fleet_reference:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -46,6 +64,8 @@ jobs:
       TEE_APPROVAL_CONFIRMATIONS: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:

@@ -11,12 +11,6 @@ variable "environment" {
   }
 }
 
-variable "tee_host_build_subnet_id" {
-  type        = string
-  description = "Public default-VPC subnet for temporary Image Builder instances."
-  default     = "subnet-0e14bf907f7490d0f"
-}
-
 variable "tee_host_parent_ami_id" {
   type        = string
   description = "Reviewed Amazon Linux 2023 x86_64 parent AMI in the environment's region."

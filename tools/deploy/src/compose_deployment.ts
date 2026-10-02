@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
@@ -497,6 +498,11 @@ function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 }
 
+export function entryPlanSha256(entry: Entry): string {
+  const { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } = entry;
+  return createHash('sha256').update(JSON.stringify(facts)).digest('hex');
+}
+
 export async function composeDeployment(args: string[]): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...refFiles] = args;
   requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket,
@@ -514,8 +520,15 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const plan = planEntry(store, records, entry);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeJson(path.join(directory, 'request.json'), request);
+  const planSha256 = entryPlanSha256(entry);
+  writeFileSync(path.join(directory, 'entry-plan.sha256'), `${planSha256}\n`, { mode: 0o600 });
+  if (mode === 'publish' && process.env.EXPECTED_ENTRY_PLAN_SHA256) {
+    requireValue(planSha256 === process.env.EXPECTED_ENTRY_PLAN_SHA256,
+      'entry facts changed after the composition plan; review the new plan before publishing');
+  }
   if (!plan.changed) {
     writeJson(path.join(directory, 'entry.json'), plan.current!.record.entry);
+    if (mode === 'publish') writeJson(path.join(directory, 'entry-ref.json'), plan.current!.ref);
     console.log(`Deployment ${deploymentId} is unchanged; nothing to publish`);
     return;
   }

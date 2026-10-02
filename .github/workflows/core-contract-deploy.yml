@@ -1,6 +1,17 @@
 name: Deploy core contracts and L2 token
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      bridge_id:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -22,6 +33,8 @@ concurrency:
 
 jobs:
   deploy:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
@@ -32,6 +45,8 @@ jobs:
       STACK_ID: ${{ inputs.bridge_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -83,6 +98,10 @@ jobs:
             DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
           bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
+
+      - name: Export core receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$CORE_OUTPUT_DIR/core-ref.json" ref
 
       - uses: actions/upload-artifact@v4
         with:

@@ -160,7 +160,7 @@ into the Portal. New Portal inputs or a new token mean a new bridge ID. PCR0
 approval is on-chain and add-only; the approved host release is a fleet
 choice, not part of the bridge's identity. Multiple fleets can serve one
 bridge with its approved PCR0, sharing one host release; each fleet gets its
-own VPC, registrar, router, identity store, endpoint and Terraform states.
+own registrar, router, identity store and Terraform states in the shared VPC.
 Separate fleets on one Portal remain one on-chain signer trust domain.
 
 Mutable changes such as fleet capacity, a relayer image or a bridge's

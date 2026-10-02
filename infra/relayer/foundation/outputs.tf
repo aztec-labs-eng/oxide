@@ -1,9 +1,9 @@
 output "aws_region" { value = var.aws_region }
 output "environment" { value = var.environment }
 output "relayer_id" { value = var.relayer_id }
-output "vpc_id" { value = aws_vpc.relayer.id }
-output "public_subnet_ids" { value = aws_subnet.public[*].id }
-output "service_subnet_ids" { value = aws_subnet.service[*].id }
+output "vpc_id" { value = local.network.vpc_id }
+output "public_subnet_ids" { value = local.network.public_subnet_ids }
+output "service_subnet_ids" { value = local.network.service_subnet_ids }
 output "relayer_security_group_id" { value = aws_security_group.relayer.id }
 output "repository_url" { value = aws_ecr_repository.relayer.repository_url }
 output "repository_arn" { value = aws_ecr_repository.relayer.arn }

@@ -1,6 +1,6 @@
 resource "aws_security_group" "router" {
   name_prefix = "${local.name}-router-"
-  vpc_id      = aws_vpc.tee.id
+  vpc_id      = local.network.vpc_id
   tags        = { Name = "${local.name}-router" }
 }
 
@@ -14,7 +14,7 @@ resource "aws_vpc_security_group_egress_rule" "router_to_host" {
 
 resource "aws_vpc_security_group_egress_rule" "router_to_endpoints" {
   security_group_id            = aws_security_group.router.id
-  referenced_security_group_id = aws_security_group.endpoint.id
+  referenced_security_group_id = local.network.endpoint_security_group_id
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
@@ -38,7 +38,7 @@ resource "aws_vpc_security_group_egress_rule" "router_to_s3" {
 
 resource "aws_security_group" "registrar" {
   name_prefix = "${local.name}-registrar-"
-  vpc_id      = aws_vpc.tee.id
+  vpc_id      = local.network.vpc_id
   tags        = { Name = "${local.name}-registrar" }
 }
 
@@ -72,7 +72,7 @@ resource "aws_vpc_security_group_egress_rule" "registrar_crs_http" {
 
 resource "aws_vpc_security_group_egress_rule" "registrar_to_endpoints" {
   security_group_id            = aws_security_group.registrar.id
-  referenced_security_group_id = aws_security_group.endpoint.id
+  referenced_security_group_id = local.network.endpoint_security_group_id
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
@@ -96,7 +96,7 @@ resource "aws_vpc_security_group_egress_rule" "registrar_to_s3" {
 
 resource "aws_security_group" "host" {
   name_prefix = "${local.name}-host-"
-  vpc_id      = aws_vpc.tee.id
+  vpc_id      = local.network.vpc_id
   tags        = { Name = "${local.name}-host" }
 }
 
@@ -126,7 +126,7 @@ resource "aws_vpc_security_group_egress_rule" "host_to_s3" {
 
 resource "aws_vpc_security_group_egress_rule" "host_to_endpoints" {
   security_group_id            = aws_security_group.host.id
-  referenced_security_group_id = aws_security_group.endpoint.id
+  referenced_security_group_id = local.network.endpoint_security_group_id
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
