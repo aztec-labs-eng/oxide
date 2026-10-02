@@ -1,6 +1,17 @@
 name: Ensure environment channel
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.ensure.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      channel_id:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -20,6 +31,8 @@ concurrency:
 
 jobs:
   ensure:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
@@ -31,6 +44,8 @@ jobs:
       CHANNEL_ID: ${{ inputs.channel_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -44,6 +59,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
       - name: Load deployment settings
         run: >-
           node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET
@@ -81,7 +97,6 @@ jobs:
             --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
             --var-file "../../dist/channel/channel.ethpvars" --var "mixer=$CHANNEL_MIXER")
           corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
-          corepack yarn deploy run_l1_operations verify '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
       - name: Ensure L2 Broadcaster
         run: |
@@ -89,6 +104,9 @@ jobs:
           corepack yarn deploy deploy_l2_broadcaster "$CHANNEL_ID" > dist/channel/broadcaster.json
       - name: Publish verified channel receipt
         run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" dist/channel/broadcaster.json > dist/channel/channel-ref.json
+      - name: Export channel receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/channel/channel-ref.json ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -38,7 +38,6 @@ export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan plan etherplan/resolver local
 corepack yarn deploy run_etherplan apply etherplan/resolver local
-corepack yarn deploy run_etherplan verify etherplan/resolver local
 ```
 
 Load `DEPLOYER_PRIVATE_KEY` in the operator environment for apply. Review the predicted four contract addresses, the two library links, and the zero owner calls before applying. Keep the Etherplan state and journal for the running network; a restarted local network has a new genesis. A repeat plan should reuse all six contract resources and show no calls.

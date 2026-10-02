@@ -15,7 +15,7 @@ no checked-in fleet selection.
 The first rollout fixes the fleet's bridge: the fleet record depends on the
 bridge by identity, and a later rollout that names another bridge is refused
 before anything is applied. Several fleets can serve one bridge; they share
-its host release and the release's approved PCR0, and each gets its own VPC,
+its host release and the release's approved PCR0, and each gets its own security groups,
 services, host pool, state keys and hostname (`<fleet ID>.<domain>`).
 Resources are named `oxide-tee-<environment>-<fleet ID>`, shortened with a
 hash suffix where an AWS limit requires. The three state keys are
@@ -92,8 +92,9 @@ recorded in the fleet result, never in the host release.
 
 ## Roots and runtime
 
-`platform/` defines the VPC, private host and service subnets, S3 gateway and
-interface endpoints, identity registry, and role policies. `services/` defines
+`platform/` reads the environment's [shared network](../root/NETWORK.md)
+from SSM and defines fleet security groups, identity registry, and role policies.
+`services/` defines
 the ECS services, public HTTPS ingress, lifecycle worker resources, and
 registrar secret. `releases/` reads and hashes the selected host record and
 creates a Nitro host pool. The three state keys are

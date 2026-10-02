@@ -1,5 +1,7 @@
 # TEE approval and independent fleet: implementation plan
 
+> Historical plan: its dedicated-VPC design is superseded by the greenfield [shared network](../infra/root/NETWORK.md).
+
 **Status:** Working implementation plan for steps 4–5 and the fleet coordinator in package 6. No production PCR0 has been approved and no fleet has been deployed by this plan.
 
 ## Scope and confirmed choices

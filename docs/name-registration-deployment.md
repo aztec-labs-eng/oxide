@@ -81,7 +81,7 @@ Recompute both runtime pins whenever the build, constructor inputs, CREATE2
 factory, or `namestack_id` changes. The staged name-stack workflow computes
 them during provision; only manual runs need hand-set values. Pass the same values for
 `namestack_id`, `accountFactoryCodeHash`, and
-`accountImplementationCodeHash` to plan, apply, and verify; a saved plan with
+`accountImplementationCodeHash` to plan and apply; a saved plan with
 different inputs is rejected. A deployment signed before these pins were in
 its plan cannot be retroactively assigned this proof.
 For name notification, check that the rollup returned by the Aztec registry
@@ -104,7 +104,7 @@ corepack yarn deploy build_l1_name_registration_contracts
 The registration build writes to `dist/l1_name_registration/artifacts/`. The
 spec also reads `SIPAFactory.json` from `dist/l1_stealth_deposit/artifacts/`.
 
-## Plan, apply, verify
+## Plan and apply
 
 Review the predicted addresses, external checks, six deploys, and three owner
 calls in the plan before signing it. In particular, the owner calls must set
@@ -119,7 +119,6 @@ export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan plan etherplan/name-registration local
 corepack yarn deploy run_etherplan apply etherplan/name-registration local
-corepack yarn deploy run_etherplan verify etherplan/name-registration local
 ```
 
 Load `DEPLOYER_PRIVATE_KEY` and `OWNER_PRIVATE_KEY` from the operator's secret

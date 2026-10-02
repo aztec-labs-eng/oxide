@@ -1,6 +1,17 @@
 name: Build TEE host release
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.release.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      core_receipt_reference:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -18,7 +29,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: [self-hosted, Linux, X64, enclave-builder]
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     defaults:
@@ -27,13 +40,21 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       CORE_RECEIPT_REFERENCE: ${{ inputs.core_receipt_reference }}
-      EXPECTED_DOCKER_VERSION: '25.0.16'
+      EXPECTED_DOCKER_VERSION: '29.8.2'
       EXPECTED_BUILDX_VERSION: 'v0.36.1'
       EXPECTED_BUILDKIT_VERSION: '0.32.2'
       EXPECTED_NITRO_CLI_VERSION: '1.5.0'
-      EXPECTED_NITRO_BLOBS_SHA256: '86907be390cb2d6d008a0d4aefe867795625bc23cd93b6360b510bb9b71b4c3c'
+      EXPECTED_NITRO_BLOBS_SHA256: '9f2473748e0c953194d30d7a2708887875ac58ba1918406353b405909485772e'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Select pinned BuildKit
+        run: |
+          docker buildx create --name "oxide-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --driver docker-container --driver-opt image=moby/buildkit:v0.32.2 --use
+          docker buildx inspect --bootstrap
 
       - uses: actions/setup-node@v4
         with:
@@ -50,6 +71,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
 
       - name: Load deployment settings
         run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
@@ -72,6 +94,10 @@ jobs:
 
       - name: Publish host release and simulate approval
         run: bash tools/deploy/bash/tee/tee_release_finish.sh
+
+      - name: Export host release receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-release/host-ref.json ref
 
       - name: Save host release evidence
         uses: actions/upload-artifact@v4

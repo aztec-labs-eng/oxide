@@ -7,7 +7,8 @@ import { deployEnvironment } from './lib/environment.js';
 import { publishCatalogJson } from './catalog.js';
 
 type Service = 'registrar' | 'router';
-type BuildReceipt = { service: Service; sourceCommit: string; localTag: string; imageId: string };
+type BuildReceipt = { service: Service; sourceCommit: string; localTag: string;
+  imageId: string; configDigest: string; localId: string };
 
 function serviceName(value: unknown): Service {
   requireValue(value === 'registrar' || value === 'router', 'service must be registrar or router');
@@ -23,6 +24,8 @@ function parseBuildReceipt(value: unknown): BuildReceipt {
   return {
     service, sourceCommit, localTag,
     imageId: stringField(r.imageId, 'imageId', /^sha256:[a-f0-9]{64}$/),
+    configDigest: stringField(r.configDigest, 'configDigest', /^sha256:[a-f0-9]{64}$/),
+    localId: stringField(r.localId, 'localId', /^sha256:[a-f0-9]{64}$/),
   };
 }
 
@@ -45,16 +48,23 @@ export function buildTeeServiceImage(args: string[]): void {
   const staging = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-image-'));
   try {
     const iidFile = path.join(staging, 'image.id');
+    const metadataFile = path.join(staging, 'image-metadata.json');
     run('docker', ['buildx', 'build', '--platform', 'linux/amd64', '--load',
+      '--provenance=false', '--sbom=false',
       '--file', `yarn-project/tee-${service}/Dockerfile`, '--iidfile', iidFile,
+      '--metadata-file', metadataFile,
       '--build-arg', `SOURCE_COMMIT=${sourceCommit}`, '--tag', localTag, '.'], { inherit: true });
     const builtId = readFileSync(iidFile, 'utf8').trim();
     requireValue(/^sha256:[a-f0-9]{64}$/.test(builtId), 'Docker returned an invalid image ID');
-    requireValue(imageId(localTag) === builtId, 'loaded Docker image ID differs from build output');
+    const metadata = record(parseJson(readFileSync(metadataFile), 'BuildKit image metadata'), 'BuildKit image metadata');
+    const configDigest = stringField(metadata['containerimage.config.digest'], 'image config digest',
+      /^sha256:[a-f0-9]{64}$/);
+    requireValue(builtId === configDigest, 'BuildKit image ID differs from config digest');
+    const localId = stringField(imageId(localTag), 'local image ID', /^sha256:[a-f0-9]{64}$/);
     requireValue(imageRevision(localTag) === sourceCommit, 'loaded Docker image has wrong source revision');
     mkdirSync(path.dirname(path.resolve(receiptFile)), { recursive: true });
     writeFileSync(receiptFile, `${JSON.stringify({ service,
-      sourceCommit, localTag, imageId: builtId }, null, 2)}\n`, { flag: 'wx' });
+      sourceCommit, localTag, imageId: builtId, configDigest, localId }, null, 2)}\n`, { flag: 'wx' });
     console.error(`Built ${service} image ${localTag} (${builtId})`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
@@ -103,7 +113,9 @@ export function publishTeeServiceImage(args: string[]): void {
   const repository = ecrRepository(repositoryArg, region);
   const receipt = parseBuildReceipt(parseJson(readFileSync(receiptFile), 'TEE service image build receipt'));
   requireValue(cleanCommit() === receipt.sourceCommit, 'image build receipt source commit differs from HEAD');
-  requireValue(imageId(receipt.localTag) === receipt.imageId, 'local image ID differs from build receipt');
+  requireValue(receipt.imageId === receipt.configDigest, 'BuildKit image ID differs from config digest');
+  requireValue(imageId(receipt.localTag) === receipt.localId,
+    'local image ID differs from build receipt');
   requireValue(imageRevision(receipt.localTag) === receipt.sourceCommit, 'local image has wrong source revision');
 
   const repositoryDescription = record(parseJson(run('aws', ['ecr', 'describe-repositories',
@@ -130,7 +142,7 @@ export function publishTeeServiceImage(args: string[]): void {
       `Docker push failed: ${push.error?.message ?? push.signal ?? push.status}`);
     remote = remoteImage(region, repository.name, tag);
   }
-  requireValue(remote?.configDigest === receipt.imageId, 'ECR image config digest differs from local image ID');
+  requireValue(remote?.configDigest === receipt.configDigest, 'ECR image config digest differs from local build');
   requireValue(hex64.test(remote.digest.slice('sha256:'.length)), 'invalid ECR image digest');
   console.log(JSON.stringify({ service: receipt.service,
     sourceCommit: receipt.sourceCommit, imageId: receipt.imageId,

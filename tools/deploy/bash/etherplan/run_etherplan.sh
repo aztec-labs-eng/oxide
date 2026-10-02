@@ -133,5 +133,5 @@ case "$phase" in
   apply) run_apply ;;
   verify) run_verify ;;
   status) node "$etherplan" status --plan "$plan" "${backend_args[@]}" ;;
-  all) run_plan; run_apply; run_verify ;;
+  all) run_plan; run_apply ;;
 esac

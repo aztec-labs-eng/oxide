@@ -1,0 +1,484 @@
+name: Deploy Oxide
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: environment
+      deployment_type:
+        description: Composition to deploy
+        required: true
+        type: choice
+        options: [oxide-bridge, oxide-relayed, oxide-full]
+      unit_number:
+        description: Shared numeric suffix for all units, for example 001
+        required: true
+        type: string
+      bridge_id:
+        description: Optional bridge ID override; defaults to brg-<unit_number>
+        required: false
+        type: string
+      fleet_id:
+        description: Optional fleet ID override; defaults to flt-<unit_number>
+        required: false
+        type: string
+      deployment_id:
+        description: Optional entry ID override; defaults to dep-<unit_number>
+        required: false
+        type: string
+      channel_id:
+        description: Optional channel ID override; defaults to chn-<unit_number>
+        required: false
+        type: string
+      relayer_id:
+        description: Optional relayer ID override; defaults to rly-<unit_number>
+        required: false
+        type: string
+      namestack_id:
+        description: Optional name stack ID override; defaults to ns-<unit_number>
+        required: false
+        type: string
+      publication:
+        description: All modes deploy units; plan stops before entry publication
+        required: true
+        default: plan
+        type: choice
+        options: [plan, entry, manifest]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-oxide-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Check deployment request
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+          UNIT_NUMBER: ${{ inputs.unit_number }}
+          BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
+          FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
+          RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+          NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+          CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
+          RELAYER_ID_OVERRIDE: ${{ inputs.relayer_id }}
+          NAMESTACK_ID_OVERRIDE: ${{ inputs.namestack_id }}
+          PUBLICATION: ${{ inputs.publication }}
+          RELEASE_LABEL: ${{ vars.OXIDE_RELEASE_LABEL || 'v1' }}
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
+          [[ $UNIT_NUMBER =~ ^[0-9]+$ && ${#UNIT_NUMBER} -le 28 ]]
+          jq -e --arg e "$TARGET_ENVIRONMENT" '.environments[$e] != null' infra/root/env.json > /dev/null
+          account_id=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].accountId' infra/root/env.json)
+          region=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* ]]
+          [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
+          [[ $DEPLOY_AWS_REGION == "$region" ]]
+          [[ $BRIDGE_ID =~ ^brg-[0-9]+$ && $FLEET_ID =~ ^flt-[0-9]+$ && $DEPLOYMENT_ID =~ ^dep-[0-9]+$ ]]
+          [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
+          [[ -f "deployments/seeds/$TARGET_ENVIRONMENT/$BRIDGE_ID.json" ]]
+          if [[ $DEPLOYMENT_TYPE == oxide-bridge ]]; then
+            [[ -z $CHANNEL_ID_OVERRIDE && -z $RELAYER_ID_OVERRIDE && -z $NAMESTACK_ID_OVERRIDE ]]
+          else
+            [[ $CHANNEL_ID =~ ^chn-[0-9]+$ && $RELAYER_ID =~ ^rly-[0-9]+$ ]]
+            [[ ${#CHANNEL_ID} -le 32 && ${#RELAYER_ID} -le 32 ]]
+            if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
+              [[ $NAMESTACK_ID =~ ^ns-[0-9]+$ ]]
+              [[ ${#NAMESTACK_ID} -le 32 ]]
+            else
+              [[ -z $NAMESTACK_ID_OVERRIDE ]]
+            fi
+          fi
+          [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
+          [[ $RELEASE_LABEL =~ ^v[0-9]+$ ]]
+          echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared suffix: $UNIT_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+
+  core:
+    needs: preflight
+    uses: ./.github/workflows/core-contract-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
+
+  channel:
+    if: inputs.deployment_type != 'oxide-bridge'
+    needs: core
+    uses: ./.github/workflows/ensure-channel.yml
+    with:
+      environment: ${{ inputs.environment }}
+      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
+
+  registrar_image:
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: registrar
+
+  router_image:
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: router
+
+  host_release:
+    needs: core
+    uses: ./.github/workflows/tee-release.yml
+    with:
+      environment: ${{ inputs.environment }}
+      core_receipt_reference: ${{ needs.core.outputs.ref }}
+
+  pcr0_approval:
+    needs: host_release
+    uses: ./.github/workflows/tee-pcr0-approval.yml
+    with:
+      environment: ${{ inputs.environment }}
+      host_release_reference: ${{ needs.host_release.outputs.ref }}
+      renounce_owner: false
+
+  fleet_platform:
+    needs: [core, host_release, registrar_image, router_image, pcr0_approval]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: platform
+
+  fleet_services_bootstrap:
+    needs: [fleet_platform, core, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: services-bootstrap
+
+  fleet_seed_registrar:
+    needs: [fleet_services_bootstrap, core, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: seed-registrar
+
+  fleet_services_start:
+    needs: [fleet_seed_registrar, core, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: services-start
+
+  fleet_releases:
+    needs: [fleet_services_start, core, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: releases
+
+  fleet_verify:
+    needs: [fleet_releases, core, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: verify-publish
+
+  name_plan:
+    if: inputs.deployment_type == 'oxide-full'
+    needs: [core, channel]
+    uses: ./.github/workflows/name-stack-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
+      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
+      channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
+      stage: plan
+
+  name_bootstrap:
+    needs: [core, channel, name_plan]
+    uses: ./.github/workflows/name-stack-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
+      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
+      channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
+      stage: bootstrap
+
+  name_provision:
+    needs: [core, channel, name_bootstrap]
+    uses: ./.github/workflows/name-stack-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
+      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
+      channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
+      stage: provision
+
+  relayer_deploy:
+    if: inputs.deployment_type != 'oxide-bridge'
+    needs: [core, channel, fleet_verify]
+    uses: ./.github/workflows/relayer-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
+      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
+      channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
+      fleet_path: ${{ fromJSON(needs.fleet_verify.outputs.ref).path }}
+      fleet_sha256: ${{ fromJSON(needs.fleet_verify.outputs.ref).sha256 }}
+
+  relayer_activate:
+    if: inputs.deployment_type != 'oxide-bridge'
+    needs: relayer_deploy
+    uses: ./.github/workflows/relayer-activate.yml
+    with:
+      environment: ${{ inputs.environment }}
+      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+      deployed_reference: ${{ needs.relayer_deploy.outputs.ref }}
+
+  name_activate:
+    if: inputs.deployment_type == 'oxide-full'
+    needs: [name_provision, relayer_activate]
+    uses: ./.github/workflows/name-stack-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      stage: activate
+      relayer_path: ${{ fromJSON(needs.relayer_activate.outputs.ref).path }}
+      relayer_sha256: ${{ fromJSON(needs.relayer_activate.outputs.ref).sha256 }}
+      expected_provisioned_reference: ${{ needs.name_provision.outputs.ref }}
+
+  compose_plan:
+    if: ${{ !cancelled() && needs.core.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type == 'oxide-bridge' || needs.relayer_activate.result == 'success') && (inputs.deployment_type != 'oxide-full' || needs.name_activate.result == 'success') }}
+    needs: [core, fleet_verify, relayer_activate, name_activate]
+    uses: ./.github/workflows/deployment-compose.yml
+    with:
+      environment: ${{ inputs.environment }}
+      mode: plan
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      deployment_type: ${{ inputs.deployment_type }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
+      relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
+      name_stack_reference: ${{ needs.name_activate.outputs.ref }}
+
+  entry_review:
+    if: inputs.publication != 'plan'
+    needs: compose_plan
+    runs-on: ubuntu-24.04
+    environment: ${{ format('{0}-entry-review', inputs.environment) }}
+    timeout-minutes: 5
+    steps:
+      - name: Require configured entry review gate
+        env:
+          REVIEW_GATE: ${{ vars.OXIDE_ENTRY_REVIEW_GATE }}
+          ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
+        run: |
+          [[ $REVIEW_GATE == enabled ]] || {
+            echo 'Configure the protected entry review environment and OXIDE_ENTRY_REVIEW_GATE=enabled' >&2
+            exit 1
+          }
+          echo "Reviewed entry plan digest: $ENTRY_PLAN_SHA256" >> "$GITHUB_STEP_SUMMARY"
+
+  compose_publish:
+    if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
+    needs: [compose_plan, entry_review, core, fleet_verify, relayer_activate, name_activate]
+    uses: ./.github/workflows/deployment-compose.yml
+    with:
+      environment: ${{ inputs.environment }}
+      mode: publish
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      deployment_type: ${{ inputs.deployment_type }}
+      core_reference: ${{ needs.core.outputs.ref }}
+      fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
+      relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
+      name_stack_reference: ${{ needs.name_activate.outputs.ref }}
+      expected_plan_sha256: ${{ needs.compose_plan.outputs.plan_sha256 }}
+
+  manifest_publish:
+    if: inputs.publication == 'manifest'
+    needs: compose_publish
+    uses: ./.github/workflows/deployment-manifest-publish.yml
+    with:
+      environment: ${{ inputs.environment }}
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      release_label: ${{ vars.OXIDE_RELEASE_LABEL || 'v1' }}
+
+  report:
+    if: always()
+    needs: [preflight, core, channel, registrar_image, router_image, host_release, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+      UNIT_NUMBER: ${{ inputs.unit_number }}
+      BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
+      FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
+      RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+      NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      PUBLICATION: ${{ inputs.publication }}
+      CORE_REF: ${{ needs.core.outputs.ref }}
+      CHANNEL_REF: ${{ needs.channel.outputs.ref }}
+      HOST_REF: ${{ needs.host_release.outputs.ref }}
+      REGISTRAR_REF: ${{ needs.registrar_image.outputs.registrar_ref }}
+      ROUTER_REF: ${{ needs.router_image.outputs.router_ref }}
+      FLEET_REF: ${{ needs.fleet_verify.outputs.ref }}
+      NAME_PROVISIONED_REF: ${{ needs.name_provision.outputs.ref }}
+      RELAYER_DEPLOYED_REF: ${{ needs.relayer_deploy.outputs.ref }}
+      RELAYER_REF: ${{ needs.relayer_activate.outputs.ref }}
+      NAME_ACTIVATED_REF: ${{ needs.name_activate.outputs.ref }}
+      ENTRY_REF: ${{ needs.compose_publish.outputs.ref }}
+      ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
+      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+      CORE_RESULT: ${{ needs.core.result }}
+      CHANNEL_RESULT: ${{ needs.channel.result }}
+      REGISTRAR_IMAGE_RESULT: ${{ needs.registrar_image.result }}
+      ROUTER_IMAGE_RESULT: ${{ needs.router_image.result }}
+      HOST_RELEASE_RESULT: ${{ needs.host_release.result }}
+      PCR0_RESULT: ${{ needs.pcr0_approval.result }}
+      FLEET_PLATFORM_RESULT: ${{ needs.fleet_platform.result }}
+      FLEET_BOOTSTRAP_RESULT: ${{ needs.fleet_services_bootstrap.result }}
+      FLEET_SEED_RESULT: ${{ needs.fleet_seed_registrar.result }}
+      FLEET_START_RESULT: ${{ needs.fleet_services_start.result }}
+      FLEET_RELEASES_RESULT: ${{ needs.fleet_releases.result }}
+      FLEET_RESULT: ${{ needs.fleet_verify.result }}
+      NAME_PLAN_RESULT: ${{ needs.name_plan.result }}
+      NAME_BOOTSTRAP_RESULT: ${{ needs.name_bootstrap.result }}
+      NAME_PROVISION_RESULT: ${{ needs.name_provision.result }}
+      RELAYER_DEPLOY_RESULT: ${{ needs.relayer_deploy.result }}
+      RELAYER_RESULT: ${{ needs.relayer_activate.result }}
+      NAME_ACTIVATE_RESULT: ${{ needs.name_activate.result }}
+      COMPOSE_PLAN_RESULT: ${{ needs.compose_plan.result }}
+      ENTRY_REVIEW_RESULT: ${{ needs.entry_review.result }}
+      COMPOSE_PUBLISH_RESULT: ${{ needs.compose_publish.result }}
+      MANIFEST_RESULT: ${{ needs.manifest_publish.result }}
+    steps:
+      - name: Save public run report
+        run: |
+          set -euo pipefail
+          mkdir -p dist/deploy-oxide
+          jq -n \
+            --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg sourceCommit "$GITHUB_SHA" \
+            --arg environment "$TARGET_ENVIRONMENT" \
+            --arg deploymentType "$DEPLOYMENT_TYPE" \
+            --arg unitNumber "$UNIT_NUMBER" \
+            --arg bridgeId "$BRIDGE_ID" --arg fleetId "$FLEET_ID" \
+            --arg deploymentId "$DEPLOYMENT_ID" \
+            --arg channelId "$CHANNEL_ID" --arg relayerId "$RELAYER_ID" \
+            --arg nameStackId "$NAMESTACK_ID" \
+            --arg publication "$PUBLICATION" \
+            --arg core "$CORE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
+            --arg registrar "$REGISTRAR_REF" --arg router "$ROUTER_REF" --arg fleet "$FLEET_REF" \
+            --arg nameProvisioned "$NAME_PROVISIONED_REF" --arg relayerDeployed "$RELAYER_DEPLOYED_REF" \
+            --arg relayer "$RELAYER_REF" \
+            --arg nameActivated "$NAME_ACTIVATED_REF" --arg entry "$ENTRY_REF" \
+            --arg entryPlanSha256 "$ENTRY_PLAN_SHA256" \
+            --arg preflightResult "$PREFLIGHT_RESULT" --arg coreResult "$CORE_RESULT" \
+            --arg channelResult "$CHANNEL_RESULT" --arg registrarImageResult "$REGISTRAR_IMAGE_RESULT" \
+            --arg routerImageResult "$ROUTER_IMAGE_RESULT" \
+            --arg hostReleaseResult "$HOST_RELEASE_RESULT" \
+            --arg pcr0Result "$PCR0_RESULT" \
+            --arg fleetPlatformResult "$FLEET_PLATFORM_RESULT" --arg fleetBootstrapResult "$FLEET_BOOTSTRAP_RESULT" \
+            --arg fleetSeedResult "$FLEET_SEED_RESULT" --arg fleetStartResult "$FLEET_START_RESULT" \
+            --arg fleetReleasesResult "$FLEET_RELEASES_RESULT" \
+            --arg fleetResult "$FLEET_RESULT" --arg nameProvisionResult "$NAME_PROVISION_RESULT" \
+            --arg namePlanResult "$NAME_PLAN_RESULT" --arg nameBootstrapResult "$NAME_BOOTSTRAP_RESULT" \
+            --arg relayerDeployResult "$RELAYER_DEPLOY_RESULT" \
+            --arg relayerResult "$RELAYER_RESULT" --arg nameActivateResult "$NAME_ACTIVATE_RESULT" \
+            --arg composePlanResult "$COMPOSE_PLAN_RESULT" --arg entryReviewResult "$ENTRY_REVIEW_RESULT" \
+            --arg composePublishResult "$COMPOSE_PUBLISH_RESULT" \
+            --arg manifestResult "$MANIFEST_RESULT" '
+              def ref($s): if $s == "" then null else ($s | fromjson) end;
+              {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
+               unitNumber: $unitNumber,
+               deploymentType: $deploymentType, deploymentId: $deploymentId, publication: $publication,
+               ids: {bridge: $bridgeId, fleet: $fleetId, entry: $deploymentId,
+                 channel: (if $deploymentType == "oxide-bridge" then null else $channelId end),
+                 relayer: (if $deploymentType == "oxide-bridge" then null else $relayerId end),
+                 nameStack: (if $deploymentType == "oxide-full" then $nameStackId else null end)},
+               entryPlanSha256: $entryPlanSha256,
+               references: {core: ref($core), channel: ref($channel), host: ref($host),
+                 registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
+                 nameProvisioned: ref($nameProvisioned), relayerDeployed: ref($relayerDeployed),
+                 relayer: ref($relayer),
+                 nameActivated: ref($nameActivated), entry: ref($entry)},
+               results: {preflight: $preflightResult, core: $coreResult, channel: $channelResult,
+                 registrarImage: $registrarImageResult, routerImage: $routerImageResult,
+                 hostRelease: $hostReleaseResult, pcr0Approval: $pcr0Result,
+                 fleetPlatform: $fleetPlatformResult, fleetServicesBootstrap: $fleetBootstrapResult,
+                 fleetSeedRegistrar: $fleetSeedResult, fleetServicesStart: $fleetStartResult,
+                 fleetReleases: $fleetReleasesResult, fleetVerify: $fleetResult,
+                 namePlan: $namePlanResult, nameBootstrap: $nameBootstrapResult,
+                 nameProvision: $nameProvisionResult, relayerDeploy: $relayerDeployResult,
+                 relayerActivate: $relayerResult,
+                 nameActivate: $nameActivateResult, composePlan: $composePlanResult,
+                 entryReview: $entryReviewResult,
+                 composePublish: $composePublishResult, manifestPublish: $manifestResult}}
+            ' > dist/deploy-oxide/run-report.json
+          {
+            echo '### Deployment run report'
+            echo '```json'
+            cat dist/deploy-oxide/run-report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deploy-oxide-report-${{ github.run_id }}
+          path: dist/deploy-oxide/run-report.json
+          if-no-files-found: error

@@ -39,7 +39,7 @@ resource "aws_instance" "bootstrap" {
   count                       = var.bootstrap_enabled ? 1 : 0
   ami                         = data.aws_ssm_parameter.al2023_ami[0].value
   instance_type               = var.bootstrap_instance_type
-  subnet_id                   = aws_subnet.service[0].id
+  subnet_id                   = local.network.service_subnet_ids[0]
   vpc_security_group_ids      = [aws_security_group.bootstrap.id]
   iam_instance_profile        = aws_iam_instance_profile.bootstrap[0].name
   associate_public_ip_address = false

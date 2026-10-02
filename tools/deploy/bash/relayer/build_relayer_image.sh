@@ -13,9 +13,17 @@ bash tools/deploy/bash/relayer/prepare-relayer-image.sh
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
   --file yarn-project/oxide-relayer/Dockerfile --build-arg "GIT_SHA=$commit" \
   --build-arg "OXIDE_RELAYER_VERSION=${commit:0:12}" --iidfile "$out/relayer-image-id" \
+  --metadata-file "$out/relayer-image-metadata.json" \
   --tag "$tag" .
 image_id=$(cat "$out/relayer-image-id")
 [[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Docker did not return an image ID' >&2; exit 1; }
+config_digest=$(jq -er '."containerimage.config.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
+  "$out/relayer-image-metadata.json")
+[[ $image_id == "$config_digest" ]] || { echo 'BuildKit image ID differs from config digest' >&2; exit 1; }
+local_id=$(docker image inspect "$tag" --format '{{.Id}}')
+[[ $local_id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Docker did not return a local image ID' >&2; exit 1; }
 docker run --rm --platform linux/amd64 "$tag" --version
 jq -n --arg sourceCommit "$commit" --arg tag "$tag" --arg imageId "$image_id" \
-  '{sourceCommit:$sourceCommit,tag:$tag,imageId:$imageId}' > "$out/relayer-build.json"
+  --arg configDigest "$config_digest" --arg localId "$local_id" \
+  '{sourceCommit:$sourceCommit,tag:$tag,imageId:$imageId,configDigest:$configDigest,localId:$localId}' \
+  > "$out/relayer-build.json"

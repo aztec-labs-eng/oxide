@@ -38,7 +38,6 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
         TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-006', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
         AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
         RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test',
-        RELAYER_VPC_CIDR: '10.42.0.0/16', RELAYER_AVAILABILITY_ZONES: '["eu-west-2a","eu-west-2b"]',
         RELAYER_AMI_ID: 'ami-0abc123', RELAYER_AZTEC_API_KEY_ENABLED: 'true',
         RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: '', ...extra },
     });
@@ -49,7 +48,7 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
   assert.equal(config.portal_address, portal.toLowerCase());
   assert.equal(config.catalog_bucket, 'oxidepoc-releases-dev-test');
   assert.deepEqual(config.receipts, { core: coreRef, channel: channelRef, fleet: fleetRef });
-  assert.deepEqual(config.availability_zones, ['eu-west-2a', 'eu-west-2b']);
+  assert.equal('vpc_cidr' in config, false);
   assert.equal(config.aztec_api_key_enabled, true);
   assert.equal(config.allow_unprofitable, false);
   assert.equal('alarm_topic_arn' in config, false);

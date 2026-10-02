@@ -56,7 +56,6 @@ fi
     "${variables[@]}"
 )
 corepack yarn deploy run_etherplan apply "etherplan/$release" "$workspace" "${variables[@]}"
-corepack yarn deploy run_etherplan verify "etherplan/$release" "$workspace" "${variables[@]}"
 corepack yarn deploy run_etherplan plan "etherplan/$release" "$workspace" "${variables[@]}"
 corepack yarn deploy verify_name_stack_repeat_plan "$release" "$plan_file"
 if [[ -n ${NAME_STACK_PLAN_DIR:-} ]]; then

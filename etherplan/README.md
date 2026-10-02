@@ -93,8 +93,10 @@ corepack yarn deploy run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
   --var "mixer=$(corepack yarn deploy unit_id bridge "$BRIDGE_ID" --mixer)"
 ```
 
-Pass those same arguments to `run_etherplan apply` and `verify`. For a manual
-name-registration run, a `namestack_id` or build change also requires new
+Pass those same arguments to `run_etherplan apply`. Apply verifies every
+resource before writing state; use `run_etherplan verify` for a later fresh
+drift check. For a manual name-registration run, a `namestack_id` or build
+change also requires new
 values for `accountFactoryCodeHash` and `accountImplementationCodeHash`.
 
 The staged name-stack workflow reads owner and fee values
@@ -124,7 +126,7 @@ before signing; a previously signed deployment cannot gain this creation
 proof retroactively. See the [name-registration runbook](../docs/name-registration-deployment.md).
 
 The [core deployment runbook](../docs/deployment-pipeline.md) and the other
-release runbooks show build, plan, apply, and verify commands. The
+release runbooks show build, plan, and apply commands. The
 [AWS backend test](../docs/etherplan-005-aws-remote-stress.md) covers all five
 release specs with shared remote state and an interrupted-runner recovery. The
 [0.0.5-beta stress report](../docs/etherplan-005-live-stress.md) covers the split

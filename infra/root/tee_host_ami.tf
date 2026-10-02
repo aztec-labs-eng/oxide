@@ -1,9 +1,15 @@
-data "aws_vpc" "tee_host_build" {
-  default = true
+data "aws_ssm_parameter" "network" {
+  count = local.network_owner ? 0 : 1
+  name  = "/oxide/${var.environment}/shared/network"
+}
+
+locals {
+  network = local.network_owner ? local.environment_outputs[var.environment] : nonsensitive(jsondecode(data.aws_ssm_parameter.network[0].value))
 }
 
 data "aws_subnet" "tee_host_build" {
-  id = var.tee_host_build_subnet_id
+  id         = local.network.service_subnet_ids[0]
+  depends_on = [aws_ssm_parameter.environment]
 }
 
 data "aws_ami" "tee_host_parent" {
@@ -23,7 +29,7 @@ locals {
 resource "aws_security_group" "tee_host_build" {
   name        = "oxidepoc-tee-host-image-builder-${var.environment}"
   description = "Temporary TEE host AMI build instances"
-  vpc_id      = data.aws_vpc.tee_host_build.id
+  vpc_id      = local.network.vpc_id
 }
 
 resource "aws_vpc_security_group_egress_rule" "tee_host_build" {
@@ -125,10 +131,14 @@ resource "aws_imagebuilder_infrastructure_configuration" "tee_host" {
   lifecycle {
     precondition {
       condition = (
-        data.aws_subnet.tee_host_build.vpc_id == data.aws_vpc.tee_host_build.id &&
-        data.aws_subnet.tee_host_build.map_public_ip_on_launch
+        local.network.environment == var.environment &&
+        local.network.network_id == local.env.networkId &&
+        local.network.account_id == local.expected_account_id &&
+        local.network.region == local.aws_region &&
+        data.aws_subnet.tee_host_build.vpc_id == local.network.vpc_id &&
+        !data.aws_subnet.tee_host_build.map_public_ip_on_launch
       )
-      error_message = "The TEE host build subnet must be a public-IP subnet in the default VPC."
+      error_message = "The TEE host build subnet must be private in the environment's shared VPC."
     }
   }
 }

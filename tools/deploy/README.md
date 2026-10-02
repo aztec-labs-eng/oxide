@@ -136,7 +136,8 @@ Set `ETH_RPC_URL`, `ETHERPLAN_DEPLOYERS`, `ETHERPLAN_OWNER`, and
 `ETHERPLAN_MAX_SPEND_WEI` for `plan` or `all`. For `apply` or `all`, supply a
 single signer key in `DEPLOYER_PRIVATE_KEY`, multiple keys in
 `DEPLOYER_PRIVATE_KEYS`, or an external signer.
-The `all` phase validates, plans, applies the saved plan, and verifies in order.
+The `all` phase validates, plans, and applies the saved plan. Apply verifies
+every resource before recording success. Use `verify` later for a fresh drift check.
 When `etherplan/backends/<workspace>.json` exists, the helper uses its AWS
 backend for plan, apply, verify, and status. On the first remote plan, apply,
 or verify in a checkout, it runs Etherplan 0.0.8-beta `init` to check the chain

@@ -1,6 +1,35 @@
 name: Deploy relayer
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      relayer_id:
+        required: true
+        type: string
+      core_path:
+        required: true
+        type: string
+      core_sha256:
+        required: true
+        type: string
+      channel_path:
+        required: true
+        type: string
+      channel_sha256:
+        required: true
+        type: string
+      fleet_path:
+        required: true
+        type: string
+      fleet_sha256:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -40,7 +69,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     environment: ${{ inputs.environment }}
     timeout-minutes: 360
     env:
@@ -49,6 +80,8 @@ jobs:
       STACK_ID: ${{ inputs.relayer_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -65,11 +98,12 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
       - name: Load deployment settings
         run: >-
           node infra/root/scripts/load_env.mjs --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-          RELAYER_VPC_CIDR RELAYER_AVAILABILITY_ZONES RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
+          RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Install deployment dependencies
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
@@ -119,6 +153,9 @@ jobs:
         run: |
           corepack yarn deploy relayer_publish_deployed "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
             > "$RUNNER_TEMP/relayer/deployed-ref.json"
+      - name: Export deployed relayer receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/deployed-ref.json" ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

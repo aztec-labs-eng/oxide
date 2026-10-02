@@ -68,3 +68,18 @@ output "tee_host_ami_id" {
   value       = local.tee_host_ami_id
   description = "Current shared TEE parent-host AMI in the environment's region."
 }
+
+output "network_vpc_id" {
+  value       = local.network.vpc_id
+  description = "VPC shared by all units in this environment."
+}
+
+output "network_ssm_parameter" {
+  value       = "/oxide/${var.environment}/shared/network"
+  description = "Environment network handoff published by the owner root."
+}
+
+output "ci_role_arn" {
+  value       = aws_iam_role.ci.arn
+  description = "GitHub Actions OIDC deployment role for this environment."
+}

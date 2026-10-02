@@ -15,7 +15,7 @@ if [[ $(jq 'length' "$relayer_out/foundation-previous.json") -gt 0 ]]; then
 fi
 plan="$relayer_out/foundation.tfplan"
 if [[ $phase != apply-plan ]]; then
-  jq '{aws_region,environment,relayer_id,vpc_cidr,availability_zones,egress_tcp_ports,log_retention_days} |
+  jq '{aws_region,environment,relayer_id,egress_tcp_ports,log_retention_days} |
       with_entries(select(.value != null))' "$relayer_config" > "$relayer_out/foundation.tfvars.json"
   terraform -chdir="$project" plan -input=false -lock-timeout=5m \
     -var-file="$relayer_out/foundation.tfvars.json" -out="$plan"

@@ -36,7 +36,7 @@ deployment outputs and read live code hashes with `cast codehash`. Etherplan
 checks the Portal's `UNDERLYING`, `ROLLUP_VERSION`, and `$initialized` getters
 before using it.
 
-## Plan, apply, verify
+## Plan and apply
 
 Start the local network, then review the exact two deploy transactions and
 one owner call in a saved plan:
@@ -48,7 +48,6 @@ export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan plan etherplan/stealth-deposit local
 corepack yarn deploy run_etherplan apply etherplan/stealth-deposit local
-corepack yarn deploy run_etherplan verify etherplan/stealth-deposit local
 ```
 
 Supply `DEPLOYER_PRIVATE_KEY` and `OWNER_PRIVATE_KEY` to `apply` through the

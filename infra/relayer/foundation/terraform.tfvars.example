@@ -1,7 +1,5 @@
 aws_region         = "eu-west-2"
 environment        = "dev"
 relayer_id           = "rly-example"
-vpc_cidr           = "10.84.0.0/20" # Select a CIDR that does not overlap networks it may later reach.
-availability_zones = ["eu-west-2a", "eu-west-2b"]
 egress_tcp_ports   = [443] # Add reviewed RPC/node ports if their endpoints do not use 443.
 log_retention_days = 30

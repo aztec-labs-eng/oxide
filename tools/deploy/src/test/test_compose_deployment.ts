@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildEntry, parseRequest, planEntry, publishEntry, resolveRecords,
+import { buildEntry, entryPlanSha256, parseRequest, planEntry, publishEntry, resolveRecords,
   type ComposeRequest } from '../compose_deployment.js';
 import { bridgeUnit, readCore } from '../core_receipt.js';
 import { fleetUnit } from '../fleet_catalog.js';
@@ -227,6 +227,15 @@ test('an entry revision is published only when a field other than provenance cha
   assert.throws(() => planEntry(store, fresh, buildEntry(fresh, { ...live, warnings: ['portal-frozen'] }, meta)),
     /Portal is frozen/);
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)).changed);
+});
+
+test('the plan digest ignores provenance but detects a changed warning', () => {
+  const { store, request } = fixture();
+  const entry = buildEntry(resolveRecords(request, store), live, meta);
+  assert.equal(entryPlanSha256(entry), entryPlanSha256({ ...entry,
+    gitSha: 'b'.repeat(40), deployedAt: later.deployedAt, updatedAt: later.updatedAt }));
+  assert.notEqual(entryPlanSha256(entry), entryPlanSha256({ ...entry,
+    warnings: ['relayer-signer-low-balance'] }));
 });
 
 test('a deployment ID stays on its bridge, and several IDs can share one bridge', () => {

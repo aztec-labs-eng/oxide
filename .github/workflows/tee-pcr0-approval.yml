@@ -1,6 +1,24 @@
 name: Approve TEE PCR0
 
 on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      host_release_reference:
+        required: true
+        type: string
+      transaction_hash:
+        required: false
+        type: string
+      renounce_owner:
+        required: false
+        type: boolean
+        default: false
+      fleet_reference:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -35,7 +53,7 @@ concurrency:
 
 jobs:
   approve:
-    runs-on: [self-hosted, Linux, X64, enclave-builder]
+    runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     defaults:
@@ -46,6 +64,8 @@ jobs:
       TEE_APPROVAL_CONFIRMATIONS: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -62,6 +82,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
 
       - name: Load deployment settings
         run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY

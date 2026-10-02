@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run Terraform for infra/root against one environment from env.json.
 #   infra/root/scripts/root_terraform.sh ENVIRONMENT init|plan|apply|output [TERRAFORM_ARGS...]
-# init reads the state bucket and region from the environment's facts; every command gets var.environment.
+# init reads the state bucket, key, and region from the environment's facts; every command gets var.environment.
 set -euo pipefail
 
 [[ $# -ge 2 ]] || { echo 'usage: root_terraform.sh ENVIRONMENT COMMAND [TERRAFORM_ARGS...]' >&2; exit 2; }
@@ -16,6 +16,17 @@ export TF_VAR_environment=$environment
 if [[ $command == init ]]; then
   exec terraform -chdir="$root" init -reconfigure -input=false \
     -backend-config="bucket=$(jq -er .rootStateBucket <<< "$facts")" \
+    -backend-config="key=$(jq -er .rootStateKey <<< "$facts")" \
     -backend-config="region=$(jq -er .region <<< "$facts")" "$@"
+fi
+if [[ $command != validate && $command != fmt ]]; then
+  if ! jq -e --arg bucket "$(jq -er .rootStateBucket <<< "$facts")" \
+    --arg key "$(jq -er .rootStateKey <<< "$facts")" \
+    --arg region "$(jq -er .region <<< "$facts")" \
+    '.backend.type == "s3" and .backend.config.bucket == $bucket and .backend.config.key == $key and .backend.config.region == $region' \
+    "$root/.terraform/terraform.tfstate" >/dev/null 2>&1; then
+    echo "Run root_terraform.sh $environment init before $command; the local backend is configured for another environment or is missing." >&2
+    exit 2
+  fi
 fi
 exec terraform -chdir="$root" "$command" "$@"

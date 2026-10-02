@@ -50,9 +50,12 @@ export function publishResolverImage(args: string[]): void {
   const sourceCommit = stringField(build.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
   const localTag = stringField(build.tag, 'local image tag');
   const imageId = stringField(build.imageId, 'local image ID', digestPattern);
+  const configDigest = stringField(build.configDigest, 'local image config digest', digestPattern);
+  const localId = stringField(build.localId, 'local image ID', digestPattern);
+  requireValue(imageId === configDigest, 'BuildKit image ID differs from config digest');
   requireValue(localTag === `oxide-resolver:build-${sourceCommit}`, 'unexpected local image tag');
   requireValue(cleanCommit() === sourceCommit, 'resolver image was built from another source commit');
-  requireValue(run('docker', ['image', 'inspect', localTag, '--format', '{{.Id}}']).stdout.trim() === imageId,
+  requireValue(run('docker', ['image', 'inspect', localTag, '--format', '{{.Id}}']).stdout.trim() === localId,
     'local Docker image changed after build');
   requireValue(run('docker', ['image', 'inspect', localTag, '--format', '{{index .Config.Labels "org.opencontainers.image.revision"}}']).stdout.trim() === sourceCommit,
     'resolver image source label does not match');
@@ -75,7 +78,7 @@ export function publishResolverImage(args: string[]): void {
     remote = remoteImage(repository, tag);
   }
 
-  requireValue(remote?.configDigest === imageId, 'published image differs from the local build');
+  requireValue(remote?.configDigest === configDigest, 'published image differs from the local build');
   mkdirSync(path.dirname(path.resolve(outputFile)), { recursive: true });
   writeFileSync(outputFile, `${JSON.stringify({
     sourceCommit,

@@ -21,4 +21,6 @@ for ((attempt = 1; attempt <= 60; attempt++)); do
   if (( attempt < 60 )); then sleep 30; fi
 done
 [[ $ready == true ]] || { echo 'Fleet readiness did not pass; current.json is unchanged' >&2; exit 1; }
-node "$root/tools/deploy/dist/cli.js" publish_fleet "$fleet_id" "$output_dir" "$ENCLAVE_RELEASE_BUCKET"
+node "$root/tools/deploy/dist/cli.js" publish_fleet "$fleet_id" "$output_dir" "$ENCLAVE_RELEASE_BUCKET" \
+  > "$output_dir/fleet-ref.json"
+cat "$output_dir/fleet-ref.json"

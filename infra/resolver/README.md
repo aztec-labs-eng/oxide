@@ -1,14 +1,20 @@
 # Resolver AWS infrastructure
 
-The two independent Terraform roots implement the dev stack in [the resolver plan](../../docs/resolver-terraform-plan.md). `foundation` owns the dedicated VPC, isolated data services, ECR, secret containers, logs, and temporary database bootstrap host. `runtime` reads only foundation state and owns the proxy, gateway, edge, watcher, and alarms. Neither root reads TEE state. The staged [name-stack workflow](../../docs/name-stack-deployment.md) selects and applies both roots.
+The two independent Terraform roots implement the dev stack. `foundation` reads
+the environment's [shared network](../root/NETWORK.md) from SSM and owns
+unit security groups, isolated data services, ECR, secret containers, logs,
+and the temporary database bootstrap host. `runtime` reads only foundation
+state and owns the proxy, gateway, edge, watcher, and alarms. Neither root
+reads TEE state. The staged [name-stack workflow](../../docs/name-stack-deployment.md)
+selects and applies both roots.
 
 ## State and inputs
 
 Use a versioned, encrypted S3 bucket with access limited to the resolver infrastructure operators. Both roots use S3 lockfiles and separate keys: `resolver/<environment>/<namestack_id>/foundation/terraform.tfstate` and `resolver/<environment>/<namestack_id>/runtime/terraform.tfstate`. Copy `backend.hcl.example` to the ignored `infra/resolver/backend.hcl` and set the real bucket and region. Pass each root's key separately at `terraform init`. The disposable Valkey AUTH token and CloudFront origin credential are in Terraform state. Restrict state versions and saved plan files accordingly.
 
 The name-stack workflow generates temporary `.tfvars.json` files from the
-selected environment and verified receipts. Foundation takes the region, two
-AZs, reviewed engine versions, and a non-overlapping VPC CIDR; its database
+selected environment and verified receipts. Foundation takes the region and
+reviewed engine versions; its database
 and cache sizing have Terraform defaults. Runtime takes distinct public and origin DNS names,
 the DNS zone, SNS topic, sanctions-list URL, and a reviewed watcher scan
 floor. The workflow derives the state bucket, exact ECR digest, contract and

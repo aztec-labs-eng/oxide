@@ -339,6 +339,7 @@ export async function activateNameStack(args: string[]): Promise<void> {
     requireSatisfied(current.record.requires.relayer, relayerRef, readRecord(store, relayerUnit, relayerRef),
       'name stack is already activated with another relayer');
     await verifyCurrentNameStack([bucket, environment, id]);
+    console.log(JSON.stringify(current.ref, null, 2));
     return;
   }
   requireValue(current.record.stage === 'provisioned', 'activation requires a provisioned current receipt');

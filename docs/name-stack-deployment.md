@@ -38,8 +38,7 @@ Sepolia. The owner key in the environment must match the profile's `owner`.
 
 Resolver infrastructure uses Terraform defaults for service sizing and
 limits. The SSM deployment inputs, per environment or per name stack, supply
-site-specific values: VPC CIDR,
-two availability zones, pinned PostgreSQL and Valkey engine versions, DNS
+site-specific values: pinned PostgreSQL and Valkey engine versions, DNS
 zone and names, alarm topic, sanctions-list URL, and the watcher's first scan
 block. The deposit-token set comes from the
 verified Portal underlying token. The environment and name-stack ID select

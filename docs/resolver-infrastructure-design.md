@@ -1,5 +1,7 @@
 # Resolver runtime infrastructure design
 
+> Historical plan: its dedicated-VPC design is superseded by the greenfield [shared network](../infra/root/NETWORK.md).
+
 Status: proposed AWS dev-environment design, 2026-09-26. The concrete resource and apply plan is in [resolver Terraform implementation plan](resolver-terraform-plan.md). This follows the [local resolver contract release](resolver-deployment.md). The current L1 chain 31337 and Aztec node are running on a developer machine; their addresses are rehearsal inputs, not reachable AWS deployment inputs. Provision this stack against a persistent network with reviewed contract addresses and reachable L1/Aztec RPC endpoints.
 
 ## Runtime boundary

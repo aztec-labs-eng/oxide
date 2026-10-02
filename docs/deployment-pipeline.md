@@ -95,7 +95,6 @@ export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan plan etherplan/core local
 corepack yarn deploy run_etherplan apply etherplan/core local
-corepack yarn deploy run_etherplan verify etherplan/core local
 ```
 
 Set `DEPLOYER_PRIVATE_KEY` for `apply`. The example Portal owner, subsidy owner,
@@ -120,9 +119,11 @@ export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan all etherplan/core local
 ```
 
-Use `plan`, `apply`, and `verify` separately to inspect the saved
-`etherplan/core/.etherplan/local/plan.json` between phases. The script works with
-other Etherplan release directories using the same environment variables.
+Use `plan` and `apply` separately to inspect the saved
+`etherplan/core/.etherplan/local/plan.json` before applying. Apply verifies
+every resource before recording success. Run `verify` later when you need a
+fresh drift check. The script works with other Etherplan release directories
+using the same environment variables.
 
 ## Deploy and inspect L2
 

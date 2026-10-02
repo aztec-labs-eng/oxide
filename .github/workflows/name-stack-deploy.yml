@@ -1,6 +1,44 @@
 name: Deploy name stack and resolver runtime
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      namestack_id:
+        required: true
+        type: string
+      core_path:
+        required: false
+        type: string
+      core_sha256:
+        required: false
+        type: string
+      channel_path:
+        required: false
+        type: string
+      channel_sha256:
+        required: false
+        type: string
+      stage:
+        required: true
+        type: string
+      relayer_path:
+        required: false
+        type: string
+      relayer_sha256:
+        required: false
+        type: string
+      smoke_evidence:
+        required: false
+        type: string
+      expected_provisioned_reference:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -45,7 +83,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ${{ inputs.stage == 'provision' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 360
     defaults:
@@ -58,6 +98,8 @@ jobs:
       ETHERPLAN_REQUIRE_BACKEND: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -74,12 +116,13 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
       - name: Load deployment settings
         run: >-
           node infra/root/scripts/load_env.mjs --github-env
           RESOLVER_STATE_BUCKET NAME_STACK_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI
-          RESOLVER_VPC_CIDR RESOLVER_AVAILABILITY_ZONES RESOLVER_DB_ENGINE_VERSION RESOLVER_VALKEY_ENGINE_VERSION
+          RESOLVER_DB_ENGINE_VERSION RESOLVER_VALKEY_ENGINE_VERSION
           RESOLVER_ZONE_ID RESOLVER_PUBLIC_DOMAIN RESOLVER_ORIGIN_DOMAIN RESOLVER_SDN_URL RESOLVER_WATCHER_SCAN_FLOOR_BLOCK
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
           AZTEC_NODE_URL AZTEC_NODE_API_KEY
@@ -102,7 +145,6 @@ jobs:
           : "${ETH_RPC_URL:?}" "${AZTEC_NODE_URL:?}" "${RESOLVER_STATE_BUCKET:?}" "${NAME_STACK_RELEASE_BUCKET:?}"
           : "${CORE_PATH:?}" "${CORE_SHA256:?}" "${CHANNEL_PATH:?}" "${CHANNEL_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack/plans"
-          echo "NAME_STACK_PLAN_DIR=$RUNNER_TEMP/name-stack/plans" >> "$GITHUB_ENV"
           jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" \
             '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/core-ref.json"
           jq -n --arg path "$CHANNEL_PATH" --arg sha256 "$CHANNEL_SHA256" \
@@ -110,10 +152,13 @@ jobs:
           corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/core-ref.json" \
             "$RUNNER_TEMP/name-stack/channel-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
-          echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
-          echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
-            "$RUNNER_TEMP/name-stack/selection.json")" >> "$GITHUB_ENV"
-          echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")" >> "$GITHUB_ENV"
+          {
+            echo "NAME_STACK_PLAN_DIR=$RUNNER_TEMP/name-stack/plans"
+            echo "ETHERPLAN_OWNER=$(jq -er .contractChoices.owner "$RUNNER_TEMP/name-stack/selection.json")"
+            echo "NAME_STACK_REQUIRE_REUSE=$(jq -r 'if .previous then "1" else "0" end' \
+              "$RUNNER_TEMP/name-stack/selection.json")"
+            echo "ETHP_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$NAMESTACK_ID")"
+          } >> "$GITHUB_ENV"
           printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
             > "$RUNNER_TEMP/name-stack/resolver-backend.hcl"
       - name: Prepare pinned image and circuit inputs
@@ -241,6 +286,7 @@ jobs:
           RELAYER_PATH: ${{ inputs.relayer_path }}
           RELAYER_SHA256: ${{ inputs.relayer_sha256 }}
           SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
+          EXPECTED_PROVISIONED_REFERENCE: ${{ inputs.expected_provisioned_reference }}
         run: |
           set -euo pipefail
           source tools/deploy/bash/shared/load_deploy_env.sh \
@@ -261,6 +307,10 @@ jobs:
               "$RUNNER_TEMP/name-stack/relayer-ref.json" "$RUNNER_TEMP/name-stack/smoke"
             cp "$RUNNER_TEMP/name-stack/smoke/smoke-evidence.json" "$RUNNER_TEMP/name-stack/smoke.json"
           fi
+          if [[ -n $EXPECTED_PROVISIONED_REFERENCE ]]; then
+            jq -e --argjson expected "$EXPECTED_PROVISIONED_REFERENCE" \
+              '.provisioned == $expected' "$RUNNER_TEMP/name-stack/smoke.json" > /dev/null
+          fi
           printf '%s' "$OWNER_KEYSTORE_JSON" > "$RUNNER_TEMP/name-stack/owner.json"
           printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/name-stack/owner-password"
           export NAME_STACK_OWNER_KEYSTORE="$RUNNER_TEMP/name-stack/owner.json"
@@ -268,6 +318,16 @@ jobs:
           corepack yarn deploy activate_name_stack "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack/relayer-ref.json" \
             "$RUNNER_TEMP/name-stack/smoke.json" > "$RUNNER_TEMP/name-stack/activated-ref.json"
+      - name: Export name stack receipt
+        id: receipt
+        if: inputs.stage == 'provision' || inputs.stage == 'activate'
+        run: |
+          if [[ '${{ inputs.stage }}' == 'activate' ]]; then
+            file="$RUNNER_TEMP/name-stack/activated-ref.json"
+          else
+            file="$RUNNER_TEMP/name-stack/provisioned-ref.json"
+          fi
+          bash tools/deploy/bash/shared/write_ref_output.sh "$file" ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

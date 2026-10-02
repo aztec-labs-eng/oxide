@@ -13,17 +13,29 @@ tag="oxide-resolver:build-$source_commit"
 
 umask 077
 image_id_file=$(mktemp)
-trap 'rm -f -- "$image_id_file"' EXIT
+metadata_file=$(mktemp)
+trap 'rm -f -- "$image_id_file" "$metadata_file"' EXIT
 
 cd "$root"
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
   --load --file yarn-project/resolver-service/Dockerfile \
   --build-arg "SOURCE_COMMIT=$source_commit" \
-  --iidfile "$image_id_file" --tag "$tag" .
+  --iidfile "$image_id_file" --metadata-file "$metadata_file" --tag "$tag" .
 
 image_id=$(cat "$image_id_file")
 [[ $image_id =~ ^sha256:[a-f0-9]{64}$ ]] || {
   echo 'Docker did not report a valid image ID' >&2
+  exit 1
+}
+config_digest=$(jq -er '."containerimage.config.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
+  "$metadata_file")
+[[ $image_id == "$config_digest" ]] || {
+  echo 'BuildKit image ID differs from config digest' >&2
+  exit 1
+}
+local_id=$(docker image inspect "$tag" --format '{{.Id}}')
+[[ $local_id =~ ^sha256:[a-f0-9]{64}$ ]] || {
+  echo 'Docker did not report a valid local image ID' >&2
   exit 1
 }
 
@@ -67,4 +79,6 @@ JS
 
 mkdir -p "$(dirname "$output_file")"
 jq -n --arg sourceCommit "$source_commit" --arg tag "$tag" --arg imageId "$image_id" \
-  '{sourceCommit: $sourceCommit, tag: $tag, imageId: $imageId}' > "$output_file"
+  --arg configDigest "$config_digest" --arg localId "$local_id" \
+  '{sourceCommit: $sourceCommit, tag: $tag, imageId: $imageId, configDigest: $configDigest, localId: $localId}' \
+  > "$output_file"

@@ -5,7 +5,7 @@ resource "random_password" "valkey" {
 
 resource "aws_elasticache_subnet_group" "resolver" {
   name       = "${local.name}-data"
-  subnet_ids = aws_subnet.data[*].id
+  subnet_ids = local.network.data_subnet_ids
 }
 
 resource "aws_elasticache_replication_group" "resolver" {

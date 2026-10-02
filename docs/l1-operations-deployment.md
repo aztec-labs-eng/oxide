@@ -16,7 +16,7 @@ corepack yarn deploy build_l1_operation_executor_contract
 (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
 ```
 
-The dedicated build writes `dist/l1_operation_executor/artifacts/`. The [Etherplan spec](../etherplan/l1-operations/main.ethp) has its own state and transaction journal. Its chain ID and `mixer` are local examples. Review both against the target network before planning. With a running local network, save and review the plan, apply it with the deployer key in the environment, and verify:
+The dedicated build writes `dist/l1_operation_executor/artifacts/`. The [Etherplan spec](../etherplan/l1-operations/main.ethp) has its own state and transaction journal. Its chain ID and `mixer` are local examples. Review both against the target network before planning. With a running local network, save and review the plan, then apply it with the deployer key in the environment:
 
 ```sh
 export ETH_RPC_URL=http://localhost:8545
@@ -25,7 +25,6 @@ export ETHERPLAN_OWNER=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 export ETHERPLAN_MAX_SPEND_WEI=10000000000000000000
 corepack yarn deploy run_etherplan plan etherplan/l1-operations local
 corepack yarn deploy run_etherplan apply etherplan/l1-operations local
-corepack yarn deploy run_etherplan verify etherplan/l1-operations local
 ```
 
 Record the deployed address, code hash, and transaction receipt. A repeat plan should reuse the executor. Make a separate reviewed vars file for a persistent network; the local chain ID and mixer are examples.
@@ -43,7 +42,6 @@ For example, after filling in
 ```sh
 corepack yarn deploy run_l1_operations plan dev chn-001 --var-file path/to/operations.ethpvars
 corepack yarn deploy run_l1_operations apply dev chn-001 --var-file path/to/operations.ethpvars
-corepack yarn deploy run_l1_operations verify dev chn-001 --var-file path/to/operations.ethpvars
 ```
 
 The helper selects the dev backend settings and scopes the executor's remote

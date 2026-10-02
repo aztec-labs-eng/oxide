@@ -1,6 +1,40 @@
 name: Compose deployment entry
 
 on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.compose.outputs.ref }}
+      plan_sha256:
+        value: ${{ jobs.compose.outputs.plan_sha256 }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      deployment_id:
+        required: true
+        type: string
+      deployment_type:
+        required: true
+        type: string
+      core_reference:
+        required: true
+        type: string
+      fleet_reference:
+        required: true
+        type: string
+      relayer_reference:
+        required: false
+        type: string
+      name_stack_reference:
+        required: false
+        type: string
+      expected_plan_sha256:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -37,6 +71,10 @@ on:
         description: Activated name stack receipt reference JSON (oxide-full)
         required: false
         type: string
+      expected_plan_sha256:
+        description: Digest emitted by the plan job; publish stops if entry facts changed
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -48,6 +86,9 @@ concurrency:
 
 jobs:
   compose:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+      plan_sha256: ${{ steps.plan.outputs.sha256 }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
@@ -61,8 +102,11 @@ jobs:
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
       RELAYER_REFERENCE: ${{ inputs.relayer_reference }}
       NAME_STACK_REFERENCE: ${{ inputs.name_stack_reference }}
+      EXPECTED_ENTRY_PLAN_SHA256: ${{ inputs.expected_plan_sha256 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -76,6 +120,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
       - name: Load deployment settings
         run: node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
       - name: Install deployment tools
@@ -119,9 +164,19 @@ jobs:
             cat "$RUNNER_TEMP/compose/out/entry.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Export published entry receipt
+        id: receipt
+        if: inputs.mode == 'publish'
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
+      - name: Export entry plan digest
+        id: plan
+        if: inputs.mode == 'plan'
+        run: echo "sha256=$(cat "$RUNNER_TEMP/compose/out/entry-plan.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: deployment-compose-${{ github.run_id }}
-          path: ${{ runner.temp }}/compose/out/*.json
+          name: deployment-compose-${{ inputs.mode }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/compose/out/*.json
+            ${{ runner.temp }}/compose/out/entry-plan.sha256
           if-no-files-found: ignore

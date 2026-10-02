@@ -1,6 +1,19 @@
 name: Build TEE service image
 
 on:
+  workflow_call:
+    outputs:
+      registrar_ref:
+        value: ${{ jobs.image.outputs.registrar_ref }}
+      router_ref:
+        value: ${{ jobs.image.outputs.router_ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      service:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -22,7 +35,10 @@ permissions:
 
 jobs:
   image:
-    runs-on: [self-hosted, Linux, X64, enclave-builder]
+    outputs:
+      registrar_ref: ${{ steps.registrar.outputs.ref }}
+      router_ref: ${{ steps.router.outputs.ref }}
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     defaults:
@@ -32,6 +48,8 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -44,6 +62,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
 
       - name: Load deployment settings
         run: node infra/root/scripts/load_env.mjs --github-env TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
@@ -56,6 +75,16 @@ jobs:
 
       - name: Build and publish selected service
         run: bash tools/deploy/bash/tee/tee_service_release.sh "${{ inputs.service }}"
+
+      - name: Export registrar image receipt
+        id: registrar
+        if: inputs.service == 'registrar' || inputs.service == 'both'
+        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-services/registrar-ref.json ref
+
+      - name: Export router image receipt
+        id: router
+        if: inputs.service == 'router' || inputs.service == 'both'
+        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-services/router-ref.json ref
 
       - name: Save image reference
         uses: actions/upload-artifact@v4

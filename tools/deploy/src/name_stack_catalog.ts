@@ -275,14 +275,8 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   const resolved = resolveNameStack(store, coreRef, channelRef, id);
   const choices = profile.choices;
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const azs = parseJson(stringField(process.env.RESOLVER_AVAILABILITY_ZONES,
-    'RESOLVER_AVAILABILITY_ZONES'), 'availability zones');
-  requireValue(Array.isArray(azs) && azs.length === 2 && azs.every(a => typeof a === 'string'),
-    'two resolver availability zones are required');
   const foundation = {
     aws_region: region,
-    vpc_cidr: stringField(process.env.RESOLVER_VPC_CIDR, 'RESOLVER_VPC_CIDR'),
-    availability_zones: azs,
     db_engine_version: stringField(process.env.RESOLVER_DB_ENGINE_VERSION,
       'RESOLVER_DB_ENGINE_VERSION'),
     valkey_engine_version: stringField(process.env.RESOLVER_VALKEY_ENGINE_VERSION,
