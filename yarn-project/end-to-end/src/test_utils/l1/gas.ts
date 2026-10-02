@@ -2,6 +2,7 @@ import { HISTORICAL_BLOCK_COUNT } from '@aztec/ethereum/l1-tx-utils';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { MockV3AggregatorAbi } from '@oxide/l1-contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address } from 'viem';
 
@@ -14,9 +15,9 @@ import { FEED_DECIMALS } from './price_feed_stub.js';
  * its gas target lowers the base fee by up to 12.5%.
  *
  * With `mine`, this also mines empty blocks so that the next L1 transactions use only `wei` and anvil's minimum tip.
- * The relayer prices gas as the base fee of the latest block plus `eth_maxPriorityFeePerGas`. Anvil answers with the
- * lowest tip paid in the latest block, and {@link QUIET_PRIORITY_FEE_PER_GAS} at least, so an empty latest block gives
- * that tip. The sequencer's `L1TxUtils` takes the largest of that answer and the tips paid in the last
+ * The relayer prices gas as the base fee of the latest block plus `eth_maxPriorityFeePerGas`, capped at
+ * `MAX_PRIORITY_FEE_WEI`. Anvil answers with the lowest tip paid in the latest block, and
+ * {@link QUIET_PRIORITY_FEE_PER_GAS} at least, so an empty latest block gives that tip. The sequencer's `L1TxUtils` takes the largest of that answer and the tips paid in the last
  * `HISTORICAL_BLOCK_COUNT` blocks. The last mined block carries `wei`, and the blocks before it pay no tips.
  */
 export async function setNextL1BaseFee(
@@ -36,6 +37,13 @@ export async function setNextL1BaseFee(
 
 /** Anvil's `eth_maxPriorityFeePerGas` when the latest block pays no tips, as on a quiet mainnet: 1 gwei. */
 export const QUIET_PRIORITY_FEE_PER_GAS = 10n ** 9n;
+
+/**
+ * The tip that the relayer bids on {@link QUIET_PRIORITY_FEE_PER_GAS}: the quiet tip capped at `MAX_PRIORITY_FEE_WEI`,
+ * the most priority fee that the Oxide subsidies pay for.
+ */
+export const RELAYER_QUIET_PRIORITY_FEE_PER_GAS =
+  QUIET_PRIORITY_FEE_PER_GAS < MAX_PRIORITY_FEE_WEI ? QUIET_PRIORITY_FEE_PER_GAS : MAX_PRIORITY_FEE_WEI;
 
 /** How often `holdL1BaseFee` looks for a new L1 block. */
 const HOLD_POLL_MS = 100;

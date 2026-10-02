@@ -7,7 +7,7 @@ import type { PendingL1Operation } from '@oxide/oxide-relayer';
 import { expect } from '@jest/globals';
 import { type Address, type Hex, parseGwei } from 'viem';
 
-import { type L1BaseFeeStep, QUIET_PRIORITY_FEE_PER_GAS, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
+import { type L1BaseFeeStep, RELAYER_QUIET_PRIORITY_FEE_PER_GAS, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
 import { feedAnswer } from './l1/price_feed_stub.js';
 import { MAX_FEE_HEADROOM_BPS, type Settlement, expectSettlementPaysItsGas, readSettlement } from './l1/settlement.js';
 import type { RelayerDecision } from './relayer_harness.js';
@@ -234,8 +234,8 @@ export async function settleAfterRefill(
  * - No overpay: the subsidy's share stays within the flow's pricing.
  *
  * It also checks the conditions that the floor depends on. For a `rise` or `fall` rung, the base fee moved between the
- * block that the relayer quoted and the block that included the settlement. The relayer bid the quiet tip, so recent
- * blocks paid no tips and the floor depends only on the rung.
+ * block that the relayer quoted and the block that included the settlement. The relayer bid the capped quiet tip, so
+ * recent blocks paid no tips and the floor depends only on the rung.
  */
 export async function expectLadderSettlement(
   relayer: LadderRelayer,
@@ -258,7 +258,7 @@ export async function expectLadderSettlement(
     expect(settlement.subsidyPaid).toBe(0n);
   }
 
-  expect(settlement.tx.maxPriorityFeePerGas).toBe(QUIET_PRIORITY_FEE_PER_GAS);
+  expect(settlement.tx.maxPriorityFeePerGas).toBe(RELAYER_QUIET_PRIORITY_FEE_PER_GAS);
   if (step !== 'hold') {
     expectBaseFeeMoved(settlement, step);
   }
@@ -270,15 +270,14 @@ export async function expectLadderSettlement(
 
 /**
  * Expects the base fee of the block that included `settlement` to lie beyond the base fee that the relayer quoted, in
- * the direction of `step`. The fee ceiling is `floor((quoted base fee + tip) * (1 + headroom))`, so the quoted base fee
+ * the direction of `step`. The fee ceiling is `floor(quoted base fee * (1 + headroom)) + tip`, so the quoted base fee
  * lies in a range of integers. A rise must be above that range, and a fall below it.
  */
 function expectBaseFeeMoved(settlement: Settlement, step: Exclude<L1BaseFeeStep, 'hold'>): void {
-  const maxFeePerGas = settlement.tx.maxFeePerGas!;
-  const tip = settlement.tx.maxPriorityFeePerGas!;
+  const maxBaseFeePerGas = settlement.tx.maxFeePerGas! - settlement.tx.maxPriorityFeePerGas!;
   const scale = 10_000n + MAX_FEE_HEADROOM_BPS;
-  const quotedAtLeast = (maxFeePerGas * 10_000n + scale - 1n) / scale - tip;
-  const quotedAtMost = ((maxFeePerGas + 1n) * 10_000n - 1n) / scale - tip;
+  const quotedAtLeast = (maxBaseFeePerGas * 10_000n + scale - 1n) / scale;
+  const quotedAtMost = ((maxBaseFeePerGas + 1n) * 10_000n - 1n) / scale;
   const included = settlement.baseFeePerGas;
   const moved = step === 'rise' ? included > quotedAtMost : included < quotedAtLeast;
   if (!moved) {
