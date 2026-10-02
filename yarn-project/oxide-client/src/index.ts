@@ -19,6 +19,7 @@ export * from './broadcaster.js';
 export * from './withdraw_escrows/swap.js';
 export * from './withdraw_escrows/cctp_bridge.js';
 export * from './withdraw_escrows/cctp_api.js';
+export * from './withdraw_escrows/hypercore_api.js';
 export * from './withdraw_escrows/across_bridge.js';
 export * from './withdraw_escrows/across_api.js';
 export * from './token_operations_collector.js';
