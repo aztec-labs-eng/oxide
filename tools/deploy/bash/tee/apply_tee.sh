@@ -22,7 +22,8 @@ registrar_count=${5:-0}
 : "${TEE_STATE_BUCKET:?TEE_STATE_BUCKET is required}"
 
 root=$(cd "$(dirname "$0")/../../../.." && pwd -P)
-region=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' "$root/infra/root/env.json")
+[[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Invalid environment: $TARGET_ENVIRONMENT" >&2; exit 2; }
+region=$(jq -er .region "$root/deployments/environments/$TARGET_ENVIRONMENT.json")
 project="$root/infra/tee/$stage"
 mkdir -p "$output_dir"
 output_dir=$(cd "$output_dir" && pwd -P)

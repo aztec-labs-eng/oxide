@@ -21,7 +21,12 @@ export type BridgeSeed = {
   withdrawalSubsidyEnabled: boolean;
   withdrawalPriceFeedAddress: string | null;
   withdrawalPriceFeedCodeHash: string | null;
+  // Omitted in existing seeds; their published deployment bytes remain unchanged.
+  withdrawalExecutor?: { kind: 'sky'; dai: PinnedContract; usds: PinnedContract; sUsds: PinnedContract;
+    daiUsds: PinnedContract; daiPortal: PinnedContract; fpcFunder: PinnedContract };
 };
+
+type PinnedContract = { address: string; codeHash: string };
 
 export type BridgePolicies = {
   deposits: {
@@ -44,7 +49,29 @@ export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolic
 
 const seedFields: readonly string[] = ['underlyingAddress', 'underlyingCodeHash', 'subsidyOwner', 'rate',
   'globalLimit', 'fpcFundingCut', 'withdrawalSubsidyEnabled', 'withdrawalPriceFeedAddress',
-  'withdrawalPriceFeedCodeHash'] satisfies (keyof BridgeSeed)[];
+  'withdrawalPriceFeedCodeHash', 'withdrawalExecutor'] satisfies (keyof BridgeSeed)[];
+
+function pinnedContract(value: unknown, name: string): PinnedContract {
+  const pin = record(value, name);
+  requireValue(Object.keys(pin).length === 2 && 'address' in pin && 'codeHash' in pin,
+    `${name} must contain address and codeHash`);
+  return { address: stringField(pin.address, `${name}.address`, address),
+    codeHash: stringField(pin.codeHash, `${name}.codeHash`, bytes32) };
+}
+
+function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor']> {
+  const executor = record(value, 'withdrawalExecutor');
+  const fields = ['kind', 'dai', 'usds', 'sUsds', 'daiUsds', 'daiPortal', 'fpcFunder'];
+  requireValue(Object.keys(executor).length === fields.length && fields.every(field => field in executor),
+    'Sky withdrawalExecutor has missing or unexpected fields');
+  requireValue(executor.kind === 'sky', 'withdrawalExecutor.kind must be sky');
+  return { kind: 'sky', dai: pinnedContract(executor.dai, 'withdrawalExecutor.dai'),
+    usds: pinnedContract(executor.usds, 'withdrawalExecutor.usds'),
+    sUsds: pinnedContract(executor.sUsds, 'withdrawalExecutor.sUsds'),
+    daiUsds: pinnedContract(executor.daiUsds, 'withdrawalExecutor.daiUsds'),
+    daiPortal: pinnedContract(executor.daiPortal, 'withdrawalExecutor.daiPortal'),
+    fpcFunder: pinnedContract(executor.fpcFunder, 'withdrawalExecutor.fpcFunder') };
+}
 
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
@@ -53,8 +80,16 @@ export function parseSeed(value: unknown): BridgeSeed {
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
+  const withdrawalExecutor = seed.withdrawalExecutor === undefined ? undefined : skyExecutor(seed.withdrawalExecutor);
   requireValue(enabled || (seed.withdrawalPriceFeedAddress === null && seed.withdrawalPriceFeedCodeHash === null),
     'withdrawal price feed fields must be null when the withdrawal subsidy is disabled');
+  requireValue(withdrawalExecutor === undefined || seed.fpcFundingCut === '0',
+    'Sky Portal must have a zero FPC funding cut');
+  if (withdrawalExecutor) {
+    requireValue(String(seed.underlyingAddress).toLowerCase() === withdrawalExecutor.sUsds.address.toLowerCase() &&
+      String(seed.underlyingCodeHash).toLowerCase() === withdrawalExecutor.sUsds.codeHash.toLowerCase(),
+    'Sky Portal underlying must match the pinned sUSDS contract');
+  }
   return {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
@@ -67,6 +102,7 @@ export function parseSeed(value: unknown): BridgeSeed {
       stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address) : null,
     withdrawalPriceFeedCodeHash: enabled ?
       stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32) : null,
+    ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
   };
 }
 

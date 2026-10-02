@@ -44,6 +44,7 @@ const store: Record<string, { Value: string; Type: string }> = {
   [`${prefix}/AZTEC_NODE_API_KEY`]: { Value: 'api%key', Type: 'SecureString' },
   [`${prefix}/RESOLVER_PRIVATE_KEY`]: { Value: 'environment-key', Type: 'SecureString' },
   [`${prefix}/ns-v9/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
+  [`${prefix}/sky-v2/RESOLVER_PRIVATE_KEY`]: { Value: 'custom-stack-key', Type: 'SecureString' },
   [`${prefix}/ns-v9/RESOLVER_AZTEC_NODE_URL`]: { Value: 'https://stack-node.invalid', Type: 'String' },
   [`${prefix}/PORTAL_OWNER_KEYSTORE_JSON`]: { Value: keystore, Type: 'SecureString' },
   [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'leaked', Type: 'String' },
@@ -82,6 +83,10 @@ test('values resolve from the stack, then the environment, then the default', ()
   });
   assert.match(result.stderr, /RESOLVER_PRIVATE_KEY: ns-v9\/RESOLVER_PRIVATE_KEY/);
   assert.match(result.stderr, /RESOLVER_L1_RPC_URL: L1_RPC_URL/);
+
+  const custom = source(['RESOLVER_PRIVATE_KEY'], ['RESOLVER_PRIVATE_KEY'], { STACK_ID: 'sky-v2' });
+  assert.equal(custom.status, 0, custom.stderr);
+  assert.deepEqual(JSON.parse(custom.stdout), { RESOLVER_PRIVATE_KEY: 'custom-stack-key' });
 
   const withoutStack = source(['RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL'],
     ['RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL']);

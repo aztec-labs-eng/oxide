@@ -85,28 +85,37 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
-          [[ $UNIT_VERSION =~ ^v[1-9][0-9]*$ && ${#UNIT_VERSION} -le 28 ]]
-          jq -e --arg e "$TARGET_ENVIRONMENT" '.environments[$e] != null' infra/root/env.json > /dev/null
-          account_id=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].accountId' infra/root/env.json)
-          region=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)
+          [[ $UNIT_VERSION =~ ^v[1-9][0-9]*$ ]]
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          environment_file="deployments/environments/$TARGET_ENVIRONMENT.json"
+          account_id=$(jq -er .accountId "$environment_file")
+          region=$(jq -er .region "$environment_file")
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* ]]
           [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
           [[ $DEPLOY_AWS_REGION == "$region" ]]
-          [[ $BRIDGE_ID =~ ^brg-v[1-9][0-9]*$ && $FLEET_ID =~ ^flt-v[1-9][0-9]*$ && $DEPLOYMENT_ID =~ ^dep-v[1-9][0-9]*$ ]]
+          [[ $BRIDGE_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && $FLEET_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && $DEPLOYMENT_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ ]]
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
+          unit_ids=("$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
           [[ -f "deployments/seeds/$TARGET_ENVIRONMENT/$BRIDGE_ID.json" ]]
           if [[ $DEPLOYMENT_TYPE == oxide-bridge ]]; then
             [[ -z $CHANNEL_ID_OVERRIDE && -z $RELAYER_ID_OVERRIDE && -z $NAMESTACK_ID_OVERRIDE ]]
           else
-            [[ $CHANNEL_ID =~ ^chn-v[1-9][0-9]*$ && $RELAYER_ID =~ ^rly-v[1-9][0-9]*$ ]]
+            [[ $CHANNEL_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && $RELAYER_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ ]]
             [[ ${#CHANNEL_ID} -le 32 && ${#RELAYER_ID} -le 32 ]]
+            unit_ids+=("$CHANNEL_ID" "$RELAYER_ID")
             if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
-              [[ $NAMESTACK_ID =~ ^ns-v[1-9][0-9]*$ ]]
+              [[ $NAMESTACK_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ ]]
               [[ ${#NAMESTACK_ID} -le 32 ]]
+              unit_ids+=("$NAMESTACK_ID")
             else
               [[ -z $NAMESTACK_ID_OVERRIDE ]]
             fi
           fi
+          declare -A seen_unit_ids=()
+          for id in "${unit_ids[@]}"; do
+            [[ -z ${seen_unit_ids[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
+            seen_unit_ids[$id]=1
+          done
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
           [[ $RELEASE_LABEL =~ ^v[1-9][0-9]*$ ]]
           echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -4,7 +4,7 @@
 
 ## Dispatch
 
-Choose an environment, deployment type, and `unit_version`. For example, `v1` derives `brg-v1`, `chn-v1`, `flt-v1`, `rly-v1`, `ns-v1`, and `dep-v1`. The six ID inputs are optional overrides, useful when a run reuses an existing unit. Only the IDs required by the selected deployment type are used. The preflight checks their grammar and rejects overrides supplied for units outside the selected type. The checked-in `dev` inputs provide `deployments/seeds/dev/brg-v1.json` and `etherplan/profiles/name-stack/dev/ns-v1.ethpvars`. The unit version is independent of the public `OXIDE_RELEASE_LABEL`.
+Choose an environment, deployment type, and `unit_version`. For example, `v1` derives `brg-v1`, `chn-v1`, `flt-v1`, `rly-v1`, `ns-v1`, and `dep-v1`. The six ID inputs are optional overrides, useful when a run reuses an existing unit or needs a custom name such as `sky-v2`. IDs use 1-4 lowercase letters followed by `-vN`, with a positive `N`, no leading zeroes, and at most 32 characters. Use a distinct ID for each unit in the environment because mixers and SSM paths use the ID. Only the IDs required by the selected deployment type are used. The preflight checks their grammar and rejects overrides supplied for units outside the selected type. The checked-in `dev` inputs provide `deployments/seeds/dev/brg-v1.json` and `etherplan/profiles/name-stack/dev/ns-v1.ethpvars`. The unit version is independent of the public `OXIDE_RELEASE_LABEL`.
 
 `publication` controls the end of the run:
 
@@ -22,7 +22,7 @@ Every called workflow checks out the caller's `github.sha`. Publishing jobs expo
 
 ## Operational gates
 
-The selected GitHub environment must provide `AWS_DEPLOYMENT_ROLE_ARN` and `AWS_REGION`. The preflight checks that the role ARN names the account and the region matches `infra/root/env.json`, before any deployment job starts. For `dev`, set `AWS_REGION=eu-west-2` and use the `ci_role_arn` output of the root Terraform apply for `AWS_DEPLOYMENT_ROLE_ARN`. The preflight rejects the setup placeholder. Unit workflows derive the region from `infra/root/env.json`. Set the repository variable `OXIDE_RELEASE_LABEL=v1` for manifest publication.
+The selected GitHub environment must provide `AWS_DEPLOYMENT_ROLE_ARN` and `AWS_REGION`. The preflight checks that the role ARN names the account and the region matches `deployments/environments/<environment>.json`, before any deployment job starts. For `dev`, set `AWS_REGION=eu-west-2` and use the `ci_role_arn` output of the root Terraform apply for `AWS_DEPLOYMENT_ROLE_ARN`. The preflight rejects the setup placeholder. Unit workflows derive the region from `deployments/environments/<environment>.json`. Set the repository variable `OXIDE_RELEASE_LABEL=v1` for manifest publication.
 
 Configure two additional GitHub environments with required reviewers: `<environment>-pcr0-review` and `<environment>-entry-review`. Set `OXIDE_PCR0_REVIEW_GATE=enabled` and `OXIDE_ENTRY_REVIEW_GATE=enabled` respectively as environment variables, only after adding the reviewers. The first gate pauses after the host release artifact and before the add-only Portal PCR0 approval. The second pauses after the composition plan artifact and before entry publication. The jobs fail closed if their gate variables are missing. Review the corresponding artifact and warnings before approving each environment job.
 

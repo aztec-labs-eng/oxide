@@ -56,7 +56,9 @@ jobs:
           node-version: '24'
 
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

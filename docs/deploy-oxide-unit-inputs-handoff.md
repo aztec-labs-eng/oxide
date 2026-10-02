@@ -14,7 +14,7 @@ unit jobs. It neither calls `infra/root/scripts/seed_env.mjs` nor pauses for
 funding review. `docs/deploy-oxide-ci.md` currently lists funding and watcher
 setup as external prerequisites.
 
-The root reads `oxide.dev.zk.money` from `infra/root/env.json`; it exposes a
+The root reads `oxide.dev.zk.money` from `deployments/environments/<environment>.json`; it exposes a
 manifest URL and `parent_zone_id`, but no explicit environment-domain output.
 `RESOLVER_PUBLIC_DOMAIN`, `RESOLVER_ORIGIN_DOMAIN`, and
 `RESOLVER_WATCHER_SCAN_FLOOR_BLOCK` are currently manually supplied SSM inputs.

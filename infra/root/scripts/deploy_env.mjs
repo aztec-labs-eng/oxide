@@ -1,6 +1,6 @@
 // Shared reader for the deployment input catalog (infra/root/env.json) and its SSM parameters.
-// The catalog holds one block of facts per environment (account, region, zone, domain) and the list
-// of inputs. Values live at /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
+// Environment facts live in deployments/environments/<environment>.json. Values live at
+// /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
 // /oxide/<environment>/deploy/<stack-id>/<NAME>.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -27,9 +27,13 @@ export function environmentFacts(environment) {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
   }
-  const facts = catalog.environments[environment];
-  if (!facts) throw new Error(`env.json has no environment ${environment}`);
-  return facts;
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'deployments', 'environments', `${environment}.json`);
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`deployments/environments has no environment ${environment}`);
+    throw error;
+  }
 }
 
 export function environmentPrefix(environment) {
@@ -40,15 +44,19 @@ export function environmentPrefix(environment) {
 export function checkStackId(stack) {
   if (!stack) return undefined;
   // The unit ID grammar of tools/deploy/src/lib/unit_id.ts; this script runs before that module is built.
-  if (!/^(brg|chn|flt|rly|ns|dep)-v[1-9][0-9]*$/.test(stack) || stack.length > 32) throw new Error(`Invalid STACK_ID: ${stack}`);
+  if (!/^[a-z]{1,4}-v[1-9][0-9]*$/.test(stack) || stack.length > 32) throw new Error(`Invalid STACK_ID: ${stack}`);
   return stack;
 }
 
-// The stack kind whose ID prefix matches, for entries seeded once per stack.
-export function stackKind(stack) {
+// Legacy prefixes identify a kind when none is supplied. Custom IDs need an explicit kind.
+export function stackKind(stack, explicitKind) {
+  if (explicitKind) {
+    if (!Object.hasOwn(catalog.stacks, explicitKind)) throw new Error(`Unknown stack kind: ${explicitKind}`);
+    return explicitKind;
+  }
   const kind = Object.entries(catalog.stacks).find(([, prefix]) => stack.startsWith(prefix))?.[0];
   if (!kind) {
-    throw new Error(`Stack ${stack} is not one of: ${Object.values(catalog.stacks).map(p => `${p}*`).join(', ')}`);
+    throw new Error(`Pass --kind ${Object.keys(catalog.stacks).join('|')} for custom stack ID ${stack}`);
   }
   return kind;
 }

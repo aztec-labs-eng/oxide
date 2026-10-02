@@ -7,7 +7,7 @@ the current live fleet do not need conversion.
 ## End state
 
 A checked-in bridge seed, `deployments/seeds/<environment>/<bridge ID>.json`, starts a new
-deployment on its environment's chain (`infra/root/env.json`).
+deployment on its environment's chain (`deployments/environments/<environment>.json`).
 After contract deployment, S3 is the catalog for cross-workflow inputs and
 outputs. Workflows may use temporary local JSON files while they run, but no
 workflow relies on a checked-in fleet selection or a GitHub artifact from a

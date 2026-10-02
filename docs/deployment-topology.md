@@ -87,7 +87,7 @@ created:
   deployment: dep-v26
 ```
 
-Every unit ID is `<prefix>-vN` and carries no environment
+Every unit ID uses 1-4 lowercase letters followed by `-vN` and carries no environment
 ([unit workflow contracts](deployment-workflow-contracts.md#names-and-identity)).
 The trust contracts belong to the bridge and the resolver to the name stack;
 neither is a unit of its own.
@@ -151,7 +151,7 @@ network pair, not the environment: L1 chain ID/genesis plus Aztec Registry,
 rollup version and resolved Rollup/Inbox/Outbox addresses. RPC URLs are
 connectivity inputs, not chain identity.
 
-A unit ID is `<prefix>-vN` and carries no environment. The environment
+A unit ID uses 1-4 lowercase letters followed by `-vN` and carries no environment. The environment
 comes from the request, and tooling combines the two wherever uniqueness
 needs both: catalog paths, Etherplan workspaces and mixers, Terraform state
 keys, SSM overrides and AWS resource names. A bridge ID is permanently bound

@@ -2,7 +2,7 @@
 
 This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
-hosted zone, domain and chain are its block in `env.json`; `dev` is the `zkmoney-dev`
+hosted zone, domain and chain are in `deployments/environments/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
 `chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
 rollup, Inbox and Outbox) is the identity every unit of the environment deploys
@@ -13,9 +13,9 @@ It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
 create GitHub roles.
 
-This root also owns the [shared VPC](NETWORK.md). The configured owner
-environment creates it and publishes each environment's network IDs to SSM.
-Other environments in the same account and Region read their handoff from SSM.
+This root also owns the [environment VPC](NETWORK.md) and publishes its network
+IDs to SSM. Each environment has its own VPC and root state, even when two
+environments use the same AWS account and Region.
 The network implementation is greenfield and is not an in-place migration of
 the existing VPCs.
 
@@ -37,7 +37,7 @@ repository does not manage the bucket or its access policy.
 | Resource | Purpose |
 | --- | --- |
 | `oxidepoc-tfstate-dev` (CLI prerequisite) | Root state only, at the environment's `rootStateKey`; it is outside this Terraform root. |
-| Shared VPC, NAT, endpoints, subnets, and network SSM parameters | One VPC per account and Region, owned by the configured environment's root state. Unit subnets are allocated per environment. |
+| Environment VPC, NAT, endpoints, subnets, and network SSM parameter | One VPC per environment, owned by that environment's root state. |
 | Resolver, relayer, and TEE state buckets | Independent versioned, KMS-encrypted backends. The existing roots keep their current keys; relayer keys include environment and relayer ID. |
 | Etherplan bucket, DynamoDB table, and KMS key | Immutable plans, conditional state/journal/leases, and signed-transaction encryption. The table uses Etherplan's `PK`/`SK` key schema. |
 | One releases bucket and KMS key | Private, versioned EIFs, release manifests, host/proxy bundles, locks, and future public deployment manifests. |
@@ -140,7 +140,7 @@ Image Builder image resource does not deregister the EC2 AMI.
 ## Local review without AWS resource changes
 
 Run Terraform through the wrapper, which takes the state bucket, region and
-profile, bucket, and key from the environment's `env.json` block and sets `var.environment`:
+profile, bucket, and key from its `deployments/environments/<environment>.json` file and sets `var.environment`:
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
@@ -171,8 +171,9 @@ for the SSM key.
 
 A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
 Workflows set `STACK_ID` to their bridge, fleet, channel, relayer, name-stack,
-or deployment ID. New unit IDs use `<prefix>-vN`, such as `brg-v1` or
-`ns-v1`. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
+or deployment ID. Unit IDs use 1-4 lowercase letters followed by `-vN`, such as
+`brg-v1` or `sky-v2`, with a positive `N`, no leading zeroes, and at most 32
+characters. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
 and the two together scope the parameter path, the catalog directory, the
 Etherplan workspace, the Terraform state keys and the AWS resource names
 (`oxide-<kind>-<environment>-<id>`, shortened with a hash suffix where an AWS
@@ -209,7 +210,8 @@ Run the seeder from the repository root after `corepack yarn install --immutable
   signer; `ns-` resolver circuit key, watcher account, and database
   credential; `flt-` registrar signer and operator account). Without them, a
   stack uses the environment's shared copy if one exists. Stacks that are live
-  at the same time must not share a signing account.
+  at the same time must not share a signing account. For a custom ID such as
+  `sky-v2`, pass its kind explicitly, for example `--stack sky-v2 --kind name-stack`.
 - `--rotate NAME` replaces the entry holding that name at the chosen level.
 
 Fund the printed addresses. Deploy and fund the watcher account before
@@ -225,19 +227,18 @@ into SSM.
 
 ## Setting up a new environment
 
-1. Add its block to `env.json`: account ID, region, AWS profile, root state
+1. Add `deployments/environments/<env>.json` with the account ID, region, AWS profile, root state
    bucket, unique root state key (for example,
-   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, chain, and
-   `networkId`. Add a unique `/20` allocation under the matching `networks`
-   entry.
-2. Create the root state bucket by hand, as was done for `dev`.
-3. Run `infra/root/scripts/root_terraform.sh <owner-env> init`, `plan`, and
-   `apply` for the network owner, then do the same for any other environment.
-4. `node infra/root/scripts/export_outputs.mjs <env>` and
+   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, and chain.
+2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
+3. Create the root state bucket by hand, as was done for `dev`.
+4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
+   for that environment.
+5. `node infra/root/scripts/export_outputs.mjs <env>` and
    `node infra/root/scripts/seed_env.mjs <env>`.
-5. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
-6. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
-   and `AWS_REGION` from `env.json`; every workflow
+6. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
+7. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
+   and `AWS_REGION` from `deployments/environments/<env>.json`; every workflow
    then runs against it by name.
 
 The stacks' own Secrets Manager secrets, listed in

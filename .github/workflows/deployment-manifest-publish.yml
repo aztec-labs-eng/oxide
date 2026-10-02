@@ -20,7 +20,7 @@ on:
         required: true
         type: environment
       deployment_id:
-        description: Current composed deployment entry (dep-vN)
+        description: Current composed deployment entry ID (1-4 lowercase letters followed by -vN)
         required: true
         type: string
       release_label:
@@ -54,7 +54,9 @@ jobs:
         with:
           node-version: '24'
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}

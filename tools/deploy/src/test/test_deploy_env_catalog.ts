@@ -68,6 +68,19 @@ test('catalog entries are well formed', () => {
   }
 });
 
+test('environment facts are stored separately from the shared input catalog', () => {
+  assert.equal(Object.hasOwn(catalog, 'environments'), false);
+  const files = readdirSync(path.join(root, 'deployments/environments')).filter(file => file.endsWith('.json'));
+  assert.ok(files.includes('dev.json'));
+  for (const file of files) {
+    assert.match(file, /^[a-z][a-z0-9-]*\.json$/);
+    const facts = JSON.parse(read(`deployments/environments/${file}`));
+    for (const field of ['accountId', 'region', 'profile', 'rootStateBucket', 'rootStateKey',
+      'hostedZoneId', 'domain']) assert.equal(typeof facts[field], 'string', `${file}: ${field}`);
+    assert.equal(typeof facts.chain, 'object', `${file}: chain`);
+  }
+});
+
 test('every secret a stack seeds from its deploy job has a catalog input', () => {
   for (const stack of ['relayer', 'resolver']) {
     const manifest = JSON.parse(read(`infra/${stack}/env.json`)) as StackManifest;

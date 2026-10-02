@@ -3,7 +3,7 @@
 // from the process environment or their catalog value, and only public addresses are printed.
 // Existing parameters are kept unless their entry is rotated.
 //   node infra/root/scripts/seed_env.mjs ENVIRONMENT                   environment-wide entries
-//   node infra/root/scripts/seed_env.mjs ENVIRONMENT --stack STACK_ID  entries seeded per stack of that kind
+//   node infra/root/scripts/seed_env.mjs ENVIRONMENT --stack STACK_ID [--kind KIND]
 //   ... --rotate NAME                                          replace an entry at that level
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -20,20 +20,23 @@ import {
   parametersOf, stackKind,
 } from './deploy_env.mjs';
 
-const usage = 'usage: node infra/root/scripts/seed_env.mjs ENVIRONMENT [--stack STACK_ID] [--rotate NAME]...';
+const usage = 'usage: node infra/root/scripts/seed_env.mjs ENVIRONMENT [--stack STACK_ID [--kind fleet|name-stack|relayer]] [--rotate NAME]...';
 const args = process.argv.slice(2);
 const environment = args.shift();
 let stack;
+let stackKindArg;
 const rotated = new Set();
 while (args.length) {
   const [flag, value] = args.splice(0, 2);
   if (flag === '--stack' && value && !stack) stack = checkStackId(value);
+  else if (flag === '--kind' && value && !stackKindArg) stackKindArg = value;
   else if (flag === '--rotate' && value) rotated.add(entryFor(value));
   else throw new Error(usage);
 }
 if (!environment || environment.startsWith('--')) throw new Error(usage);
+if (stackKindArg && !stack) throw new Error('--kind requires --stack');
 process.env.AWS_PROFILE ||= environmentFacts(environment).profile;
-const kind = stack && stackKind(stack);
+const kind = stack && stackKind(stack, stackKindArg);
 checkAccount(environment);
 
 // A stack seeds only its own kind of entry. The environment creates its shared entries and can rotate

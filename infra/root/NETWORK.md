@@ -1,14 +1,14 @@
-# Shared Oxide network
+# Oxide environment network
 
-`infra/root` owns one VPC per configured AWS account and Region. Each
-environment in that network gets its own `/20` allocation and two subnets per
-tier: public ingress, private service, isolated data, and isolated TEE hosts.
+Each deployment environment owns one VPC in its own `infra/root` Terraform
+state. The VPC has two subnets per tier: public ingress, private service,
+isolated data, and isolated TEE hosts.
 
 ```mermaid
 flowchart TB
-  V["One account/Region VPC"] --> N["Shared NAT"]
-  V --> X["Shared AWS endpoints"]
-  V --> E["Environment subnet allocation"]
+  V["One environment VPC"] --> N["NAT"]
+  V --> X["AWS endpoints"]
+  V --> E["Environment subnets"]
   E --> P["Public: fleet ALBs"]
   E --> S["Private service: resolver, relayer, TEE tasks, AMI builder"]
   E --> D["Isolated data: RDS and Valkey"]
@@ -18,30 +18,29 @@ flowchart TB
   H -->|AWS services only| X
 ```
 
-The network owns one public NAT gateway in the first AZ, shared S3 and DynamoDB
+The network owns one public NAT gateway in the first AZ, S3 and DynamoDB
 gateway endpoints, and one two-AZ set of interface endpoints. Service subnets
 route external IPv4 traffic through the NAT. Data and host subnets have no
 internet default route; host subnets have an S3 gateway endpoint route.
 
-Each environment's network IDs are published as a nonsecret SSM String at
-`/oxide/<environment>/shared/network`. Other environment roots and the unit
-foundations read that parameter. The owner root uses its resources directly
-for the AMI builder. Unit security groups, IAM, resources, state keys, and
-receipts remain scoped to environment plus unit ID. The endpoint security
-group accepts HTTPS from the environment service and host subnet CIDRs, so
-adding a unit does not change the root network resources. Unit IAM and
+The environment's network IDs are published as a nonsecret SSM String at
+`/oxide/<environment>/shared/network`. Unit foundations read that parameter;
+the root uses its resources directly for the AMI builder. Unit security groups,
+IAM, resources, state keys, and receipts remain scoped to environment plus unit
+ID. The endpoint security group accepts HTTPS from the environment service and
+host subnet CIDRs, so adding a unit does not change the root network resources.
+Unit IAM and
 security groups still decide what each workload can access.
 
-The catalog is `infra/root/env.json`: `networks` holds the account/Region VPC,
-AZs, owner environment, and address plan; each `environments` entry points to its
-`networkId`. Add another environment to an existing network only when it is in
-the same account and Region and has a free, non-overlapping `/20`. The first
-`/20` is reserved for network-owned egress and endpoint subnets. Within an
-environment `/20`, subnet indices 0–7 are used by the four tiers across two
-AZs. Review all CIDR allocations before apply.
+`infra/root/network_config.tf` has one entry per environment: a `/16` VPC CIDR
+and two pinned AZs. Terraform reserves the first `/20` for egress and endpoint
+subnets, and uses the second `/20` for the environment's subnets. Within that
+second `/20`, subnet indices 0–7 serve the four tiers across two AZs. Account
+and Region come from `deployments/environments/<environment>.json`. The network
+ID is derived from the environment and Region. Review the VPC CIDR and AZs
+before apply.
 
-The owner environment holds the VPC and its SSM handoffs in its normal root
-state. Its root state bucket must exist before initialization. For dev:
+The environment's root state bucket must exist before initialization. For dev:
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
@@ -49,12 +48,10 @@ infra/root/scripts/root_terraform.sh dev plan
 infra/root/scripts/root_terraform.sh dev apply
 ```
 
-Apply the owner root before other environment roots or any unit foundation.
-When adding an environment, apply the owner root again to publish its subnets
-and handoff. Give each environment a unique `rootStateKey` in `env.json`;
-`dev` keeps its existing `oxide/root/terraform.tfstate` key. Keep the owner
-root and its state while any other environment uses the VPC. The deployment
-role needs `ssm:GetParameter` for `/oxide/<environment>/shared/network`.
+Apply an environment's root before its unit foundations. Give each environment
+a unique `rootStateKey` in `deployments/environments/<environment>.json`; `dev`
+keeps its existing `oxide/root/terraform.tfstate` key. The deployment role needs
+`ssm:GetParameter` for `/oxide/<environment>/shared/network`.
 The one NAT is a deliberate dev egress availability tradeoff: an outage in its
 AZ interrupts outbound traffic from both service AZs. Add a second NAT and
 AZ-local service routes before requiring resilient egress.

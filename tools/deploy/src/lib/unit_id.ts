@@ -1,24 +1,24 @@
 import { requireValue, stringField } from './commands.js';
 import { deployEnvironment, environmentName } from './environment.js';
 
-// One grammar for every unit ID: a kind prefix, a hyphen and vN, such as brg-v8. The environment is not part
-// of an ID; tooling combines the two wherever uniqueness needs both (see unitScope). Terraform, shell and the
-// registrar carry literal copies of this grammar, which test_unit_id keeps in step with unitPrefix.
+// One grammar for every unit ID: 1-4 lowercase letters, a hyphen and vN, such as brg-v8 or sky-v2.
+// The environment is not part of an ID; tooling combines the two wherever uniqueness needs both (see unitScope).
+// Terraform, shell and the registrar carry literal copies of this grammar, checked by test_unit_id.
 export type UnitKind = 'bridge' | 'channel' | 'fleet' | 'relayer' | 'nameStack' | 'entry';
 
+// Default prefixes for the coordinated deployment workflow; callers may choose any valid ID.
 export const unitPrefix: Record<UnitKind, string> = {
   bridge: 'brg', channel: 'chn', fleet: 'flt', relayer: 'rly', nameStack: 'ns', entry: 'dep',
 };
 
 export const unitKinds = Object.keys(unitPrefix) as UnitKind[];
 export const maxUnitIdLength = 32;
-const unitName = /^v[1-9][0-9]*$/;
+export const unitIdPattern = /^[a-z]{1,4}-v[1-9][0-9]*$/;
 
 export function parseUnitId(kind: UnitKind, value: unknown, what = `${kind} ID`): string {
   const id = stringField(value, what);
-  const prefix = `${unitPrefix[kind]}-`;
-  requireValue(id.startsWith(prefix) && unitName.test(id.slice(prefix.length)) && id.length <= maxUnitIdLength,
-    `${what} must be ${prefix}vN, at most ${maxUnitIdLength} characters: ${id}`);
+  requireValue(unitIdPattern.test(id) && id.length <= maxUnitIdLength,
+    `${what} must be 1-4 lowercase letters followed by -vN, at most ${maxUnitIdLength} characters: ${id}`);
   return id;
 }
 

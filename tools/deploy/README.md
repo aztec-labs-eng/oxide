@@ -25,8 +25,10 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 and `unit_id`.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
-unit shares, `<prefix>-vN` of at most 32 characters (`brg`, `chn`,
-`flt`, `rly`, `ns`, `dep`), and prints it, or with `--mixer` the unit's
+unit shares: 1-4 lowercase letters followed by `-vN`, with a positive `N`,
+no leading zeroes, and at most 32 characters. For example, `sky-v2` is valid
+for any kind. The coordinator defaults to `brg`, `chn`, `flt`, `rly`, `ns` and
+`dep` when no ID override is supplied. The command prints the ID or, with `--mixer`, the unit's
 Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`.
 Bash scripts and workflows call it instead of carrying their own regexes;
 `lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal

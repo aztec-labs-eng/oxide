@@ -3,9 +3,10 @@
 Each release is one Etherplan project. `main.ethp` is the required entry point
 and contains the deployment's primary resources. L1 operations, stealth deposit,
 and resolver fit entirely in that file. Core and name registration keep their
-larger sets of typed inputs in `variables.ethp`; core also groups verifiers and
-subsidies in their own files. Etherplan loads all root-level `.ethp` files in a
-project together. The inputs cover chain, owner,
+larger sets of typed inputs in `variables.ethp`; core also keeps its verifiers,
+subsidies, and conditional Sky resources in separate files. Sky inputs live in
+`sky_variables.ethp`. Etherplan loads all
+root-level `.ethp` files in a project together. The inputs cover chain, owner,
 external contract, fee, deployment ID, and runtime pins. The
 `main.local.ethpvars` overlay contains the values from the local 31337
 rehearsal. Select it with `--workspace local`; Etherplan keeps that workspace's

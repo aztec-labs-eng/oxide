@@ -64,7 +64,7 @@ and `anchorSha256`, so any revision of the same unit serves.
    [Receipt additions](#receipt-additions), and an `anchorSha256` that
    recomputes from the receipt's fixed fields. The core's chain ID, genesis
    hash, rollup and rollup version are the environment's `chain` in
-   `infra/root/env.json`.
+   `deployments/environments/<environment>.json`.
 2. **Core revision:** the core reference is the bridge's `current.json`
    revision. Every revision of a bridge has the same Portal and fixed fields
    ([Core revisions](#core-revisions)), so the bridge ID and the Portal stay
