@@ -12,14 +12,15 @@ export interface SubmitEpochProofGasModel {
 }
 
 /**
- * Fitted to the receipts of the Aztec v5 testnet rollup's `L2ProofVerified` transactions on Sepolia: 52 first proofs
- * of 8 to 32 checkpoints, each through the FirstProverProofSubmitter and carrying 33 of 48 committee signatures,
- * cost 1.67M to 2.16M gas, 1.53M + 18.4k per checkpoint. Both parts round up. A proof that extends an epoch already
- * partly proven costs less, so it is left out.
+ * Fitted to the receipts of the Aztec v5 rollups' `L2ProofVerified` transactions, with the submitter's capture
+ * (about 58k) added where a proof paid none and 33 of 48 committee signatures in each. Mainnet, 52 first proofs of
+ * 24 to 32 checkpoints with 12 to 20 sequencers: 2.00M to 2.23M gas, 1.49M + 22.1k per checkpoint. Sepolia testnet,
+ * 52 first proofs of 8 to 32 checkpoints with one sequencer: 1.67M to 2.16M, 1.53M + 18.4k. The model sits above
+ * every sample. A proof that extends an epoch already partly proven costs less, so it is left out.
  */
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
-  baseGas: 1_550_000n,
-  gasPerCheckpoint: 20_000n,
+  baseGas: 1_500_000n,
+  gasPerCheckpoint: 25_000n,
 };
 
 /** Gas of a proof that covers `checkpointCount` checkpoints. */
