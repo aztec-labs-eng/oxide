@@ -1,6 +1,8 @@
+import { minBigint } from '@aztec/foundation/bigint';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { type Address, type FeeValuesEIP1559, type Hex, type PublicClient, type StateOverride, maxUint256 } from 'viem';
 
@@ -20,16 +22,18 @@ export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
 
 /**
  * The fees the relayer signs an L1 operation with: the market fee, which is the latest base fee plus the
- * `eth_maxPriorityFeePerGas` tip, with `maxFeePerGas` increased by `headroomPercent`. The tip is signed as it is.
+ * `eth_maxPriorityFeePerGas` tip, with `maxFeePerGas` increased by `headroomPercent`. The tip is capped at
+ * `MAX_PRIORITY_FEE_WEI`, the tip that subsidy pays for.
  */
 export async function estimateL1OperationFeesPerGas(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas'>,
   headroomPercent: number = DEFAULT_MAX_FEE_HEADROOM_PERCENT,
 ): Promise<FeeValuesEIP1559> {
-  const [latestBlock, maxPriorityFeePerGas] = await Promise.all([
+  const [latestBlock, estimatedPriorityFeePerGas] = await Promise.all([
     client.getBlock({ blockTag: 'latest' }),
     client.estimateMaxPriorityFeePerGas(),
   ]);
+  const maxPriorityFeePerGas = minBigint(estimatedPriorityFeePerGas, MAX_PRIORITY_FEE_WEI);
   const marketFee = (latestBlock.baseFeePerGas ?? 0n) + maxPriorityFeePerGas;
   const headroomBps = BigInt(Math.round(headroomPercent * 100));
   return { maxFeePerGas: (marketFee * (10_000n + headroomBps)) / 10_000n, maxPriorityFeePerGas };

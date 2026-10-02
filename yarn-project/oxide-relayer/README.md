@@ -100,7 +100,8 @@ See [Relayer](../../engineering-design-docs/relayer.md).
 
 ### Priority fee
 
-The relayer sets the L1 priority fee to the `eth_maxPriorityFeePerGas` estimate of the read RPC. The relayer signs this value as it is, and does not increase it after it sends the transaction.
+The relayer sets the L1 priority fee to the `eth_maxPriorityFeePerGas` estimate of the read RPC. For L1 operations, the relayer caps this value at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, in `noir-projects/oxide_lib/src/constants.nr`).
+This is done since subsidy pays for gas at no more than the base fee plus this capped priority fee.
 
 ### Max fee per gas
 

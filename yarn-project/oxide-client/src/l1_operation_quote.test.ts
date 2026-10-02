@@ -1,3 +1,5 @@
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Address, type PublicClient, maxUint256 } from 'viem';
 
@@ -18,12 +20,12 @@ const PRIORITY_FEE = 100_000_000n;
 const USD_PER_ETH = 3_000n * 10n ** 8n;
 const L1_TIMESTAMP = 1_700_000_000n;
 
-function fakeClient(call: Record<string, unknown>) {
+function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
   const simulateBlocks = jest.fn((_args: unknown) => Promise.resolve([{ calls: [call] }]));
   const getBlock = jest.fn((_args: unknown) =>
     Promise.resolve({ number: 100n, baseFeePerGas: BASE_FEE, timestamp: L1_TIMESTAMP }),
   );
-  const estimateMaxPriorityFeePerGas = jest.fn(() => Promise.resolve(PRIORITY_FEE));
+  const estimateMaxPriorityFeePerGas = jest.fn(() => Promise.resolve(priorityFee));
   const readContract = jest.fn((_args: unknown) => Promise.resolve([1n, USD_PER_ETH, 0n, L1_TIMESTAMP, 1n] as const));
   const client = { simulateBlocks, getBlock, estimateMaxPriorityFeePerGas, readContract } as unknown as PublicClient;
   return { client, simulateBlocks, getBlock, readContract };
@@ -40,6 +42,17 @@ describe('estimateL1OperationFeesPerGas', () => {
   it('adds a configured headroom', async () => {
     const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}).client, 50);
     expect(feeValues.maxFeePerGas).toBe(2_400_000_000n);
+  });
+
+  it('signs a tip below the cap as it is', async () => {
+    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}, MAX_PRIORITY_FEE_WEI - 1n).client);
+    expect(feeValues.maxPriorityFeePerGas).toBe(MAX_PRIORITY_FEE_WEI - 1n);
+  });
+
+  it('caps the tip at the max priority fee', async () => {
+    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}, 5_000_000_000n).client);
+    expect(feeValues.maxPriorityFeePerGas).toBe(MAX_PRIORITY_FEE_WEI);
+    expect(feeValues.maxFeePerGas).toBe(((BASE_FEE + MAX_PRIORITY_FEE_WEI) * 10_625n) / 10_000n);
   });
 });
 
