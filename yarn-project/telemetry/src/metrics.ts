@@ -603,6 +603,17 @@ export const L1_OBSERVER_SIPA_SWEEP_DUST = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_SIPA_SWEEP_STRANDED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.sipa_sweep.stranded',
+  description:
+    'Number of SIPAs of a manifest entry that hold a balance above the deposit fee but are swept and not resweepable, so only a recovery can move the balance.',
+  unit: '{sipa}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.sipa_sweep.unswept_oldest_age',
@@ -690,6 +701,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_OPEN,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT,
   L1_OBSERVER_SIPA_SWEEP_DUST,
+  L1_OBSERVER_SIPA_SWEEP_STRANDED,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
   L1_OBSERVER_CHECK_FAILED,
   TELEMETRY_E2E_VERIFICATION,
