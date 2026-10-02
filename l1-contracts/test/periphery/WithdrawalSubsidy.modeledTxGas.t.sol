@@ -3,9 +3,10 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
 import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
-import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
@@ -32,7 +33,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
 
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {RelayedWithdrawal} from "@test/periphery/RelayedWithdrawal.sol";
 
 interface VmCool {
   function cool(address) external;
@@ -92,18 +93,17 @@ contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
   }
 }
 
-contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
+contract WithdrawalSubsidyModeledTxGasTest is RelayedWithdrawal {
   uint256 internal constant INTRINSIC_TX_GAS = 21_000;
   uint256 internal constant DRIFT_FLOOR_PERCENT = 90;
-  uint256 internal constant CHEAPEST_PATH_DEPTH = 0;
   uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
   uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
 
   uint256 internal constant INBOX_SUBTREE_SIZE = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
-  uint256 internal constant CHEAPEST_WITHDRAWAL_EPOCH = 2;
-
   address internal constant RELAYER = address(0x9E14);
+
+  uint256 internal lastPricedGas;
 
   function _setupOutbox() internal override {
     wiredOutbox = IOutbox(address(new Outbox(address(rollup), ROLLUP_VERSION)));
@@ -131,17 +131,14 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     vm.txGasPrice(4 gwei);
   }
 
-  function test_GivenTheCheapestWithdrawal_ThenTheModelStaysUnderIt()
+  function test_GivenAWithdrawalRelayedByAnEOA_ThenItIsPricedAtTheChainGas()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee")
   {
-    _freezeAtCheapestWithdrawalEpoch();
-    _withdrawChainCostAtDepth(1, 0, 2, 1 ether);
-    _withdrawChainCostAtDepth(2, 1, 2, 1 ether);
-    uint256 measured = _cheaper(_withdrawChainCostAtDepth(3, 2, 2, 1 ether), _withdrawChainCostAtDepth(4, 3, 2, 0));
-    measured = _cheaper(measured, _withdrawChainCostAtDepth(5, 0, CHEAPEST_PATH_DEPTH, 1 ether));
-    _assertModels(IExecutor.Flow.Withdrawal, "withdrawal", measured);
+    (uint256 chainGas, uint256 priced) = _relayWithdrawal();
+    assertLe(priced, chainGas, "the subsidy priced more gas than a relayed withdrawal uses: a self-relay farms it");
+    assertGe(priced + WITHDRAWAL_PRICING_TOLERANCE, chainGas, "the subsidy priced well below a relayed withdrawal");
   }
 
   function test_GivenTheCheapestFrozenNotesRefund_ThenTheModelStaysUnderIt()
@@ -194,7 +191,8 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _assertModels(IExecutor.Flow _flow, string memory _label, uint256 _measured) internal view {
-    uint256 priced = withdrawalSubsidy.modeledTxGas(_flow);
+    uint256 priced = lastPricedGas;
+    assertGt(priced, withdrawalSubsidy.modeledTxGas(_flow), "the subsidy must price its feed read on top of the model");
     console2.log(_label, "measured chain cost", _measured);
     console2.log(_label, "priced by the model", priced);
     assertLe(
@@ -228,52 +226,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     string memory json = vm.readFile(string.concat("./test/fixtures/", _fixture, "_proof.json"));
     proof = vm.parseJsonBytes(json, ".proof");
     publicInputs = vm.parseJsonBytes32Array(json, ".publicInputs");
-  }
-
-  function _freezeAtCheapestWithdrawalEpoch() internal {
-    _setCheckpoint(CHEAPEST_WITHDRAWAL_EPOCH);
-    vm.prank(address(rollup));
-    wiredOutbox.insert(Epoch.wrap(CHEAPEST_WITHDRAWAL_EPOCH), 1, bytes32(uint256(1)));
-    _freezeAsOwner();
-  }
-
-  function _withdrawChainCostAtDepth(uint256 _seed, uint256 _leafIndex, uint256 _depth, uint256 _amount)
-    internal
-    returns (uint256)
-  {
-    address recipient = address(uint160(uint256(keccak256(abi.encode("withdrawalRecipient", _seed)))));
-
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = recipient;
-    p.amount = _amount;
-    p.processorTip = p.amount;
-    p.epochNumber = CHEAPEST_WITHDRAWAL_EPOCH;
-    p.leafIndex = _leafIndex;
-    p.withdrawalId = bytes32(_seed);
-    _syncPayloadHash(p);
-
-    (bytes32[] memory path, bytes32 root) = _pathAndRoot(_messageHash(p), _leafIndex, _depth);
-    vm.prank(address(rollup));
-    wiredOutbox.insert(Epoch.wrap(p.epochNumber), 1, root);
-
-    underlying.mint(address(portal), p.amount);
-
-    bytes memory callData = abi.encodeCall(
-      IOxidePortal.withdraw,
-      (IOxidePortal.WithdrawArgs({
-          content: _content(p),
-          userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
-          epochNumber: p.epochNumber,
-          numCheckpointsInEpoch: 1,
-          leafIndex: p.leafIndex,
-          path: path,
-          checkpointNumber: p.checkpointNumber,
-          withdrawalId: p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(p))
-        }))
-    );
-    return _chainCostOfPortalCall(callData, recipient);
   }
 
   function _frozenNotesRefundChainCost(uint256 _seed, uint256 _amount) internal returns (uint256) {
@@ -387,6 +339,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _chainCostOfPortalCall(bytes memory _callData, address _recipient) internal returns (uint256) {
+    uint256 potBefore = underlying.balanceOf(address(withdrawalSubsidy));
     _coolEveryAccountARelayerTouches(_recipient);
     vm.prank(RELAYER, RELAYER);
     (bool ok, bytes memory ret) = address(portal).call(_callData);
@@ -394,7 +347,10 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       console2.logBytes(ret);
       revert("the metered portal call reverted");
     }
-    return _lastCallCost(_callData) + INTRINSIC_TX_GAS;
+    uint256 cost = _lastCallCost(_callData) + INTRINSIC_TX_GAS;
+    lastPricedGas =
+      ((potBefore - underlying.balanceOf(address(withdrawalSubsidy))) * 1e18) / (4 gwei * _feedTokenWeiPerEth());
+    return cost;
   }
 
   function _coolEveryAccountARelayerTouches(address _recipient) internal {
@@ -415,21 +371,12 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     }
   }
 
-  function _pathAndRoot(bytes32 _leaf, uint256 _index, uint256 _depth)
-    internal
-    pure
-    returns (bytes32[] memory path, bytes32 root)
-  {
-    path = _pathOfLength(_depth);
-    bytes32 node = _leaf;
-    uint256 index = _index;
-    for (uint256 height = 0; height < _depth; height++) {
-      node = (index & 1) == 1
-        ? Hash.sha256ToField(bytes.concat(path[height], node))
-        : Hash.sha256ToField(bytes.concat(node, path[height]));
-      index >>= 1;
-    }
-    root = node;
+  function _fund(address _to, uint256 _amount) internal override {
+    underlying.mint(_to, _amount);
+  }
+
+  function _payoutToken() internal view override returns (IERC20) {
+    return IERC20(address(underlying));
   }
 
   function _calldataGas(bytes memory _data) internal pure returns (uint256 total) {

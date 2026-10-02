@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
+import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DAI} from "@periphery/ThreePoolLib.sol";
@@ -42,6 +44,10 @@ abstract contract DaiRelayForkFixture is MainnetForkFixture, SweepGasFixture {
 
   function _setupInbox() internal virtual override(OxidePortalBase, SweepGasFixture) {
     SweepGasFixture._setupInbox();
+  }
+
+  function _setupOutbox() internal virtual override {
+    wiredOutbox = IOutbox(address(new Outbox(address(rollup), ROLLUP_VERSION)));
   }
 
   function _deployAccountFactory()
