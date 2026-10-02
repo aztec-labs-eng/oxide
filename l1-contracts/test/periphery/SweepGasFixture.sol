@@ -14,7 +14,7 @@ import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTes
 abstract contract SweepGasFixture is RegistrationTestBase {
   uint256 internal constant HARNESS_TO_CHAIN = 99_827;
 
-  function _setupInbox() internal override {
+  function _setupInbox() internal virtual override {
     Inbox realInbox =
       new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT, 2);
     wiredInbox = IInbox(address(realInbox));
