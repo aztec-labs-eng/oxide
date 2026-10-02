@@ -56,7 +56,7 @@ The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient su
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `settleAtRung` runs one operation at one rung. Every settlement shows the rule's two sides:
 
 - **Liveness:** the relayer settles, and the payout covers both the floor that the executor enforced and the gas that the settlement used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
-- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for at most its modeled gas, and the modeled gas is at most the gas used. The deposit subsidy pays at most the settlement's gas cost plus its profit, which is at most the sweep fee, less the sweep fee.
+- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for no more gas than the settlement used. The deposit subsidy pays at most the settlement's gas cost plus its profit, which is at most the sweep fee, less the sweep fee.
 
 Each ladder also has two cases at one condition:
 
@@ -70,6 +70,7 @@ The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A bindi
 - Tips start quiet. The relayer bids anvil's `eth_maxPriorityFeePerGas`, which is the lowest tip paid in the latest block and 1 gwei when it pays none (`QUIET_PRIORITY_FEE_PER_GAS`), capped at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, `RELAYER_QUIET_PRIORITY_FEE_PER_GAS`). Every settlement asserts that the relayer bid the capped tip. The Aztec L1 deploy pays tips of about 50 gwei, so a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
 - The rollup's L1 runs Prague, which has no P-256 precompile. So a metadata update signs with the owner's bootstrap key, not with a passkey.
 - USDC and USDT deposits swap only on mainnet (chain id 1), so the ladders do not cover them.
+- Each withdrawal has the shape that the withdrawal subsidy's model prices. The portal takes the production FPC funding cut. The relayer and the FPC funder already hold the token. The withdrawal is the only message that its Outbox epoch consumes, because a later message of an epoch writes a used word of the epoch's bitmap and costs about 17k gas less.
 - To add a rung, add it to `GAS_LADDER`. Every flow runs it. To add a kind of operation, add a `LadderFlow`.
 
 ## Rules
