@@ -4,9 +4,9 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { DepositSubsidyAbi, DepositSubsidyBytecode } from '../abis/DepositSubsidy.js';
 
-/** `portal` is the version's Portal the deposit subsidy sweeps SIPAs into. `operationExecutor` is the executor whose
- *  relays the subsidy prices in full: a relay from an EOA through it is paid its whole transaction gas, and any other
- *  caller is paid its sweep alone. `sipaFactory` is the environment's permanent factory: the deposit subsidy asks it,
+/** `portal` is the version's Portal the deposit subsidy sweeps SIPAs into. `operationExecutor` is the executor that
+ *  the relayer sends through: a sweep that a relayer sends from an EOA through it is paid its whole transaction gas,
+ *  and any other caller is paid its sweep alone. `sipaFactory` is the environment's permanent factory: the deposit subsidy asks it,
  *  and only it, whether the SIPA it is about to sweep for is blessed. It is passed explicitly because the deposit
  *  subsidy does not read it off the portal. */
 export async function deployDepositSubsidy(
