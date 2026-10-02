@@ -35,8 +35,38 @@
     }
   },
   "contracts": {
-    "mode": "managed",
+    "mode": "mixed",
     "generation": "v1",
+    "existing": {
+      "nameRegistry": {
+        "address": "0x846d1f87ac78448ac07e005514da746a720ce7b3",
+        "codeHash": "0x2a40d444be14ec92613f838b24bbfa190f318e67a35752694fc432f185f324e6"
+      },
+      "accountMetadataRegistry": {
+        "address": "0x198cf5e63d632aa20dc5f5d5c142c5693290f790",
+        "codeHash": "0xad644bb7091e6dbff7df1b300b715be666a7226bfdd6b40f657d087e55a25ce8"
+      },
+      "registrationController": {
+        "address": "0x9a4afc816fa2718bc45163c840936b6382e9d3a3",
+        "codeHash": "0xef23dc9d58671cbeab74f1a55feb3a0372ba0955d416ca3375770beb40dd194f"
+      },
+      "namePortal": {
+        "address": "0xad632656c41e5887da5576f46b84f34c91d90029",
+        "codeHash": "0xaa20ab9e1d63b2fe08f8ca8ebb8dd7becb105f82a69e07fabb9034a642fefd10"
+      },
+      "accountFactory": {
+        "address": "0x03086b2706c34f4c0ce490438a86ce3c3cab7161",
+        "codeHash": "0xcdc7772fe5ec6dd62b6524fb702bbf82fb815adfeaa9f4e9dce592832ddb793e"
+      },
+      "sipaFactory": {
+        "address": "0xd784e94fea285e80a4fbcaaca56dfed2d9a5f41b",
+        "codeHash": "0x70ce5d382daed0c1a989fdde879dffe6f1ea780638df5cf101dc1a885d81b0fb"
+      },
+      "sipaResolver": {
+        "address": "0x1992629c466f949ed07d2230aaef6968922d7b0f",
+        "codeHash": "0x4749fce1a97a85d0fc19c082ffbcb23fc1a82711b539db2a4a8dd3538b716378"
+      }
+    },
     "entryPoint": {
       "address": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
     },
@@ -106,112 +136,9 @@
   },
   "labels": {
     "v1": {
-      "mode": "managed",
-      "rollupVersion": "1821665230",
-      "aztecNodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
-      "aztecNodeApiKey": {
-        "service": "secrets-manager",
-        "name": "oxide/dev/aztec-node-api-key"
-      },
-      "owner": "0xd76b652bc36b86c4f3f84319cc148f82f3059ae5",
-      "claimFpc": {
-        "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
-        "passwordHash": {
-          "service": "ssm",
-          "name": "/oxide/dev/shared/claim-fpc/password-hash"
-        },
-        "salt": "0x00000000000000000000000000000000636c61696d5f6670635f6465765f7631"
-      },
-      "fpcFundingCut": "100000000000000000",
-      "caps": {
-        "rate": "578703703703703703",
-        "globalLimit": "50000000000000000000000"
-      },
-      "deposits": {
-        "approximateMinProfit": "100000000000000000",
-        "max": "12000000000000000000",
-        "minFee": "250000000000000000",
-        "minCreditedAmount": "1000000000000000000"
-      },
-      "pricing": {
-        "withdrawalSubsidyStartPriceWei": "130000000",
-        "refundSubsidyStartPriceWei": "100000000",
-        "maxSubsidyPerWithdrawal": "5000000000000000000",
-        "maxSubsidyPerRefund": "100000000000000000000",
-        "subsidyPerProverClaim": "50000000000000000"
-      },
-      "operator": {
-        "key": {
-          "service": "ssm",
-          "name": "/oxide/dev/versions/v7/l2-operator-account-secret",
-          "version": "1",
-          "jsonField": "secret"
-        },
-        "salt": "0x232a485763a1f2b81d5af39a813b180ea3bdc7ca50c5ddc7cf4733ffe6acd31f",
-        "feeJuiceAmount": "10000000000000000000",
-        "fundingAttempt": 0
-      },
-      "resolver": {
-        "key": {
-          "service": "ssm",
-          "name": "/oxide/dev/versions/v1/l2-resolver-account-secret",
-          "version": "1",
-          "jsonField": "secret"
-        },
-        "salt": "0x2bf46c985b6cfe1b9dd699bb2d6660c2d6c9883516144fcf7ad900e705086388",
-        "feeJuiceAmount": "10000000000000000000",
-        "fundingAttempt": 0
-      },
-      "registrar": {
-        "address": "0x6c4f716ca96f279c0c2fbf840ca751eac3ee15c8",
-        "key": {
-          "service": "secrets-manager",
-          "name": "oxide/dev/tee-registrar-key"
-        }
-      },
-      "fleet": {
-        "instanceType": "c5.xlarge",
-        "minCapacity": 1,
-        "maxSize": 2,
-        "routerCount": 1,
-        "drainGraceSeconds": 300,
-        "deregisterSettleSeconds": 30,
-        "feeJuiceLowThreshold": 1,
-        "httpsRequired": false,
-        "proxy": {
-          "kind": "source"
-        },
-        "router": {
-          "kind": "source"
-        },
-        "registrar": {
-          "kind": "source"
-        }
-      },
-      "relayer": {
-        "signer": {
-          "address": "0x305961a2634802962a4df78ec541c726f15af513",
-          "key": {
-            "service": "ssm",
-            "name": "/oxide/dev/versions/banana/relayer-key",
-            "version": "1"
-          }
-        },
-        "image": {
-          "kind": "source"
-        },
-        "modes": [
-          "l1-operations",
-          "fpc-funding"
-        ],
-        "allowUnprofitable": true
-      },
-      "retired": false,
-      "testFunding": {
-        "epoch": 0,
-        "depositAmount": "10000000000000000000000",
-        "withdrawalAmount": "10000000000000000000000"
-      }
+      "mode": "external",
+      "snapshot": "snapshots/dev-v1.json",
+      "snapshotSha256": "b3fb58d9c4eefe96eb891ef5e4cc286cf07ac9d9bb8f2379dfd17447dff81273"
     },
     "v2": {
       "mode": "managed",
