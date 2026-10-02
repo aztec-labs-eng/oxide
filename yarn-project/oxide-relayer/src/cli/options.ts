@@ -1,6 +1,7 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
 import { schemas } from '@aztec/foundation/schemas';
 
+import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-client/l1_operation_quote.js';
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { type Command, InvalidArgumentError, Option } from 'commander';
@@ -11,7 +12,6 @@ import {
   DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
   DEFAULT_LOG_SCAN_WINDOW,
 } from '../l1_operations/l1_operation_relayer.js';
-import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '../l1_operations/submitter.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
@@ -51,6 +51,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
+  'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
@@ -218,10 +219,16 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--l1-operations-max-fee-headroom-percent <percent>',
-    description: 'percentage by which the L1 operation max fee is above the market fee; minPayout covers it',
+    description: 'percentage by which the L1 operation max fee allows the base fee to increase; minPayout covers it',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
     defaultValue: DEFAULT_MAX_FEE_HEADROOM_PERCENT,
     parseVal: value => parsePercent(value, 'L1 operations max fee headroom'),
+  },
+  {
+    flags: '--l1-operations-payout-tokens <addresses>',
+    description:
+      "comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the Portal underlying",
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   },
   {
     flags: '--allow-unprofitable [value]',

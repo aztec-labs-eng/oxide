@@ -1,4 +1,5 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { Command } from 'commander';
 
@@ -116,6 +117,10 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableExecution,
     allowUnprofitable: opts.allowUnprofitable!,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
+    l1OperationsPayoutTokens:
+      opts.l1OperationsPayoutTokens === undefined
+        ? undefined
+        : parseEthAddresses(opts.l1OperationsPayoutTokens, '--l1-operations-payout-tokens'),
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     predicate: toPredicateConfig(opts),
@@ -166,6 +171,20 @@ function parseModes(value: string): RelayerMode[] {
     throw new Error('--modes must include at least one mode.');
   }
   return [...new Set(modes)];
+}
+
+/** Parse a comma-separated list of L1 addresses from CLI/env input. `label` names the option in errors. */
+function parseEthAddresses(value: string, label: string): EthAddress[] {
+  const addresses = parseCsv(value).map(address => {
+    if (!EthAddress.isAddress(address)) {
+      throw new Error(`${label} has an invalid address: ${address}.`);
+    }
+    return EthAddress.fromString(address);
+  });
+  if (addresses.length === 0) {
+    throw new Error(`${label} must include at least one address.`);
+  }
+  return addresses;
 }
 
 /** Parse comma-separated CLI/env list values. Empty segments are ignored so trailing commas are harmless. */

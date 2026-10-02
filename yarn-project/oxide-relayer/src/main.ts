@@ -167,7 +167,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        const deploymentPayoutToken = await readPayoutToken(publicClient, portal);
+        const underlying = await readUnderlyingToken(publicClient, portal);
+        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, underlying);
         if (!opts.teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
@@ -177,8 +178,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           publicClient,
           store,
           broadcaster: publicConfig.broadcaster,
-          payoutToken: deploymentPayoutToken,
-          supportedTokens: depositTokensFor(chainId, deploymentPayoutToken),
+          payoutTokens,
+          watchedTokens: depositTokensFor(chainId, underlying),
           l1OperationsSubmission,
           disableExecution: config.disableExecution,
           allowUnprofitable: config.allowUnprofitable,
@@ -246,7 +247,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
     if (config.modes.includes('epoch-proofs')) {
       // Prover tips and subsidies are paid in the pinned portal's underlying.
-      await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
+      await readUnderlyingToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
         await startEpochProofs(config, current, {
           client: publicClient,
@@ -318,18 +319,39 @@ function rpcHost(url: string): string {
 }
 
 /**
- * Reads the portal underlying, the token that L1-operation and epoch-proof payouts are in. Each profit floor is
- * `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD stablecoin.
+ * The tokens an L1-operations worker accepts as payout: the configured list, or else the portal underlying.
  */
-export async function readPayoutToken(
+export async function selectPayoutTokens(
+  client: Pick<PublicClient, 'readContract'>,
+  configured: EthAddress[] | undefined,
+  underlying: EthAddress,
+): Promise<EthAddress[]> {
+  const tokens = configured ?? [underlying];
+  await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
+  return tokens;
+}
+
+/** Reads the portal underlying, the token prover tips and the prover subsidy are paid in. */
+export async function readUnderlyingToken(
   client: Pick<PublicClient, 'readContract'>,
   portal: Pick<OxidePortalContract, 'getUnderlying'>,
 ): Promise<EthAddress> {
-  const token = await portal.getUnderlying();
+  return assertPriceable(client, await portal.getUnderlying(), 'portal underlying');
+}
+
+/**
+ * Each profit floor is `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD
+ * stablecoin.
+ */
+async function assertPriceable(
+  client: Pick<PublicClient, 'readContract'>,
+  token: EthAddress,
+  what: string,
+): Promise<EthAddress> {
   const decimals = await client.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
   if (decimals !== 18) {
     throw new Error(
-      `portal underlying ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
+      `${what} ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
     );
   }
   return token;

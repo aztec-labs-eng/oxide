@@ -238,6 +238,7 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_OPEN).record(sweeps.open, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT).record(sweeps.unswept, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_DUST).record(sweeps.dust, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_STRANDED).record(sweeps.stranded, labelAttributes(label));
     meter
       .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));

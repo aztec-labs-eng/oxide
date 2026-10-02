@@ -7,6 +7,7 @@ const BINDINGS_FREE_MODULES = [
   'src/broadcaster_calls.ts',
   'src/capsules.ts',
   'src/eth_usd_price_feed.ts',
+  'src/l1_operation_quote.ts',
   'src/l2_operations.ts',
   'src/partial_epoch_proof_profit.ts',
   'src/published_withdrawal.ts',
