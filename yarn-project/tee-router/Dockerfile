@@ -22,6 +22,9 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` agrees with the lockfile.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
+COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
+COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
