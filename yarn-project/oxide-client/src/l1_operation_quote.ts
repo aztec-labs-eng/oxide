@@ -22,10 +22,10 @@ export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
  * The fees the relayer signs an L1 operation with: the market fee, which is the latest base fee plus the
  * `eth_maxPriorityFeePerGas` tip, with `maxFeePerGas` increased by `headroomPercent`. The tip is signed as it is.
  */
-export async function getL1OperationGasPrice(
+export async function estimateL1OperationFeesPerGas(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas'>,
   headroomPercent: number = DEFAULT_MAX_FEE_HEADROOM_PERCENT,
-) {
+): Promise<FeeValuesEIP1559> {
   const [latestBlock, maxPriorityFeePerGas] = await Promise.all([
     client.getBlock({ blockTag: 'latest' }),
     client.estimateMaxPriorityFeePerGas(),
@@ -41,12 +41,12 @@ interface SimulateL1OperationArgs {
   /** The account that sends the transaction. The simulation gives it an unlimited ETH balance. */
   sender: Address;
   operation: { target: Address; calldata: Hex; payoutToken: Address };
-  gasPrice: FeeValuesEIP1559;
+  feeValues: FeeValuesEIP1559;
   /** The `minPayout` that the executor requires. */
   minPayout?: bigint;
   /**
    * More state for the simulation, for state that the operation needs but that is not on L1 yet. Do not include the
-   * sender.
+   * sender. (used by zk.money).
    */
   stateOverrides?: StateOverride;
 }
@@ -59,7 +59,7 @@ export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
   args: SimulateL1OperationArgs,
 ) {
-  const { executor, sender, operation, gasPrice, minPayout = 0n, stateOverrides = [] } = args;
+  const { executor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
   const latestBlock = await client.getBlock({ blockTag: 'latest' });
   const baseFeePerGas = latestBlock.baseFeePerGas ?? 0n;
   const [block] = await client.simulateBlocks({
@@ -76,7 +76,7 @@ export async function simulateL1Operation(
             functionName: 'execute',
             args: [operation.target, operation.calldata, operation.payoutToken, minPayout],
             from: sender,
-            ...gasPrice,
+            ...feeValues,
           },
         ],
       },
@@ -93,7 +93,7 @@ export async function simulateL1Operation(
     ...call,
     blockNumber: latestBlock.number,
     baseFeePerGas,
-    costWei: (call.gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas,
+    costWei: (call.gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
   };
 }
 
@@ -106,23 +106,23 @@ export async function simulateL1Operation(
  */
 export async function quoteL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'readContract'>,
-  args: Omit<SimulateL1OperationArgs, 'gasPrice' | 'minPayout'> & {
+  args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout'> & {
     payout: bigint;
     ethUsdFeed: Address;
     headroomPercent?: number;
   },
 ) {
   const { payout, ethUsdFeed, headroomPercent, ...simulation } = args;
-  const [gasPrice, usdPerEth] = await Promise.all([
-    getL1OperationGasPrice(client, headroomPercent),
+  const [feeValues, usdPerEth] = await Promise.all([
+    estimateL1OperationFeesPerGas(client, headroomPercent),
     readUsdPerEth(client, EthAddress.fromString(ethUsdFeed)),
   ]);
-  const result = await simulateL1Operation(client, { ...simulation, gasPrice, minPayout: payout });
+  const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout });
   if (result.status === 'failure') {
     throw new Error(`L1 operation simulation failed: ${result.error.message}`);
   }
   return {
-    ...gasPrice,
+    ...feeValues,
     gasUsed: result.gasUsed,
     baseFeePerGas: result.baseFeePerGas,
     usdPerEth,

@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { type Address, type PublicClient, maxUint256 } from 'viem';
 
 import { priceFeedForChainId } from './eth_usd_price_feed.js';
-import { getL1OperationGasPrice, quoteL1Operation, simulateL1Operation } from './l1_operation_quote.js';
+import { estimateL1OperationFeesPerGas, quoteL1Operation, simulateL1Operation } from './l1_operation_quote.js';
 
 const EXECUTOR = '0x00000000000000000000000000000000000000e1' as Address;
 const SENDER = '0x00000000000000000000000000000000000000a1' as Address;
@@ -12,7 +12,7 @@ const OPERATION = {
   calldata: '0x1234',
   payoutToken: '0x00000000000000000000000000000000000000d1',
 } as const;
-const GAS_PRICE = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
+const FEE_VALUES = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
 const BASE_FEE = 1_500_000_000n;
 const PRIORITY_FEE = 100_000_000n;
 const USD_PER_ETH = 3_000n * 10n ** 8n;
@@ -29,17 +29,17 @@ function fakeClient(call: Record<string, unknown>) {
   return { client, simulateBlocks, getBlock, readContract };
 }
 
-describe('getL1OperationGasPrice', () => {
+describe('estimateL1OperationFeesPerGas', () => {
   it('adds the default headroom to the latest base fee plus the tip', async () => {
     const { client, getBlock } = fakeClient({});
-    const price = await getL1OperationGasPrice(client);
+    const feeValues = await estimateL1OperationFeesPerGas(client);
     expect(getBlock).toHaveBeenCalledWith({ blockTag: 'latest' });
-    expect(price).toEqual({ maxFeePerGas: 1_700_000_000n, maxPriorityFeePerGas: PRIORITY_FEE });
+    expect(feeValues).toEqual({ maxFeePerGas: 1_700_000_000n, maxPriorityFeePerGas: PRIORITY_FEE });
   });
 
   it('adds a configured headroom', async () => {
-    const price = await getL1OperationGasPrice(fakeClient({}).client, 50);
-    expect(price.maxFeePerGas).toBe(2_400_000_000n);
+    const feeValues = await estimateL1OperationFeesPerGas(fakeClient({}).client, 50);
+    expect(feeValues.maxFeePerGas).toBe(2_400_000_000n);
   });
 });
 
@@ -51,7 +51,7 @@ describe('simulateL1Operation', () => {
       executor: EXECUTOR,
       sender: SENDER,
       operation: OPERATION,
-      gasPrice: GAS_PRICE,
+      feeValues: FEE_VALUES,
       minPayout: 5n,
       stateOverrides: extra,
     });
@@ -77,7 +77,7 @@ describe('simulateL1Operation', () => {
       functionName: 'execute',
       args: [OPERATION.target, OPERATION.calldata, OPERATION.payoutToken, 5n],
       from: SENDER,
-      ...GAS_PRICE,
+      ...FEE_VALUES,
     });
   });
 
@@ -88,7 +88,7 @@ describe('simulateL1Operation', () => {
       executor: EXECUTOR,
       sender: SENDER,
       operation: OPERATION,
-      gasPrice: GAS_PRICE,
+      feeValues: FEE_VALUES,
     });
     expect(result).toEqual({ status: 'failure', error });
   });

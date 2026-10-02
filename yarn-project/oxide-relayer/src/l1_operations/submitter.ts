@@ -5,7 +5,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
   EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  getL1OperationGasPrice,
+  estimateL1OperationFeesPerGas,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -137,9 +137,9 @@ export class L1OperationSubmitter {
     let simulation: Awaited<ReturnType<typeof simulateL1Operation>> | undefined;
     let feeValues: FeeValuesEIP1559;
     try {
-      feeValues = await getL1OperationGasPrice(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
+      feeValues = await estimateL1OperationFeesPerGas(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
       if (!isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
-        simulation = await simulateL1Operation(this.deps.client, { ...simulationArgs, gasPrice: feeValues });
+        simulation = await simulateL1Operation(this.deps.client, { ...simulationArgs, feeValues });
       }
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
@@ -216,7 +216,7 @@ export class L1OperationSubmitter {
         // The quoted payout is the minimum payout, so an inner failure cannot produce a cheaper run.
         const gasSimulation = await simulateL1Operation(this.deps.client, {
           ...simulationArgs,
-          gasPrice: feeValues,
+          feeValues,
           minPayout: payout,
         });
         if (gasSimulation.status === 'failure') {
