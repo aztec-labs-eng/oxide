@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
-import {Vm} from "forge-std/Vm.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
@@ -18,11 +17,11 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {Math} from "@oz/utils/math/Math.sol";
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract RoguePortal {
   IERC20 public immutable UNDERLYING;
@@ -142,21 +141,20 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     DepositSIPA sipa = _depositSIPA(intent);
     assertEq(sipa.depositFee(), DEPOSIT_FEE, "a SIPA has no fee of its own to name, only its implementation's");
 
+    bytes memory sweep = abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy,
+      (ISIPA(address(sipa)), address(underlying), address(operationExecutor), intent, "")
+    );
     underlying.mint(address(sipa), 100 ether);
-    vm.prank(relayer);
-    uint256 warm = sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, intent, "");
+    (uint256 warm,) = RelayerTransaction.send(relayer, sm, sweep);
     underlying.mint(address(sipa), 100 ether);
 
     uint256 relayerBefore = underlying.balanceOf(relayer);
-    vm.prank(relayer);
-    uint256 subsidy = sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, intent, "");
-    Vm.Gas memory g = vm.lastCallGas();
+    (uint256 subsidy, uint256 txGas) = RelayerTransaction.send(relayer, sm, sweep);
 
-    uint256 burnt = uint256(g.gasTotalUsed);
-    uint256 refund = uint256(int256(g.gasRefunded));
-    uint256 realCostUsd = (burnt - Math.min(refund, burnt / 5)) * 1 gwei * 3000;
+    uint256 realCostUsd = txGas * 1 gwei * 3000;
     console2.log("warm", warm, "subsidy", subsidy);
-    console2.log("gas burnt", burnt, "real cost (1e18 USD)", realCostUsd);
+    console2.log("transaction gas", txGas, "real cost (1e18 USD)", realCostUsd);
 
     assertEq(underlying.balanceOf(relayer) - relayerBefore, subsidy + fee, "the payout is the subsidy plus the fee");
     assertLt(subsidy, realCostUsd, "a self-swept deposit must never earn more than the gas it burnt");

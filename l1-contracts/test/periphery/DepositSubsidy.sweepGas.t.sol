@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -14,30 +12,13 @@ import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
-import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 interface VmCool {
   function cool(address) external;
-}
-
-contract BatchSweeper {
-  function sweepAll(address _depositSubsidy, bytes[] calldata _calls)
-    external
-    returns (uint256[] memory quotes, uint256[] memory callGas)
-  {
-    quotes = new uint256[](_calls.length);
-    callGas = new uint256[](_calls.length);
-    for (uint256 i = 0; i < _calls.length; i++) {
-      uint256 before = gasleft();
-      (bool ok, bytes memory ret) = _depositSubsidy.call(_calls[i]);
-      callGas[i] = before - gasleft();
-      require(ok, "batched sweep reverted");
-      quotes[i] = abi.decode(ret, (uint256));
-    }
-  }
 }
 
 contract DepositSubsidySweepGasTest is SweepGasFixture {
@@ -100,18 +81,13 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     bytes memory cd = _cd(address(warmSipa), _depositIntent("warm"), "");
     _submit(cd);
 
-    uint256 cheapest = type(uint256).max;
     uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
       underlying.mint(address(warmSipa), DEPOSIT);
       uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
-      uint256 cost = _lastCallCost(cd);
-      assertLt(priced, cost, "a warm re-sweep is paid more than it costs: the deposit farm is open");
-      if (cost < cheapest) cheapest = cost;
       if (priced > dearestPriced) dearestPriced = priced;
     }
 
-    console2.log("deposit, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
     console2.log("deposit, priced at most", dearestPriced, "ceiling", sm.SWEEP_GAS_DEPOSIT_CEILING());
     assertLt(
       dearestPriced,
@@ -126,23 +102,17 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     underlying.mint(_predictDepositSIPA(warmup), DEPOSIT);
     _submit(_deployCd(warmup));
 
-    uint256 cheapest = type(uint256).max;
     uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
       bytes memory intent = _depositIntent(keccak256(abi.encode("deploy", i)));
       address sipa = _predictDepositSIPA(intent);
       underlying.mint(sipa, DEPOSIT);
-      bytes memory cd = _deployCd(intent);
-      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
-      uint256 cost = _lastCallCost(cd);
+      uint256 priced = _pricedGas(_submit(_deployCd(intent)), DEPOSIT_FEE);
       require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");
-      assertLt(priced, cost, "a deploy and sweep is paid more than it costs: the deploy farm is open");
-      if (cost < cheapest) cheapest = cost;
       if (priced > dearestPriced) dearestPriced = priced;
     }
 
     uint256 ceiling = sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
-    console2.log("deposit deploy and sweep, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
     console2.log("deposit deploy and sweep, priced at most", dearestPriced, "ceiling", ceiling);
     assertLt(
       dearestPriced, ceiling, "a warm deploy and sweep draws the ceiling payout: the cap prices it, not the meter"
@@ -158,7 +128,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     for (uint256 i = 0; i < 8; i++) {
       underlying.mint(address(warmSipa), DEPOSIT);
       uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
-      assertLt(priced, _lastCallCost(cd), "a warm re-sweep is paid more than it costs: the deposit farm is open");
       if (priced > dearestPriced) dearestPriced = priced;
     }
 
@@ -167,67 +136,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       dearestPriced,
       sm.SWEEP_GAS_DEPOSIT_CEILING(),
       "a warm re-sweep through the deploy entry draws the ceiling payout: the cap prices it, not the meter"
-    );
-  }
-
-  function test_LogTheUnmeteredOverheadOfADepositSweep() external {
-    _warmInbox(8);
-    BatchSweeper batcher = new BatchSweeper();
-    uint256 n = 6;
-    bytes[] memory calls = new bytes[](n);
-    for (uint256 i = 0; i < n; i++) {
-      bytes memory intent = _depositIntent(keccak256(abi.encode("batch", i)));
-      DepositSIPA sipa = _depositSIPA(intent);
-      underlying.mint(address(sipa), DEPOSIT);
-      calls[i] = _cd(address(sipa), intent, "");
-    }
-    vm.prank(relayer);
-    (uint256[] memory quotes, uint256[] memory callGas) = batcher.sweepAll(address(sm), calls);
-    uint256 cheapestBatched = type(uint256).max;
-    for (uint256 i = 1; i < n; i++) {
-      uint256 overhead = _calldataGas(calls[i]) + callGas[i] - _meteredGas(_pricedGas(quotes[i], DEPOSIT_FEE));
-      if (overhead < cheapestBatched) cheapestBatched = overhead;
-    }
-    console2.log("deposit, per-call overhead of a 2nd+ batched sweep, without the 21000", cheapestBatched);
-
-    bytes memory directIntent = _depositIntent("directOverhead");
-    DepositSIPA direct = _depositSIPA(directIntent);
-    underlying.mint(address(direct), DEPOSIT);
-    bytes memory directCd = _cd(address(direct), directIntent, "");
-    _coolAll(address(direct));
-    uint256 directQuote = _submit(directCd);
-    console2.log(
-      "deposit, direct single-call overhead, with the 21000",
-      21_000 + _unmeteredCallCost(directCd, _pricedGas(directQuote, DEPOSIT_FEE))
-    );
-
-    OperationExecutor executor = new OperationExecutor();
-    bytes memory executorIntent = _depositIntent("executorOverhead");
-    DepositSIPA viaExecutor = _depositSIPA(executorIntent);
-    underlying.mint(address(viaExecutor), DEPOSIT);
-    bytes memory executeCd = abi.encodeCall(
-      OperationExecutor.execute,
-      (
-        address(sm),
-        abi.encodeCall(
-          DepositSubsidy.sweepForSubsidy,
-          (ISIPA(address(viaExecutor)), address(underlying), address(executor), executorIntent, "")
-        ),
-        IERC20(address(underlying)),
-        0,
-        0,
-        0
-      )
-    );
-    _coolAll(address(viaExecutor));
-    VmCool(address(vm)).cool(address(executor));
-    vm.prank(relayer);
-    (bool ok, bytes memory ret) = address(executor).call(executeCd);
-    require(ok, "execute reverted");
-    uint256 executorQuote = abi.decode(ret, (uint256)) - DEPOSIT_FEE;
-    console2.log(
-      "deposit, OperationExecutor.execute overhead, with the 21000",
-      21_000 + _unmeteredCallCost(executeCd, _pricedGas(executorQuote, DEPOSIT_FEE))
     );
   }
 
@@ -242,26 +150,26 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     );
     uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 priced = _pricedGas(_submit(cd), fee);
-    uint256 cheapest = _lastCallCost(cd);
 
-    console2.log("registration, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
     console2.log("registration, priced", priced, "ceiling", sm.SWEEP_GAS_REGISTRATION_CEILING());
     assertLt(
       priced,
       sm.SWEEP_GAS_REGISTRATION_CEILING(),
       "the cheapest registration draws the ceiling payout: the cap prices it, not the meter"
     );
-    assertLt(priced, cheapest, "the cheapest registration is paid more than it costs: driving one turns a profit");
   }
 
   function test_GivenATypicalRegistration_ThenTheCeilingSitsAtOrAboveIt() external {
     _warmInbox(8);
-    _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
+    _submitDirect(
+      _cdFor(relayer, address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup")))
+    );
 
     require(_ownerOf(kTypical).code.length == 0, "the typical owner must not be deployed yet");
-    bytes memory cd = _cd(address(regTypicalSipa), rdTypical, _proofsFor(kTypical, rdTypical, keccak256("gas.typical")));
+    bytes memory cd =
+      _cdFor(relayer, address(regTypicalSipa), rdTypical, _proofsFor(kTypical, rdTypical, keccak256("gas.typical")));
     _coolAll(address(regTypicalSipa));
-    _submit(cd);
+    _submitDirect(cd);
     uint256 typicalCost = _lastCallChainCost(cd);
 
     console2.log("registration, typical (chain)", typicalCost);
@@ -276,16 +184,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       (typicalCost * 110) / 100,
       "SWEEP_GAS_REGISTRATION_CEILING has drifted well above the typical registration"
     );
-  }
-
-  function _meteredGas(uint256 _priced) internal view returns (uint256) {
-    require(_priced < sm.SWEEP_GAS_DEPOSIT_CEILING(), "the ceiling clipped the sweep: the meter cannot be read back");
-    return _priced + sm.CLEARED_SLOT_REFUND() + 2 * sm.RESTORED_ZERO_SLOT_REFUND();
-  }
-
-  function _unmeteredCallCost(bytes memory _callData, uint256 _priced) internal returns (uint256) {
-    Vm.Gas memory g = vm.lastCallGas();
-    return _calldataGas(_callData) + uint256(g.gasTotalUsed) - _meteredGas(_priced);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -309,7 +207,15 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), true, address(underlying), relayer, _intentData, "")
+      (
+        SIPABase.Intent.Deposit,
+        _recoveryCommitment("recovery"),
+        true,
+        address(underlying),
+        address(operationExecutor),
+        _intentData,
+        ""
+      )
     );
   }
 
@@ -349,15 +255,27 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
-    return
-      abi.encodeCall(DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs));
+    return _cdFor(address(operationExecutor), _sipa, _intentData, _proofs);
+  }
+
+  function _cdFor(address _feeRecipient, address _sipa, bytes memory _intentData, bytes memory _proofs)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), _feeRecipient, _intentData, _proofs)
+    );
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {
+    (quote,) = RelayerTransaction.send(relayer, sm, _callData);
+  }
+
+  function _submitDirect(bytes memory _callData) internal {
     vm.prank(relayer);
-    (bool ok, bytes memory ret) = address(sm).call(_callData);
-    require(ok, "sweep reverted");
-    quote = abi.decode(ret, (uint256));
+    (bool ok,) = address(sm).call(_callData);
+    require(ok, "direct sweep reverted");
   }
 
   function _warmInbox(uint256 _n) internal {

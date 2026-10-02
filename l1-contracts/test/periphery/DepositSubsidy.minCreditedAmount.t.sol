@@ -20,6 +20,7 @@ import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -122,10 +123,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {
-    vm.prank(relayer);
-    (bool ok, bytes memory ret) = address(sm).call(_callData);
-    require(ok, "sweep reverted");
-    quote = abi.decode(ret, (uint256));
+    (quote,) = RelayerTransaction.send(relayer, sm, _callData);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -152,13 +150,23 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   }
 
   function _sweepCd(address _sipa, bytes memory _intentData) internal view returns (bytes memory) {
-    return abi.encodeCall(DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, ""));
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, "")
+    );
   }
 
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), true, address(underlying), relayer, _intentData, "")
+      (
+        SIPABase.Intent.Deposit,
+        _recoveryCommitment("recovery"),
+        true,
+        address(underlying),
+        address(operationExecutor),
+        _intentData,
+        ""
+      )
     );
   }
 }
@@ -260,7 +268,15 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
       true
     );
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
-    return sm.deployAndSweepForSubsidy(SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), relayer, intent, "");
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      sm,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
+      )
+    );
+    return subsidy;
   }
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -14,6 +13,7 @@ import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 interface VmCooling {
@@ -25,6 +25,13 @@ contract RelayingContract {
     (bool ok, bytes memory ret) = address(_executor).call(_call);
     require(ok, "relay reverted");
     payout = abi.decode(ret, (uint256));
+  }
+}
+
+contract SubsidyCallingTarget {
+  function sweep(DepositSubsidy _subsidy, bytes calldata _call) external {
+    (bool ok,) = address(_subsidy).call(_call);
+    require(ok, "subsidy call reverted");
   }
 }
 
@@ -66,7 +73,6 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
     underlying.mint(payer, 1);
     freshPayer = makeAddr("freshPayer");
     relayingContract = new RelayingContract();
-    underlying.mint(address(relayingContract), 1);
 
     _warmInbox(8);
 
@@ -90,27 +96,32 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
     internal
     returns (uint256 txGas, uint256 priced)
   {
-    bytes memory outer = _executeCd(_inner, IERC20(address(underlying)));
+    return _sendFrom(_from, _sipa, _executeCd(_inner, IERC20(address(underlying))));
+  }
+
+  function _sendFrom(address _from, address _sipa, bytes memory _outer)
+    internal
+    returns (uint256 txGas, uint256 priced)
+  {
     _coolAll(_sipa);
     VmCooling(address(vm)).cool(_from);
     vm.prank(_from, _from);
-    (bool ok, bytes memory ret) = address(operationExecutor).call(outer);
+    (bool ok, bytes memory ret) = address(operationExecutor).call(_outer);
     require(ok, "relay reverted");
-    txGas = _lastTxGas(outer);
+    txGas = RelayerTransaction.lastTxGas(_outer);
     priced = _pricedGas(abi.decode(ret, (uint256)) - DEPOSIT_FEE, DEPOSIT_FEE);
   }
 
-  function _eoaResweepPriced() internal returns (uint256 priced) {
-    uint256 snapshot = vm.snapshotState();
-    (, priced) = _relayFrom(payer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
-    vm.revertToState(snapshot);
-  }
+  function _assertPaysNothing(address _target, bytes memory _call, address _feeRecipient) internal {
+    uint256 potBefore = underlying.balanceOf(address(sm));
+    uint256 recipientBefore = underlying.balanceOf(_feeRecipient);
+    vm.prank(payer, payer);
+    (bool ok,) = _target.call(_call);
+    require(ok, "sweep reverted");
 
-  function _lastTxGas(bytes memory _outer) internal returns (uint256) {
-    Vm.Gas memory g = vm.lastCallGas();
-    uint256 total = 21_000 + _calldataGas(_outer) + uint256(g.gasTotalUsed);
-    uint256 refund = uint256(int256(g.gasRefunded));
-    return total - (refund < total / 5 ? refund : total / 5);
+    assertEq(underlying.balanceOf(address(resweepSipa)), 0, "the sweep must still land");
+    assertEq(underlying.balanceOf(_feeRecipient) - recipientBefore, DEPOSIT_FEE, "the fee recipient must get the fee");
+    assertEq(underlying.balanceOf(address(sm)), potBefore, "a sweep that is not a relayer transaction drew a subsidy");
   }
 
   function _executeCd(bytes memory _inner, IERC20 _payoutToken) internal view returns (bytes memory) {
@@ -248,63 +259,50 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
     _assertPricedAtTheTransactionGas(txGas, priced);
   }
 
-  function test_GivenAContractRelayer_ThenTheExecutorAllowancesAreWithheld() external {
-    uint256 eoaPriced = _eoaResweepPriced();
+  function test_GivenAResweepSentThroughExecute_ThenItIsPricedAtOrBelowItsTransactionGas() external {
+    bytes memory outer = abi.encodeCall(
+      OperationExecutor.execute,
+      (address(sm), _resweepCd(address(operationExecutor), ""), IERC20(address(underlying)), 0)
+    );
+    (uint256 txGas, uint256 priced) = _sendFrom(payer, address(resweepSipa), outer);
+    console2.log("resweep through execute: tx gas", txGas, "priced", priced);
+    assertLe(priced, txGas, "the subsidy priced more gas than an execute transaction used: a self-sweep farms it");
+  }
+
+  function test_GivenAContractRelayer_ThenTheSubsidyPaysNothing() external {
     bytes memory outer = _executeCd(_resweepCd(address(operationExecutor), ""), IERC20(address(underlying)));
-    bytes memory relayCall = abi.encodeCall(RelayingContract.relay, (operationExecutor, outer));
-    _coolAll(address(resweepSipa));
-    vm.prank(payer, payer);
-    (bool ok, bytes memory ret) = address(relayingContract).call(relayCall);
-    require(ok, "contract relay reverted");
-    uint256 txGas = _lastTxGas(relayCall);
-    uint256 priced = _pricedGas(abi.decode(ret, (uint256)) - DEPOSIT_FEE, DEPOSIT_FEE);
-
-    assertLe(priced, txGas, "a contract relayer was priced more gas than its transaction used");
-    assertLe(priced + sm.TX_INTRINSIC_GAS(), eoaPriced, "a contract relayer drew the executor allowances");
+    _assertPaysNothing(
+      address(relayingContract),
+      abi.encodeCall(RelayingContract.relay, (operationExecutor, outer)),
+      address(relayingContract)
+    );
   }
 
-  function test_GivenARelayerOtherThanTheExecutor_ThenTheExecutorAllowancesAreWithheld() external {
-    uint256 eoaPriced = _eoaResweepPriced();
-    bytes memory outer = _executeCd(_resweepCd(payer, ""), IERC20(address(underlying)));
-    _coolAll(address(resweepSipa));
-    uint256 before = underlying.balanceOf(payer);
-    vm.prank(payer, payer);
-    (bool ok,) = address(operationExecutor).call(outer);
-    require(ok, "relay reverted");
-    uint256 txGas = _lastTxGas(outer);
-    uint256 priced = _pricedGas(underlying.balanceOf(payer) - before - DEPOSIT_FEE, DEPOSIT_FEE);
-
-    assertLe(priced, txGas, "a sweep that paid someone else was priced more gas than its transaction used");
-    assertLe(priced + sm.TX_INTRINSIC_GAS(), eoaPriced, "a sweep that paid someone else drew the executor allowances");
+  function test_GivenARelayerOtherThanTheExecutor_ThenTheSubsidyPaysNothing() external {
+    _assertPaysNothing(
+      address(operationExecutor), _executeCd(_resweepCd(payer, ""), IERC20(address(underlying))), payer
+    );
   }
 
-  function test_GivenAnotherPayoutToken_ThenTheExecutorAllowancesAreWithheld() external {
-    uint256 eoaPriced = _eoaResweepPriced();
-    bytes memory outer = _executeCd(_resweepCd(address(operationExecutor), ""), IERC20(address(otherToken)));
-    _coolAll(address(resweepSipa));
-    uint256 before = underlying.balanceOf(address(operationExecutor));
-    vm.prank(payer, payer);
-    (bool ok,) = address(operationExecutor).call(outer);
-    require(ok, "relay reverted");
-    uint256 txGas = _lastTxGas(outer);
-    uint256 priced = _pricedGas(underlying.balanceOf(address(operationExecutor)) - before - DEPOSIT_FEE, DEPOSIT_FEE);
-
-    assertLe(priced, txGas, "a relay paid in another token was priced more gas than its transaction used");
-    assertLe(priced + sm.TX_INTRINSIC_GAS(), eoaPriced, "a relay paid in another token drew the executor allowances");
+  function test_GivenAnotherPayoutToken_ThenTheSubsidyPaysNothing() external {
+    _assertPaysNothing(
+      address(operationExecutor),
+      _executeCd(_resweepCd(address(operationExecutor), ""), IERC20(address(otherToken))),
+      address(operationExecutor)
+    );
   }
 
-  function test_GivenADirectSubsidyCall_ThenTheExecutorAllowancesAreWithheld() external {
-    uint256 eoaPriced = _eoaResweepPriced();
-    bytes memory inner = _resweepCd(payer, "");
-    _coolAll(address(resweepSipa));
-    vm.prank(payer, payer);
-    (bool ok, bytes memory ret) = address(sm).call(inner);
-    require(ok, "direct sweep reverted");
-    uint256 txGas = _lastTxGas(inner);
-    uint256 priced = _pricedGas(abi.decode(ret, (uint256)), DEPOSIT_FEE);
+  function test_GivenATargetThatCallsTheSubsidyItself_ThenTheSubsidyPaysNothing() external {
+    SubsidyCallingTarget target = new SubsidyCallingTarget();
+    bytes memory sweep = abi.encodeCall(SubsidyCallingTarget.sweep, (sm, _resweepCd(address(operationExecutor), "")));
+    bytes memory outer = abi.encodeCall(
+      OperationExecutor.executeWithGasFloor, (address(target), sweep, IERC20(address(underlying)), 0, 0, 0)
+    );
+    _assertPaysNothing(address(operationExecutor), outer, payer);
+  }
 
-    assertLe(priced, txGas, "a direct sweep was priced more gas than its transaction used");
-    assertLe(priced + sm.TX_INTRINSIC_GAS(), eoaPriced, "a direct sweep drew the executor allowances");
+  function test_GivenADirectSubsidyCall_ThenTheSubsidyPaysNothing() external {
+    _assertPaysNothing(address(sm), _resweepCd(payer, ""), payer);
   }
 }
 
