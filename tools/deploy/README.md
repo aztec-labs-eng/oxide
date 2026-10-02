@@ -20,8 +20,9 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
-`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`
-([deployment composer](../../docs/deployment-composition.md)), and `unit_id`.
+`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`,
+`publish_deployment_manifest` ([deployment composer and public publisher](../../docs/deployment-composition.md)),
+and `unit_id`.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
 unit shares, `<prefix>-<digits>` of at most 32 characters (`brg`, `chn`,

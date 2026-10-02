@@ -13,6 +13,7 @@ import { buildL2Broadcaster } from './build_l2_broadcaster.js';
 import { buildRefundVerifiers } from './build_refund_verifiers.js';
 import { checkContractConstants } from './check_contract_constants.js';
 import { composeDeployment } from './compose_deployment.js';
+import { publishDeploymentManifest } from './publish_deployment_manifest.js';
 import { checkCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { checkCorePlan, fetchCoreReceipt, publishCoreReceipt, writeCoreCurrent } from './core_receipt.js';
 import { checkResolverBootstrap } from './check_resolver_bootstrap.js';
@@ -57,6 +58,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_resolver_bootstrap: checkResolverBootstrap,
   check_resolver_pre_relayer: checkResolverPreRelayer,
   compose_deployment: composeDeployment,
+  publish_deployment_manifest: publishDeploymentManifest,
   core_current: writeCoreCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./deploy_l2_token.js')).deployL2Token(args),

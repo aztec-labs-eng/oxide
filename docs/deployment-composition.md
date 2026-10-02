@@ -380,8 +380,9 @@ The published record wraps the flat entry:
 }
 ```
 
-A future manifest publisher copies `entry` as it is, so no catalog path can
-reach the public manifest. The record's anchor is the bridge's identity, so
+The separate [manifest publisher](../.github/workflows/deployment-manifest-publish.yml)
+adds a label to `entry` and publishes it under `manifest/<label>/<environment>/`,
+so no catalog path can reach the public files. The record's anchor is the bridge's identity, so
 a deployment ID stays on the bridge it was first composed with; `requires`
 pins the exact revision of every part. A new revision of the entry is
 composed when:
@@ -413,6 +414,36 @@ checkout, publishes the entry record, writes its reference to
 fleet, relayer and resolver accounts, and `ETH_RPC_URL`, `AZTEC_NODE_URL` and
 `AWS_REGION`. It also needs the built `tee-registrar` probe, which
 `verify_tee_fleet.sh` runs.
+
+The [Publish deployment manifest workflow](../.github/workflows/deployment-manifest-publish.yml)
+is dispatched separately from Compose with an environment, deployment ID and
+release label. The label defaults to `v1` and must be `vN` for a positive
+integer N. The publisher reads the deployment's current private entry, adds
+`label`, and selects a path from its type:
+
+| Deployment type | S3 prefix in the releases bucket |
+| --- | --- |
+| `oxide-full` | `manifest/<label>/<environment>/` |
+| `oxide-bridge` | `manifest/<label>/<environment>/bridges/` |
+| `oxide-relayed` | `manifest/<label>/<environment>/relayed-bridges/` |
+
+It updates two public files under that prefix:
+
+- `releases.json` is an array with one entry
+  per deployment ID. Publishing a new revision replaces that deployment's
+  element and keeps the others, sorted by deployment ID.
+- `current.json` is the labelled entry selected
+  by this run.
+
+CloudFront maps these to the same path without `manifest/` at
+`https://<environment-domain>/`. The Compose workflow never writes public
+files. An unchanged private entry can be selected by rerunning the publisher.
+Each S3 replacement is conditional and atomic,
+and `current.json` is written last as the selection marker. S3 does not
+provide a transaction across the two keys; if the second write fails, a
+rerun completes it. Bucket versioning retains earlier versions. These files
+are separate from the older schema-v4 environment manifest read by the
+relayer and L1 observer.
 
 ## Decisions
 
