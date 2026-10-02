@@ -168,7 +168,7 @@ describe('e2e_deposit_subsidy', () => {
 
   /**
    * A deposit SIPA that a first sweep already settled. The first sweep is a direct, permissionless call that pays this
-   * suite's account. It runs before the gate closes, at the stub price, so it draws little from the pot.
+   * suite's account the fee. It is not a relayer transaction, so it draws nothing from the pot.
    */
   const seedSweptSipa = async () => {
     const { sipa, intentData, deployArgs } = await newDepositSipa();
@@ -383,7 +383,7 @@ describe('e2e_deposit_subsidy', () => {
       );
     }
     await updateRegistrationController(l1Client, l1PublicClient, l1.nameRegistry, identity.registrationController);
-    // The seeds drew little from the pot, so it still holds a rung's bound for every rung and case.
+    // The seeds drew nothing from the pot, so it still holds a rung's bound for every rung and case.
     expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(
       BigInt(RUNGS.length + 2) * RUNG_SUBSIDY_BOUND,
     );
