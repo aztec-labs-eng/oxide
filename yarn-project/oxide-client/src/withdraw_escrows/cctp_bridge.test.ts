@@ -10,7 +10,7 @@ import {
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { CctpFee } from './cctp_api.js';
 import {
@@ -31,6 +31,10 @@ const ESCROW_FUNDING = 98n * DAI;
 /** What `bridgeArgs()` burns at the 1% swap floor: the escrow funding less the 3 DAI relayer tip, less 1%. */
 const MIN_BURN = 94_050_000n;
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe('buildCctpBridgeOnWithdraw', () => {
   it('commits the escrow to the destination, the CCTP parameters, the nonce and the recovery salt', async () => {
     const args = await bridgeArgs();
@@ -39,7 +43,7 @@ describe('buildCctpBridgeOnWithdraw', () => {
 
     const bridge = buildCctpBridgeOnWithdraw({
       ...args,
-      destination: hyperCoreDestination({ accountExists: true }),
+      destination: await hyperCore({ accountExists: true }),
       nonce,
       recoverySalt,
     });
@@ -106,6 +110,7 @@ describe('buildCctpBridgeOnWithdraw', () => {
 
   it('rejects a burn to the zero address on either route', async () => {
     const args = await bridgeArgs();
+    const hyperCoreDestination = await hyperCore({ accountExists: true });
 
     expect(() => buildCctpBridgeOnWithdraw({ ...args, recipient: EthAddress.ZERO })).toThrow(
       'CctpBridgeEscrowArgs: recipient must be nonzero',
@@ -113,7 +118,7 @@ describe('buildCctpBridgeOnWithdraw', () => {
     expect(() =>
       buildCctpBridgeOnWithdraw({
         ...args,
-        destination: hyperCoreDestination({ accountExists: true }),
+        destination: hyperCoreDestination,
         recipient: EthAddress.ZERO,
       }),
     ).toThrow('CctpBridgeEscrowArgs: recipient must be nonzero');
@@ -122,11 +127,12 @@ describe('buildCctpBridgeOnWithdraw', () => {
   it('rejects a HyperCoreSpot burn off the HyperEVM domain and an unknown route', async () => {
     const args = await bridgeArgs();
     const base = cctpEvmDestination('base');
+    const hyperCoreDestination = await hyperCore({ accountExists: true });
 
     expect(() =>
       buildCctpBridgeOnWithdraw({
         ...args,
-        destination: { ...hyperCoreDestination({ accountExists: true }), domain: base.domain },
+        destination: { ...hyperCoreDestination, domain: base.domain },
       }),
     ).toThrow('CctpBridgeEscrowArgs: HyperCoreSpot must burn to domain 19');
     expect(() => buildCctpBridgeOnWithdraw({ ...args, destination: { ...base, route: 2 as CctpBridgeRoute } })).toThrow(
@@ -177,30 +183,32 @@ describe('quoteCctpBridge', () => {
     });
   });
 
-  it('subtracts the activation fee of a new HyperCore account', () => {
-    const existing = quoteCctpBridge(quoteArgs(100n * DAI, 1n * DAI, hyperCoreDestination({ accountExists: true })), [
-      fast,
-    ]);
-    const created = quoteCctpBridge(quoteArgs(100n * DAI, 1n * DAI, hyperCoreDestination({ accountExists: false })), [
-      fast,
-    ]);
+  it('subtracts the activation fee of a new HyperCore account', async () => {
+    const existing = quoteCctpBridge(quoteArgs(100n * DAI, 1n * DAI, await hyperCore({ accountExists: true })), [fast]);
+    const created = quoteCctpBridge(quoteArgs(100n * DAI, 1n * DAI, await hyperCore({ accountExists: false })), [fast]);
 
     expect(existing.minReceived).toBe(98_010_000n - 9_900n - 135_797n);
     expect(created).toEqual({ ...existing, minReceived: existing.minReceived - HYPERCORE_ACCOUNT_ACTIVATION_FEE });
   });
 
-  it('rejects an amount that the activation fee pushes below the destination minimum', () => {
-    expect(
-      quoteCctpBridge(quoteArgs(2n * DAI, 0n, hyperCoreDestination({ accountExists: true })), [fast]).minReceived,
-    ).toBe(1_844_003n);
-    expect(() =>
-      quoteCctpBridge(quoteArgs(2n * DAI, 0n, hyperCoreDestination({ accountExists: false })), [fast]),
-    ).toThrow(
+  it('rejects an amount that the activation fee pushes below the destination minimum', async () => {
+    const existing = await hyperCore({ accountExists: true });
+    const created = await hyperCore({ accountExists: false });
+
+    expect(quoteCctpBridge(quoteArgs(2n * DAI, 0n, existing), [fast]).minReceived).toBe(1_844_003n);
+    expect(() => quoteCctpBridge(quoteArgs(2n * DAI, 0n, created), [fast])).toThrow(
       'HyperCore needs at least 1000000 USDC units to arrive, but at the swap floor, ' +
         'after a maxFee of 135997 and a delivery fee of 1000000, only 844003 would',
     );
   });
 });
+
+/** Answers the Hyperliquid account lookup of `hyperCoreDestination`. */
+function hyperCore({ accountExists }: { accountExists: boolean }) {
+  const role = accountExists ? 'user' : 'missing';
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ role })));
+  return hyperCoreDestination(EthAddress.random());
+}
 
 async function bridgeArgs(): Promise<CctpBridgeOnWithdrawArgs> {
   return {

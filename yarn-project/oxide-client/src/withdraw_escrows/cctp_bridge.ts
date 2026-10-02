@@ -18,6 +18,7 @@ import {
   swappedAtFloor,
   swappedAtPeg,
 } from './escrow_withdrawal.js';
+import { type HyperliquidApiOptions, fetchHyperCoreAccountExists } from './hypercore_api.js';
 
 export type CctpBridgeDestination = {
   name: string;
@@ -66,8 +67,12 @@ export function cctpEvmDestination(chain: CctpForwardingEvmChain): CctpBridgeDes
 /** Hyperliquid takes this USDC from the first deposit to a new HyperCore account. */
 export const HYPERCORE_ACCOUNT_ACTIVATION_FEE = 1_000_000n;
 
-/** `accountExists` is from `fetchHyperCoreAccountExists(recipient)`. */
-export function hyperCoreDestination({ accountExists }: { accountExists: boolean }): CctpBridgeDestination {
+/** Asks Hyperliquid whether `account` exists, because the first deposit to a new account pays the activation fee. */
+export async function hyperCoreDestination(
+  account: EthAddress,
+  options: HyperliquidApiOptions = {},
+): Promise<CctpBridgeDestination> {
+  const accountExists = await fetchHyperCoreAccountExists(account, options);
   return {
     name: 'HyperCore',
     domain: CCTP_HYPEREVM_DOMAIN,

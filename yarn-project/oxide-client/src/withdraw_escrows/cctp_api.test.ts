@@ -1,3 +1,5 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { CCTP_API_URL, fetchCctpFees, fetchCctpMessages } from './cctp_api.js';
@@ -32,11 +34,13 @@ describe('fetchCctpFees', () => {
   });
 
   it('quotes the forward to HyperCore', async () => {
+    respondWith(200, { role: 'user' });
+    const destination = await hyperCoreDestination(EthAddress.random());
     respondWith(200, []);
 
-    await fetchCctpFees(hyperCoreDestination({ accountExists: true }));
+    await fetchCctpFees(destination);
 
-    expect(fetchSpy.mock.calls[0][0]).toBe(`${CCTP_API_URL}/v2/burn/USDC/fees/0/19?forward=true&hyperCoreDeposit=true`);
+    expect(fetchSpy.mock.calls[1][0]).toBe(`${CCTP_API_URL}/v2/burn/USDC/fees/0/19?forward=true&hyperCoreDeposit=true`);
   });
 
   it('keeps an entry that has no forwarding fee', async () => {
