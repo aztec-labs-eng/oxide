@@ -65,6 +65,13 @@ export interface RunConfig extends ProverRunConfig {
   disableSubmission: boolean;
   /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
+  /**
+   * L1 tokens that fund SIPAs, in addition to the portal's underlying token, which the relayer always watches. On a
+   * deployment with a Curve 3pool, the SIPAs also take USDC and USDT and swap them into the underlying token.
+   */
+  depositTokens?: EthAddress[];
+  /** The ETH/USD feed to price with. Unset, the relayer prices with the feed of the deployment's withdrawal subsidy. */
+  priceFeed?: EthAddress;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
   /** Accepted payout tokens for L1 operations. Defaults to the manifest entry's `token` if unset. */
@@ -104,6 +111,8 @@ export function redactRunConfig(config: RunConfig): Record<string, unknown> {
     l1OperationsPayoutTokens: config.l1OperationsPayoutTokens?.map(token => token.toString()),
     deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
     sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
+    depositTokens: config.depositTokens?.map(token => token.toString()),
+    priceFeed: config.priceFeed?.toString(),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
     aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
     aztecNodeApiKey: config.aztecNodeApiKey && REDACTED,
@@ -148,6 +157,8 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsMaxFeeHeadroomPercent?: number;
   l1OperationsPayoutTokens?: string;
   allowUnprofitable?: boolean;
+  depositTokens?: EthAddress[];
+  priceFeed?: EthAddress;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;

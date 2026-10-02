@@ -1,0 +1,38 @@
+{
+  "curve": {
+    "threePool": "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7",
+    "threePoolToken": "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490"
+  },
+  "ethUsdFeed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+  "tokens": {
+    "dai": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+    "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "usdt": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+    "weth": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  },
+  "uniswap": {
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "universalRouter": "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af",
+    "v2": {
+      "daiWethPair": "0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11"
+    },
+    "v3": {
+      "factory": "0x1F98431c8aD98523631AE4a59f267346ea31F984",
+      "positionManager": "0xC36442b4a4522E871399CD717aBDD847Ab11FE88",
+      "swapRouter02": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+      "usdcWethPool": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
+      "usdcWethPoolFee": 500
+    },
+    "v4": {
+      "ethFeeAssetPool": {
+        "fee": 500,
+        "feeAsset": "0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2",
+        "hooks": "0xd53006d1e3110fD319a79AEEc4c527a0d265E080",
+        "tickSpacing": 10
+      },
+      "poolManager": "0x000000000004444c5dc75cB358380D2e3dE08A90",
+      "positionManager": "0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e",
+      "stateView": "0x7fFE42C4a5DEeA5b0feC41C94C136Cf115597227"
+    }
+  }
+}

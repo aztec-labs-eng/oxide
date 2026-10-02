@@ -7,6 +7,8 @@ import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.so
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
@@ -144,9 +146,9 @@ contract FPCFunderDAITest is FPCFunderBase {
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant THREE_POOL = 0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7;
 
-  uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
-  int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
-  address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
+  uint24 internal constant FEE_ASSET_ETH_POOL_FEE = 500;
+  int24 internal constant FEE_ASSET_ETH_POOL_TICK_SPACING = 10;
+  address internal constant FEE_ASSET_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
 
   MockCurve3Pool internal threePool;
   MockUniversalRouter internal universalRouter;
@@ -171,8 +173,20 @@ contract FPCFunderDAITest is FPCFunderBase {
 
   function _newFunder(bytes32 _beneficiary) internal returns (FPCFunderDAI) {
     return new FPCFunderDAI(
-      IRegistry(address(registry)), ROLLUP_VERSION, _beneficiary, AggregatorV3Interface(address(ethUsdFeed))
+      IRegistry(address(registry)), ROLLUP_VERSION, _beneficiary, AggregatorV3Interface(address(ethUsdFeed)), _route()
     );
+  }
+
+  function _route() internal pure returns (FPCFunderDAI.SwapRoute memory) {
+    return FPCFunderDAI.SwapRoute({
+      threePool: ICurve3Pool(THREE_POOL),
+      universalRouter: IUniversalRouter(UNIVERSAL_ROUTER),
+      weth: WETH,
+      usdcWethPoolFee: 500,
+      feeAssetEthPoolFee: FEE_ASSET_ETH_POOL_FEE,
+      feeAssetEthPoolTickSpacing: FEE_ASSET_ETH_POOL_TICK_SPACING,
+      feeAssetEthPoolHooks: FEE_ASSET_ETH_POOL_HOOKS
+    });
   }
 
   function _ethMinOut(uint256 _amountIn) internal pure returns (uint256) {
@@ -219,7 +233,11 @@ contract FPCFunderDAITest is FPCFunderBase {
     assertEq(unwrapMin, _ethMinOut(swapped));
 
     _assertV4Input(
-      universalRouter.inputAt(2), address(0), AZTEC_ETH_POOL_FEE, AZTEC_ETH_POOL_TICK_SPACING, AZTEC_ETH_POOL_HOOKS
+      universalRouter.inputAt(2),
+      address(0),
+      FEE_ASSET_ETH_POOL_FEE,
+      FEE_ASSET_ETH_POOL_TICK_SPACING,
+      FEE_ASSET_ETH_POOL_HOOKS
     );
   }
 
@@ -236,7 +254,7 @@ contract FPCFunderDAITest is FPCFunderBase {
   function test_GivenFeedWithoutCode_WhenConstructed() external {
     vm.expectRevert(Errors.FPCFunder__FeedWithoutCode.selector);
     new FPCFunderDAI(
-      IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY, AggregatorV3Interface(makeAddr("no-code"))
+      IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY, AggregatorV3Interface(makeAddr("no-code")), _route()
     );
   }
 
@@ -245,6 +263,19 @@ contract FPCFunderDAITest is FPCFunderBase {
     assertEq(address(funder.FEE_JUICE_PORTAL()), address(feeJuicePortal));
     assertEq(funder.L2_BENEFICIARY(), BENEFICIARY);
     assertEq(address(funder.ETH_USD_FEED()), address(ethUsdFeed));
+  }
+
+  function test_ConstructorStoresTheSwapRoute() external view {
+    assertEq(address(funder.DAI()), DAI, "DAI is coin 0 of the 3pool");
+    assertEq(address(funder.USDC()), USDC, "USDC is coin 1 of the 3pool");
+    assertEq(address(funder.inputToken()), DAI);
+    assertEq(address(funder.THREE_POOL()), THREE_POOL);
+    assertEq(address(funder.UNISWAP_UNIVERSAL_ROUTER()), UNIVERSAL_ROUTER);
+    assertEq(funder.WETH(), WETH);
+    assertEq(funder.USDC_WETH_POOL_FEE(), 500);
+    assertEq(funder.FEE_ASSET_ETH_POOL_FEE(), FEE_ASSET_ETH_POOL_FEE);
+    assertEq(funder.FEE_ASSET_ETH_POOL_TICK_SPACING(), FEE_ASSET_ETH_POOL_TICK_SPACING);
+    assertEq(funder.FEE_ASSET_ETH_POOL_HOOKS(), FEE_ASSET_ETH_POOL_HOOKS);
   }
 
   function test_GivenStaleFeed_WhenSwapAndDepositIsCalled() external {

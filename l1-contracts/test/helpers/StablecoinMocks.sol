@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@test/helpers/MainnetDefi.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 

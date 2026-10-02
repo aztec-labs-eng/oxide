@@ -16,6 +16,7 @@ import {
   bindingCalldata,
   readBindings,
   tupleBindingCalls,
+  tupleThreePool,
 } from './l1_tuple.js';
 import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
@@ -55,6 +56,7 @@ export function tupleImmutables(
   network: RollupImmutables,
 ): Record<TupleNode, Record<string, string>> {
   const a = p.addresses;
+  const threePool = tupleThreePool(i);
   const subsidy = {
     PORTAL: a.portal,
     TOKEN: i.token,
@@ -73,18 +75,31 @@ export function tupleImmutables(
       FEE_ASSET: network.feeAsset,
       FEE_JUICE_PORTAL: network.feeAssetPortal,
       L2_BENEFICIARY: i.fpcBeneficiary,
-      ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.token }),
+      ...(i.defi
+        ? {
+            ETH_USD_FEED: i.priceFeed,
+            THREE_POOL: i.defi.curve.threePool,
+            UNISWAP_UNIVERSAL_ROUTER: i.defi.uniswap.universalRouter,
+            WETH: i.defi.tokens.weth,
+            USDC_WETH_POOL_FEE: String(i.defi.uniswap.v3.usdcWethPoolFee),
+            FEE_ASSET_ETH_POOL_FEE: String(i.defi.uniswap.v4.ethFeeAssetPool.fee),
+            FEE_ASSET_ETH_POOL_TICK_SPACING: String(i.defi.uniswap.v4.ethFeeAssetPool.tickSpacing),
+            FEE_ASSET_ETH_POOL_HOOKS: i.defi.uniswap.v4.ethFeeAssetPool.hooks,
+          }
+        : { TESTNET_TOKEN: i.token }),
     },
-    depositSIPAImplementation: { PORTAL: a.portal, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
+    depositSIPAImplementation: { PORTAL: a.portal, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE), THREE_POOL: threePool },
     registrationSIPAImplementation: {
       PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
       DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE),
+      THREE_POOL: threePool,
     },
     updateMetadataSIPAImplementation: {
       PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
       DEPOSIT_FEE: String(METADATA_UPDATE_SWEEP_FEE),
+      THREE_POOL: threePool,
     },
     firstProverProofSubmitter: { ROLLUP: i.rollup, PORTAL: a.portal },
     portal: {
@@ -104,7 +119,7 @@ export function tupleImmutables(
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
     },
-    depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
+    depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory, THREE_POOL: threePool },
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,

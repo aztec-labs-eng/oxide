@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -124,7 +125,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenASelfFundedSweep_ThenItDrawsLessThanItCost() external {
     uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, ICurve3Pool(address(0))
+    );
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, 12e18, fee, 0, 0);
@@ -159,7 +162,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenEachIntent_ThenTheQuoteIsKeyedOnIt() external {
     uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, ICurve3Pool(address(0))
+    );
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, type(uint128).max, fee, 0, 0);
@@ -201,7 +206,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     underlying.mint(address(sipa), 100 ether);
 
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 1);
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
+    address nextDeposit =
+      address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, ICurve3Pool(address(0))));
     address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
     vm.startPrank(OWNER);
     sipaFactory.bless(nextDeposit);
@@ -218,7 +224,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
     assertEq(nextPortal.ROLLUP_VERSION(), portal.ROLLUP_VERSION(), "a generation roll keeps the rollup version");
 
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
+    address nextDeposit =
+      address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, ICurve3Pool(address(0))));
     address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
     vm.startPrank(OWNER);
     sipaFactory.bless(nextDeposit);
@@ -238,7 +245,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenAPointedPortal_WhenBlessingASecondImplementation_ThenReverts() external {
-    address secondDeposit = address(new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE + 1));
+    address secondDeposit =
+      address(new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE + 1, ICurve3Pool(address(0))));
 
     vm.prank(OWNER);
     vm.expectRevert(
@@ -259,7 +267,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAPortalPointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
     MockPortal freshPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    address deposit = address(new DepositSIPA(IOxidePortal(address(freshPortal)), DEPOSIT_FEE));
+    address deposit = address(new DepositSIPA(IOxidePortal(address(freshPortal)), DEPOSIT_FEE, ICurve3Pool(address(0))));
     address registration = address(_registrationImplementationFor(address(freshPortal)));
 
     vm.startPrank(OWNER);
@@ -290,7 +298,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAZeroFeeImplementation_ThenItCannotBeBuilt() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, ICurve3Pool(address(0)));
   }
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
@@ -307,7 +315,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _growBlessedSetTo(uint256 target) internal {
     while (blessedCount < target) {
       address portalFor = address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 100 + blessedCount));
-      address deposit = address(new DepositSIPA(IOxidePortal(portalFor), DEPOSIT_FEE));
+      address deposit = address(new DepositSIPA(IOxidePortal(portalFor), DEPOSIT_FEE, ICurve3Pool(address(0))));
       address registration = address(_registrationImplementationFor(portalFor));
       vm.startPrank(OWNER);
       sipaFactory.bless(deposit);
@@ -320,7 +328,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   uint256 internal blessedCount = 1;
 
   function _registrationImplementationFor(address _portal) internal returns (RegistrationSIPA) {
-    return new RegistrationSIPA(IOxidePortal(_portal), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    return new RegistrationSIPA(
+      IOxidePortal(_portal), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE, ICurve3Pool(address(0))
+    );
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {

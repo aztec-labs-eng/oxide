@@ -105,6 +105,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
     allowUnprofitable: opts.allowUnprofitable!,
+    depositTokens: opts.depositTokens,
+    priceFeed: opts.priceFeed,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsPayoutTokens:
       opts.l1OperationsPayoutTokens === undefined

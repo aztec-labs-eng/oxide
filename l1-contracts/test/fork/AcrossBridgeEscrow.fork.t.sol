@@ -5,7 +5,7 @@ import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol
 import {AcrossBridgeEscrow} from "@periphery/bridge_on_withdraw_feature/AcrossBridgeEscrow.sol";
 import {AcrossBridgeEscrowFactory} from "@periphery/bridge_on_withdraw_feature/AcrossBridgeEscrowFactory.sol";
 import {IAcrossSpokePool} from "@periphery/interfaces/IAcrossSpokePool.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@test/helpers/MainnetDefi.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 

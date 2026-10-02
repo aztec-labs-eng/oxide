@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
@@ -364,7 +365,7 @@ contract ResolutionTest is RegistriesTestBase {
     assertEq(funded, before, "the first resolution's address is the one a payer funds");
 
     MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, ICurve3Pool(address(0)));
     vm.prank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
 
@@ -394,9 +395,12 @@ contract ResolutionTest is RegistriesTestBase {
     bytes memory response = _response(resolution);
 
     MockPortal nextPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE);
+    DepositSIPA nextDeposit = new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE, ICurve3Pool(address(0)));
     RegistrationSIPA nextRegistration = new RegistrationSIPA(
-      IOxidePortal(address(nextPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+      IOxidePortal(address(nextPortal)),
+      INameRegistry(address(nameRegistry)),
+      REGISTRATION_SWEEP_FEE,
+      ICurve3Pool(address(0))
     );
     vm.startPrank(registryOwner);
     sipaFactory.bless(address(nextDeposit));

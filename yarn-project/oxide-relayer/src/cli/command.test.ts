@@ -312,6 +312,27 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(true);
   });
 
+  it('leaves the deposit tokens unset by default', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(config.depositTokens).toBeUndefined();
+  });
+
+  it('parses the deposit tokens from the environment', async () => {
+    const usdc = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+    const usdt = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+    const config = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_TOKENS: `${usdc}, ${usdt}` });
+    expect(config.depositTokens?.map(token => token.toString().toLowerCase())).toEqual([
+      usdc.toLowerCase(),
+      usdt.toLowerCase(),
+    ]);
+  });
+
+  it('rejects a deposit token that is not an address', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-tokens', '0x1234'], {})).rejects.toThrow(
+      /OXIDE_RELAYER_DEPOSIT_TOKENS has an address that is not valid/,
+    );
+  });
+
   it('leaves sanctions screening off when no Predicate options are set', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(config.predicate).toBeUndefined();

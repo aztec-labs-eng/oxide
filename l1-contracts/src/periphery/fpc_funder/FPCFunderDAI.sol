@@ -13,13 +13,24 @@ import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstan
 import {UniversalRouterLib} from "./UniversalRouterLib.sol";
 import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
 import {AggregatorV3Interface} from "../interfaces/AggregatorV3Interface.sol";
-import {DAI, USDC, THREE_POOL, POOL3_DAI_IDX, POOL3_USDC_IDX} from "../ThreePoolLib.sol";
+import {ICurve3Pool} from "../interfaces/ICurve3Pool.sol";
+import {ThreePoolLib, POOL3_DAI_IDX, POOL3_USDC_IDX} from "../ThreePoolLib.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract FPCFunderDAI is IFPCFunder {
   using SafeERC20 for IERC20;
+
+  struct SwapRoute {
+    ICurve3Pool threePool;
+    IUniversalRouter universalRouter;
+    address weth;
+    uint24 usdcWethPoolFee;
+    uint24 feeAssetEthPoolFee;
+    int24 feeAssetEthPoolTickSpacing;
+    address feeAssetEthPoolHooks;
+  }
 
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
@@ -29,18 +40,17 @@ contract FPCFunderDAI is IFPCFunder {
   uint256 internal constant MAX_BOUNTY_BPS = 1000;
   uint256 internal constant BOUNTY_RAMP_DURATION = 24 hours;
 
-  IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
-    IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
-
-  address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-
-  uint24 internal constant USDC_WETH_POOL_FEE = 500;
-
-  uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
-  int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
-  address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
-
   uint256 internal constant ETH_MAX_SLIPPAGE_BPS = 200;
+
+  IERC20 public immutable DAI;
+  IERC20 public immutable USDC;
+  ICurve3Pool public immutable THREE_POOL;
+  IUniversalRouter public immutable UNISWAP_UNIVERSAL_ROUTER;
+  address public immutable WETH;
+  uint24 public immutable USDC_WETH_POOL_FEE;
+  uint24 public immutable FEE_ASSET_ETH_POOL_FEE;
+  int24 public immutable FEE_ASSET_ETH_POOL_TICK_SPACING;
+  address public immutable FEE_ASSET_ETH_POOL_HOOKS;
 
   IERC20 public immutable FEE_ASSET;
   IFeeJuicePortal public immutable FEE_JUICE_PORTAL;
@@ -52,7 +62,13 @@ contract FPCFunderDAI is IFPCFunder {
 
   uint256 internal $lastFundedBlock;
 
-  constructor(IRegistry _registry, uint256 _rollupVersion, bytes32 _l2Beneficiary, AggregatorV3Interface _ethUsdFeed) {
+  constructor(
+    IRegistry _registry,
+    uint256 _rollupVersion,
+    bytes32 _l2Beneficiary,
+    AggregatorV3Interface _ethUsdFeed,
+    SwapRoute memory _route
+  ) {
     require(_l2Beneficiary != bytes32(0), Errors.FPCFunder__ZeroBeneficiary());
     require(address(_ethUsdFeed).code.length > 0, Errors.FPCFunder__FeedWithoutCode());
     IRollup rollup = IRollup(address(_registry.getRollup(_rollupVersion)));
@@ -60,6 +76,15 @@ contract FPCFunderDAI is IFPCFunder {
     FEE_JUICE_PORTAL = rollup.getFeeAssetPortal();
     L2_BENEFICIARY = _l2Beneficiary;
     ETH_USD_FEED = _ethUsdFeed;
+    DAI = IERC20(ThreePoolLib.coin(_route.threePool, POOL3_DAI_IDX));
+    USDC = IERC20(ThreePoolLib.coin(_route.threePool, POOL3_USDC_IDX));
+    THREE_POOL = _route.threePool;
+    UNISWAP_UNIVERSAL_ROUTER = _route.universalRouter;
+    WETH = _route.weth;
+    USDC_WETH_POOL_FEE = _route.usdcWethPoolFee;
+    FEE_ASSET_ETH_POOL_FEE = _route.feeAssetEthPoolFee;
+    FEE_ASSET_ETH_POOL_TICK_SPACING = _route.feeAssetEthPoolTickSpacing;
+    FEE_ASSET_ETH_POOL_HOOKS = _route.feeAssetEthPoolHooks;
     $lastFundedAt = block.timestamp;
     $lastFundedBlock = block.number;
 
@@ -85,7 +110,7 @@ contract FPCFunderDAI is IFPCFunder {
     DAI.safeTransfer(msg.sender, bounty);
   }
 
-  function inputToken() public pure override returns (IERC20) {
+  function inputToken() public view override returns (IERC20) {
     return DAI;
   }
 
@@ -129,7 +154,12 @@ contract FPCFunderDAI is IFPCFunder {
     );
     inputs[1] = UniversalRouterLib.unwrapWethInput(ActionConstants.ADDRESS_THIS, ethMinOut);
     inputs[2] = UniversalRouterLib.v4SwapAllInput(
-      address(0), address(FEE_ASSET), 0, AZTEC_ETH_POOL_FEE, AZTEC_ETH_POOL_TICK_SPACING, AZTEC_ETH_POOL_HOOKS
+      address(0),
+      address(FEE_ASSET),
+      0,
+      FEE_ASSET_ETH_POOL_FEE,
+      FEE_ASSET_ETH_POOL_TICK_SPACING,
+      FEE_ASSET_ETH_POOL_HOOKS
     );
 
     UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
@@ -15,7 +16,7 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@test/helpers/MainnetDefi.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
@@ -50,7 +51,7 @@ contract MockDepositPortal {
 }
 
 contract FeeRoutingSIPA is SIPABase {
-  constructor(IOxidePortal portal_, uint256 fee) SIPABase(portal_, fee) {}
+  constructor(IOxidePortal portal_, uint256 fee) SIPABase(portal_, fee, ICurve3Pool(address(0))) {}
 
   function INTENT() external pure override returns (Intent) {
     return Intent.Deposit;
@@ -99,7 +100,7 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)), ROLLUP_VERSION);
-    implementation = new DepositSIPA(IOxidePortal(address(portal)), fee);
+    implementation = new DepositSIPA(IOxidePortal(address(portal)), fee, ICurve3Pool(address(0)));
 
     accountFactory = new OxideAccountFactory();
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
@@ -308,10 +309,10 @@ contract DepositSIPATest is Test {
 
   function test_implementationRejectsZeroPlumbing() public {
     vm.expectRevert(Errors.SIPA__ZeroPortal.selector);
-    new DepositSIPA(IOxidePortal(address(0)), fee);
+    new DepositSIPA(IOxidePortal(address(0)), fee, ICurve3Pool(address(0)));
 
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, ICurve3Pool(address(0)));
   }
 
   function test_implementationRevertsAsNotClone() public {
@@ -519,13 +520,12 @@ contract DepositSIPAStableSettleTest is Test {
   address internal relayer = makeAddr("relayer");
 
   function setUp() public {
-    vm.chainId(1);
     threePool = StablecoinMocks.install();
     threePool.setRate(address(DAI), PAR_RATE);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
-    implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE, THREE_POOL);
   }
 
   function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
@@ -597,9 +597,8 @@ contract DepositSIPAStableSettleTest is Test {
     assertEq(daiPortal.escrowed(), 0);
   }
 
-  function test_offMainnetUsdcIsPassedThroughUnchanged() public {
-    vm.chainId(31_337);
-    DepositSIPA sipa = _sipaOf(implementation);
+  function test_withoutAThreePoolUsdcIsPassedThroughUnchanged() public {
+    DepositSIPA sipa = _sipaOf(new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE, ICurve3Pool(address(0))));
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(USDC)));
@@ -607,10 +606,9 @@ contract DepositSIPAStableSettleTest is Test {
     assertEq(threePool.callCount(), 0);
   }
 
-  function test_offMainnetAPortalForUsdcTakesTheDirectPath() public {
-    vm.chainId(31_337);
+  function test_withoutAThreePoolAPortalForUsdcTakesTheDirectPath() public {
     MockDepositPortal usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
-    DepositSIPA sipa = _sipaOf(new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4));
+    DepositSIPA sipa = _sipaOf(new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4, ICurve3Pool(address(0))));
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
     sipa.sweep(address(USDC), relayer, _intent(), "");
@@ -618,6 +616,19 @@ contract DepositSIPAStableSettleTest is Test {
     assertEq(usdcPortal.escrowed(), AMOUNT_6DEC - 25e4);
     assertEq(USDC.balanceOf(relayer), 25e4);
     assertEq(threePool.callCount(), 0);
+  }
+
+  function test_aThreePoolThatDoesNotSettleInTheUnderlyingIsRejected() public {
+    MockDepositPortal usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ThreePool__DaiMismatch.selector, address(THREE_POOL), address(DAI), address(USDC))
+    );
+    new DepositSIPA(IOxidePortal(address(usdcPortal)), 25e4, THREE_POOL);
+  }
+
+  function test_theThreePoolIsReadable() public view {
+    assertEq(address(implementation.THREE_POOL()), address(THREE_POOL));
   }
 
   function _intent() internal pure returns (bytes memory) {

@@ -22,6 +22,8 @@ paths = [
   # generic-api-key rule otherwise flags every 32-byte hex constant.
   '''^l1-contracts/src/core/lib/''',
   '''^l1-contracts/test/fixtures/''',
+  # Public DeFi contract addresses per L1 network, for example `threePoolToken`.
+  '''^l1-contracts/defi/''',
   # Compiled Noir circuits (also .gitignore'd, but allow-list in case someone
   # checks one in by accident; the hex constants inside are the circuit's own
   # verification keys, not secrets).

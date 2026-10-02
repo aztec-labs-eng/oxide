@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -9,7 +10,7 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@test/helpers/MainnetDefi.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -33,7 +34,10 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
     updateImplementation = new UpdateMetadataSIPA(
-      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
+      IOxidePortal(address(portal)),
+      INameRegistry(address(nameRegistry)),
+      METADATA_UPDATE_SWEEP_FEE,
+      ICurve3Pool(address(0))
     );
     vm.prank(OWNER);
     sipaFactory.bless(address(updateImplementation));
@@ -164,7 +168,6 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
   OxidePortal internal daiPortal;
 
   function setUp() public override {
-    vm.chainId(1);
     super.setUp();
     threePool = StablecoinMocks.install();
     threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
@@ -172,7 +175,7 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
 
     daiPortal = _buildPortal(address(DAI));
     updateImplementation = new UpdateMetadataSIPA(
-      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE
+      IOxidePortal(address(daiPortal)), INameRegistry(address(nameRegistry)), METADATA_UPDATE_SWEEP_FEE, THREE_POOL
     );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(updateImplementation));
@@ -229,7 +232,11 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
   function setUp() public virtual override {
     super.setUp();
     manager = new DepositSubsidy(
-      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))), sipaFactory
+      OWNER,
+      address(portal),
+      AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
+      sipaFactory,
+      ICurve3Pool(address(0))
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -185,16 +186,20 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
     portal = _buildPortal(address(underlying));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
-    registrationSIPAImplementation =
-      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE, ICurve3Pool(address(0)));
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(portal)),
+      INameRegistry(address(nameRegistry)),
+      REGISTRATION_SWEEP_FEE,
+      ICurve3Pool(address(0))
+    );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory, ICurve3Pool(address(0)));
     withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 

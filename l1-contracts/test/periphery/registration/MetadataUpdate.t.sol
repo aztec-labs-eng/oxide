@@ -13,9 +13,10 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 contract MetadataUpdateCaller is SIPABase {
-  constructor(IOxidePortal portal_) SIPABase(portal_, 1) {}
+  constructor(IOxidePortal portal_) SIPABase(portal_, 1, ICurve3Pool(address(0))) {}
 
   function INTENT() external pure override returns (Intent) {
     return Intent.UpdateMetadata;

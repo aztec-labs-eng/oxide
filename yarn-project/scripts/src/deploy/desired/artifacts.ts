@@ -5,18 +5,18 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
 import { artifactBuildEnvironment } from './artifact_credentials.js';
 import type { DesiredContext } from './context.js';
+import { REPO_ROOT } from './repo_root.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeGeneration } from './spec.js';
 import type { ImageSchema } from './spec.js';
 
-export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+export { REPO_ROOT };
 const exec = promisify(execFile);
 const EnclaveArtifact = z.strictObject({
   schema: z.literal(1),

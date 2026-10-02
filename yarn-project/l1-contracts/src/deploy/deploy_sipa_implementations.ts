@@ -1,4 +1,4 @@
-import type { Address, PublicClient, WalletClient } from 'viem';
+import { type Address, type PublicClient, type WalletClient, zeroAddress } from 'viem';
 
 import {
   DepositSIPAAbi,
@@ -32,14 +32,16 @@ export interface SIPAImplementations {
 }
 
 /** The deposit-intent implementation for one rollup version. `portal` is that version's Portal; the portal and the
- *  fee both become implementation immutables, so every clone settles into the one and charges the other. */
+ *  fee both become implementation immutables, so every clone settles into the one and charges the other. `threePool`
+ *  is the Curve 3pool that swaps USDC and USDT into the portal's DAI, or the zero address for no swap. */
 export function deployDepositSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
   portal: Address,
   fee: bigint = DEPOSIT_SWEEP_FEE,
+  threePool: Address = zeroAddress,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
+  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee, threePool]);
 }
 
 /** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on
@@ -51,11 +53,13 @@ export function deployRegistrationSIPA(
   portal: Address,
   nameRegistry: Address,
   fee: bigint = REGISTRATION_SWEEP_FEE,
+  threePool: Address = zeroAddress,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [
     portal,
     nameRegistry,
     fee,
+    threePool,
   ]);
 }
 
@@ -92,11 +96,13 @@ export function deployUpdateMetadataSIPA(
   portal: Address,
   nameRegistry: Address,
   fee: bigint = METADATA_UPDATE_SWEEP_FEE,
+  threePool: Address = zeroAddress,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [
     portal,
     nameRegistry,
     fee,
+    threePool,
   ]);
 }
 
@@ -111,6 +117,8 @@ export async function deploySIPAImplementations(
     depositFee?: bigint;
     registrationFee?: bigint;
     metadataUpdateFee?: bigint;
+    /** The Curve 3pool the implementations swap USDC and USDT through; omit it for no swap. */
+    threePool?: Address;
   },
 ): Promise<SIPAImplementations> {
   const depositSIPAImplementation = await deployDepositSIPA(
@@ -118,6 +126,7 @@ export async function deploySIPAImplementations(
     publicClient,
     args.portal,
     args.depositFee ?? DEPOSIT_SWEEP_FEE,
+    args.threePool,
   );
   const registrationSIPAImplementation = await deployRegistrationSIPA(
     walletClient,
@@ -125,6 +134,7 @@ export async function deploySIPAImplementations(
     args.portal,
     args.nameRegistry,
     args.registrationFee ?? REGISTRATION_SWEEP_FEE,
+    args.threePool,
   );
 
   const updateMetadataSIPAImplementation = await deployUpdateMetadataSIPA(
@@ -133,6 +143,7 @@ export async function deploySIPAImplementations(
     args.portal,
     args.nameRegistry,
     args.metadataUpdateFee,
+    args.threePool,
   );
   for (const implementation of [
     depositSIPAImplementation,

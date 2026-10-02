@@ -7,6 +7,9 @@ import {console} from "forge-std/console.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
+import {DefiNetwork, DefiNetworkFile} from "./DefiNetwork.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -34,7 +37,23 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
+library FPCFunderRoute {
+  function fromDefiNetwork(DefiNetwork memory _n) internal pure returns (FPCFunderDAI.SwapRoute memory) {
+    return FPCFunderDAI.SwapRoute({
+      threePool: ICurve3Pool(_n.curveThreePool),
+      universalRouter: IUniversalRouter(_n.uniswapUniversalRouter),
+      weth: _n.weth,
+      usdcWethPoolFee: _n.uniswapV3UsdcWethPoolFee,
+      feeAssetEthPoolFee: _n.uniswapV4EthFeeAssetPool.fee,
+      feeAssetEthPoolTickSpacing: _n.uniswapV4EthFeeAssetPool.tickSpacing,
+      feeAssetEthPoolHooks: _n.uniswapV4EthFeeAssetPool.hooks
+    });
+  }
+}
+
 contract DeployOxide is OxideScript {
+  error DeployOxide__DefiNetworkMismatch(string field, address expected, address actual);
+
   function deployVersionIndependentContracts()
     external
     returns (address token, address certManager, address nitroValidator)
@@ -70,12 +89,19 @@ contract DeployOxide is OxideScript {
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
     uint256 fpcFundingCut;
+    bool hasDefiNetwork;
+    DefiNetwork defiNetwork;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
     i.owner = _envOr("OXIDE_OWNER", address(0xA11CE));
     i.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
-    i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
+    string memory network = _envOr("OXIDE_DEFI_NETWORK", string(""));
+    i.hasDefiNetwork = bytes(network).length > 0;
+    if (i.hasDefiNetwork) {
+      i.defiNetwork = DefiNetworkFile.read(network);
+    }
+    i.token = IERC20(_envOr("OXIDE_TOKEN", i.hasDefiNetwork ? i.defiNetwork.dai : address(0x70CE)));
     i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
     i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
@@ -84,9 +110,15 @@ contract DeployOxide is OxideScript {
     i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
     i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
-    i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
+    i.priceFeed = AggregatorV3Interface(
+      i.hasDefiNetwork ? _envOr("OXIDE_PRICE_FEED", i.defiNetwork.ethUsdFeed) : _envAddress("OXIDE_PRICE_FEED")
+    );
     i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
     i.fpcFundingCut = _envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
+    if (i.hasDefiNetwork) {
+      _requireMatch("tokens.dai", i.defiNetwork.dai, address(i.token));
+      _requireMatch("ethUsdFeed", i.defiNetwork.ethUsdFeed, address(i.priceFeed));
+    }
   }
 
   struct Deployment {
@@ -108,6 +140,14 @@ contract DeployOxide is OxideScript {
     PortalInputs memory i = _readInputs();
 
     IRollup rollup = IRollup(address(i.registry.getRollup(i.rollupVersion)));
+    if (i.hasDefiNetwork) {
+      _requireMatch(
+        "uniswap.v4.ethFeeAssetPool.feeAsset",
+        i.defiNetwork.uniswapV4EthFeeAssetPool.feeAsset,
+        address(rollup.getFeeAsset())
+      );
+    }
+    ICurve3Pool threePool = ICurve3Pool(i.hasDefiNetwork ? i.defiNetwork.curveThreePool : address(0));
 
     vm.startBroadcast();
 
@@ -137,18 +177,21 @@ contract DeployOxide is OxideScript {
     );
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal));
     {
-      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
-      d.registrationSIPAImplementation =
-        address(new RegistrationSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE));
+      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE, threePool));
+      d.registrationSIPAImplementation = address(
+        new RegistrationSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE, threePool)
+      );
       d.updateMetadataSIPAImplementation = address(
-        new UpdateMetadataSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), METADATA_UPDATE_SWEEP_FEE)
+        new UpdateMetadataSIPA(
+          IOxidePortal(d.portal), INameRegistry(i.nameRegistry), METADATA_UPDATE_SWEEP_FEE, threePool
+        )
       );
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.updateMetadataSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
       DepositSubsidy depositSubsidyContract =
-        new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
+        new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory), threePool);
       depositSubsidyContract.setDepositConfig(
         uint128(_envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(_envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
@@ -181,10 +224,18 @@ contract DeployOxide is OxideScript {
   }
 
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
-    if (block.chainid == 1) {
-      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary, i.priceFeed));
+    if (i.hasDefiNetwork) {
+      return address(
+        new FPCFunderDAI(
+          i.registry, i.rollupVersion, i.fpcBeneficiary, i.priceFeed, FPCFunderRoute.fromDefiNetwork(i.defiNetwork)
+        )
+      );
     }
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
+  }
+
+  function _requireMatch(string memory _field, address _expected, address _actual) internal pure {
+    require(_expected == _actual, DeployOxide__DefiNetworkMismatch(_field, _expected, _actual));
   }
 
   function _writeManifest(Deployment memory d) internal {

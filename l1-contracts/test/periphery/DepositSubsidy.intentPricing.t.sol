@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
-import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {USDC, USDT} from "@test/helpers/MainnetDefi.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -53,11 +55,14 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
   GasBurningSIPA internal metadataGasBurner;
+  MockCurve3Pool internal stableSwap;
 
   function setUp() public virtual override {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    stableSwap = new MockCurve3Pool();
+    stableSwap.setCoins(address(underlying), address(USDC), address(USDT));
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, stableSwap);
     underlying.mint(address(sm), 1_000_000 ether);
 
     vm.prank(OWNER);
@@ -95,9 +100,11 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenASIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
     MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    DepositSIPA foreignImplementation = new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE);
-    RegistrationSIPA foreignRegistration =
-      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE);
+    DepositSIPA foreignImplementation =
+      new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE, ICurve3Pool(address(0)));
+    RegistrationSIPA foreignRegistration = new RegistrationSIPA(
+      IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE, ICurve3Pool(address(0))
+    );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(foreignImplementation));
     sipaFactory.bless(address(foreignRegistration));
@@ -171,7 +178,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
+    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory, stableSwap);
     underlying.mint(address(sm), 1_000_000 ether);
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);

@@ -285,14 +285,5 @@ export {
   buildR1InstallUserOp,
   r1InstallCallGas,
 } from './r1_install.js';
-export {
-  MAINNET_DAI,
-  MAINNET_CHAIN_ID,
-  MAINNET_DEPOSIT_TOKENS,
-  MAINNET_USDC,
-  MAINNET_USDT,
-  depositPayoutTokenFor,
-  depositTokensFor,
-} from './deposit_tokens.js';
 
 export { deployUpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_sipa_implementations.js';

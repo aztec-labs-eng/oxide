@@ -1,6 +1,18 @@
-import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256 } from 'viem';
+import {
+  DepositSIPAAbi,
+  DepositSIPABytecode,
+  DepositSubsidyAbi,
+  DepositSubsidyBytecode,
+  FPCFunderDAIAbi,
+  FPCFunderDAIBytecode,
+  FPCFunderTestnetAbi,
+  FPCFunderTestnetBytecode,
+} from '@oxide/l1-contracts/artifacts.js';
 
+import { describe, expect, it } from '@jest/globals';
+import { type Abi, type Hex, concatHex, decodeDeployData, keccak256, zeroAddress } from 'viem';
+
+import { readDefiNetwork } from './defi_network.js';
 import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
 
 const A = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, '0')}`;
@@ -104,5 +116,45 @@ describe('predictTuple', () => {
       expect(code.toLowerCase()).toContain(p.addresses[lib].slice(2).toLowerCase());
       expect(code).not.toContain('__$');
     }
+  });
+});
+
+describe('the DeFi network of the env', () => {
+  const mainnet = readDefiNetwork('mainnet');
+  const withDefi: TupleInputs = { ...INPUTS, token: mainnet.tokens.dai, priceFeed: mainnet.ethUsdFeed, defi: mainnet };
+  const argsOf = (abi: unknown, bytecode: Hex, data: Hex) =>
+    decodeDeployData({ abi: abi as Abi, bytecode, data }).args as readonly unknown[];
+  const lower = (value: unknown) => String(value).toLowerCase();
+
+  it('deploys the testnet FPC funder and SIPAs without a 3pool when the env has no DeFi network', () => {
+    const p = predictTuple(INPUTS);
+    expect(lower(argsOf(FPCFunderTestnetAbi, FPCFunderTestnetBytecode, p.initcodes.fpcFunder)[3])).toBe(INPUTS.token);
+    expect(argsOf(DepositSIPAAbi, DepositSIPABytecode, p.initcodes.depositSIPAImplementation)[2]).toBe(zeroAddress);
+    expect(argsOf(DepositSubsidyAbi, DepositSubsidyBytecode, p.initcodes.depositSubsidy)[4]).toBe(zeroAddress);
+  });
+
+  it('does not select the FPC funder by the chain id', () => {
+    const p = predictTuple({ ...INPUTS, chainId: '1' });
+    expect(() => argsOf(FPCFunderTestnetAbi, FPCFunderTestnetBytecode, p.initcodes.fpcFunder)).not.toThrow();
+  });
+
+  it('deploys FPCFunderDAI on the route of the network and gives the SIPAs its 3pool', () => {
+    const p = predictTuple(withDefi);
+    const [, , , feed, route] = argsOf(FPCFunderDAIAbi, FPCFunderDAIBytecode, p.initcodes.fpcFunder);
+    expect(lower(feed)).toBe(mainnet.ethUsdFeed);
+    const r = route as Record<string, unknown>;
+    expect(lower(r.threePool)).toBe(mainnet.curve.threePool);
+    expect(lower(r.universalRouter)).toBe(mainnet.uniswap.universalRouter);
+    expect(lower(r.weth)).toBe(mainnet.tokens.weth);
+    expect(r.usdcWethPoolFee).toBe(mainnet.uniswap.v3.usdcWethPoolFee);
+    expect(r.feeAssetEthPoolFee).toBe(mainnet.uniswap.v4.ethFeeAssetPool.fee);
+    expect(r.feeAssetEthPoolTickSpacing).toBe(mainnet.uniswap.v4.ethFeeAssetPool.tickSpacing);
+    expect(lower(r.feeAssetEthPoolHooks)).toBe(mainnet.uniswap.v4.ethFeeAssetPool.hooks);
+    expect(lower(argsOf(DepositSIPAAbi, DepositSIPABytecode, p.initcodes.depositSIPAImplementation)[2])).toBe(
+      mainnet.curve.threePool,
+    );
+    expect(lower(argsOf(DepositSubsidyAbi, DepositSubsidyBytecode, p.initcodes.depositSubsidy)[4])).toBe(
+      mainnet.curve.threePool,
+    );
   });
 });

@@ -38,7 +38,8 @@
       "address": "0x35b22e09ee0390539439e24f06da43d83f90e298",
       "codeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
     },
-    "priorityFeeGwei": "0.01"
+    "priorityFeeGwei": "0.01",
+    "defiNetwork": "mainnet"
   },
   "contracts": {
     "mode": "managed",

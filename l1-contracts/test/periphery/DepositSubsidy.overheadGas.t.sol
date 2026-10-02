@@ -6,6 +6,7 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
@@ -22,7 +23,9 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, ICurve3Pool(address(0))
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);

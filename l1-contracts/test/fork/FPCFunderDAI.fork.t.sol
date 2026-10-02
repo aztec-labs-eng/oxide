@@ -6,13 +6,16 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 
-import {DAI} from "@periphery/ThreePoolLib.sol";
+import {DAI} from "@test/helpers/MainnetDefi.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
+
+import {DefiNetwork, DefiNetworkFile} from "../../script/DefiNetwork.sol";
+import {FPCFunderRoute} from "../../script/DeployOxide.s.sol";
 
 contract FPCFunderDAIForkTest is MainnetForkFixture {
   IRegistry internal constant AZTEC_REGISTRY = IRegistry(0x35b22e09Ee0390539439E24f06Da43D83f90e298);
@@ -36,7 +39,14 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
 
   function setUp() public override {
     _selectMainnetFork();
-    funder = new FPCFunderDAI(AZTEC_REGISTRY, AZTEC_ROLLUP_VERSION, BENEFICIARY, ETH_USD_FEED);
+    DefiNetwork memory mainnet = DefiNetworkFile.read("mainnet");
+    funder = new FPCFunderDAI(
+      AZTEC_REGISTRY,
+      AZTEC_ROLLUP_VERSION,
+      BENEFICIARY,
+      AggregatorV3Interface(mainnet.ethUsdFeed),
+      FPCFunderRoute.fromDefiNetwork(mainnet)
+    );
     executor = new OperationExecutor();
     deal(address(DAI), address(funder), FUNDED_BALANCE);
     vm.roll(block.number + 1);

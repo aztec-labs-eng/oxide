@@ -50,7 +50,7 @@ export interface BuildSipaSweepOperationParams {
    * subsidy on top of the fee. Without one the SIPA is swept directly and the operation earns the fee alone.
    */
   depositSubsidy?: Address;
-  /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */
+  /** The token the sweep pays the fee and the subsidy in: the portal's underlying token, which the SIPA settles in. */
   payoutToken: Address;
   condition: L1OperationCondition;
 }

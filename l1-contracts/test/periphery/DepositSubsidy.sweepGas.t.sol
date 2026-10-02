@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -59,7 +60,9 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, ICurve3Pool(address(0))
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);

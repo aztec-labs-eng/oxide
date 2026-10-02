@@ -108,6 +108,8 @@ library Errors {
   error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
   error SIPA__TokenNotPortalUnderlying(address token);
 
+  error ThreePool__DaiMismatch(address threePool, address poolDai, address expectedDai);
+
   error DepositSubsidy__NotASIPA(address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidy__FeedWithoutCode();

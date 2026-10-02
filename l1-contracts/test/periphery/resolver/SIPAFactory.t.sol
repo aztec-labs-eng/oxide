@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
@@ -54,7 +55,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
   }
 
   function test_unblessedImplementationCloneFailsIsSIPA() public {
-    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE));
+    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE, ICurve3Pool(address(0))));
     address clone = sipaFactory.deploySIPA(
       rogue,
       keccak256("intent"),

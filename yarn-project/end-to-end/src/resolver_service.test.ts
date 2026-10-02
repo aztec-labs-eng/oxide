@@ -154,12 +154,20 @@ describe('resolver service e2e', () => {
     // port.
     nodeServer = await startAztecNodeRpcServer(rollupSetup);
 
+    // The deposit token a SIPA is funded with; the watcher scans its Transfer events. It is the portal's underlying,
+    // because a SIPA settles every sweep in the portal's underlying.
+    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
+      'Oxide Test',
+      'OXT',
+      deployer.address,
+    ]);
     ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
         deployerWallet,
         publicClient,
         deployer,
         domainOwner,
+        underlying: depositToken,
       }));
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
@@ -180,12 +188,6 @@ describe('resolver service e2e', () => {
     });
     await publicClient.waitForTransactionReceipt({ hash: setL2PortalHash });
 
-    // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
-    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
-      'Oxide Test',
-      'OXT',
-      deployer.address,
-    ]);
     // The executor the broadcast sweeps name as their paid relayer. Nothing executes here; the broadcast is the
     // subject.
     operationExecutor = await deployContract(

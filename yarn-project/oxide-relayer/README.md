@@ -29,6 +29,8 @@ Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxi
 
 A secret on the command line is visible to other processes on the host, so prefer the environment or a file for secrets. The `--signer env` backend reads its key from `L1_PRIVATE_KEY`. For a keystore, use `--keystore-password-file` or `OXIDE_RELAYER_KEYSTORE_PASSWORD`. Set the Aztec node API key with `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`); this setting has no command-line flag.
 
+The relayer relays the sweeps of SIPAs that are funded with the portal token. On a deployment with a Curve 3pool, the SIPAs also take USDC and USDT. Give these tokens with `--deposit-tokens` (`OXIDE_RELAYER_DEPOSIT_TOKENS`), a comma-separated list. The deploy sets it from the DeFi network file of the deployment env.
+
 Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. SQLite is the only state backend.
 
 These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database.
@@ -116,7 +118,7 @@ The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal to
 The gas limit is estimated using `eth_estimateGas`.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
 In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
-The relayer therefore simulates the transaction with `eth_simulateV1` and computes the minimum USD payout as `minPayout = weiToUSD(simulatedGasUsed * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
+The relayer therefore simulates the transaction with `eth_simulateV1` and computes the minimum USD payout as `minPayout = weiToUSD(simulatedGasUsed * maxFeePerGas)` (the relayer uses the ETH/USD feed of the withdrawal subsidy of its deployment for this conversion, or the feed that `--price-feed` gives).
 The transaction costs more than `minPayout` only if it uses more gas at inclusion than in the simulation, and it can never cost more than `gasLimit * maxFeePerGas`.
 
 `maxFeePerGas` is the market fee plus a headroom that keeps the transaction valid if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%. The default headroom is 6.25%. Set it with `--l1-operations-max-fee-headroom-percent` (`OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT`). More headroom makes `minPayout` higher, so the relayer defers more operations as unprofitable.

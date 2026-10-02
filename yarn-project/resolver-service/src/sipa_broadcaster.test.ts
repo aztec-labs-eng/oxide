@@ -60,6 +60,13 @@ function createBroadcaster(subsidy?: EthAddress, sipaCode: Hex = '0x01') {
   });
 }
 
+let failNextL2PortalRead = false;
+
+/** The portals that one portal getter was read from, in order. */
+function portalReads(functionName: string) {
+  return readContract.mock.calls.filter(([args]) => args.functionName === functionName).map(([args]) => args.address);
+}
+
 function resolution(portal: EthAddress) {
   return record(EthAddress.random(), {
     portal,
@@ -97,11 +104,19 @@ beforeEach(() => {
   getContract.mockReset().mockImplementation(address => Promise.resolve({ address } as ContractInstanceWithAddress));
   registerContract.mockReset().mockResolvedValue(undefined);
   sendTx.mockReset().mockResolvedValue({ receipt: { txHash } });
+  failNextL2PortalRead = false;
   readContract.mockReset().mockImplementation(({ address, functionName }) => {
     if (functionName === 'PORTAL' && depositSubsidy.equals(EthAddress.fromString(address))) {
       return Promise.resolve(portalA.toString());
     }
+    if (functionName === 'UNDERLYING') {
+      return Promise.resolve(depositToken.toString());
+    }
     if (functionName === 'L2_PORTAL') {
+      if (failNextL2PortalRead) {
+        failNextL2PortalRead = false;
+        return Promise.reject(new Error('portal read failed'));
+      }
       if (portalA.equals(EthAddress.fromString(address))) {
         return Promise.resolve(tokenA.toString());
       }
@@ -131,7 +146,8 @@ describe('SipaBroadcaster portal tokens', () => {
     }
 
     expect(notificationTargets()).toEqual([tokenA, tokenB, tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.address)).toEqual([portalA.toString(), portalB.toString()]);
+    expect(portalReads('L2_PORTAL')).toEqual([portalA.toString(), portalB.toString()]);
+    expect(portalReads('UNDERLYING')).toEqual([portalA.toString(), portalB.toString()]);
     expect(getContract.mock.calls.map(([address]) => address)).toEqual([broadcasterAddress, tokenA, tokenB]);
     expect(registerContract.mock.calls.map(([instance]) => instance.address)).toEqual([
       broadcasterAddress,
@@ -144,7 +160,7 @@ describe('SipaBroadcaster portal tokens', () => {
     const broadcaster = createBroadcaster();
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     if (stage === 'portal read') {
-      readContract.mockRejectedValueOnce(new Error('portal read failed'));
+      failNextL2PortalRead = true;
     } else if (stage === 'token lookup') {
       getContract.mockResolvedValueOnce(undefined);
     } else {
@@ -160,11 +176,7 @@ describe('SipaBroadcaster portal tokens', () => {
     await broadcaster.broadcast(recordB, [depositToken]);
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     expect(notificationTargets()).toEqual([tokenA, tokenB, tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.address)).toEqual([
-      portalA.toString(),
-      portalB.toString(),
-      portalB.toString(),
-    ]);
+    expect(portalReads('L2_PORTAL')).toEqual([portalA.toString(), portalB.toString(), portalB.toString()]);
   });
 
   it('rejects another portal when a deposit subsidy is configured', async () => {
@@ -178,7 +190,7 @@ describe('SipaBroadcaster portal tokens', () => {
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
     expect(notificationTargets()).toEqual([tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_PORTAL']);
+    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'UNDERLYING', 'L2_PORTAL']);
   });
 });
 

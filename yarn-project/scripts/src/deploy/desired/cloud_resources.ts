@@ -8,6 +8,7 @@ import path from 'node:path';
 import { CORE_ADDRESSES, versionStateKey } from '../../fleet/version_infra.js';
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
 import type { DesiredContext } from './context.js';
+import { depositTokensOf } from './defi_network.js';
 import type { addL2Resources } from './l2_resources.js';
 import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
@@ -254,7 +255,7 @@ export async function addEnvironmentCloud(
     ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
     OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokensOf(spec).join(','),
     OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],
     OTEL_RESOURCE_ATTRIBUTES: `service.name=resolver-gateway,deployment.environment.name=${runtimeEnvironmentName(spec)}`,

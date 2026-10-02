@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -73,7 +74,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), aggregator, sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), aggregator, sipaFactory, ICurve3Pool(address(0)));
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 0, 0);
     underlying.mint(address(sm), 100 ether);
@@ -126,15 +127,17 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
   function test_anImplementationRefusesAZeroFee() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0, ICurve3Pool(address(0)));
 
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0);
+    new RegistrationSIPA(
+      IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0, ICurve3Pool(address(0))
+    );
   }
 
   function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
     vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee);
+    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee, ICurve3Pool(address(0)));
   }
 
   function test_aStrayTokenNeitherBridgesNorTouchesTheUnderlying() external {

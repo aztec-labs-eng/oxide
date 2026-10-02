@@ -24,15 +24,17 @@
 # from the keystore. Nothing sensitive lands in shell history or on durable disk.
 #
 # Usage:
-#   scripts/shared-l1.sh --aztec-registry 0x… [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
-#                        [--verify-only] [--no-verify] [--yes]
+#   scripts/shared-l1.sh --aztec-registry 0x… [--defi-network <name>] [--token-address 0x…] [--price-feed 0x…]
+#                        [--plan] [--force] [--verify-only] [--no-verify] [--yes]
 #
 #     --aztec-registry the Aztec network's Registry contract, sanity-checked (getCanonicalRollup).
 #                      Required on deploy/plan.
-#     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
-#                      without one, e.g. a mock aggregator on a fresh local anvil)
+#     --defi-network   the DeFi contracts of the L1 network, l1-contracts/defi/<name>.json (for example
+#                      mainnet or sepolia). Gives the ETH/USD feed and, on prod, the bridge underlying (DAI)
+#     --price-feed     the ETH/USD feed; overrides the one of --defi-network. Required without
+#                      --defi-network, e.g. a mock aggregator on a fresh local anvil
 #     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
-#                      (symbol/decimals). Required on prod (e.g. DAI), rejected elsewhere
+#                      (symbol/decimals). Prod only; overrides the DAI of --defi-network, rejected elsewhere
 #     --plan           dry run: report SSM state, build, run the guards + an in-memory
 #                      simulation, print what would be written — no broadcast, no writes
 #     --force          deploy even if the SSM handles already exist
@@ -80,6 +82,7 @@ build_all() {
 
 TOKEN_ADDRESS=""
 PRICE_FEED=""
+DEFI_NETWORK=""
 AZTEC_REGISTRY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -89,6 +92,7 @@ while [ $# -gt 0 ]; do
     --force)         FORCE=true ;;
     --yes)           AUTO_YES=true ;;
     --token-address) TOKEN_ADDRESS="${2:-}"; shift ;;
+    --defi-network)  DEFI_NETWORK="${2:-}"; shift ;;
     --price-feed)    PRICE_FEED="${2:-}"; shift ;;
     --aztec-registry) AZTEC_REGISTRY="${2:-}"; shift ;;
     *)               die "unknown argument: $1 (see header for usage)" ;;
@@ -96,8 +100,17 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# The DeFi network file gives the ETH/USD feed and the DAI that the 3pool settles in.
+if [ -n "$DEFI_NETWORK" ]; then
+  DEFI_FILE="$L1_DIR/defi/${DEFI_NETWORK}.json"
+  [ -f "$DEFI_FILE" ] || die "--defi-network ${DEFI_NETWORK}: ${DEFI_FILE} does not exist."
+  command -v jq >/dev/null 2>&1 || die "jq not found on PATH; --defi-network reads ${DEFI_FILE} with it."
+  PRICE_FEED="${PRICE_FEED:-$(jq -r '.ethUsdFeed' "$DEFI_FILE")}"
+fi
+
 # prod binds to a seeded mainnet ERC20; every other deployment env deploys its own TestERC20.
 if [ "$DEPLOYMENT_ENV_NAME" = "prod" ]; then
+  [ -z "$DEFI_NETWORK" ] || TOKEN_ADDRESS="${TOKEN_ADDRESS:-$(jq -r '.tokens.dai' "$DEFI_FILE")}"
   DEPLOY_TOKEN=false
 else
   DEPLOY_TOKEN=true
@@ -108,7 +121,7 @@ if [ "$MODE" != "verify-only" ]; then
   [ -n "$AZTEC_REGISTRY" ] || die "--aztec-registry 0x… is required (the Aztec network's Registry contract)."
   [[ "$AZTEC_REGISTRY" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--aztec-registry must be a 20-byte 0x address."
   if [ "$DEPLOY_TOKEN" = false ]; then
-    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. DAI)."
+    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… or --defi-network is required on prod (the seeded bridge underlying, e.g. DAI)."
     [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
   fi
 fi
@@ -286,14 +299,8 @@ fi
 
 # ---------- Price feed ----------
 
-# One canonical Chainlink ETH/USD proxy per chain; --price-feed overrides for chains without one.
-if [ -z "$PRICE_FEED" ]; then
-  case "$CHAIN_ID" in
-    1)        PRICE_FEED="0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" ;;
-    11155111) PRICE_FEED="0x694AA1769357215DE4FAC081bf1f309aDC325306" ;;
-    *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
-  esac
-fi
+# The feed comes from --price-feed or from the DeFi network file, never from the chain id.
+[ -n "$PRICE_FEED" ] || die "no ETH/USD price feed: pass --defi-network <name> (l1-contracts/defi/<name>.json) or --price-feed 0x…"
 # Catch misconfigured price feeds for the subsidy contracts.
 if [ -z "$RPC_OVERRIDE" ]; then
   (cd "$L1_DIR" && aztec-cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \

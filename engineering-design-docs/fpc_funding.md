@@ -25,8 +25,10 @@ The `FPCFunder` contract holds the collected cut and converts it. It has no owne
 
 The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it.
 
-The swap route is fixed in code.
-The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
+The swap route is fixed at construction, and no caller can choose it.
+The fixed route is necessary for the contract to be safe against griefing and being permissionless at the same time.
+
+The deploy takes the route from the DeFi network file of the L1 network, `l1-contracts/defi/<network>.json`: the Curve 3pool, the Uniswap Universal Router, WETH and the pool keys. A deployment env selects its network with `l1.defiNetwork`. A deployment env without a DeFi network gets a testnet funder that swaps the portal token for the fee asset in one Uniswap v4 pool.
 
 Each call uses at most a fixed amount of the input token. The rest stays in the funder for later calls. Only one successful call is allowed per L1 block, so repeated calls cannot convert a large accumulated balance in the same block. An attacker cannot use one flash-funded manipulation to convert the whole accumulated balance: they must repeat the attack in later blocks or keep the pool manipulated between blocks. The amount limit is intended to make each separate attack uneconomic.
 

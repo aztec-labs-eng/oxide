@@ -83,10 +83,12 @@ export async function deployResolverStack(params: {
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
+  /** The underlying of the mock portal. Give a real token when the SIPAs are funded and swept. */
+  underlying?: Address;
 }): Promise<ResolverStack> {
-  const { deployerWallet, publicClient, domainOwner } = params;
+  const { deployerWallet, publicClient, domainOwner, underlying = MOCK_PORTAL_UNDERLYING } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
-  const portalAddress = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+  const portalAddress = await deployMockPortal(deployerWallet, publicClient, underlying, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(

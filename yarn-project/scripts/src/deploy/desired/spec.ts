@@ -252,6 +252,12 @@ export const DesiredEnvironmentSchema = z
       nitroValidator: ExternalContractSchema,
       priceFeed: ExternalContractSchema,
       aztecRegistry: ExternalContractSchema,
+      // The DeFi contracts of the L1 network: the name of an `l1-contracts/defi/<network>.json` file. Unset, the
+      // SIPAs do not swap and the FPC funder is the testnet funder.
+      defiNetwork: z
+        .string()
+        .regex(/^[a-z0-9-]+$/)
+        .optional(),
     }),
     contracts: z.union([EnvironmentContractsSchema, ManagedEnvironmentContractsSchema]),
     registrationOwner: z.strictObject({ address: NonzeroAddress }),

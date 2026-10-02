@@ -8,6 +8,7 @@ import { type Address, type Hex, keccak256 } from 'viem';
 
 import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
+import { assertEnvMatchesDefiNetwork, defiNetworkOf } from './defi_network.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
 import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
@@ -62,6 +63,15 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAsset' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAssetPortal' }),
   ]);
+  const defi = defiNetworkOf(spec);
+  if (defi) {
+    assertEnvMatchesDefiNetwork(defi, {
+      network: spec.l1.defiNetwork!,
+      token: spec.l1.token.address,
+      priceFeed: spec.l1.priceFeed.address,
+      feeAsset,
+    });
+  }
   const password = await context.secret(config.claimFpc.passwordHash);
   const beneficiary = await deriveClaimFpcAddress({
     ...config.claimFpc,
@@ -77,6 +87,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     certManager: spec.l1.certManager.address as Address,
     nitroValidator: spec.l1.nitroValidator.address as Address,
     priceFeed: spec.l1.priceFeed.address as Address,
+    ...(defi ? { defi } : {}),
     registry,
     rollup,
     rollupVersion: BigInt(config.rollupVersion),

@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { type Hex, type PublicClient, keccak256, zeroAddress } from 'viem';
 import type { z } from 'zod';
 
+import { readDefiNetwork } from './defi_network.js';
 import { type RollupImmutables, addL1Resources, tupleImmutables } from './l1_resources.js';
 import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
 import { type PlannedNode, assertPlanFresh, digest, savePlan } from './plan.js';
@@ -197,5 +198,38 @@ describe('an existing node with caller-supplied checks', () => {
     expect((resource.declaration.inputs as { immutables: unknown }).immutables).toEqual(tuple);
     await resource.observe();
     expect(asked).toEqual(['PORTAL', 'TOKEN']);
+  });
+});
+
+describe('tupleImmutables', () => {
+  it('expects the testnet FPC funder and no 3pool when the env has no DeFi network', () => {
+    const immutables = tupleImmutables(INPUTS, PREDICTED, NETWORK);
+    expect(immutables.fpcFunder.TESTNET_TOKEN).toBe(INPUTS.token);
+    expect(immutables.fpcFunder.THREE_POOL).toBeUndefined();
+    expect(immutables.depositSIPAImplementation.THREE_POOL).toBe(zeroAddress);
+    expect(immutables.registrationSIPAImplementation.THREE_POOL).toBe(zeroAddress);
+    expect(immutables.updateMetadataSIPAImplementation.THREE_POOL).toBe(zeroAddress);
+    expect(immutables.depositSubsidy.THREE_POOL).toBe(zeroAddress);
+  });
+
+  it('expects the route and the 3pool of the DeFi network', () => {
+    const mainnet = readDefiNetwork('mainnet');
+    const inputs: TupleInputs = { ...INPUTS, token: mainnet.tokens.dai, priceFeed: mainnet.ethUsdFeed, defi: mainnet };
+    const immutables = tupleImmutables(inputs, predictTuple(inputs), NETWORK);
+    expect(immutables.fpcFunder).toEqual(
+      expect.objectContaining({
+        ETH_USD_FEED: mainnet.ethUsdFeed,
+        THREE_POOL: mainnet.curve.threePool,
+        UNISWAP_UNIVERSAL_ROUTER: mainnet.uniswap.universalRouter,
+        WETH: mainnet.tokens.weth,
+        USDC_WETH_POOL_FEE: '500',
+        FEE_ASSET_ETH_POOL_FEE: '500',
+        FEE_ASSET_ETH_POOL_TICK_SPACING: '10',
+        FEE_ASSET_ETH_POOL_HOOKS: mainnet.uniswap.v4.ethFeeAssetPool.hooks,
+      }),
+    );
+    expect(immutables.fpcFunder.TESTNET_TOKEN).toBeUndefined();
+    expect(immutables.depositSIPAImplementation.THREE_POOL).toBe(mainnet.curve.threePool);
+    expect(immutables.depositSubsidy.THREE_POOL).toBe(mainnet.curve.threePool);
   });
 });

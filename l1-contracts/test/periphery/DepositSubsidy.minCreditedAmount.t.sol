@@ -9,8 +9,9 @@ import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, THREE_POOL} from "@test/helpers/MainnetDefi.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
@@ -27,7 +28,9 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory, ICurve3Pool(address(0))
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
@@ -197,7 +200,6 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
   DepositSubsidy internal sm;
 
   function setUp() public {
-    vm.chainId(1);
     MockCurve3Pool threePool = StablecoinMocks.install();
     vm.etch(address(DAI), address(new DecimalMintableToken()).code);
     threePool.setRate(address(DAI), 1e30);
@@ -205,14 +207,14 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
     daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
     sipaFactory = new SIPAFactory(owner);
-    DepositSIPA implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    DepositSIPA implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE, THREE_POOL);
     vm.prank(owner);
     sipaFactory.bless(address(implementation));
 
     vm.fee(4e9);
     vm.txGasPrice(4e9);
     MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidy(owner, address(daiPortal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(owner, address(daiPortal), AggregatorV3Interface(address(feed)), sipaFactory, THREE_POOL);
     MintableToken(address(DAI)).mint(address(sm), 1_000_000e18);
   }
 

@@ -1,7 +1,7 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
-import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+import { OxidePortalContract } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -25,7 +25,7 @@ import { assertNotFlashbots } from './l1/flashbots_protect.js';
 import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
+import { ChainlinkPriceOracle, readSubsidyPriceFeed } from './price_oracle/chainlink_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
@@ -108,7 +108,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
-    const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
+    const priceOracle = new ChainlinkPriceOracle(publicClient, {
+      feed: config.priceFeed ?? (await readSubsidyPriceFeed(publicClient, currentPublicConfig.withdrawalSubsidy)),
+    });
     console.log(
       [
         `oxide-relayer starting label=${manifest.current.label}`,
@@ -176,7 +178,10 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           store,
           broadcaster: publicConfig.broadcaster,
           payoutTokens,
-          watchedTokens: depositTokensFor(chainId, publicConfig.token),
+          watchedTokens: [
+            publicConfig.token,
+            ...(config.depositTokens ?? []).filter(token => !token.equals(publicConfig.token)),
+          ],
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,

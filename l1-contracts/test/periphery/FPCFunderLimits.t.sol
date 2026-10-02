@@ -5,6 +5,8 @@ import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -168,7 +170,19 @@ contract FPCFunderDAILimitsTest is FPCFunderLimitsTest {
     MintableToken(usdc).mint(threePool, 1_000_000e18);
     vm.etch(router, address(new MockUniversalRouter(usdc, FEE_ASSET)).code);
     return new FPCFunderDAI(
-      IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY, AggregatorV3Interface(address(ethUsdFeed))
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      BENEFICIARY,
+      AggregatorV3Interface(address(ethUsdFeed)),
+      FPCFunderDAI.SwapRoute({
+        threePool: ICurve3Pool(threePool),
+        universalRouter: IUniversalRouter(router),
+        weth: 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2,
+        usdcWethPoolFee: 500,
+        feeAssetEthPoolFee: 500,
+        feeAssetEthPoolTickSpacing: 10,
+        feeAssetEthPoolHooks: address(0)
+      })
     );
   }
 }

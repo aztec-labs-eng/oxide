@@ -21,8 +21,8 @@ export const AGGREGATOR_V3_READ_ABI = [
 export const ETH_USD_MAX_PRICE_AGE_SECONDS = 60n * 60n;
 
 /**
- * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
- * contracts to (infra/scripts/shared-l1.sh), so the oracle prices with the feed the subsidy contracts price with.
+ * The canonical Chainlink ETH/USD proxy per chain. A deployment can bind its subsidy contracts to a different feed
+ * (`l1-contracts/defi/<network>.json`); their `PRICE_FEED` getter gives the feed that they price with.
  */
 export const ETH_USD_FEED_BY_CHAIN_ID: Readonly<Record<string, `0x${string}`>> = {
   '1': '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419',
@@ -47,10 +47,10 @@ export function priceFeedForChainId(chainId: bigint): EthAddress {
   return EthAddress.fromString(ETH_USD_FEED_BY_CHAIN_ID[chainId.toString()] ?? ETH_USD_FEED_BY_CHAIN_ID['1']);
 }
 
-/** The USD value of `wei`, scaled to 18 decimals, at `usdPerEth` (a feed answer). Rounds up. */
-export function weiToUSD(wei: bigint, usdPerEth: bigint): bigint {
-  // wei is already 18-decimal, so USD-18 = wei * usdPerEth / 10**FEED_DECIMALS.
-  const denominator = 10n ** ETH_USD_FEED_DECIMALS;
+/** The USD value of `wei`, scaled to 18 decimals, at `usdPerEth` (a feed answer with `feedDecimals`). Rounds up. */
+export function weiToUSD(wei: bigint, usdPerEth: bigint, feedDecimals: bigint = ETH_USD_FEED_DECIMALS): bigint {
+  // wei is already 18-decimal, so USD-18 = wei * usdPerEth / 10**feedDecimals.
+  const denominator = 10n ** feedDecimals;
   return (wei * usdPerEth + denominator - 1n) / denominator;
 }
 

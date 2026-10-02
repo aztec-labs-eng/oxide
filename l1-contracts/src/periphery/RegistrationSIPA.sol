@@ -5,7 +5,7 @@ import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController} from "./interfaces/IRegistrationController.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {ThreePoolLib} from "./ThreePoolLib.sol";
+import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -14,7 +14,9 @@ uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
 contract RegistrationSIPA is SIPABase {
   INameRegistry public immutable NAME_REGISTRY;
 
-  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee) SIPABase(portal_, fee) {
+  constructor(IOxidePortal portal_, INameRegistry nameRegistry, uint256 fee, ICurve3Pool threePool_)
+    SIPABase(portal_, fee, threePool_)
+  {
     require(address(nameRegistry) != address(0), Errors.RegistrationSIPA__ZeroNameRegistry());
     NAME_REGISTRY = nameRegistry;
   }
@@ -28,7 +30,7 @@ contract RegistrationSIPA is SIPABase {
     override
     returns (Routing memory)
   {
-    address settledToken = ThreePoolLib.swapToDai(token);
+    address settledToken = _swapToDai(token);
     (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
       abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());

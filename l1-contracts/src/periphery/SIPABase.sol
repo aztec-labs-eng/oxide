@@ -8,6 +8,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {ThreePoolLib} from "@periphery/ThreePoolLib.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
@@ -42,14 +44,19 @@ abstract contract SIPABase {
   uint256 public immutable DEPOSIT_FEE;
 
   uint256 private immutable PORTAL_ROLLUP_VERSION;
+  ICurve3Pool public immutable THREE_POOL;
+  address private immutable THREE_POOL_USDC;
+  address private immutable THREE_POOL_USDT;
 
-  constructor(IOxidePortal portal_, uint256 fee) {
+  constructor(IOxidePortal portal_, uint256 fee, ICurve3Pool threePool_) {
     require(address(portal_) != address(0), Errors.SIPA__ZeroPortal());
     require(fee > 0, Errors.SIPA__ZeroDepositFee());
     PORTAL = portal_;
     UNDERLYING = IERC20(address(portal_.UNDERLYING()));
     DEPOSIT_FEE = fee;
     PORTAL_ROLLUP_VERSION = portal_.ROLLUP_VERSION();
+    THREE_POOL = threePool_;
+    (THREE_POOL_USDC, THREE_POOL_USDT) = ThreePoolLib.swapInputs(threePool_, address(UNDERLYING));
   }
 
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -129,6 +136,10 @@ abstract contract SIPABase {
     internal
     virtual
     returns (Routing memory);
+
+  function _swapToDai(address token) internal returns (address settledToken) {
+    return ThreePoolLib.swapToDai(THREE_POOL, address(UNDERLYING), THREE_POOL_USDC, THREE_POOL_USDT, token);
+  }
 
   function recoverERC20(
     bytes32 sharedSecretSalt,

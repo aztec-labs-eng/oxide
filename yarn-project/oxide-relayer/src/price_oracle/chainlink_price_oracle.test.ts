@@ -2,30 +2,35 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ChainlinkPriceOracle, priceFeedForChainId } from './chainlink_price_oracle.js';
+import { ChainlinkPriceOracle, readSubsidyPriceFeed } from './chainlink_price_oracle.js';
 
-const USD_PER_ETH = 3_000n * 10n ** 8n; // $3000 at the 8 decimals every ETH/USD feed answers with
-const MAINNET_CHAIN_ID = 1n;
+const USD_PER_ETH = 3_000n * 10n ** 8n; // $3000 at the 8 decimals of the Chainlink ETH/USD feed
+const FEED = EthAddress.fromString('0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419');
 const HOUR = 60n * 60n;
 /** The timestamp of the L1 block the oracle ages the feed answer against; the tests move it, not the wall clock. */
 const L1_TIMESTAMP = 1_700_000_000n;
 
 describe('ChainlinkPriceOracle', () => {
   let answer: bigint;
+  let feedDecimals: number;
   let updatedAt: bigint;
   let l1Timestamp: bigint;
   let readContract: jest.Mock<(args: { address: string; functionName: string }) => Promise<unknown>>;
   let client: any;
 
-  const makeOracle = () => new ChainlinkPriceOracle(client, { chainId: MAINNET_CHAIN_ID });
+  const makeOracle = () => new ChainlinkPriceOracle(client, { feed: FEED });
 
   beforeEach(() => {
     answer = USD_PER_ETH;
+    feedDecimals = 8;
     l1Timestamp = L1_TIMESTAMP;
     updatedAt = L1_TIMESTAMP;
     readContract = jest.fn(({ functionName }: { address: string; functionName: string }) => {
       if (functionName === 'latestRoundData') {
         return Promise.resolve([1n, answer, 0n, updatedAt, 1n]);
+      }
+      if (functionName === 'decimals') {
+        return Promise.resolve(feedDecimals);
       }
       throw new Error(`unexpected readContract ${functionName}`);
     });
@@ -79,16 +84,33 @@ describe('ChainlinkPriceOracle', () => {
     });
   });
 
-  describe('priceFeedForChainId', () => {
-    it('resolves the canonical feed per chain', () => {
-      expect(priceFeedForChainId(1n)).toEqual(EthAddress.fromString('0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419'));
-      expect(priceFeedForChainId(11155111n)).toEqual(
-        EthAddress.fromString('0x694AA1769357215DE4FAC081bf1f309aDC325306'),
-      );
+  describe('feed decimals', () => {
+    it('scales the answer by the decimals that the feed reports', async () => {
+      feedDecimals = 18;
+      answer = 3_000n * 10n ** 18n;
+      await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
 
-    it('falls back to the mainnet feed on a chain without its own', () => {
-      expect(priceFeedForChainId(31337n)).toEqual(priceFeedForChainId(1n));
+    it('reads the decimals of the feed once', async () => {
+      const oracle = makeOracle();
+      await oracle.weiToUSD(10n ** 18n);
+      await oracle.weiToUSD(10n ** 18n);
+      const decimalsReads = readContract.mock.calls.filter(([args]) => args.functionName === 'decimals');
+      expect(decimalsReads).toHaveLength(1);
+      expect(decimalsReads[0][0].address).toBe(FEED.toString());
+    });
+  });
+
+  describe('readSubsidyPriceFeed', () => {
+    it('reads the feed that the subsidy contract prices with', async () => {
+      const subsidy = EthAddress.random();
+      readContract.mockImplementation(({ address, functionName }) => {
+        if (functionName === 'PRICE_FEED' && address === subsidy.toString()) {
+          return Promise.resolve(FEED.toString());
+        }
+        throw new Error(`unexpected readContract ${functionName}`);
+      });
+      await expect(readSubsidyPriceFeed(client, subsidy)).resolves.toEqual(FEED);
     });
   });
 });

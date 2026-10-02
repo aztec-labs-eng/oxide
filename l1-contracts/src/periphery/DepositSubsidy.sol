@@ -12,8 +12,9 @@ import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {USDC, USDT} from "./ThreePoolLib.sol";
+import {ThreePoolLib} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
+import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
@@ -43,6 +44,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   AggregatorV3Interface public immutable PRICE_FEED;
 
+  ICurve3Pool public immutable THREE_POOL;
+  address internal immutable THREE_POOL_USDC;
+  address internal immutable THREE_POOL_USDT;
+
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
@@ -64,9 +69,13 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 minCreditedAmount, uint128 overheadGas
   );
 
-  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
-    Ownable(_owner)
-  {
+  constructor(
+    address _owner,
+    address _portal,
+    AggregatorV3Interface _priceFeed,
+    SIPAFactory _sipaFactory,
+    ICurve3Pool _threePool
+  ) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
 
     PORTAL = _portal;
@@ -76,6 +85,8 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     ROLLUP_VERSION = IOxidePortal(_portal).ROLLUP_VERSION();
     PRICE_FEED = _priceFeed;
+    THREE_POOL = _threePool;
+    (THREE_POOL_USDC, THREE_POOL_USDT) = ThreePoolLib.swapInputs(_threePool, address(token));
   }
 
   function setDepositConfig(
@@ -207,10 +218,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (_token == address(TOKEN)) {
       return ceiling;
     }
-    if (_token == address(USDC)) {
+    if (_token == THREE_POOL_USDC) {
       return ceiling + SWEEP_GAS_SWAP_USDC_HOP;
     }
-    if (_token == address(USDT)) {
+    if (_token == THREE_POOL_USDT) {
       return ceiling + SWEEP_GAS_SWAP_USDT_HOP;
     }
     return 0;

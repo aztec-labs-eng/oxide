@@ -5,6 +5,7 @@ import path from 'node:path';
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
 import type { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
+import { depositTokensOf } from './defi_network.js';
 import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
@@ -242,7 +243,7 @@ export async function addLabelServices(
       ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
       OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
-      OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
+      OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokensOf(spec).join(','),
       OXIDE_RESOLVER_DATA_DIR: `/var/lib/oxide-resolver-watcher/${label.version}`,
       OXIDE_RESOLVER_AZTEC_NODE_URL: label.config.aztecNodeUrl,
       OXIDE_RESOLVER_BROADCASTER_ADDRESS: label.l2.broadcaster.instance.address,
@@ -283,6 +284,7 @@ async function addRelayerService(
     OXIDE_RELAYER_STATE_PATH: '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3',
     OXIDE_RELAYER_MODES: relayer.modes.join(','),
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(relayer.allowUnprofitable),
+    OXIDE_RELAYER_DEPOSIT_TOKENS: depositTokensOf(spec).join(','),
     OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,
     OXIDE_HOST_LOG_STREAM: label.version,
   };

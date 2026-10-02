@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -18,8 +19,12 @@ contract ControllerRotationTest is RegistrationTestBase {
 
   function _rotate() internal returns (RegistrationController next) {
     sipaFactory = new SIPAFactory(OWNER);
-    registrationSIPAImplementation =
-      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    registrationSIPAImplementation = new RegistrationSIPA(
+      IOxidePortal(address(portal)),
+      INameRegistry(address(nameRegistry)),
+      REGISTRATION_SWEEP_FEE,
+      ICurve3Pool(address(0))
+    );
     next = _deployController(NEXT_MIN, NEXT_FEE, nextBeneficiary);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(registrationSIPAImplementation));

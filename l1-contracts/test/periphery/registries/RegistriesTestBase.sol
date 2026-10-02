@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -86,9 +87,12 @@ abstract contract RegistriesTestBase is Test {
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     resolver = new Resolver(nameRegistry, sipaFactory, verifier);
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE, ICurve3Pool(address(0)));
     registrationSIPAImplementation = new RegistrationSIPA(
-      IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
+      IOxidePortal(address(mockPortal)),
+      INameRegistry(address(nameRegistry)),
+      REGISTRATION_SWEEP_FEE,
+      ICurve3Pool(address(0))
     );
 
     vm.startPrank(registryOwner);

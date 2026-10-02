@@ -1,4 +1,5 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { schemas } from '@aztec/foundation/schemas';
 
 import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-client/l1_operation_quote.js';
@@ -50,6 +51,8 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
   'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
+  'OXIDE_RELAYER_DEPOSIT_TOKENS',
+  'OXIDE_RELAYER_PRICE_FEED',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -222,6 +225,19 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
   },
   {
+    flags: '--deposit-tokens <addresses>',
+    description:
+      'comma-separated L1 tokens that fund SIPAs, in addition to the portal token, for example USDC and USDT',
+    env: 'OXIDE_RELAYER_DEPOSIT_TOKENS',
+    parseVal: value => parseAddressList(value, 'OXIDE_RELAYER_DEPOSIT_TOKENS'),
+  },
+  {
+    flags: '--price-feed <address>',
+    description: "ETH/USD feed to price with; defaults to the feed of the deployment's withdrawal subsidy",
+    env: 'OXIDE_RELAYER_PRICE_FEED',
+    parseVal: value => parseAddressList(value, 'OXIDE_RELAYER_PRICE_FEED')[0],
+  },
+  {
     flags: '--predicate-api-key <key>',
     description: 'Predicate API key; with verification hash and chain, adds screening to the OFAC checks',
     env: 'OXIDE_RELAYER_PREDICATE_API_KEY',
@@ -278,6 +294,22 @@ function optionDescription(opt: CliOptionSpec): string {
     Boolean,
   );
   return details.length === 0 ? opt.description : `${opt.description} (${details.join(', ')})`;
+}
+
+function parseAddressList(value: string | boolean, source: string): EthAddress[] {
+  const addresses = String(value)
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(entry => entry.length > 0);
+  if (addresses.length === 0) {
+    throw new InvalidArgumentError(`${source} must list at least one address`);
+  }
+  return addresses.map(address => {
+    if (!EthAddress.isAddress(address)) {
+      throw new InvalidArgumentError(`${source} has an address that is not valid: ${address}`);
+    }
+    return EthAddress.fromString(address);
+  });
 }
 
 function parseBoolean(value: string | boolean, source: string): boolean {

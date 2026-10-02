@@ -130,6 +130,8 @@ export class RelayerHarness {
       const shutdownRelayer = new AbortController();
       const errorState = { error: undefined as unknown };
       const relayerConfig: RunConfig = {
+        // The suite's subsidy contracts price with this feed, so the relayer prices with it too.
+        priceFeed: args.rollupSetup.priceFeed,
         ...args.config,
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),

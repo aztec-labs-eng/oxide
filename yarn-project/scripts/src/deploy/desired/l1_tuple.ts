@@ -57,6 +57,8 @@ import {
   stringToHex,
 } from 'viem';
 
+import { type DefiNetwork, fpcFunderRoute } from './defi_network.js';
+
 /** The canonical deterministic deployment proxy, present on mainnet, Sepolia and every anvil chain. */
 export const CREATE2_DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
 /** keccak256 of the proxy's runtime code; a chain whose code at that address differs gets no transaction. */
@@ -82,6 +84,8 @@ export interface TupleInputs {
   certManager: Address;
   nitroValidator: Address;
   priceFeed: Address;
+  /** The DeFi contracts of the L1 network. Unset, the SIPAs do not swap and the FPC funder is the testnet funder. */
+  defi?: DefiNetwork;
   registry: Address;
   rollup: Address;
   rollupVersion: bigint;
@@ -158,6 +162,11 @@ export function tupleSalt(i: Pick<TupleInputs, 'deploymentEnv' | 'version'>, nod
   return keccak256(stringToHex(`${scope}/${node}`));
 }
 
+/** The Curve 3pool that the SIPAs swap USDC and USDT through, or the zero address for no swap. */
+export function tupleThreePool(i: TupleInputs): Address {
+  return i.defi?.curve.threePool ?? ZERO;
+}
+
 function deployData(abi: Abi, bytecode: Hex, args: readonly unknown[]): Hex {
   return encodeDeployData({ abi, bytecode, args } as never);
 }
@@ -206,12 +215,13 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
     case 'operationExecutor':
       return deployData(OperationExecutorAbi as Abi, OperationExecutorBytecode, []);
     case 'fpcFunder':
-      return i.chainId === '1'
+      return i.defi
         ? deployData(FPCFunderDAIAbi as Abi, FPCFunderDAIBytecode, [
             i.registry,
             i.rollupVersion,
             i.fpcBeneficiary,
             i.priceFeed,
+            fpcFunderRoute(i.defi),
           ])
         : deployData(FPCFunderTestnetAbi as Abi, FPCFunderTestnetBytecode, [
             i.registry,
@@ -220,18 +230,24 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
             i.token,
           ]);
     case 'depositSIPAImplementation':
-      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('portal'), DEPOSIT_SWEEP_FEE]);
+      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [
+        need('portal'),
+        DEPOSIT_SWEEP_FEE,
+        tupleThreePool(i),
+      ]);
     case 'registrationSIPAImplementation':
       return deployData(RegistrationSIPAAbi as Abi, RegistrationSIPABytecode, [
         need('portal'),
         i.nameRegistry,
         REGISTRATION_SWEEP_FEE,
+        tupleThreePool(i),
       ]);
     case 'updateMetadataSIPAImplementation':
       return deployData(UpdateMetadataSIPAAbi as Abi, UpdateMetadataSIPABytecode, [
         need('portal'),
         i.nameRegistry,
         METADATA_UPDATE_SWEEP_FEE,
+        tupleThreePool(i),
       ]);
     case 'firstProverProofSubmitter':
       return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
@@ -263,6 +279,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         need('portal'),
         i.priceFeed,
         i.sipaFactory,
+        tupleThreePool(i),
       ]);
     case 'withdrawalSubsidy':
       return deployData(WithdrawalSubsidyAbi as Abi, WithdrawalSubsidyBytecode, [

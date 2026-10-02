@@ -18,6 +18,10 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {FakeEnv} from "../helpers/FakeEnv.sol";
+import {StablecoinMocks} from "../helpers/StablecoinMocks.sol";
+import {MintableToken} from "@test/mocks/MintableToken.sol";
+import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
+import {DefiNetwork, DefiNetworkFile} from "../../script/DefiNetwork.sol";
 
 contract DeployOxideHarness is DeployOxide, FakeEnv {
   function _envRaw(string memory _name) internal view override(OxideScript, FakeEnv) returns (bool, string memory) {
@@ -141,6 +145,87 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
+  }
+
+  function test_runWithoutADefiNetworkUsesNoThreePool() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+
+    DeployOxide.Deployment memory d = deploy.run();
+
+    assertEq(address(SIPABase(d.depositSIPAImplementation).THREE_POOL()), address(0));
+    assertEq(address(SIPABase(d.registrationSIPAImplementation).THREE_POOL()), address(0));
+    assertEq(address(SIPABase(d.updateMetadataSIPAImplementation).THREE_POOL()), address(0));
+    assertEq(address(DepositSubsidy(d.depositSubsidy).THREE_POOL()), address(0));
+    assertEq(address(IFPCFunder(d.fpcFunder).inputToken()), address(underlying));
+  }
+
+  function test_runWithADefiNetworkUsesTheContractsOfItsFile() public {
+    DeployOxideHarness deploy = _prepareMainnetNetworkRun();
+    DefiNetwork memory mainnet = DefiNetworkFile.read("mainnet");
+
+    DeployOxide.Deployment memory d = deploy.run();
+
+    assertEq(address(OxidePortal(d.portal).UNDERLYING()), mainnet.dai);
+    assertEq(address(SIPABase(d.depositSIPAImplementation).THREE_POOL()), mainnet.curveThreePool);
+    assertEq(address(SIPABase(d.registrationSIPAImplementation).THREE_POOL()), mainnet.curveThreePool);
+    assertEq(address(SIPABase(d.updateMetadataSIPAImplementation).THREE_POOL()), mainnet.curveThreePool);
+    assertEq(address(DepositSubsidy(d.depositSubsidy).THREE_POOL()), mainnet.curveThreePool);
+    assertEq(address(DepositSubsidy(d.depositSubsidy).PRICE_FEED()), mainnet.ethUsdFeed);
+
+    FPCFunderDAI funder = FPCFunderDAI(d.fpcFunder);
+    assertEq(address(funder.DAI()), mainnet.dai);
+    assertEq(address(funder.USDC()), mainnet.usdc);
+    assertEq(address(funder.THREE_POOL()), mainnet.curveThreePool);
+    assertEq(address(funder.UNISWAP_UNIVERSAL_ROUTER()), mainnet.uniswapUniversalRouter);
+    assertEq(funder.WETH(), mainnet.weth);
+    assertEq(funder.USDC_WETH_POOL_FEE(), mainnet.uniswapV3UsdcWethPoolFee);
+    assertEq(funder.FEE_ASSET_ETH_POOL_FEE(), mainnet.uniswapV4EthFeeAssetPool.fee);
+    assertEq(funder.FEE_ASSET_ETH_POOL_TICK_SPACING(), mainnet.uniswapV4EthFeeAssetPool.tickSpacing);
+    assertEq(funder.FEE_ASSET_ETH_POOL_HOOKS(), mainnet.uniswapV4EthFeeAssetPool.hooks);
+    assertEq(address(funder.ETH_USD_FEED()), mainnet.ethUsdFeed);
+  }
+
+  function test_runWithADefiNetworkRejectsAnotherPortalToken() public {
+    DeployOxideHarness deploy = _prepareMainnetNetworkRun();
+    DefiNetwork memory mainnet = DefiNetworkFile.read("mainnet");
+    deploy.withEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        DeployOxide.DeployOxide__DefiNetworkMismatch.selector, "tokens.dai", mainnet.dai, address(underlying)
+      )
+    );
+    deploy.run();
+  }
+
+  function test_runWithADefiNetworkRejectsAnotherFeeAsset() public {
+    DeployOxideHarness deploy = _prepareMainnetNetworkRun();
+    DefiNetwork memory mainnet = DefiNetworkFile.read("mainnet");
+    TestERC20 otherFeeAsset = new TestERC20("Other", "OTH", address(this));
+    rollup.setFeeAsset(IERC20(address(otherFeeAsset)));
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        DeployOxide.DeployOxide__DefiNetworkMismatch.selector,
+        "uniswap.v4.ethFeeAssetPool.feeAsset",
+        mainnet.uniswapV4EthFeeAssetPool.feeAsset,
+        address(otherFeeAsset)
+      )
+    );
+    deploy.run();
+  }
+
+  function _prepareMainnetNetworkRun() internal returns (DeployOxideHarness deploy) {
+    (deploy,) = _prepareRun();
+    DefiNetwork memory mainnet = DefiNetworkFile.read("mainnet");
+    StablecoinMocks.install();
+    vm.etch(mainnet.dai, address(new TestERC20("Dai Stablecoin", "DAI", address(this))).code);
+    vm.etch(mainnet.ethUsdFeed, address(ethUsdFeed).code);
+    vm.etch(mainnet.uniswapV4EthFeeAssetPool.feeAsset, address(new MintableToken()).code);
+    rollup.setFeeAsset(IERC20(mainnet.uniswapV4EthFeeAssetPool.feeAsset));
+    deploy.withEnv("OXIDE_DEFI_NETWORK", "mainnet");
+    deploy.withoutEnv("OXIDE_TOKEN");
+    deploy.withoutEnv("OXIDE_PRICE_FEED");
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

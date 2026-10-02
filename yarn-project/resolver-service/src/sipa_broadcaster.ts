@@ -15,7 +15,6 @@ import {
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  depositPayoutTokenFor,
   encodeDepositIntentData,
   isContractDeployed,
 } from '@oxide/l1-contracts';
@@ -53,6 +52,7 @@ export class SipaBroadcaster {
   // is?
   private subsidyPortal?: EthAddress;
   private readonly l2Tokens = new Map<string, OxideTokenContract>();
+  private readonly underlyings = new Map<string, Address>();
 
   constructor(
     private readonly config: SipaBroadcasterConfig,
@@ -101,10 +101,10 @@ export class SipaBroadcaster {
     const { wallet, from, broadcaster } = await this.#context();
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
-    const [implementation, deployed, chainId, l2Token] = await Promise.all([
+    const [implementation, deployed, underlying, l2Token] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
-      this.deps.publicClient.getChainId(),
+      this.#underlyingFor(record.portal),
       this.#l2TokenFor(record.portal),
     ]);
     const sweepOperation = (token: EthAddress) => {
@@ -117,7 +117,8 @@ export class SipaBroadcaster {
           proofs: '0x' as const,
         },
         depositSubsidy: this.config.depositSubsidy?.toString() as Address | undefined,
-        payoutToken: depositPayoutTokenFor(BigInt(chainId), token).toString() as Address,
+        // The SIPA settles every sweep in the portal's underlying token: it swaps USDC and USDT into it first.
+        payoutToken: underlying,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
         // TODO(spyros): Change back to `Immediate`, which costs relayers no balance read: OX-1843
@@ -156,6 +157,21 @@ export class SipaBroadcaster {
   }
 
   /** Read and register each portal's L2 token on first use, then reuse it. */
+  async #underlyingFor(portal: EthAddress): Promise<Address> {
+    const key = portal.toString().toLowerCase();
+    const cached = this.underlyings.get(key);
+    if (cached) {
+      return cached;
+    }
+    const underlying = await this.deps.publicClient.readContract({
+      address: portal.toString() as Address,
+      abi: OxidePortalAbi,
+      functionName: 'UNDERLYING',
+    });
+    this.underlyings.set(key, underlying);
+    return underlying;
+  }
+
   async #l2TokenFor(portal: EthAddress): Promise<OxideTokenContract> {
     const key = portal.toString().toLowerCase();
     const cached = this.l2Tokens.get(key);

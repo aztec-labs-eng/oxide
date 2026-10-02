@@ -10,6 +10,7 @@ import {Errors} from "@periphery/Errors.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
@@ -221,7 +222,8 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
   }
 
   function _newSubsidy(address _portal, SIPAFactory _factory) internal returns (DepositSubsidy subsidy) {
-    subsidy = new DepositSubsidy(OWNER, _portal, AggregatorV3Interface(address(feed)), _factory);
+    subsidy =
+      new DepositSubsidy(OWNER, _portal, AggregatorV3Interface(address(feed)), _factory, ICurve3Pool(address(0)));
     underlying.mint(address(subsidy), 1_000_000 ether);
     vm.prank(OWNER);
     subsidy.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
