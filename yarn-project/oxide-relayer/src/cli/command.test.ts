@@ -1,3 +1,5 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { describe, expect, it } from '@jest/globals';
@@ -403,6 +405,28 @@ describe('createCliProgram', () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', value], {}),
     ).rejects.toThrow(/non-negative percentage/);
+  });
+
+  it('leaves the L1 operation payout tokens unset by default and parses a CLI/env list', async () => {
+    const dai = EthAddress.random();
+    const sUsds = EthAddress.random();
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1OperationsPayoutTokens).toBeUndefined();
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-payout-tokens', `${dai}, ${sUsds},`], {});
+    expect(fromFlag.l1OperationsPayoutTokens).toEqual([dai, sUsds]);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS: sUsds.toString(),
+    });
+    expect(fromEnv.l1OperationsPayoutTokens).toEqual([sUsds]);
+  });
+
+  it.each([
+    ['an invalid address', 'not-an-address', /invalid address: not-an-address/],
+    ['an empty list', ',', /at least one address/],
+  ])('rejects L1 operation payout tokens with %s', async (_case, value, error) => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-operations-payout-tokens', value], {})).rejects.toThrow(error);
   });
 
   it('defaults the L1 operations poll interval and accepts CLI/env overrides', async () => {

@@ -15,6 +15,7 @@ export interface DeploymentEnvManifestPublicConfig {
    *  blessed under. */
   portal: EthAddress;
   l2Token: AztecAddress;
+  token: EthAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
   broadcaster: AztecAddress;
@@ -51,6 +52,7 @@ interface RawDeployment {
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
+  token?: unknown;
   enclaveUrl?: unknown;
   l2Broadcaster?: unknown;
   withdrawalSubsidy?: unknown;
@@ -117,6 +119,7 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
+        token: field(entry, 'token', v => EthAddress.fromString(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),

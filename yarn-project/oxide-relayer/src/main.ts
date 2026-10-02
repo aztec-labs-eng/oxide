@@ -12,7 +12,11 @@ import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
-import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
+import {
+  type DeploymentEnvManifestPublicConfig,
+  type ResolvedManifestDeployment,
+  resolveDeploymentEnvManifest,
+} from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
@@ -161,7 +165,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        const deploymentPayoutToken = await readPayoutToken(publicClient, portal);
+        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
         if (!opts.teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
@@ -171,8 +175,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           publicClient,
           store,
           broadcaster: publicConfig.broadcaster,
-          payoutToken: deploymentPayoutToken,
-          watchedTokens: depositTokensFor(chainId, deploymentPayoutToken),
+          payoutTokens,
+          watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
@@ -236,7 +240,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
     if (config.modes.includes('epoch-proofs')) {
       // Prover tips and subsidies are paid in the pinned portal's underlying.
-      await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
+      await readUnderlyingToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
         await startEpochProofs(config, manifest.current, {
           client: publicClient,
@@ -287,18 +291,39 @@ function rpcHost(url: string): string {
 }
 
 /**
- * Reads the portal underlying, the token that L1-operation and epoch-proof payouts are in. Each profit floor is
- * `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD stablecoin.
+ * The tokens an L1-operations worker accepts as payout: the configured list, or else the token of the manifest entry.
  */
-export async function readPayoutToken(
+export async function selectPayoutTokens(
+  client: Pick<PublicClient, 'readContract'>,
+  configured: EthAddress[] | undefined,
+  deployment: Pick<DeploymentEnvManifestPublicConfig, 'token'>,
+): Promise<EthAddress[]> {
+  const tokens = configured ?? [deployment.token];
+  await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
+  return tokens;
+}
+
+/** Reads the portal underlying, the token prover tips and the prover subsidy are paid in. */
+export async function readUnderlyingToken(
   client: Pick<PublicClient, 'readContract'>,
   portal: Pick<OxidePortalContract, 'getUnderlying'>,
 ): Promise<EthAddress> {
-  const token = await portal.getUnderlying();
+  return assertPriceable(client, await portal.getUnderlying(), 'portal underlying');
+}
+
+/**
+ * Each profit floor is `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD
+ * stablecoin.
+ */
+async function assertPriceable(
+  client: Pick<PublicClient, 'readContract'>,
+  token: EthAddress,
+  what: string,
+): Promise<EthAddress> {
   const decimals = await client.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
   if (decimals !== 18) {
     throw new Error(
-      `portal underlying ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
+      `${what} ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
     );
   }
   return token;

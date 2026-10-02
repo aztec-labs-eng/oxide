@@ -38,6 +38,7 @@ export interface RelayerHarnessDeployment {
   /** The Portal the deployment settles into; the key its SIPA implementations are blessed under. */
   portal: string;
   l2Token: string;
+  token: string;
   rollupVersion: bigint;
   nameRegistry: string;
   accountMetadataRegistry: string;
@@ -299,10 +300,11 @@ export class RelayerHarness {
 type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 
 /** A manifest entry with the fields a test names. The other fields take the filler values. */
-type RelayerManifestInput = Partial<RelayerManifestEntry> & Pick<RelayerManifestEntry, 'portal' | 'rollupVersion'>;
+type RelayerManifestInput = Partial<RelayerManifestEntry> &
+  Pick<RelayerManifestEntry, 'portal' | 'rollupVersion' | 'token'>;
 
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
-const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
+const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion' | 'token'> = {
   label: 'local',
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
@@ -320,12 +322,13 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
 
 /**
  * Build the deployment entry for a portal that the suite deploys without `PortalFactory`. The caller names the
- * addresses that the suite exercises. An address that stays unnamed keeps the zero-address filler.
+ * environment token and the addresses that the suite exercises. An address that stays unnamed keeps the
+ * zero-address filler.
  */
 export function relayerDeploymentAt(
   portal: string,
   rollupSetup: RollupSetup,
-  overrides: Partial<RelayerHarnessDeployment> = {},
+  overrides: Partial<RelayerHarnessDeployment> & Pick<RelayerHarnessDeployment, 'token'>,
 ): RelayerHarnessDeployment {
   const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
   return {
@@ -350,6 +353,7 @@ export function relayerDeploymentFor(
 ): RelayerHarnessDeployment {
   return relayerDeploymentAt(portal.portal.address.toString(), rollupSetup, {
     l2Token: portal.contract.address.toString(),
+    token: portal.token.address,
     nameRegistry: rollupSetup.nameRegistry.toString(),
     sipaFactory: rollupSetup.sipaFactory.toString(),
     withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
@@ -389,6 +393,7 @@ function manifestDeployment(entry: RelayerManifestInput) {
     label: deployment.label,
     portal: deployment.portal,
     l2Token: deployment.l2Token,
+    token: deployment.token,
     rollupVersion: String(deployment.rollupVersion),
     enclaveUrl: deployment.enclaveUrl,
     nameRegistry: deployment.nameRegistry,
