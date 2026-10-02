@@ -3,6 +3,7 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -23,7 +24,6 @@ import {
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { SentL1Tx } from '../l1/l1_tx_queue.js';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';

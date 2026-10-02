@@ -3,6 +3,11 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import {
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  getL1OperationGasPrice,
+  simulateL1Operation,
+} from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
@@ -18,22 +23,11 @@ import {
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../l1/operation_executor.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
-
-/**
- * Default percentage by which the fee ceiling (maxFeePerGas) is above the market fee. The headroom keeps the tx valid
- * if the base fee increases before inclusion. One block can increase the base fee by at most 12.5%.
- *
- * Against the fee ceiling we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout
- * is not satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and relayers will
- * retry this.
- */
-export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
 
 /** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
 const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
@@ -86,13 +80,10 @@ export class L1OperationSubmitter {
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
-  private readonly maxFeeHeadroomBps: bigint;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-submitter');
     this.dateProvider = deps.dateProvider ?? new DateProvider();
-    const headroomPercent = deps.config.maxFeeHeadroomPercent ?? DEFAULT_MAX_FEE_HEADROOM_PERCENT;
-    this.maxFeeHeadroomBps = BigInt(Math.round(headroomPercent * 100));
   }
 
   async runOnce(): Promise<L1OperationRunSummary> {
@@ -133,13 +124,22 @@ export class L1OperationSubmitter {
       await this.defer(operation, 'completion_error', summary, { cause: 'completion_error' });
       return;
     }
+    const simulationArgs = {
+      executor: this.deps.executor.toString(),
+      sender: this.deps.l1TxQueue.address,
+      operation: {
+        target: operation.target.toString(),
+        calldata,
+        payoutToken: operation.payoutToken.toString(),
+      },
+    };
 
-    let simulation: Awaited<ReturnType<L1OperationSubmitter['simulateExecution']>> | undefined;
+    let simulation: Awaited<ReturnType<typeof simulateL1Operation>> | undefined;
     let feeValues: FeeValuesEIP1559;
     try {
-      feeValues = await this.estimateFeeValues();
+      feeValues = await getL1OperationGasPrice(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
       if (!isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
-        simulation = await this.simulateExecution(operation, calldata, feeValues);
+        simulation = await simulateL1Operation(this.deps.client, { ...simulationArgs, gasPrice: feeValues });
       }
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
@@ -212,16 +212,17 @@ export class L1OperationSubmitter {
       if (this.deps.allowUnprofitable) {
         minPayout = 0n;
       } else {
-        // The floor is the gas used after refunds at the fee ceiling the tx carries (see DEFAULT_MAX_FEE_HEADROOM_PERCENT).
+        // The floor is the gas used after refunds at the transaction's fee ceiling.
         // The quoted payout is the minimum payout, so an inner failure cannot produce a cheaper run.
-        const gasSimulation = await this.simulateExecution(operation, calldata, feeValues, payout);
+        const gasSimulation = await simulateL1Operation(this.deps.client, {
+          ...simulationArgs,
+          gasPrice: feeValues,
+          minPayout: payout,
+        });
         if (gasSimulation.status === 'failure') {
           throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
         }
-        const gasUsed = gasSimulation.gasUsed;
-        minPayout = await this.deps.priceOracle.weiToUSD(
-          (gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
-        );
+        minPayout = await this.deps.priceOracle.weiToUSD(gasSimulation.costWei);
       }
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
@@ -447,57 +448,6 @@ export class L1OperationSubmitter {
       });
       return false;
     }
-  }
-
-  /**
-   * The market fee, which is the latest base fee plus the `eth_maxPriorityFeePerGas` tip, with the max fee headroom on
-   * top. The tip is signed as it is.
-   */
-  private async estimateFeeValues(): Promise<FeeValuesEIP1559> {
-    const [latestBlock, maxPriorityFeePerGas] = await Promise.all([
-      this.deps.client.getBlock({ blockTag: 'latest' }),
-      this.deps.client.estimateMaxPriorityFeePerGas(),
-    ]);
-    const marketFee = (latestBlock.baseFeePerGas ?? 0n) + maxPriorityFeePerGas;
-    return { maxFeePerGas: (marketFee * (10_000n + this.maxFeeHeadroomBps)) / 10_000n, maxPriorityFeePerGas };
-  }
-
-  /**
-   * Simulates the payout, transfer logs, and gas used with the submission fee settings.
-   */
-  private async simulateExecution(
-    operation: PendingL1Operation,
-    calldata: Hex,
-    feeValues: FeeValuesEIP1559,
-    minPayout = 0n,
-  ) {
-    const from = this.deps.l1TxQueue.address;
-    const latestBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
-    const [block] = await this.deps.client.simulateBlocks({
-      blockNumber: latestBlock.number,
-      blocks: [
-        {
-          // Keep the base fee consistent with gas estimation.
-          blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
-          stateOverrides: [{ address: from, balance: maxUint256 }],
-          calls: [
-            {
-              to: this.deps.executor.toString(),
-              abi: OperationExecutorAbi,
-              functionName: 'execute',
-              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
-              from,
-              ...feeValues,
-            },
-          ],
-        },
-      ],
-      traceTransfers: true,
-      // Without validation, eth_simulateV1 sets BASEFEE to zero, which changes the subsidy payout.
-      validation: true,
-    });
-    const [call] = block.calls;
-    return { ...call, blockNumber: latestBlock.number };
   }
 
   private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
