@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 library Errors {
   error Caps__TxLimitSurpassed();
   error Caps__GlobalLimitSurpassed();
+  error Caps__VerifiedTxLimitSurpassed();
 
   error OxidePortal__AlreadyInitialized();
   error OxidePortal__Uninitialized();
@@ -17,6 +18,8 @@ library Errors {
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
   error OxidePortal__AmountTooLarge();
+  error OxidePortal__VerifiedTierDisabled();
+  error OxidePortal__NotVerified();
   error OxidePortal__UnknownCheckpoint();
   error OxidePortal__UnprovenCheckpoint();
   error OxidePortal__FrozenPortal();

@@ -18,6 +18,7 @@ import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -70,6 +71,7 @@ contract DeployOxide is OxideScript {
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
     uint256 fpcFundingCut;
+    OxidePortal.VerifiedTier verifiedTier;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -87,6 +89,11 @@ contract DeployOxide is OxideScript {
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
     i.fpcFundingCut = _envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
+    i.verifiedTier = OxidePortal.VerifiedTier({
+      credentials: IZKPassportCredentials(_envOr("OXIDE_VERIFIED_CREDENTIALS", address(0))),
+      policyId: _envOr("OXIDE_VERIFIED_POLICY_ID", uint256(0)),
+      txCap: _envOr("OXIDE_VERIFIED_TX_CAP", uint256(25_000e18))
+    });
   }
 
   struct Deployment {
@@ -132,7 +139,8 @@ contract DeployOxide is OxideScript {
           unprocessedDeposit: IVerifier(d.unprocessedDeposit)
         }),
         i.rate,
-        i.globalLimit
+        i.globalLimit,
+        i.verifiedTier
       )
     );
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal));

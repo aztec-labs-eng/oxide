@@ -15,6 +15,7 @@ import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {MockSubmittingRollup} from "@test/periphery/FirstProverProofSubmitter.pin.t.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 
 contract RevertingPreparePortal {
   IRollup public immutable ROLLUP;
@@ -75,7 +76,8 @@ contract MultiPortalProofSubmitterTest is OxidePortalBase {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      OxidePortal.VerifiedTier({credentials: IZKPassportCredentials(address(0)), policyId: 0, txCap: 0})
     );
   }
 

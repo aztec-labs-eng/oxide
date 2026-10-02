@@ -19,6 +19,7 @@ import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {SkyTestBase, MockERC1271Account} from "@test/periphery/experiments/sky/SkyTestBase.sol";
 import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 
 contract SkyEscrowTest is SkyTestBase {
   bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("sky-recipient-commitment");
@@ -727,7 +728,8 @@ contract SkyEscrowTest is SkyTestBase {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      CAPPED_GLOBAL_LIMIT
+      CAPPED_GLOBAL_LIMIT,
+      OxidePortal.VerifiedTier({credentials: IZKPassportCredentials(address(0)), policyId: 0, txCap: 0})
     );
     _initializeAndRegister(capped, _l2Portal);
   }

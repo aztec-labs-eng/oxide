@@ -16,11 +16,13 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
+import {Math} from "@oz/utils/math/Math.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -48,6 +50,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   address public immutable FPC_FUNDER;
 
   uint256 public immutable FPC_FUNDING_CUT;
+
+  IZKPassportCredentials public immutable VERIFIED_CREDENTIALS;
+  uint256 public immutable VERIFIED_POLICY_ID;
+  uint256 public immutable VERIFIED_TX_CAP;
 
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
@@ -99,6 +105,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint256 cut;
   }
 
+  struct VerifiedTier {
+    IZKPassportCredentials credentials;
+    uint256 policyId;
+    uint256 txCap;
+  }
+
   constructor(
     address _owner,
     FpcFunding memory _fpcFunding,
@@ -109,7 +121,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint256 _rollupVersion,
     RefundVerifiers memory _verifiers,
     uint256 _rate,
-    uint256 _globalLimit
+    uint256 _globalLimit,
+    VerifiedTier memory _verifiedTier
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
@@ -125,6 +138,9 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
     FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
+    VERIFIED_CREDENTIALS = _verifiedTier.credentials;
+    VERIFIED_POLICY_ID = _verifiedTier.policyId;
+    VERIFIED_TX_CAP = _verifiedTier.txCap;
   }
 
   function approveTeePcr0(bytes32 _pcr0Hash) external override(IOxidePortal) onlyOwner {
@@ -215,18 +231,33 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     creditedAmount = _amount - FPC_FUNDING_CUT;
     _markUsage(creditedAmount);
 
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", creditedAmount));
+    _pullDeposit(_amount);
+    (key, index) = _sendDepositMessage(_recipientCommitment, creditedAmount);
+  }
 
-    UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
-    if (FPC_FUNDING_CUT > 0) {
-      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_CUT);
+  function depositVerified(bytes32 _recipientCommitment, uint256 _amount)
+    external
+    override(IOxidePortal)
+    returns (uint256 creditedAmount, uint256 messageCount)
+  {
+    require($initialized, Errors.OxidePortal__Uninitialized());
+    require(!$frozen, Errors.OxidePortal__FrozenPortal());
+    require(address(VERIFIED_CREDENTIALS) != address(0), Errors.OxidePortal__VerifiedTierDisabled());
+    require(VERIFIED_CREDENTIALS.balanceOf(msg.sender, VERIFIED_POLICY_ID) == 1, Errors.OxidePortal__NotVerified());
+    require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
+    require(_amount > FPC_FUNDING_CUT, Errors.OxidePortal__AmountNotAboveFpcFundingCut());
+    creditedAmount = _amount - FPC_FUNDING_CUT;
+    require(creditedAmount <= VERIFIED_TX_CAP, Errors.Caps__VerifiedTxLimitSurpassed());
+    _markBucketUsage(creditedAmount);
+
+    _pullDeposit(_amount);
+    uint256 remaining = creditedAmount;
+    while (remaining > 0) {
+      uint256 messageAmount = Math.min(remaining, OxideConstants.TX_AMOUNT_CAP);
+      _sendDepositMessage(_recipientCommitment, messageAmount);
+      remaining -= messageAmount;
+      messageCount++;
     }
-
-    (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
-    );
-
-    emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
@@ -582,6 +613,24 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
     return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
+  }
+
+  function _pullDeposit(uint256 _amount) internal {
+    UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+    if (FPC_FUNDING_CUT > 0) {
+      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_CUT);
+    }
+  }
+
+  function _sendDepositMessage(bytes32 _recipientCommitment, uint256 _creditedAmount)
+    internal
+    returns (bytes32 key, uint256 index)
+  {
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _creditedAmount));
+    (key, index) = INBOX.sendL2Message(
+      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
+    );
+    emit Deposit(_recipientCommitment, _creditedAmount, key, index);
   }
 
   function _enforceTxCap(uint256 _amount) internal pure {

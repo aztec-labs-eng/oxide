@@ -38,6 +38,11 @@ deps() {
   echo "==> git submodule update --init --recursive lib/nitro-validator"
   git submodule update --init --recursive lib/nitro-validator
 
+  # The zkpassport-packages submodule provides ZKPassportCredentials, which the verified-deposit tests deploy.
+  # Not recursive: its nested OZ and forge-std are replaced by our remappings.
+  echo "==> git submodule update --init --depth 1 lib/zkpassport-packages"
+  git submodule update --init --depth 1 lib/zkpassport-packages
+
   # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std), @openzeppelin/contracts (the
   # audited WebAuthn the registry uses), and @aztec/bb.js (provides ./node_modules/.bin/bb) are declared
   # in package.json. yarn short-circuits warm runs and re-resolves when package.json / yarn.lock drift. CI sets

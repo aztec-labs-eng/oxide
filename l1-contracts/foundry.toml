@@ -52,6 +52,10 @@ remappings = [
   # forks under src/core/lib.
   "@nitro-validator/=lib/nitro-validator/src/",
   "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
+  # ZKPassportCredentials and its PolicyEvaluatorV1, deployed only by the verified-deposit tests. Their sources
+  # import @registry/ and @openzeppelin/contracts/; the latter resolves to our OZ 5.6.1 above.
+  "@zkpassport-credentials/=lib/zkpassport-packages/packages/onchain-credentials/contracts/src/",
+  "@registry/=lib/zkpassport-packages/packages/registry-contracts/src/",
   "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
 ]
 fs_permissions = [

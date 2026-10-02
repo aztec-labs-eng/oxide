@@ -78,6 +78,10 @@ interface IOxidePortal {
     external
     returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
+  function depositVerified(bytes32 recipientCommitment, uint256 amount)
+    external
+    returns (uint256 creditedAmount, uint256 messageCount);
+
   function approveTeePcr0(bytes32 _pcr0Hash) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);

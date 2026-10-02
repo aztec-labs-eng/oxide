@@ -27,6 +27,10 @@ abstract contract Caps {
 
   function _markUsage(uint256 _amount) internal {
     require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
+    _markBucketUsage(_amount);
+  }
+
+  function _markBucketUsage(uint256 _amount) internal {
     uint256 available = getCurrentAvailable();
     require(_amount <= available, Errors.Caps__GlobalLimitSurpassed());
 

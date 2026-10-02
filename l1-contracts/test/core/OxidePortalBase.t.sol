@@ -38,6 +38,7 @@ import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
@@ -218,12 +219,17 @@ abstract contract OxidePortalBase is Test {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      _verifiedTier()
     );
   }
 
   function _recoveryCommitment(string memory label) internal pure returns (bytes32) {
     return RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256(bytes(label)), address(0));
+  }
+
+  function _verifiedTier() internal virtual returns (OxidePortal.VerifiedTier memory) {
+    return OxidePortal.VerifiedTier({credentials: IZKPassportCredentials(address(0)), policyId: 0, txCap: 0});
   }
 
   function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {

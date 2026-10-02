@@ -23,6 +23,7 @@ import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol";
 import {MockSUsds} from "@test/periphery/experiments/sky/mocks/MockSUsds.sol";
+import {IZKPassportCredentials} from "@core/interfaces/IZKPassportCredentials.sol";
 
 abstract contract SkyHelpers is OxidePortalBase {
   bytes32 internal constant SUSDS_L2_PORTAL = bytes32(uint256(0x5005D5));
@@ -44,7 +45,8 @@ abstract contract SkyHelpers is OxidePortalBase {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      OxidePortal.VerifiedTier({credentials: IZKPassportCredentials(address(0)), policyId: 0, txCap: 0})
     );
   }
 

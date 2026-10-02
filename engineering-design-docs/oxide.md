@@ -122,6 +122,7 @@ Since all these validations occur "after the fact", **this token is not composab
 The `OxidePortal` contract needs some initialization parameters:
 
 - A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- An optional verified-deposit tier (prototype): a `ZKPassportCredentials` contract, a policy id, and a verified per-tx cap. `depositVerified` accepts up to the verified cap from a caller that holds the policy's credential. It splits the credited amount into inbox messages of at most the per-tx cap, so no note is larger than the per-tx cap. The deposit uses the shared global bucket. A zero credentials address switches the tier off
 - Aztec L2 deployment
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 

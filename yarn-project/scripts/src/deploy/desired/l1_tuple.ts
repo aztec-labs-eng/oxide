@@ -254,6 +254,8 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         },
         i.rate,
         i.globalLimit,
+        // The verified-deposit tier is a prototype. Deploys keep it switched off.
+        { credentials: '0x0000000000000000000000000000000000000000', policyId: 0n, txCap: 0n },
       ]);
     case 'plainWithdrawalExecutor':
       return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [need('portal')]);
