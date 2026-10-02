@@ -70,6 +70,7 @@ if not os.path.ismount("/var/lib/oxide-relayer"):
     raise ValueError("Relayer state volume is not mounted")
 
 secrets = bootstrap["secret_arns"]
+modes = "l1-operations,fpc-funding" if release["submission_enabled"] else "l1-operations"
 lines = [
     env_line("AWS_REGION", region),
     env_line("OXIDE_CORE_RECEIPT", "/receipts/core.json"),
@@ -77,7 +78,7 @@ lines = [
     env_line("OXIDE_FLEET_RECEIPT", "/receipts/fleet.json"),
     env_line("READ_L1_RPC_URL", secret(secrets["l1-rpc-url"], region)),
     env_line("AZTEC_NODE_URL", secret(secrets["aztec-node-url"], region)),
-    env_line("OXIDE_RELAYER_MODES", "l1-operations,fpc-funding"),
+    env_line("OXIDE_RELAYER_MODES", modes),
     env_line("DISABLE_EXECUTION", "false" if release["submission_enabled"] else "true"),
     env_line("OXIDE_RELAYER_STATE_PATH", "/data/oxide-relayer-{portal}.sqlite3"),
 ]
