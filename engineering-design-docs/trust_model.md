@@ -14,7 +14,7 @@
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
 - Portal owners are trusted during PCR0 bootstrap.
-- The portal owner can force a permanent freeze until ownership is renounced.
+- Anyone can freeze the portal once the registry makes another rollup canonical. The owner can also freeze until ownership is renounced.
 - The deployment flow renounces portal ownership after PCR0 approval.
 
 ## Authorization
@@ -40,7 +40,7 @@
 - The account passkey authorizes frozen-fund recovery.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
-- Portal freeze is a rare terminal event.
+- Portal freeze is terminal and follows each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.
 - Recovery-kit builds refund proofs locally.
 - Raw refund witnesses stay with the user.
 - Relayers receive final refund requests only.
