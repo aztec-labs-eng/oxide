@@ -331,7 +331,7 @@ export class PortalFactory {
     logger.info(`Deployed portal: ${portal.address}`);
 
     const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
-    // No suite sweeps through this deposit subsidy, so it is bound to no executor and prices a sweep's own gas only.
+    // No suite sweeps through this deposit subsidy, so it is bound to no executor and pays no subsidy.
     const depositSubsidyAddress = await deployDepositSubsidy(
       l1Client,
       owner,
