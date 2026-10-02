@@ -24,6 +24,7 @@ import {
   type StateStore,
 } from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import { copyForEachSupportedToken } from './multi_token_l1_operation_balance_condition_hack.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -146,9 +147,14 @@ export class L1OperationSyncer {
       return 0;
     }
 
+    // A tx with one sweep for each token gets the same copies once for each sweep, so key them by ID to drop duplicates.
+    const copies = new Map(
+      operations
+        .flatMap(operation => copyForEachSupportedToken(operation, this.deps.supportedTokens))
+        .map(operation => [computeL1OperationId(operation, txHash), operation] as const),
+    );
     const pending: PendingL1Operation[] = [];
-    for (const operation of operations) {
-      const operationId = computeL1OperationId(operation, txHash);
+    for (const [operationId, operation] of copies) {
       // The broadcaster chooses the payout token, and a token it controls can report any payout.
       if (!operation.payoutToken.equals(this.deps.payoutToken)) {
         this.log.debug('Skipping L1 operation that pays out in a token this relayer does not accept', {
