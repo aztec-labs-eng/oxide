@@ -25,8 +25,8 @@ export interface L1OperationsSubmissionConfig {
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
   /**
-   * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
-   * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
+   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
    */
   maxFeeHeadroomPercent?: number;
 }

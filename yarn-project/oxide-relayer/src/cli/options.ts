@@ -202,7 +202,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--l1-operations-max-fee-headroom-percent <percent>',
-    description: 'percentage by which the L1 operation max fee is above the market fee; minPayout covers it',
+    description: 'percentage by which the L1 operation max fee allows the base fee to increase; minPayout covers it',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT',
     defaultValue: DEFAULT_MAX_FEE_HEADROOM_PERCENT,
     parseVal: value => parsePercent(value, 'L1 operations max fee headroom'),

@@ -6,7 +6,7 @@ import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
   EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
   type SimulateL1OperationArgs,
-  estimateL1OperationFeesPerGas,
+  estimateL1OperationFeeValues,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -183,7 +183,7 @@ export class L1OperationSubmitter {
   async #evaluate(operation: PendingL1Operation): Promise<Evaluation> {
     const calldata = await failsWith('completion_error', this.#resolveCalldata(operation));
 
-    const feeValues = await estimateL1OperationFeesPerGas(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
+    const feeValues = await estimateL1OperationFeeValues(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
     // an attempt.
     if (isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
