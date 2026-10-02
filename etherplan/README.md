@@ -34,7 +34,7 @@ state. The local overlays keep their original mixer strings, so the
 rehearsal's pinned addresses stay put.
 
 `tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` makes an
-unambiguous workspace such as `dev__brg-008`. The L1 operations
+unambiguous workspace such as `dev__brg-v1`. The L1 operations
 Etherplan project stores the executor; Broadcaster deployment needs a matching
 receipt outside Etherplan.
 

@@ -20,7 +20,7 @@ target-scoped channel record the original plan.
 
 Update 2026-10-01, unit identity: the name stack is a unit with the common
 record shape ([unit workflow contracts](deployment-workflow-contracts.md#one-record-shape)).
-Its ID is `ns-<digits>`, with no environment in it. Its dependencies are
+Its ID is `ns-vN`, with no environment in it. Its dependencies are
 `requires.core` and `requires.channel`, both identity pins, and activation
 adds `requires.relayer`, also by identity. Its anchor is those two
 identities plus the profile's contract choices and the resolver pins; a

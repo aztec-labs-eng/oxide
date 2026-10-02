@@ -1,7 +1,7 @@
 # Name-stack Etherplan profiles
 
 Use one checked-in profile at `<environment>/<name stack ID>.ethpvars` for
-each name stack; the ID is `ns-<digits>` and carries no environment, so the
+each name stack; new IDs use `ns-vN` and carry no environment, so the
 directory supplies it. The name-stack workflow reads the exact file from its
 checkout, validates its eight quoted string assignments, and records the file
 SHA-256 and parsed choices in the provisioned receipt. It fails before any
@@ -13,8 +13,8 @@ name stack ID needs only owners and fees. The parsed choices are part of the
 name stack's anchor: changing a value in an existing profile is refused
 under that ID, and needs a new ID and profile.
 
-`local/ns-001.ethpvars` mirrors the local rehearsal inputs.
-The dev profile (`dev/ns-008.ethpvars`) uses
+`local/ns-v1.ethpvars` mirrors the local rehearsal inputs.
+The dev profile (`dev/ns-v1.ethpvars`) uses
 the dev owner key `0x8fBe…701A` as owner, domain owner, and initial
 beneficiary, and borrow the fees of the live staging v12 deployment on
 Sepolia. The domain owner signs name-claim authorizations, so the dev smoke

@@ -25,10 +25,10 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 and `unit_id`.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
-unit shares, `<prefix>-<digits>` of at most 32 characters (`brg`, `chn`,
+unit shares, `<prefix>-vN` of at most 32 characters (`brg`, `chn`,
 `flt`, `rly`, `ns`, `dep`), and prints it, or with `--mixer` the unit's
-Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`. Bash
-scripts and workflows call it instead of carrying their own regexes;
+Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`.
+Bash scripts and workflows call it instead of carrying their own regexes;
 `lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal
 copies in Terraform, shell and the registrar against it. Every unit's
 receipts share one record shape and one revision library, `unit_record.ts`
@@ -147,7 +147,7 @@ reviewing a changed backend target. Init needs `ETH_RPC_URL`, AWS credentials
 with initializer permissions, and the same variable arguments as plan. Existing
 local state, journal, or recovery plans in that workspace must be removed
 separately if they are disposable; the helper does not migrate them. For a unit's workspace such as
-`dev__brg-008`, set `TARGET_ENVIRONMENT=dev` to use
+`dev__brg-v1`, set `TARGET_ENVIRONMENT=dev` to use
 `etherplan/backends/dev.json` while keeping state and journals separate. Use
 `tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` to derive
 the workspace consistently; it checks the ID against the shared grammar. Remote apply uses

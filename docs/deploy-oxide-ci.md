@@ -1,10 +1,10 @@
 # Deploy Oxide CI workflow
 
-[`deploy-oxide.yml`](../.github/workflows/deploy-oxide.yml) runs the existing unit workflows as one GitHub Actions dependency graph. It derives concrete unit IDs from one numeric suffix, with optional overrides for units that need an existing ID. It does not allocate IDs or create bridge seeds; `deployments/seeds/<environment>/<bridge_id>.json` must exist at the selected source commit.
+[`deploy-oxide.yml`](../.github/workflows/deploy-oxide.yml) runs the existing unit workflows as one GitHub Actions dependency graph. It derives concrete unit IDs from one `vN` suffix, with optional overrides for units that need an existing ID. It does not allocate IDs or create bridge seeds; `deployments/seeds/<environment>/<bridge_id>.json` must exist at the selected source commit.
 
 ## Dispatch
 
-Choose an environment, deployment type, and `unit_number`. For example, `001` derives `brg-001`, `chn-001`, `flt-001`, `rly-001`, `ns-001`, and `dep-001`. The six ID inputs are optional overrides, useful when a run reuses an existing unit. Only the IDs required by the selected deployment type are used. The preflight checks their grammar and rejects overrides supplied for units outside the selected type. The checked-in `dev` bridge seeds include `brg-001`, `brg-008`, `brg-010`, and `brg-011`; the `001` seed carries the same deployment configuration and dev policies as the others. For a new full dev run, `unit_number=010` or `011` selects a checked-in bridge seed and matching name-stack profile. A full `001` run still needs an `ns-001` profile.
+Choose an environment, deployment type, and `unit_version`. For example, `v1` derives `brg-v1`, `chn-v1`, `flt-v1`, `rly-v1`, `ns-v1`, and `dep-v1`. The six ID inputs are optional overrides, useful when a run reuses an existing unit. Only the IDs required by the selected deployment type are used. The preflight checks their grammar and rejects overrides supplied for units outside the selected type. The checked-in `dev` inputs provide `deployments/seeds/dev/brg-v1.json` and `etherplan/profiles/name-stack/dev/ns-v1.ethpvars`. The unit version is independent of the public `OXIDE_RELEASE_LABEL`.
 
 `publication` controls the end of the run:
 

@@ -6,8 +6,8 @@ OxidePortal to that token. Run it from the repository root through the deploy
 CLI:
 
     corepack yarn deploy deploy_bridge local
-    TARGET_ENVIRONMENT=staging BRIDGE_ID=brg-001 \
-      corepack yarn deploy deploy_bridge staging__brg-001 --var-file path/to/core.ethpvars
+    TARGET_ENVIRONMENT=staging BRIDGE_ID=brg-v1 \
+      corepack yarn deploy deploy_bridge staging__brg-v1 --var-file path/to/core.ethpvars
 
 ## Inputs
 
@@ -161,11 +161,11 @@ No step needs the Portal owner, so a renounced Portal is revised the same way.
 
 The [core deployment workflow](../.github/workflows/core-contract-deploy.yml)
 has only a `workflow_dispatch` trigger. Select **Deploy core contracts and L2
-token**, enter the bridge ID (`brg-<digits>`, such as `brg-008`), and choose
+token**, enter the bridge ID (`brg-vN`, such as `brg-v1`), and choose
 its GitHub deployment environment. The seed is the checked-in
-`deployments/seeds/<environment>/<bridge ID>.json`, so `brg-008` on `dev`
-reads `deployments/seeds/dev/brg-008.json` and deploys in Etherplan
-workspace `dev__brg-008` with mixer `oxide/dev/brg-008`. The ID carries no
+`deployments/seeds/<environment>/<bridge ID>.json`, so `brg-v1` on `dev`
+reads `deployments/seeds/dev/brg-v1.json` and deploys in Etherplan
+workspace `dev__brg-v1` with mixer `oxide/dev/brg-v1`. The ID carries no
 environment. The seed holds only the bridge's own parameters: the
 underlying token and its code hash, the subsidy owner, rate, global limit, FPC
 funding cut and withdrawal subsidy feed. The chain (chain ID, genesis hash,
@@ -212,8 +212,8 @@ non-salt core variables plus the bridge's `mixer`. The two owner addresses
 come from the environment's SSM inputs; `PORTAL_OWNER` also becomes
 Etherplan's planning owner. For a local run, build the deploy tools, set
 `PORTAL_OWNER`, `CORE_CLAIM_FPC_CLASS_ID`, and `CORE_CLAIM_FPC_PASSWORD_HASH`,
-then run `node tools/deploy/prepare_core_inputs.mjs brg-008 dev
-dist/core-deployment/dev/brg-008/main.ethpvars`. The entrypoint checks the
+then run `node tools/deploy/prepare_core_inputs.mjs brg-v1 dev
+dist/core-deployment/dev/brg-v1/main.ethpvars`. The entrypoint checks the
 environment's genesis hash against the L1 RPC before deployment.
 The [deployment entrypoint](../tools/deploy/bash/bridge/deploy_bridge_contracts.sh)
 creates temporary keystore and password files for `cast`, removes them when

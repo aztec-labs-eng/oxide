@@ -21,7 +21,7 @@ test('computed account factory pins reproduce the local overlay pins', async t =
 });
 
 const pins: AccountFactoryPins = {
-  chainId: 11155111, mixer: 'oxide/dev/ns-006', salt: `0x${'1'.repeat(64)}`, initcodeHash: `0x${'2'.repeat(64)}`,
+  chainId: 11155111, mixer: 'oxide/dev/ns-v6', salt: `0x${'1'.repeat(64)}`, initcodeHash: `0x${'2'.repeat(64)}`,
   factory: `0x${'3'.repeat(40)}`, implementation: `0x${'4'.repeat(40)}`,
   accountFactoryCodeHash: `0x${'5'.repeat(64)}`, accountImplementationCodeHash: `0x${'6'.repeat(64)}`,
 };

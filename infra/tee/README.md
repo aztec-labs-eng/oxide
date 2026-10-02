@@ -3,7 +3,7 @@
 ## Fleet apply entry point
 
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
-fleet by ID (`flt-<digits>`, such as `flt-008`). For a first rollout, pass
+fleet by ID (`flt-vN`, such as `flt-v1`). For a first rollout, pass
 the four catalog references from the core, host, registrar, and router
 publishers. Each reference is `{path,sha256}` under
 `oxide-poc/<environment>/`; the private bucket is the `RELEASE_BUCKET` input
@@ -32,7 +32,7 @@ export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
 export TEE_REGISTRAR_REFERENCE=$(jq -c . registrar-ref.json)
 export TEE_ROUTER_REFERENCE=$(jq -c . router-ref.json)
 corepack yarn deploy:build
-fleet=flt-008
+fleet=flt-v1
 out=.context/008/tee-infra
 bash tools/deploy/bash/tee/apply_tee.sh platform "$fleet" "$out"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 0

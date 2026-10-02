@@ -12,32 +12,32 @@ on:
         required: true
         type: choice
         options: [oxide-bridge, oxide-relayed, oxide-full]
-      unit_number:
-        description: Shared numeric suffix for all units, for example 001
+      unit_version:
+        description: Shared version suffix for all units, for example v1
         required: true
         type: string
       bridge_id:
-        description: Optional bridge ID override; defaults to brg-<unit_number>
+        description: Optional bridge ID override; defaults to brg-<unit_version>
         required: false
         type: string
       fleet_id:
-        description: Optional fleet ID override; defaults to flt-<unit_number>
+        description: Optional fleet ID override; defaults to flt-<unit_version>
         required: false
         type: string
       deployment_id:
-        description: Optional entry ID override; defaults to dep-<unit_number>
+        description: Optional entry ID override; defaults to dep-<unit_version>
         required: false
         type: string
       channel_id:
-        description: Optional channel ID override; defaults to chn-<unit_number>
+        description: Optional channel ID override; defaults to chn-<unit_version>
         required: false
         type: string
       relayer_id:
-        description: Optional relayer ID override; defaults to rly-<unit_number>
+        description: Optional relayer ID override; defaults to rly-<unit_version>
         required: false
         type: string
       namestack_id:
-        description: Optional name stack ID override; defaults to ns-<unit_number>
+        description: Optional name stack ID override; defaults to ns-<unit_version>
         required: false
         type: string
       publication:
@@ -68,13 +68,13 @@ jobs:
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
           DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-          UNIT_NUMBER: ${{ inputs.unit_number }}
-          BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
-          FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
-          DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
-          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
-          RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
-          NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+          UNIT_VERSION: ${{ inputs.unit_version }}
+          BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_version) }}
+          FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
+          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_version) }}
+          RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
+          NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
           CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
           RELAYER_ID_OVERRIDE: ${{ inputs.relayer_id }}
           NAMESTACK_ID_OVERRIDE: ${{ inputs.namestack_id }}
@@ -85,39 +85,39 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
-          [[ $UNIT_NUMBER =~ ^[0-9]+$ && ${#UNIT_NUMBER} -le 28 ]]
+          [[ $UNIT_VERSION =~ ^v[1-9][0-9]*$ && ${#UNIT_VERSION} -le 28 ]]
           jq -e --arg e "$TARGET_ENVIRONMENT" '.environments[$e] != null' infra/root/env.json > /dev/null
           account_id=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].accountId' infra/root/env.json)
           region=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* ]]
           [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
           [[ $DEPLOY_AWS_REGION == "$region" ]]
-          [[ $BRIDGE_ID =~ ^brg-[0-9]+$ && $FLEET_ID =~ ^flt-[0-9]+$ && $DEPLOYMENT_ID =~ ^dep-[0-9]+$ ]]
+          [[ $BRIDGE_ID =~ ^brg-v[1-9][0-9]*$ && $FLEET_ID =~ ^flt-v[1-9][0-9]*$ && $DEPLOYMENT_ID =~ ^dep-v[1-9][0-9]*$ ]]
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
           [[ -f "deployments/seeds/$TARGET_ENVIRONMENT/$BRIDGE_ID.json" ]]
           if [[ $DEPLOYMENT_TYPE == oxide-bridge ]]; then
             [[ -z $CHANNEL_ID_OVERRIDE && -z $RELAYER_ID_OVERRIDE && -z $NAMESTACK_ID_OVERRIDE ]]
           else
-            [[ $CHANNEL_ID =~ ^chn-[0-9]+$ && $RELAYER_ID =~ ^rly-[0-9]+$ ]]
+            [[ $CHANNEL_ID =~ ^chn-v[1-9][0-9]*$ && $RELAYER_ID =~ ^rly-v[1-9][0-9]*$ ]]
             [[ ${#CHANNEL_ID} -le 32 && ${#RELAYER_ID} -le 32 ]]
             if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
-              [[ $NAMESTACK_ID =~ ^ns-[0-9]+$ ]]
+              [[ $NAMESTACK_ID =~ ^ns-v[1-9][0-9]*$ ]]
               [[ ${#NAMESTACK_ID} -le 32 ]]
             else
               [[ -z $NAMESTACK_ID_OVERRIDE ]]
             fi
           fi
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
-          [[ $RELEASE_LABEL =~ ^v[0-9]+$ ]]
+          [[ $RELEASE_LABEL =~ ^v[1-9][0-9]*$ ]]
           echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared suffix: $UNIT_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared version: $UNIT_VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   core:
     needs: preflight
     uses: ./.github/workflows/core-contract-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
+      bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_version) }}
 
   channel:
     if: inputs.deployment_type != 'oxide-bridge'
@@ -125,7 +125,7 @@ jobs:
     uses: ./.github/workflows/ensure-channel.yml
     with:
       environment: ${{ inputs.environment }}
-      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
+      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_version) }}
 
   registrar_image:
     needs: preflight
@@ -178,7 +178,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -190,7 +190,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -202,7 +202,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -214,7 +214,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -226,7 +226,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -238,7 +238,7 @@ jobs:
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
-      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
       core_reference: ${{ needs.core.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -251,7 +251,7 @@ jobs:
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
       core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
@@ -263,7 +263,7 @@ jobs:
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
       core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
@@ -275,7 +275,7 @@ jobs:
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
       core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
@@ -288,7 +288,7 @@ jobs:
     uses: ./.github/workflows/relayer-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
       core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
       core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
@@ -302,7 +302,7 @@ jobs:
     uses: ./.github/workflows/relayer-activate.yml
     with:
       environment: ${{ inputs.environment }}
-      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
+      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
       deployed_reference: ${{ needs.relayer_deploy.outputs.ref }}
 
   name_activate:
@@ -311,7 +311,7 @@ jobs:
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       stage: activate
       relayer_path: ${{ fromJSON(needs.relayer_activate.outputs.ref).path }}
       relayer_sha256: ${{ fromJSON(needs.relayer_activate.outputs.ref).sha256 }}
@@ -324,7 +324,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       mode: plan
-      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
       deployment_type: ${{ inputs.deployment_type }}
       core_reference: ${{ needs.core.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
@@ -356,7 +356,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       mode: publish
-      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
       deployment_type: ${{ inputs.deployment_type }}
       core_reference: ${{ needs.core.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
@@ -370,7 +370,7 @@ jobs:
     uses: ./.github/workflows/deployment-manifest-publish.yml
     with:
       environment: ${{ inputs.environment }}
-      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
       release_label: ${{ vars.OXIDE_RELEASE_LABEL || 'v1' }}
 
   report:
@@ -381,13 +381,13 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-      UNIT_NUMBER: ${{ inputs.unit_number }}
-      BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_number) }}
-      FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_number) }}
-      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_number) }}
-      CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_number) }}
-      RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_number) }}
-      NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_number) }}
+      UNIT_VERSION: ${{ inputs.unit_version }}
+      BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_version) }}
+      FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
+      CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_version) }}
+      RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
+      NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       PUBLICATION: ${{ inputs.publication }}
       CORE_REF: ${{ needs.core.outputs.ref }}
       CHANNEL_REF: ${{ needs.channel.outputs.ref }}
@@ -435,7 +435,7 @@ jobs:
             --arg sourceCommit "$GITHUB_SHA" \
             --arg environment "$TARGET_ENVIRONMENT" \
             --arg deploymentType "$DEPLOYMENT_TYPE" \
-            --arg unitNumber "$UNIT_NUMBER" \
+            --arg unitNumber "$UNIT_VERSION" \
             --arg bridgeId "$BRIDGE_ID" --arg fleetId "$FLEET_ID" \
             --arg deploymentId "$DEPLOYMENT_ID" \
             --arg channelId "$CHANNEL_ID" --arg relayerId "$RELAYER_ID" \

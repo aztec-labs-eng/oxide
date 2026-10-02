@@ -19,7 +19,7 @@ on:
         required: true
         type: environment
       bridge_id:
-        description: Bridge ID, for example brg-008; its seed is deployments/seeds/<environment>/<bridge_id>.json
+        description: Bridge ID, for example brg-v8; its seed is deployments/seeds/<environment>/<bridge_id>.json
         required: true
         type: string
 

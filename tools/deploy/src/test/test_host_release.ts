@@ -26,7 +26,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   mkdirSync(build, { recursive: true });
   writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
   const commit = 'a'.repeat(40);
-  const core = addCore(catalog, 'brg-001').ref;
+  const core = addCore(catalog, 'brg-v1').ref;
   const artifact = (kind: string, name: string, bytes: Buffer) => {
     const digest = hash(bytes);
     return { path: `oxide-poc/dev/artifacts/host/${kind}/${digest}/${name}`, sha256: digest };
@@ -63,7 +63,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   const host = JSON.parse(readFileSync(path.join(release, 'host-release.json'), 'utf8'));
   assert.deepEqual(host.requires.core.ref, core);
   assert.equal(host.requires.core.pin, 'identity');
-  assert.equal(host.requires.core.id, 'brg-001');
+  assert.equal(host.requires.core.id, 'brg-v1');
   assert.equal('core' in host, false);
   assert.equal('amiId' in host, false);
   assert.equal(host.eif.sha256, hash(eif));

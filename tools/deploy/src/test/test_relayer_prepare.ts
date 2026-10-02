@@ -17,7 +17,7 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
   const work = mkdtempSync(path.join(os.tmpdir(), 'relayer-prepare-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const catalog = fakeAws(work);
-  const { ref: coreRef, seedRef, candidate } = addCore(catalog, 'brg-006');
+  const { ref: coreRef, seedRef, candidate } = addCore(catalog, 'brg-v6');
   const hostRef = catalog.add('deployments/host/enc-006-abc', hostRelease(catalog, 'enc-006-abc', coreRef));
   const image = (name: string) => catalog.add(`deployments/service/${name}`, { service: name });
   const services = { registrar: image('registrar'), router: image('router') };
@@ -25,8 +25,8 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
     requires: { core: dependsOn(catalog, 'identity', core) }, host: hostRef, services, amiId: 'ami-1234abcd',
     outputs: { platform: {}, services: { router_url: 'https://router.dev.example' }, releases: {} },
     readiness: { ready: true } });
-  const fleetRef = catalog.addRecord(fleetUnit, 'flt-006', fleetCandidate(coreRef));
-  const channelRef = addChannel(catalog, 'chn-001');
+  const fleetRef = catalog.addRecord(fleetUnit, 'flt-v6', fleetCandidate(coreRef));
+  const channelRef = addChannel(catalog, 'chn-v1');
 
   const prepare = (refs: { core: unknown; channel: unknown; fleet: unknown }, extra: Record<string, string> = {}) => {
     for (const [name, ref] of Object.entries(refs)) writeFileSync(path.join(work, `${name}-ref.json`), JSON.stringify(ref));
@@ -35,7 +35,7 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
       path.join(work, 'fleet-ref.json')], {
       encoding: 'utf8',
       env: { ...process.env, ...catalog.env,
-        TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-006', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
+        TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-v6', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
         AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
         RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test',
         RELAYER_AMI_ID: 'ami-0abc123', RELAYER_AZTEC_API_KEY_ENABLED: 'true',
@@ -66,36 +66,36 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
   // The channel belongs to the chain, not to a bridge; a pair on another rollup does not serve.
-  const otherRollup = catalog.add('deployments/channel/chn-002', { ...catalog.read(channelRef.path), id: 'chn-002',
+  const otherRollup = catalog.add('deployments/channel/chn-v2', { ...catalog.read(channelRef.path), id: 'chn-v2',
     rollup: hex('5', 40) });
   const otherChain = prepare({ core: coreRef, channel: otherRollup, fleet: fleetRef });
   assert.notEqual(otherChain.status, 0);
   assert.match(otherChain.stderr, /channel is on another chain/);
-  const offChainCore = catalog.add('deployments/bridge/brg-006', { ...catalog.read(coreRef.path), rollup: hex('5', 40) });
+  const offChainCore = catalog.add('deployments/bridge/brg-v6', { ...catalog.read(coreRef.path), rollup: hex('5', 40) });
   const offChain = prepare({ core: offChainCore, channel: channelRef, fleet: fleetRef });
   assert.notEqual(offChain.status, 0);
   assert.match(offChain.stderr, /core receipt was deployed on another chain/);
 
   // A fleet keeps the core revision its host was built with: another revision of the bridge serves, another bridge not.
-  const earlier = catalog.addRecord(bridgeUnit, 'brg-006', { ...candidate, proverSubsidy: hex('1', 40) },
+  const earlier = catalog.addRecord(bridgeUnit, 'brg-v6', { ...candidate, proverSubsidy: hex('1', 40) },
     { current: false });
-  const earlierFleet = catalog.addRecord(fleetUnit, 'flt-006', fleetCandidate(earlier), { current: false });
+  const earlierFleet = catalog.addRecord(fleetUnit, 'flt-v6', fleetCandidate(earlier), { current: false });
   const revised = prepare({ core: coreRef, channel: channelRef, fleet: earlierFleet });
   assert.equal(revised.status, 0, revised.stderr);
-  const otherCore = catalog.addRecord(bridgeUnit, 'brg-006', coreCandidate('brg-006', seedRef,
+  const otherCore = catalog.addRecord(bridgeUnit, 'brg-v6', coreCandidate('brg-v6', seedRef,
     { certManager: hex('1', 40) }), { current: false });
-  const staleFleet = catalog.addRecord(fleetUnit, 'flt-006', fleetCandidate(otherCore), { current: false });
+  const staleFleet = catalog.addRecord(fleetUnit, 'flt-v6', fleetCandidate(otherCore), { current: false });
   const wrongFleet = prepare({ core: coreRef, channel: channelRef, fleet: staleFleet });
   assert.notEqual(wrongFleet.status, 0);
   assert.match(wrongFleet.stderr, /relayer fleet serves another bridge/);
 
   // A relayer ID stays on its bridge and its channel: its L2 cursor follows one Broadcaster.
-  catalog.addRecord(relayerUnit, 'rly-006', { stage: 'deployed', requires: {
+  catalog.addRecord(relayerUnit, 'rly-v6', { stage: 'deployed', requires: {
     core: dependsOn(catalog, 'exact', coreRef), fleet: dependsOn(catalog, 'identity', fleetRef),
     channel: dependsOn(catalog, 'identity', channelRef) }, image: {}, foundation: {}, runtime: {} });
   assert.equal(prepare({ core: coreRef, channel: channelRef, fleet: fleetRef }).status, 0);
-  const secondChannel = addChannel(catalog, 'chn-002', { executor: { address: hex('C', 40), codeHash: hex('b', 64) } });
+  const secondChannel = addChannel(catalog, 'chn-v2', { executor: { address: hex('C', 40), codeHash: hex('b', 64) } });
   const switched = prepare({ core: coreRef, channel: secondChannel, fleet: fleetRef });
   assert.notEqual(switched.status, 0);
-  assert.match(switched.stderr, /channel is fixed for rly-006; a new value needs a new relayer ID/);
+  assert.match(switched.stderr, /channel is fixed for rly-v6; a new value needs a new relayer ID/);
 });

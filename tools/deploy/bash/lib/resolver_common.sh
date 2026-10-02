@@ -11,8 +11,8 @@ resolver_load_namespace() {
     return 2
   }
   # The name stack ID grammar of tools/deploy/src/lib/unit_id.ts.
-  [[ $NAMESTACK_ID =~ ^ns-[0-9]+$ && ${#NAMESTACK_ID} -le 32 ]] || {
-    echo 'NAMESTACK_ID must be ns-<digits>, at most 32 characters' >&2
+  [[ $NAMESTACK_ID =~ ^ns-v[1-9][0-9]*$ && ${#NAMESTACK_ID} -le 32 ]] || {
+    echo 'NAMESTACK_ID must be ns-vN, at most 32 characters' >&2
     return 2
   }
 

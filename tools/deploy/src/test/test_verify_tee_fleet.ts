@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../bash/tee/verify_tee_fleet.sh', import.meta.url));
 const address = `0x${'a'.repeat(40)}`;
-const fleet = 'flt-001';
+const fleet = 'flt-v1';
 const host = 'enc-001-001';
 const image = (name: string) => `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'a'.repeat(64)}`;
 

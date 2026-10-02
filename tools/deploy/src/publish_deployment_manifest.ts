@@ -43,7 +43,7 @@ export function upsertRelease(value: unknown, release: PublicRelease): PublicRel
   const index = releases.findIndex(entry => entry.deploymentId === release.deploymentId);
   if (index === -1) releases.push(release);
   else releases[index] = release;
-  return releases.sort((a, b) => a.deploymentId.localeCompare(b.deploymentId));
+  return releases.sort((a, b) => a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true }));
 }
 
 function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {

@@ -80,7 +80,7 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
   requireMatch(core.anchorSha256, /^[a-f0-9]{64}$/, 'core anchor');
   // The bridge ID grammar of tools/deploy/src/lib/unit_id.ts.
   if (core.kind !== 'bridge' || core.pin !== 'identity' ||
-      !new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$`).test(core.ref.path) ||
+      !new RegExp(`^oxide-poc/${environment}/deployments/bridge/brg-v[1-9][0-9]*/[a-f0-9]{64}\\.json$`).test(core.ref.path) ||
       core.ref.path !== `oxide-poc/${environment}/deployments/bridge/${core.id}/${core.ref.sha256}.json`) {
     throw new Error('invalid host core reference');
   }

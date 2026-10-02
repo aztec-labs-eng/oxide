@@ -57,15 +57,21 @@ export function buildTeeServiceImage(args: string[]): void {
     const builtId = readFileSync(iidFile, 'utf8').trim();
     requireValue(/^sha256:[a-f0-9]{64}$/.test(builtId), 'Docker returned an invalid image ID');
     const metadata = record(parseJson(readFileSync(metadataFile), 'BuildKit image metadata'), 'BuildKit image metadata');
-    const configDigest = stringField(metadata['containerimage.config.digest'], 'image config digest',
-      /^sha256:[a-f0-9]{64}$/);
-    requireValue(builtId === configDigest, 'BuildKit image ID differs from config digest');
+    const reportedConfigDigest = metadata['containerimage.config.digest'];
+    const configDigest = reportedConfigDigest === undefined
+      ? stringField(run('bash', ['tools/deploy/bash/shared/image_config_digest.sh', localTag]).stdout.trim(),
+        'saved image config digest', /^sha256:[a-f0-9]{64}$/)
+      : stringField(reportedConfigDigest, 'image config digest', /^sha256:[a-f0-9]{64}$/);
+    const expectedBuildId = reportedConfigDigest === undefined
+      ? stringField(metadata['containerimage.digest'], 'image manifest digest', /^sha256:[a-f0-9]{64}$/)
+      : configDigest;
+    requireValue(builtId === expectedBuildId, 'BuildKit image ID differs from build metadata');
     const localId = stringField(imageId(localTag), 'local image ID', /^sha256:[a-f0-9]{64}$/);
     requireValue(imageRevision(localTag) === sourceCommit, 'loaded Docker image has wrong source revision');
     mkdirSync(path.dirname(path.resolve(receiptFile)), { recursive: true });
     writeFileSync(receiptFile, `${JSON.stringify({ service,
-      sourceCommit, localTag, imageId: builtId, configDigest, localId }, null, 2)}\n`, { flag: 'wx' });
-    console.error(`Built ${service} image ${localTag} (${builtId})`);
+      sourceCommit, localTag, imageId: configDigest, configDigest, localId }, null, 2)}\n`, { flag: 'wx' });
+    console.error(`Built ${service} image ${localTag} (${configDigest})`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

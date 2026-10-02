@@ -34,7 +34,7 @@ on:
         required: true
         type: environment
       fleet_id:
-        description: Fleet ID, for example flt-008
+        description: Fleet ID, for example flt-v8
         required: true
         type: string
       core_reference:
