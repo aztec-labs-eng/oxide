@@ -331,11 +331,11 @@ describe('L1OperationSubmitter', () => {
         quote,
       });
       estimateGas.mockImplementation(request => {
-        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
-        if (args[3] > payout) {
+        const { minPayout } = sentPayoutArgs((request as { data: Hex }).data);
+        if (minPayout > payout) {
           return Promise.reject(new Error('quoted payout exceeds the effective-price payout'));
         }
-        return Promise.resolve(args[3] === 0n ? 10_000n : 100_000n);
+        return Promise.resolve(minPayout === 0n ? 10_000n : 100_000n);
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
