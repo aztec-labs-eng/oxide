@@ -9,16 +9,28 @@ import type { Address, FeeValuesEIP1559, Hex, PublicClient, StateOverride } from
 import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
 
 /**
- * Gas to add to an executor gas estimate or the gas used in a simulation. The sent `minPayout` can have more non-zero bytes
- * than the simulated value, which adds at most 32 * (16 - 4) = 384 gas to the calldata.
+ * Gas to add to an executor gas estimate or the gas used in a simulation of `execute`. The sent `minPayout` can have
+ * more non-zero bytes than the simulated value, which adds at most 32 * (16 - 4) = 384 gas to the calldata.
  */
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n;
 
 /**
- * Default percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion.
- * The break-even payout is priced at this ceiling.
+ * Gas to add to the gas used of an `executeWithGasFloor` simulation before it becomes the floor's gas units or the gas
+ * limit. The simulation carries zero gas units and token price, and the sent transaction carries nonzero ones: up to 64
+ * more non-zero bytes at 12 gas more each, 64 * 12 = 768.
  */
-export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
+export const EXECUTOR_GAS_FLOOR_CALLDATA_GAS = 768n;
+
+/** One ETH in wei: the amount whose payout-token value is the executor's `tokenWeiPerEth`. */
+export const WEI_PER_ETH = 10n ** 18n;
+
+/**
+ * Default percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion.
+ * One block can raise the base fee by at most 12.5%, so 100% covers about six rising blocks. The transaction pays the
+ * base fee of its block plus its tip, not the ceiling, and the executor prices the payout floor at that price, so the
+ * headroom does not raise the floor.
+ */
+export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 100;
 
 /**
  * The ETH balance a simulation gives its sender. It covers any gas charge, and it stays far below `maxUint256` so ETH
@@ -26,23 +38,46 @@ export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 6.25;
  */
 export const SIMULATED_SENDER_BALANCE = 2n ** 128n;
 
+/** The block that prices a quote: its fee values, its simulations and its gas estimate. */
+export interface L1OperationQuoteBlock {
+  number: bigint;
+  baseFeePerGas: bigint | null;
+}
+
 /**
- * The fees the relayer signs an L1 operation with. `maxFeePerGas` is the latest base fee increased by
- * `headroomPercent`, plus the tip. The headroom applies only to the base fee, because the tip does not change before
- * inclusion. The tip is the `eth_maxPriorityFeePerGas` estimate, capped at `MAX_PRIORITY_FEE_WEI`, the tip that
- * subsidy pays for.
+ * The minimum payout that `OperationExecutor.executeWithGasFloor` enforces: `gasUnits` at `gasPrice`, in payout-token
+ * units at `tokenWeiPerEth` (payout-token units per ETH). Rounds up, as the executor does.
+ */
+export function gasFloorPayout(gasUnits: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
+  return (gasUnits * gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
+}
+
+/**
+ * The gas price that an L1 operation pays if the base fee holds: the base fee of the quote block plus the tip. The
+ * relayer breaks even at this price.
+ */
+export function l1OperationQuotePrice(quoteBlock: L1OperationQuoteBlock, feeValues: FeeValuesEIP1559): bigint {
+  return (quoteBlock.baseFeePerGas ?? 0n) + feeValues.maxPriorityFeePerGas;
+}
+
+/**
+ * The fees the relayer signs an L1 operation with. `maxFeePerGas` is the base fee of `quoteBlock` (the latest block
+ * when omitted) increased by `headroomPercent`, plus the tip. The headroom applies only to the base fee, because the
+ * tip does not change before inclusion. The tip is the `eth_maxPriorityFeePerGas` estimate, capped at
+ * `MAX_PRIORITY_FEE_WEI`, the tip that subsidy pays for.
  */
 export async function estimateL1OperationFeeValues(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas'>,
   headroomPercent: number = DEFAULT_MAX_FEE_HEADROOM_PERCENT,
+  quoteBlock?: L1OperationQuoteBlock,
 ): Promise<FeeValuesEIP1559> {
-  const [latestBlock, estimatedPriorityFeePerGas] = await Promise.all([
-    client.getBlock({ blockTag: 'latest' }),
+  const [block, estimatedPriorityFeePerGas] = await Promise.all([
+    quoteBlock ?? client.getBlock({ blockTag: 'latest' }),
     client.estimateMaxPriorityFeePerGas(),
   ]);
   const maxPriorityFeePerGas = minBigint(estimatedPriorityFeePerGas, MAX_PRIORITY_FEE_WEI);
   const headroomBps = BigInt(Math.round(headroomPercent * 100));
-  const maxBaseFeePerGas = ((latestBlock.baseFeePerGas ?? 0n) * (10_000n + headroomBps)) / 10_000n;
+  const maxBaseFeePerGas = ((block.baseFeePerGas ?? 0n) * (10_000n + headroomBps)) / 10_000n;
   return { maxFeePerGas: maxBaseFeePerGas + maxPriorityFeePerGas, maxPriorityFeePerGas };
 }
 
@@ -55,6 +90,8 @@ export interface SimulateL1OperationArgs {
   feeValues: FeeValuesEIP1559;
   /** The `minPayout` that the executor requires. */
   minPayout?: bigint;
+  /** The block to simulate on, at its base fee. The latest block when omitted. */
+  quoteBlock?: L1OperationQuoteBlock;
   /**
    * More state for the simulation, for state that the operation needs but that is not on L1 yet. Do not include the
    * sender. (used by zk.money).
@@ -63,18 +100,19 @@ export interface SimulateL1OperationArgs {
 }
 
 /**
- * Simulates `OperationExecutor.execute` with `eth_simulateV1` on top of the latest block, at the base fee of that
- * block and with the given fees. Returns the call result and its cost at the fee ceiling, with calldata gas padding.
+ * Simulates `OperationExecutor.executeWithGasFloor` with no gas floor, with `eth_simulateV1` on top of the quote block,
+ * at the base fee of that block and with the given fees. Returns the call result and the gas units of the floor: the
+ * gas used, with calldata gas padding.
  */
 export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
   args: SimulateL1OperationArgs,
 ) {
   const { executor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
-  const latestBlock = await client.getBlock({ blockTag: 'latest' });
-  const baseFeePerGas = latestBlock.baseFeePerGas ?? 0n;
+  const quoteBlock = args.quoteBlock ?? (await client.getBlock({ blockTag: 'latest' }));
+  const baseFeePerGas = quoteBlock.baseFeePerGas ?? 0n;
   const [block] = await client.simulateBlocks({
-    blockNumber: latestBlock.number,
+    blockNumber: quoteBlock.number,
     blocks: [
       {
         // Keep the base fee consistent with gas estimation.
@@ -84,8 +122,8 @@ export async function simulateL1Operation(
           {
             to: executor,
             abi: OperationExecutorAbi,
-            functionName: 'execute',
-            args: [operation.target, operation.calldata, operation.payoutToken, minPayout],
+            functionName: 'executeWithGasFloor',
+            args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
             from: sender,
             ...feeValues,
           },
@@ -102,33 +140,35 @@ export async function simulateL1Operation(
   }
   return {
     ...call,
-    blockNumber: latestBlock.number,
+    blockNumber: quoteBlock.number,
     baseFeePerGas,
-    costWei: (call.gasUsed + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * feeValues.maxFeePerGas,
+    gasUnits: call.gasUsed + EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
   };
 }
 
 /**
- * The least payout for which the relayer executes `operation` now. The relayer accepts only an operation whose
- * `payoutToken` is the 18-decimal USD underlying of its portal, so `minPayout` is an amount of that token.
+ * The least payout for which the relayer executes `operation` now: its gas at the quote price, the base fee of the
+ * latest block plus the tip. The relayer accepts only an operation whose `payoutToken` is the 18-decimal USD underlying
+ * of its portal, so `minPayout` is an amount of that token.
  *
  * Requires `payout` in the simulation so an inner failure cannot reduce the gas cost. Throws on simulation failure.
  * Returns `minPayout` in 18-decimal USD, gas used after refunds, the fees, and the ETH/USD feed answer with 8 decimals.
  */
 export async function quoteL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'readContract'>,
-  args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout'> & {
+  args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout' | 'quoteBlock'> & {
     payout: bigint;
     ethUsdFeed: Address;
     headroomPercent?: number;
   },
 ) {
   const { payout, ethUsdFeed, headroomPercent, ...simulation } = args;
+  const quoteBlock = await client.getBlock({ blockTag: 'latest' });
   const [feeValues, usdPerEth] = await Promise.all([
-    estimateL1OperationFeeValues(client, headroomPercent),
+    estimateL1OperationFeeValues(client, headroomPercent, quoteBlock),
     readUsdPerEth(client, EthAddress.fromString(ethUsdFeed)),
   ]);
-  const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout });
+  const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout, quoteBlock });
   if (result.status === 'failure') {
     throw new Error(`L1 operation simulation failed: ${result.error.message}`);
   }
@@ -137,6 +177,10 @@ export async function quoteL1Operation(
     gasUsed: result.gasUsed,
     baseFeePerGas: result.baseFeePerGas,
     usdPerEth,
-    minPayout: weiToUSD(result.costWei, usdPerEth),
+    minPayout: gasFloorPayout(
+      result.gasUnits,
+      l1OperationQuotePrice(quoteBlock, feeValues),
+      weiToUSD(WEI_PER_ETH, usdPerEth),
+    ),
   };
 }

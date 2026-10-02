@@ -390,7 +390,7 @@ describe('createCliProgram', () => {
 
   it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(6.25);
+    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(100);
 
     const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', '12.5'], {});
     expect(fromFlag.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(12.5);
