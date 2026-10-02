@@ -254,7 +254,16 @@ export type {
   SipaSweepTarget,
   SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
+export {
+  encodeEscrowRecoverERC20,
+  encodeEscrowRecoverETH,
+  escrowERC20RecoveryDigest,
+  escrowETHRecoveryDigest,
+  findEscrowExecutionTx,
+} from './escrow.js';
 export * from './swap_on_withdraw.js';
+export * from './cctp_bridge_on_withdraw.js';
+export * from './across_bridge_on_withdraw.js';
 export * from './metadata_update.js';
 export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
 export {

@@ -270,13 +270,15 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   tags          = var.tags
 }
 
+# Operators rescue SIPAs one by one while new ones pass the stuck threshold, so the count can touch 0 for one run
+# during an incident. The alarm clears only after 4 good periods of 6, so one such run does not split the incident.
 resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   alarm_name        = "oxide-l1-observer-sipa-sweeps-unswept-${var.deployment_env_name}"
-  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), for 15 minutes. The resolver broadcast the sweep, so the relayers that serve the label are not executing it, or every execution reverts. A user's deposit is not credited on L2. A SIPA whose balance is at or below its deposit fee never counts, because no sweep can execute for it. A SIPA that is swept and not resweepable never counts, because every sweep of it reverts: it counts as stranded, and only a recovery by the user can move its balance. First check the relayers that serve the label and their L1 operation outcomes. Then check the deposit subsidy balance and the L1 gas price. A SIPA with a sweepable balance stays counted until its sweep executes. The observer log names the SIPA and the token of every dust or unfunded row it drops after the TTL."
+  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), in 3 of the last 6 five-minute periods. The alarm clears after 4 periods without one. The resolver broadcast the sweep, so the relayers that serve the label are not executing it, or every execution reverts. A user's deposit is not credited on L2. A SIPA whose balance is at or below its deposit fee never counts, because no sweep can execute for it. A SIPA that is swept and not resweepable never counts, because every sweep of it reverts: it counts as stranded, and only a recovery by the user can move its balance. First check the relayers that serve the label and their L1 operation outcomes. Then check the deposit subsidy balance and the L1 gas price. A SIPA with a sweepable balance stays counted until its sweep executes. The observer log names the SIPA and the token of every dust or unfunded row it drops after the TTL."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
-  evaluation_periods  = 3
+  evaluation_periods  = 6
   datapoints_to_alarm = 3
   treat_missing_data  = "ignore"
 

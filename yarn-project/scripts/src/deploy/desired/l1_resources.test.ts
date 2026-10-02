@@ -1,10 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
-import { type PublicClient, zeroAddress } from 'viem';
+import { type Hex, type PublicClient, keccak256, zeroAddress } from 'viem';
+import type { z } from 'zod';
 
-import { addL1Resources } from './l1_resources.js';
+import { type RollupImmutables, addL1Resources, tupleImmutables } from './l1_resources.js';
 import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
 import { type PlannedNode, assertPlanFresh, digest, savePlan } from './plan.js';
 import { Resources } from './resources.js';
+import type { ExistingTupleContractSchema } from './spec.js';
 
 const A = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, '0')}`;
 const INPUTS: TupleInputs = {
@@ -42,22 +44,42 @@ const INPUTS: TupleInputs = {
 };
 
 const PREDICTED = predictTuple(INPUTS);
+const NETWORK: RollupImmutables = {
+  inbox: A(1),
+  outbox: A(2),
+  feeAsset: A(3),
+  feeAssetPortal: A(4),
+  tokenDecimals: 18,
+};
 const IDENTITY = {
   environment: 'staging',
   desiredDigest: digest('desired'),
   implementationDigest: digest('implementation'),
 };
 
-function tuple(client: PublicClient): Resources {
+type Existing = Partial<Record<TupleNode, z.infer<typeof ExistingTupleContractSchema>>>;
+
+/** The prediction of a tuple that adopts the `existing` contracts at their own addresses. */
+function predictedWith(existing?: Existing) {
+  return existing
+    ? predictTuple(
+        INPUTS,
+        Object.fromEntries(Object.entries(existing).map(([node, contract]) => [node, contract.address])),
+      )
+    : PREDICTED;
+}
+
+function tuple(client: PublicClient, existing?: Existing): Resources {
   const resources = new Resources();
   resources.add({
     declaration: { id: 'external/sipaFactory', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
     observe: () => ({ state: null, complete: true, delta: null }),
   });
   addL1Resources(resources, {
+    ...(existing ? { existing } : {}),
     inputs: INPUTS,
-    predicted: PREDICTED,
-    network: { inbox: A(1), outbox: A(2), feeAsset: A(3), feeAssetPortal: A(4), tokenDecimals: 18 },
+    predicted: predictedWith(existing),
+    network: NETWORK,
     client,
     signer: { address: INPUTS.owner },
     clients: () => Promise.reject(new Error('unused')),
@@ -113,5 +135,67 @@ describe('addL1Resources', () => {
     }
     const after = savePlan({ ...IDENTITY, nodes: await resources.observe(), targets: [] });
     expect(() => assertPlanFresh(before, after)).not.toThrow();
+  });
+});
+
+describe('an existing node with caller-supplied checks', () => {
+  const CODE: Hex = '0xfe';
+  const CODE_HASH = keccak256(CODE);
+  const ADOPTED = A(0xc0de);
+
+  function client(values: Record<string, string>) {
+    const asked: string[] = [];
+    const publicClient = {
+      getCode: () => Promise.resolve(CODE),
+      readContract: ({ functionName }: { functionName: string }) => {
+        asked.push(functionName);
+        return Promise.resolve(values[functionName] ?? A(0));
+      },
+    } as unknown as PublicClient;
+    return { publicClient, asked };
+  }
+
+  function adoptedProverSubsidy(checks?: Record<string, string>, onChain: Record<string, string> = {}) {
+    const existing: Existing = {
+      proverSubsidy: { address: ADOPTED, codeHash: CODE_HASH, ...(checks ? { checks } : {}) },
+    };
+    const predicted = predictedWith(existing);
+    const { publicClient, asked } = client({
+      PORTAL: predicted.addresses.portal,
+      TOKEN: INPUTS.token,
+      OWNER: ADOPTED,
+      ...onChain,
+    });
+    const resource = tuple(publicClient, existing).byId.get(`l1/proverSubsidy/${ADOPTED}`)!;
+    return { resource, asked, tuple: tupleImmutables(INPUTS, predicted, NETWORK).proverSubsidy };
+  }
+
+  it('overrides the tuple expectation for each getter it names and keeps the others', async () => {
+    const checks = { TOKEN: ADOPTED, OWNER: ADOPTED };
+    const { resource, asked, tuple } = adoptedProverSubsidy(checks, { TOKEN: ADOPTED });
+    const expected = { PORTAL: tuple.PORTAL, TOKEN: ADOPTED, OWNER: ADOPTED };
+    expect((resource.declaration.inputs as { immutables: unknown }).immutables).toEqual(expected);
+    const observation = await resource.observe();
+    expect(asked).toEqual(['PORTAL', 'TOKEN', 'OWNER']);
+    expect(observation.state).toEqual({
+      codeHash: CODE_HASH,
+      immutables: Object.fromEntries(Object.entries(expected).map(([k, v]) => [k, v.toLowerCase()])),
+    });
+    expect(observation.complete).toBe(true);
+    expect(tuple.TOKEN).not.toBe(ADOPTED);
+  });
+
+  it('still refuses a getter the checks do not name when it differs from the tuple', async () => {
+    const { resource } = adoptedProverSubsidy({ TOKEN: ADOPTED }, { TOKEN: ADOPTED, PORTAL: A(0xdead) });
+    const observation = await resource.observe();
+    expect(observation.complete).toBe(false);
+    expect(observation.blocked).toBe(`Contract ${ADOPTED} differs at PORTAL.`);
+  });
+
+  it('keeps the tuple expectations when it supplies none', async () => {
+    const { resource, asked, tuple } = adoptedProverSubsidy();
+    expect((resource.declaration.inputs as { immutables: unknown }).immutables).toEqual(tuple);
+    await resource.observe();
+    expect(asked).toEqual(['PORTAL', 'TOKEN']);
   });
 });

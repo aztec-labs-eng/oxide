@@ -16,17 +16,17 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
  * enabled.
  *
  * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
- * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
+ * the chain has a Flashbots Protect endpoint (see `l1/flashbots_protect.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** Backoff before re-checking a deferred operation. */
+  /** Backoff before re-checking a deferred operation. After a reverting simulation it doubles on each revert. */
   retryBackoffMs: number;
-  /** Failed executor simulations before an operation is dropped. */
-  maxRetries: number;
+  /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
+  maxPendingAgeMs: number;
   /**
-   * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
-   * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
+   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
    */
   maxFeeHeadroomPercent?: number;
 }
@@ -42,12 +42,11 @@ export interface RunConfig extends ProverRunConfig {
   portal: EthAddress;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
-   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
+   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1/flashbots_protect.ts`).
    */
   readL1RpcUrl: string;
-  /** Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia. */
+  /** Block window of an L1 tx on every chain: the Protect drop window, and the window the relayer expires a tx on. */
   flashbotsBlockRange: number;
-  l1MinPriorityFeeGwei?: number;
   /** Cap on the `maxFeePerGas` of every relayer tx. Unset means no relayer cap. */
   l1MaxFeePerGasGwei?: number;
   aztecNodeUrl: string;
@@ -126,7 +125,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   portal?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
-  l1MinPriorityFeeGwei?: number;
   l1MaxFeePerGasGwei?: number;
   aztecNode?: string;
   modes?: string;
@@ -143,7 +141,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
-  l1OperationsMaxRetries?: number;
+  l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsMaxFeeHeadroomPercent?: number;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;

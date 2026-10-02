@@ -2,7 +2,8 @@
 #
 # Existing service modules own alarms that understand their application signals. This file owns the two
 # environment-wide concerns: probes from outside the workload and delivery of selected alarms to Slack, as critical
-# or warning. Slack posts once when an alarm enters ALARM and once when it recovers.
+# or warning. Slack posts once when an alarm enters ALARM and once when it recovers. Each ALARM period gets its own
+# thread: the recovery reads the time of the ALARM transition from previousState.timestamp.
 
 locals {
   slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
@@ -180,7 +181,7 @@ locals {
         alarm_name_pattern = "oxide-l1-observer-sipa-sweeps-unswept-${var.deployment_env_name}"
         title              = "SIPAs unswept"
         impact             = "A user's deposit sits in a SIPA and is not credited on L2."
-        condition          = "A deployment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (1 hour by default), for 15 minutes."
+        condition          = "A deployment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (1 hour by default), in 3 of the last 6 five-minute periods."
         dashboard_url      = local.observer_dashboard_url
         dashboard_label    = "L1 observer dashboard"
         first_step         = "Check the relayers that serve the label and their L1 operation outcomes, then the deposit subsidy balance."
@@ -470,7 +471,7 @@ resource "aws_cloudwatch_event_target" "critical_alarm" {
   arn  = aws_sns_topic.critical_alerts[0].arn
 
   input_transformer {
-    input_paths = { alarm_name = "$.detail.alarmName" }
+    input_paths = { alarm_name = "$.detail.alarmName", alarm_since = "$.detail.state.timestamp" }
     input_template = replace(replace(jsonencode({
       version = "1.0"
       source  = "custom"
@@ -486,7 +487,7 @@ resource "aws_cloudwatch_event_target" "critical_alarm" {
         keywords = [each.value.severity, var.deployment_env_name]
       }
       metadata = {
-        threadId            = "<alarm_name>"
+        threadId            = "<alarm_name>-<alarm_since>"
         summary             = "${each.value.title} is active"
         enableCustomActions = false
       }
@@ -519,7 +520,7 @@ resource "aws_cloudwatch_event_target" "critical_recovery" {
   arn  = aws_sns_topic.critical_alerts[0].arn
 
   input_transformer {
-    input_paths = { alarm_name = "$.detail.alarmName" }
+    input_paths = { alarm_name = "$.detail.alarmName", alarm_since = "$.detail.previousState.timestamp" }
     input_template = replace(replace(jsonencode({
       version = "1.0"
       source  = "custom"
@@ -534,7 +535,7 @@ resource "aws_cloudwatch_event_target" "critical_recovery" {
         keywords = ["recovered", var.deployment_env_name]
       }
       metadata = {
-        threadId            = "<alarm_name>"
+        threadId            = "<alarm_name>-<alarm_since>"
         summary             = "${each.value.title} recovered"
         enableCustomActions = false
       }

@@ -3,6 +3,7 @@ import type { Address } from 'viem';
 
 import {
   distinctAddresses,
+  environmentTokenDeployments,
   manifestChainId,
   parseManifest,
   portalAddresses,
@@ -29,7 +30,6 @@ const REGISTRY_B = '0x0000000000000000000000000000000000000003' as Address;
 const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
-
 describe('readManifest', () => {
   it('parses a v4 document with a fetch it is given', async () => {
     const fetchFn = fakeFetch({ ok: true, body: manifestDocument([entry({ portal: PORTAL_A })]) });
@@ -110,7 +110,7 @@ describe('parseManifest', () => {
   ])('rejects entries that disagree on %s', (field, first, second) => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
-      entry({ portal: PORTAL_B, label: 'v2', [field]: second }),
+      entry({ portal: PORTAL_B, label: 'v6', [field]: second }),
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
@@ -183,6 +183,46 @@ describe('parseManifest', () => {
     expect(() => parseManifest(MANIFEST_URL, manifestDocument([current]))).toThrow('proverSubsidy');
   });
 
+  it('ignores a pre-launch prod label on mainnet, even when its entry is malformed', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_B, chainId: '1', label: 'v4', depositSubsidy: undefined }),
+        entry({ portal: PORTAL_A, chainId: '1', label: 'v6' }),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v6']);
+  });
+
+  it('on mainnet, ignores exactly the labels v1 to v5', () => {
+    const labels = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v10', 'sky'];
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument(
+        labels.map((label, index) =>
+          entry({ portal: `0x${(0xa0 + index).toString(16).padStart(40, '0')}`, chainId: '1', label }),
+        ),
+      ),
+    );
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v6', 'v10', 'sky']);
+  });
+
+  it('keeps the same label on another chain', () => {
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A, label: 'v4' })]));
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v4']);
+  });
+
+  it('rejects a document that lists only pre-launch prod labels', () => {
+    const value = manifestDocument([entry({ portal: PORTAL_A, chainId: '1', label: 'v2' })]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      `deployment env manifest ${MANIFEST_URL} lists only pre-launch deployments`,
+    );
+  });
+
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       MANIFEST_URL,
@@ -226,6 +266,45 @@ describe('manifest handles', () => {
   it('rejects a handle the entries disagree on', () => {
     expect(() => singleAddress(manifest, 'nameRegistry')).toThrow(
       `disagree on nameRegistry: ${PORTAL_A} has ${NAME_REGISTRY}, ${PORTAL_B} has ${REGISTRY_B}`,
+    );
+  });
+});
+
+describe('environmentTokenDeployments', () => {
+  const OTHER_TOKEN = '0x0000000000000000000000000000000000000031' as Address;
+  const underlyingClient = (underlyings: Record<string, Address>) => ({
+    readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
+      expect(functionName).toBe('UNDERLYING');
+      return Promise.resolve(underlyings[address.toLowerCase()]);
+    },
+  });
+
+  it('keeps only the entries whose portal holds the environment token', async () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2' })]),
+    );
+    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN, [PORTAL_B.toLowerCase()]: OTHER_TOKEN });
+
+    const kept = await environmentTokenDeployments(client as never, manifest);
+
+    expect(kept.deployments.map(deployment => deployment.label)).toEqual(['v1']);
+    expect(manifest.deployments).toHaveLength(2);
+  });
+
+  it('compares the underlying without regard to case', async () => {
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A })]));
+    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN.toLowerCase() as Address });
+
+    await expect(environmentTokenDeployments(client as never, manifest)).resolves.toEqual(manifest);
+  });
+
+  it('rejects a manifest in which no portal holds the environment token', async () => {
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A })]));
+    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: OTHER_TOKEN });
+
+    await expect(environmentTokenDeployments(client as never, manifest)).rejects.toThrow(
+      `no deployment env manifest entry has a portal that holds the environment token ${TOKEN}`,
     );
   });
 });

@@ -2,10 +2,14 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { InboxContract } from '@aztec/ethereum/contracts';
-import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec/foundation/retry';
 
-import { OperationExecutorAbi, deployOperationExecutor } from '@oxide/l1-contracts';
+import {
+  OperationExecutorAbi,
+  OxidePortalAbi,
+  UnprocessedDepositRefundVerifierAbi,
+  deployOperationExecutor,
+} from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   buildRefundFrozenDepositPortalCalldata,
@@ -22,10 +26,10 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, http } from 'viem';
+import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
@@ -40,7 +44,10 @@ const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-const GAS_PRICE_WEI = 100_000_000n;
+// The relayer's fee ceiling: anvil's minimum suggested tip of 1 gwei on a zero base fee, plus the 6.25% headroom.
+const GAS_PRICE_WEI = 1_062_500_000n;
+// The verifier's errors decode the refusal of a proof that the portal passes on to it.
+const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
 
@@ -48,14 +55,20 @@ interface BroadcastRefund {
   kind: RefundKind;
   operationId: Hex;
   recipient: EthAddress;
+  calldata: Hex;
+}
+
+/** The nullifier plus the BN254 modulus: a different bytes32, but the same field element. */
+function aliasedByTheModulus(nullifier: Hex): Hex {
+  return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
+  { funding: 'tip-funded', refundTip: 10n ** 19n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
   {
     funding: 'subsidy-dependent',
-    refundTip: 10n ** 17n,
+    refundTip: 375n * 10n ** 16n,
     subsidyRequired: true,
     budget: SUBSIDY_BUDGET,
     executes: true,
@@ -70,7 +83,6 @@ describe.each([
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const logger = getLogger();
-  const previousGasPriceMax = defaultL1TxUtilsConfig.maxGwei;
 
   jest.setTimeout(TIMEOUT);
 
@@ -189,10 +201,9 @@ describe.each([
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
-    // Keep local fees within the subsidy's priority-fee cap. Do not bypass the profitability check.
-    defaultL1TxUtilsConfig.maxGwei = 0.1;
+    // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
+    // transactions from them, so both tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
+    await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -206,13 +217,12 @@ describe.each([
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        l1MinPriorityFeeGwei: 0.1,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_L1_OPERATION_REFUND_RELAYER_KEY' },
         disableSubmission: false,
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-        l1OperationsSubmission: { retryBackoffMs: 1, maxRetries: 10 },
+        l1OperationsSubmission: { retryBackoffMs: 1, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
     logger.info('Relayer started');
@@ -264,7 +274,7 @@ describe.each([
         expect(quote.result).toBeLessThan(executionCost);
       }
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
-      refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient });
+      refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient, calldata: item.calldata });
       logger.info(`${item.kind} operation broadcast`);
     }
   }, TIMEOUT);
@@ -273,11 +283,7 @@ describe.each([
     try {
       await relayer?.stop();
     } finally {
-      try {
-        await rollupSetup?.teardown();
-      } finally {
-        defaultL1TxUtilsConfig.maxGwei = previousGasPriceMax;
-      }
+      await rollupSetup?.teardown();
     }
   });
 
@@ -309,6 +315,30 @@ describe.each([
         );
       });
       expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(executes ? REFUND_AMOUNT - refundTip : 0n);
+    },
+    TIMEOUT,
+  );
+
+  // The nullifier plus the BN254 modulus is a different bytes32, but the same field element. The circuit cannot tell
+  // the two apart, and the portal keys a spent refund nullifier by its raw bytes32, so the alias gets past the spent
+  // set. The verifier contract refuses a public input at or above the modulus, so the portal accepts only the canonical
+  // nullifier. The unprocessed flow runs the verifier before the enclave signature, so the verifier refuses it first.
+  (executes ? it : it.skip)(
+    'refuses an executed unprocessed deposit refund replayed under its nullifier plus the field modulus',
+    async () => {
+      const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get('unprocessed deposit')!.calldata });
+      if (refund.functionName !== 'refundUnprocessedDeposit') {
+        throw new Error(`${refund.functionName} is not an unprocessed deposit refund`);
+      }
+      const [args] = refund.args;
+      await expect(
+        rollupSetup.context.deployL1ContractsValues.l1Client.simulateContract({
+          address: portal.portal.address.toString() as Address,
+          abi: REPLAY_ABI,
+          functionName: 'refundUnprocessedDeposit',
+          args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
+        }),
+      ).rejects.toThrow(/ValueGeFieldOrder/);
     },
     TIMEOUT,
   );

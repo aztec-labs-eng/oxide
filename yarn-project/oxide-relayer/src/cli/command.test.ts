@@ -40,12 +40,29 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
-  it.each(['--worker-id', '--lease-ttl-ms', '--sqlite-path', '--predicate-base-url', '--predicate-timeout-ms'])(
-    'rejects removed option %s',
-    async flag => {
-      await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
-    },
-  );
+  it.each([
+    '--worker-id',
+    '--lease-ttl-ms',
+    '--sqlite-path',
+    '--predicate-base-url',
+    '--predicate-timeout-ms',
+    '--l1-operations-max-retries',
+  ])('rejects removed option %s', async flag => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, flag, '1'], {})).rejects.toThrow(`unknown option '${flag}'`);
+  });
+
+  it('starts with the removed max retries env var of an older configuration, and uses the max pending age', async () => {
+    const config = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES: '10' });
+
+    expect(config.l1OperationsSubmission).toEqual(expect.objectContaining({ maxPendingAgeMs: 72 * 60 * 60_000 }));
+    expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
+  });
+
+  it('reads the max pending age in seconds', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-pending-age-seconds', '3600'], {});
+
+    expect(config.l1OperationsSubmission?.maxPendingAgeMs).toBe(3_600_000);
+  });
 
   it('accepts the SQLite backend and rejects unsupported backends', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--state-backend', 'sqlite'], {});
@@ -352,35 +369,6 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '0'], {})).rejects.toThrow(
       /positive integer/,
     );
-  });
-
-  it('defaults the L1 priority fee floor and accepts CLI/env overrides', async () => {
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.l1MinPriorityFeeGwei).toBe(0.1);
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '2.5'], {});
-    expect(fromFlag.l1MinPriorityFeeGwei).toBe(2.5);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.25' });
-    expect(fromEnv.l1MinPriorityFeeGwei).toBe(0.25);
-  });
-
-  it('rejects a non-positive or non-numeric L1 priority fee floor', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0'], {})).rejects.toThrow(
-      /positive decimal gwei/,
-    );
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', 'fast'], {})).rejects.toThrow(
-      /positive decimal gwei/,
-    );
-  });
-
-  it('rejects an L1 priority fee floor that rounds down to no tip at all', async () => {
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-min-priority-fee-gwei', '0.0000000001'], {})).rejects.toThrow(
-      /at least one wei/,
-    );
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI: '0.0000000001' }),
-    ).rejects.toThrow(/at least one wei/);
   });
 
   it('leaves the L1 max fee per gas unset by default and accepts CLI/env overrides', async () => {

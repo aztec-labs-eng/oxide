@@ -1055,8 +1055,9 @@ check "resolver_throttle_fits_concurrency" {
 #
 # The env's private OpenTelemetry collector: services export OTLP/HTTP metrics to the endpoint in
 # /oxide/<env>/shared/otel/collector-endpoint, and the collector forwards them to CloudWatch under the
-# Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
-# security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
+# Oxide namespace and, when global_otel_endpoint is set, to the global Aztec collector behind Grafana.
+# It holds the account's only metric-write identity; producers are allow-listed by security group
+# (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
 
 module "l1_observer" {
   source              = "../modules/l1-observer"
@@ -1108,6 +1109,9 @@ module "otel_collector" {
 
   alarm_sns_topic_arn       = module.tee_fleet.alarms_topic_arn
   heartbeat_missing_minutes = var.alert_thresholds.collector_missing_minutes
+
+  # Null keeps the env CloudWatch-only. Set only after /oxide/<env>/secrets/global-otel-api-key exists.
+  global_otel_endpoint = var.global_otel_endpoint
 }
 
 # =============================================================================

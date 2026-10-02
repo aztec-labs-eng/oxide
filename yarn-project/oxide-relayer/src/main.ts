@@ -1,4 +1,3 @@
-import type { ViemPublicClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
@@ -10,22 +9,20 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
-import { erc20Abi, zeroAddress } from 'viem';
+import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
 import { type ResolvedManifestDeployment, resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
+import { getL1PublicClient } from './l1/client.js';
+import { assertNotFlashbots } from './l1/flashbots_protect.js';
+import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { assertNotFlashbots } from './l1_submission_rpc.js';
-import { getL1PublicClient } from './l1_utils.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
-import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
-import { createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
-import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
 import { statePathForPortal } from './state/path.js';
@@ -81,24 +78,14 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     config.disableSubmission && !hasSignerKey(config.signer)
       ? createEphemeralSigner()
       : await loadSigner(config.signer);
-  const submission = createRelayerSubmission({
-    chainId,
-    flashbotsBlockRange: config.flashbotsBlockRange,
-    l1MinPriorityFeeGwei: config.l1MinPriorityFeeGwei,
-    readL1RpcUrl: config.readL1RpcUrl,
+  const l1TxQueue = createL1TxQueue({
+    client: publicClient,
     account: signer.account,
-    chain: publicClient.chain,
-  });
-  const l1TxUtils = createRelayerL1TxUtils(
-    submission.client,
-    submission.txUtilsConfig,
-    submission.protectTxStatusUrl,
-    config.disableSubmission,
-    config.l1MaxFeePerGasGwei === undefined ? undefined : BigInt(Math.trunc(config.l1MaxFeePerGasGwei * 1e9)),
-  );
-  const l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
-    l1TxUtils,
-    blockWindow: config.flashbotsBlockRange,
+    readL1RpcUrl: config.readL1RpcUrl,
+    flashbotsBlockRange: config.flashbotsBlockRange,
+    disableSubmission: config.disableSubmission,
+    maxFeePerGasCap:
+      config.l1MaxFeePerGasGwei === undefined ? undefined : BigInt(Math.trunc(config.l1MaxFeePerGasGwei * 1e9)),
   });
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
@@ -124,8 +111,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `modes=${config.modes.join(',')}`,
         // Hostnames only: the read RPC URL embeds a provider API key.
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
-        // Unset on a chain with no Protect endpoint, where submission shares the read RPC.
-        `l1SubmissionRpc=${submission.submissionHost ?? '(none)'}`,
         `portal=${currentPublicConfig.portal}`,
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
@@ -191,8 +176,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
-          l1TxUtils,
-          l1SubmissionBatcher,
+          l1TxQueue,
           sanctionsList,
           withdrawalCompletion: new WithdrawalCompletion(
             node,
@@ -254,7 +238,12 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // Prover tips and subsidies are paid in the pinned portal's underlying.
       await readPayoutToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
-        await startEpochProofs(config, manifest.current, { l1TxUtils, l1SubmissionBatcher, priceOracle }),
+        await startEpochProofs(config, manifest.current, {
+          client: publicClient,
+          l1TxQueue,
+          priceOracle,
+          teeSigner: opts.teeSigner,
+        }),
       );
     }
 
@@ -262,8 +251,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const fpcFunding = FpcFunderCaller.create({
         fpcFunder: currentPublicConfig.fpcFunder,
         executor: currentPublicConfig.operationExecutor,
-        l1TxUtils,
-        l1SubmissionBatcher,
+        client: publicClient,
+        l1TxQueue,
         priceOracle,
         allowUnprofitable: config.allowUnprofitable,
         pollIntervalMs: config.fpcFundingPollIntervalMs,
@@ -278,7 +267,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await manifestRefresher?.stop();
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
     await Promise.allSettled(currentServices.map(service => service.stop()));
-    await Promise.allSettled([l1SubmissionBatcher.stop()]);
+    await Promise.allSettled([l1TxQueue.stop()]);
     // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.allSettled([
       Promise.race([
@@ -302,7 +291,7 @@ function rpcHost(url: string): string {
  * `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD stablecoin.
  */
 export async function readPayoutToken(
-  client: Pick<ViemPublicClient, 'readContract'>,
+  client: Pick<PublicClient, 'readContract'>,
   portal: Pick<OxidePortalContract, 'getUnderlying'>,
 ): Promise<EthAddress> {
   const token = await portal.getUnderlying();
@@ -322,7 +311,7 @@ export async function readPayoutToken(
  * bodies), so every error counts as unsupported.
  */
 export async function assertSimulateV1Supported(
-  client: Pick<ViemPublicClient, 'simulateBlocks'>,
+  client: Pick<PublicClient, 'simulateBlocks'>,
   readL1RpcUrl: string,
 ): Promise<void> {
   try {

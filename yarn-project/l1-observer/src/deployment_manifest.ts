@@ -1,9 +1,14 @@
-import { type Address, getAddress, isAddress } from 'viem';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+
+import { type Address, type PublicClient, getAddress, isAddress } from 'viem';
 
 const MANIFEST_SCHEMA_VERSION = '4';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const AZTEC_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ROLLUP_VERSION_PATTERN = /^[0-9]+$/;
+
+const PROD_CHAIN_ID = '1';
+const PROD_INTERNAL_TEST_LABELS_BEFORE_PUBLIC_V6 = new Set(['v1', 'v2', 'v3', 'v4', 'v5']);
 
 export interface DeploymentManifest {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
@@ -52,14 +57,24 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   if (document.deployments.length === 0) {
     throw new Error(`deployment env manifest ${url} lists no deployments`);
   }
-  const deployments = document.deployments.map((entry, index) =>
-    parseDeployment(entry, `${url} deployments[${index}]`),
+  const deployments = document.deployments.flatMap((entry, index) =>
+    isPreLaunchEntry(entry) ? [] : [parseDeployment(entry, `${url} deployments[${index}]`)],
   );
+  if (deployments.length === 0) {
+    throw new Error(`deployment env manifest ${url} lists only pre-launch deployments`);
+  }
   assertUniqueEntries(url, deployments);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
   singleAddress(manifest, 'token');
   return manifest;
+}
+
+function isPreLaunchEntry(entry: unknown): boolean {
+  const { chainId, label } = asRecord(entry);
+  return (
+    chainId === PROD_CHAIN_ID && typeof label === 'string' && PROD_INTERNAL_TEST_LABELS_BEFORE_PUBLIC_V6.has(label)
+  );
 }
 
 function assertUniqueEntries(url: string, deployments: Deployment[]): void {
@@ -78,6 +93,23 @@ function assertUniqueEntries(url: string, deployments: Deployment[]): void {
       );
     }
   });
+}
+
+export async function environmentTokenDeployments(
+  client: Pick<PublicClient, 'readContract'>,
+  manifest: DeploymentManifest,
+): Promise<DeploymentManifest> {
+  const token = singleAddress(manifest, 'token');
+  const underlyings = await Promise.all(
+    manifest.deployments.map(deployment =>
+      client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
+    ),
+  );
+  const deployments = manifest.deployments.filter((_, index) => getAddress(underlyings[index]) === token);
+  if (deployments.length === 0) {
+    throw new Error(`no deployment env manifest entry has a portal that holds the environment token ${token}`);
+  }
+  return { ...manifest, deployments };
 }
 
 export function manifestChainId(manifest: DeploymentManifest): number {
