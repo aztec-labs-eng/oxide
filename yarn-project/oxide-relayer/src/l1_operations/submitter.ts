@@ -4,10 +4,14 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
+  type L1OperationQuoteBlock,
   SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
+  WEI_PER_ETH,
   estimateL1OperationFeeValues,
+  gasFloorPayout,
+  l1OperationQuotePrice,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -168,7 +172,13 @@ export class L1OperationSubmitter {
       return { kind: 'failed', reason: 'completion_error', error };
     }
 
-    const feeValues = await estimateL1OperationFeeValues(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
+    // One block prices the whole quote: the fee values, both simulations and the gas estimate.
+    const quoteBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
+    const feeValues = await estimateL1OperationFeeValues(
+      this.deps.client,
+      this.deps.config.maxFeeHeadroomPercent,
+      quoteBlock,
+    );
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
     // an attempt.
     if (isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {
@@ -184,12 +194,13 @@ export class L1OperationSubmitter {
         payoutToken: operation.payoutToken.toString(),
       },
       feeValues,
+      quoteBlock,
     };
     const simulation = await simulateL1Operation(this.deps.client, quote);
     if (simulation.status === 'failure') {
       return { kind: 'reverted', error: simulation.error };
     }
-    const { result: payout, logs = [], blockNumber } = simulation;
+    const { result: payout, logs = [] } = simulation;
 
     let listed: EthAddress[];
     try {
@@ -201,45 +212,51 @@ export class L1OperationSubmitter {
       return { kind: 'blocked', listed };
     }
 
-    const { gasLimit, minPayout } = await this.#price(quote, payout, blockNumber);
-    if (payout < minPayout) {
-      return { kind: 'unprofitable', payout, minPayout };
+    const { gasLimit, floor } = await this.#price(quote, payout, quoteBlock);
+    if (payout < floor.minPayout) {
+      return { kind: 'unprofitable', payout, minPayout: floor.minPayout };
     }
 
-    return { kind: 'send', data: encodeExecute(quote.operation, minPayout), payout, gasLimit, feeValues };
+    // The executor prices the floor at the gas price the tx pays, so the sent minimum is the gas floor alone.
+    return { kind: 'send', data: encodeExecute(quote.operation, 0n, floor), payout, gasLimit, feeValues };
   }
 
   /**
-   * Returns the gas limit and the minimum payout, which is the gas cost at the fee ceiling. Both calls require the
-   * quoted `payout`, so an inner failure cannot produce a cheaper run.
+   * Returns the gas limit and the payout floor. The executor prices the floor's gas units, the gas used after refunds,
+   * at the gas price the tx pays. The relayer decides at the price the tx pays if the base fee holds: the base fee of
+   * the quote block plus the tip. Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper
+   * run.
    */
   async #price(
     quote: SimulateL1OperationArgs,
     payout: bigint,
-    blockNumber: bigint,
-  ): Promise<{ gasLimit: bigint; minPayout: bigint }> {
+    quoteBlock: L1OperationQuoteBlock,
+  ): Promise<{ gasLimit: bigint; floor: GasFloor }> {
     const estimatedGas = await this.deps.client.estimateGas({
-      // We run the estimation here at the same block as the simulation. Not strictly necessary but anyway seems
-      // reasonable to have these 2 rpc calls pinned.
-      blockNumber,
+      blockNumber: quoteBlock.number,
       account: quote.sender,
       to: quote.executor,
-      data: encodeExecute(quote.operation, payout),
+      data: encodeExecute(quote.operation, payout, NO_GAS_FLOOR),
       maxFeePerGas: quote.feeValues.maxFeePerGas,
       maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
     });
-    // The submitted minimum can have more non-zero bytes than the quoted payout.
-    const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+    // The sent gas floor has more non-zero bytes than the quoted one.
+    const gasLimit = estimatedGas + EXECUTOR_GAS_FLOOR_CALLDATA_GAS;
     if (this.deps.allowUnprofitable) {
-      return { gasLimit, minPayout: 0n };
+      return { gasLimit, floor: { ...NO_GAS_FLOOR, minPayout: 0n } };
     }
-    // The minimum payout uses the gas used after refunds, not the gas limit.
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
     }
-    return { gasLimit, minPayout: await this.deps.priceOracle.weiToUSD(gasSimulation.costWei) };
+    const { gasUnits } = gasSimulation;
+    const tokenWeiPerEth = await this.deps.priceOracle.weiToUSD(WEI_PER_ETH);
+    const quotePrice = l1OperationQuotePrice(quoteBlock, quote.feeValues);
+    return {
+      gasLimit,
+      floor: { gasUnits, tokenWeiPerEth, minPayout: gasFloorPayout(gasUnits, quotePrice, tokenWeiPerEth) },
+    };
   }
 
   /**
@@ -567,11 +584,35 @@ export class L1OperationSubmitter {
   }
 }
 
-function encodeExecute(operation: SimulateL1OperationArgs['operation'], minPayout: bigint): Hex {
+/**
+ * The payout floor of a submission. The executor prices `gasUnits` at the gas price the tx pays and `tokenWeiPerEth`;
+ * `minPayout` is that floor at the quote price, which the relayer decides on.
+ */
+interface GasFloor {
+  gasUnits: bigint;
+  tokenWeiPerEth: bigint;
+  minPayout: bigint;
+}
+
+/** A quote's floor: no gas units, so the executor checks only the `minPayout` argument. */
+const NO_GAS_FLOOR = { gasUnits: 0n, tokenWeiPerEth: 0n } as const;
+
+function encodeExecute(
+  operation: SimulateL1OperationArgs['operation'],
+  minPayout: bigint,
+  floor: Pick<GasFloor, 'gasUnits' | 'tokenWeiPerEth'>,
+): Hex {
   return encodeFunctionData({
     abi: OperationExecutorAbi,
-    functionName: 'execute',
-    args: [operation.target, operation.calldata, operation.payoutToken, minPayout],
+    functionName: 'executeWithGasFloor',
+    args: [
+      operation.target,
+      operation.calldata,
+      operation.payoutToken,
+      minPayout,
+      floor.gasUnits,
+      floor.tokenWeiPerEth,
+    ],
   });
 }
 

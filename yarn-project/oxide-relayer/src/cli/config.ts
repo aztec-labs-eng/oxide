@@ -25,8 +25,9 @@ export interface L1OperationsSubmissionConfig {
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
   /**
-   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
-   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   * Percentage by which the tx fee ceiling allows the latest base fee to increase. More headroom keeps a tx valid
+   * through a larger base-fee increase. The executor prices the payout floor at the gas price the tx pays, so the
+   * headroom does not raise the floor, but it does raise the fee ceiling that the max fee per gas cap checks.
    */
   maxFeeHeadroomPercent?: number;
 }
