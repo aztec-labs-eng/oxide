@@ -24,6 +24,7 @@ import {
   type StateStore,
 } from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import { copyForEachSupportedToken } from './multi_token_l1_operation_balance_condition_hack.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -146,8 +147,11 @@ export class L1OperationSyncer {
       return 0;
     }
 
+    const copies = operations.flatMap(operation =>
+      copyForEachSupportedToken(operation, this.deps.supportedTokens, this.log, l2TxHash),
+    );
     const pending: PendingL1Operation[] = [];
-    for (const operation of operations) {
+    for (const operation of copies) {
       const operationId = computeL1OperationId(operation, txHash);
       // The broadcaster chooses the payout token, and a token it controls can report any payout.
       if (!operation.payoutToken.equals(this.deps.payoutToken)) {

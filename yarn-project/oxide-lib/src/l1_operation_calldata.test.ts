@@ -94,11 +94,17 @@ describe('l1 operation condition codec', () => {
     }
   });
 
-  it('rejects a Balance condition with no token or recipient', () => {
-    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance)).toThrow(/needs both/);
-    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token)).toThrow(/needs both/);
+  it('rejects a Balance condition with no recipient', () => {
+    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance)).toThrow(/needs a recipient/);
+    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token)).toThrow(/needs a recipient/);
     expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token, EthAddress.ZERO)).toThrow(
-      /needs both/,
+      /needs a recipient/,
+    );
+  });
+
+  it('decodes a Balance condition with the zero token', () => {
+    expect(L1OperationCondition.decode(L1OperationConditionKind.Balance, EthAddress.ZERO, recipient)).toEqual(
+      L1OperationCondition.balance(EthAddress.ZERO, recipient),
     );
   });
 
