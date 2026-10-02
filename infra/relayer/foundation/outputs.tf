@@ -5,8 +5,8 @@ output "vpc_id" { value = local.network.vpc_id }
 output "public_subnet_ids" { value = local.network.public_subnet_ids }
 output "service_subnet_ids" { value = local.network.service_subnet_ids }
 output "relayer_security_group_id" { value = aws_security_group.relayer.id }
-output "repository_url" { value = aws_ecr_repository.relayer.repository_url }
-output "repository_arn" { value = aws_ecr_repository.relayer.arn }
+output "repository_url" { value = data.aws_ecr_repository.relayer.repository_url }
+output "repository_arn" { value = data.aws_ecr_repository.relayer.arn }
 output "log_group_name" { value = aws_cloudwatch_log_group.relayer.name }
 output "log_group_arn" { value = aws_cloudwatch_log_group.relayer.arn }
 output "secret_arns" { value = { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn } }

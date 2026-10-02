@@ -41,7 +41,7 @@ repository does not manage the bucket or its access policy.
 | Resolver, relayer, and TEE state buckets | Independent versioned, KMS-encrypted backends. The existing roots keep their current keys; relayer keys include environment and relayer ID. |
 | Etherplan bucket, DynamoDB table, and KMS key | Immutable plans, conditional state/journal/leases, and signed-transaction encryption. The table uses Etherplan's `PK`/`SK` key schema. |
 | One releases bucket and KMS key | Private, versioned EIFs, release manifests, host/proxy bundles, locks, and future public deployment manifests. |
-| Registrar/router ECR repositories | The two TEE service images published by the current release workflow. Resolver and relayer foundations create their own repositories. |
+| Service ECR repositories | One relayer and one resolver repository per environment, plus the registrar and router repositories used by TEE. |
 | CloudFront, OAC, ACM, Route 53 | HTTPS delivery for `oxide.dev.zk.money` from only the releases bucket's `manifest/` prefix. The ACM certificate lives in `us-east-1`. |
 | SNS topic | An alarm destination ARN for the downstream roots. A subscription is needed before notifications reach an operator. |
 | Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/<environment>/shared/tee-host/ami`. |
@@ -74,7 +74,13 @@ this root; the current AMI ID is also exposed as `tee_host_ami_id`.
 
 The outputs provide bucket names, KMS ARNs, the existing zone ID, ECR URLs,
 the CloudFront distribution ID, and the manifest base URL. They do not make
-resolver, relayer, and TEE share Terraform state:
+resolver, relayer, and TEE share Terraform state.
+
+Apply this root before a relayer or resolver foundation. Their ECR lookups use
+`oxide-relayer-<environment>` and `oxide-resolver-<environment>`, respectively;
+`shared_service_ecr_repositories` exposes the matching URLs.
+
+The unit state layout remains separate:
 
 - `infra/resolver/{foundation,runtime}` use `resolver_state_bucket` with
   `resolver/dev/<namestack_id>/{foundation,runtime}/terraform.tfstate` keys.

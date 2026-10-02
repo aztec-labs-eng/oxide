@@ -1,6 +1,8 @@
 # Relayer AWS infrastructure
 
-`foundation` reads the environment's [shared network](../root/NETWORK.md) from SSM and creates a no-ingress host security group, ECR, a CloudWatch log group, and four Secrets Manager containers. `runtime` reads only **relayer foundation** state. It creates one private EC2 host, a protected encrypted EBS state volume, a release parameter, IAM, and health alarms. Neither root reads resolver Terraform state. The network is shared, while state and unit resources stay separate.
+`foundation` reads the environment's [shared network](../root/NETWORK.md) from SSM and the environment's `oxide-relayer-<environment>` ECR repository, then creates a no-ingress host security group, a CloudWatch log group, and four Secrets Manager containers. The repository is owned by the environment root and shared by every relayer ID in that environment. `runtime` reads only **relayer foundation** state. It creates one private EC2 host, a protected encrypted EBS state volume, a release parameter, IAM, and health alarms. Neither root reads resolver Terraform state. The network is shared, while state and unit resources stay separate.
+
+Apply the environment root before applying this foundation. For an existing unit, the foundation apply forgets its old `oxide-relayer-<environment>-<relayer_id>` repository without deleting it. Publish the image to the shared repository and apply runtime before retiring the old repository. Check every unit's current image URI before removing any legacy repository; old repositories remain in AWS until that cleanup.
 
 The TEE endpoint for this deployment will be public. The host reaches public
 HTTPS services such as L1 RPC, the Aztec node, and the sanctions list through

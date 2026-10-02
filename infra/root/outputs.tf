@@ -36,6 +36,10 @@ output "tee_service_ecr_repositories" {
   value = { for name, repository in aws_ecr_repository.tee_service : name => repository.repository_url }
 }
 
+output "shared_service_ecr_repositories" {
+  value = { for name, repository in aws_ecr_repository.shared_service : name => repository.repository_url }
+}
+
 output "parent_zone_id" {
   value = data.aws_route53_zone.parent.zone_id
 }
