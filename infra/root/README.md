@@ -49,11 +49,12 @@ locking.
 
 The private releases bucket holds `deployments/...` records and
 `artifacts/...` build outputs. CloudFront
-uses `/manifest` as its S3 origin path. Thus a future request for
-`https://oxide.dev.zk.money/dev/v5/<chosen-name>` maps to
-`s3://<releases-bucket>/manifest/dev/v5/<chosen-name>`. The final public path
-and document schema are deployment-publisher decisions. This root does not
-create or manage any object under `manifest/`; the publisher can update it
+uses `/manifest` as its S3 origin path. Thus a request for
+`https://oxide.dev.zk.money/v1/dev/releases.json` maps to
+`s3://<releases-bucket>/manifest/v1/dev/releases.json`. The separate manifest
+publisher writes the labelled releases array and `current.json` there, or
+under `bridges/` and `relayed-bridges/` for those deployment types. This root
+does not create or manage any object under `manifest/`; the publisher can update it
 without a later Terraform run restoring old content. The CloudFront bucket
 policy permits the distribution to read `manifest/*` only, and the KMS key
 policy permits its decryption.

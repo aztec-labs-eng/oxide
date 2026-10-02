@@ -306,8 +306,8 @@ function parseStoredEntry(value: unknown, id: string): Entry {
 
 type EntryBody = Json & { entry: Entry };
 
-// The record wraps the flat public entry as `entry`, so a manifest publisher copies it as it is and no catalog
-// path reaches the public manifest. A deployment ID stays on the bridge it was first composed with.
+// The record wraps the flat public entry as `entry`, so the optional publisher adds only a label and no catalog
+// path reaches the public files. A deployment ID stays on the bridge it was first composed with.
 export const entryUnit: UnitSpec<EntryBody> = {
   kind: 'entry',
   stages: ['composed'],
