@@ -2,7 +2,7 @@
 
 A new deployment starts with a checked-in bridge seed,
 `deployments/seeds/<environment>/<bridge ID>.json`, such as
-`deployments/seeds/dev/brg-008.json`. The core workflow publishes the L2
+`deployments/seeds/dev/brg-v1.json`. The core workflow publishes the L2
 token artifact and a core receipt. Every catalog reference is
 `{path,sha256}`; `path` begins with `oxide-poc/<environment>/` and is read
 from the private releases bucket configured for the job. Readers hash the
@@ -69,7 +69,7 @@ live at `oxide-poc/dev/deployments/service/<service>/<json-sha>.json`.
 ## Fleet selection
 
 The [infrastructure workflow](../.github/workflows/tee-infra.yml) takes the
-fleet ID (`flt-<digits>`) and all four references for a first rollout,
+fleet ID (`flt-vN`) and all four references for a first rollout,
 which fixes the fleet's bridge. After a verified rollout, `current.json`
 supplies the previous selection; a dispatch may specify only the references
 it changes, and a core reference must name a revision of the fleet's own

@@ -19,7 +19,7 @@ the fleet's host release.
    `ensure-channel.yml` to publish a new verified OperationExecutor and
    Broadcaster receipt. One pair can serve every bridge on the chain.
 3. Dispatch `name-stack-deploy.yml` with `environment`, `namestack_id`
-   (`ns-<digits>`, such as `ns-008`), `core_path`, `core_sha256`,
+   (`ns-vN`, such as `ns-v1`), `core_path`, `core_sha256`,
    `channel_path`, `channel_sha256`, and a `stage`. The `verify` and
    `activate` stages read the stack's current revision instead of the core
    and channel references.
@@ -118,14 +118,14 @@ includes:
 ```json
 {
   "kind": "nameStack",
-  "id": "ns-008",
+  "id": "ns-v1",
   "environment": "dev",
   "stage": "provisioned",
   "anchorSha256": "<sha256 of the bridge and channel identities, contract choices and resolver pins>",
   "previous": null,
   "requires": {
-    "core": { "kind": "bridge", "id": "brg-008", "pin": "identity", "ref": { "path": "<core revision key>", "sha256": "<sha256>" }, "anchorSha256": "<core anchorSha256>" },
-    "channel": { "kind": "channel", "id": "chn-008", "pin": "identity", "ref": { "path": "<channel revision key>", "sha256": "<sha256>" }, "anchorSha256": "<channel anchorSha256>" }
+    "core": { "kind": "bridge", "id": "brg-v1", "pin": "identity", "ref": { "path": "<core revision key>", "sha256": "<sha256>" }, "anchorSha256": "<core anchorSha256>" },
+    "channel": { "kind": "channel", "id": "chn-v1", "pin": "identity", "ref": { "path": "<channel revision key>", "sha256": "<sha256>" }, "anchorSha256": "<channel anchorSha256>" }
   },
   "contractProfileSha256": "<sha256 of checked-in Etherplan profile>",
   "accountFactoryPins": {

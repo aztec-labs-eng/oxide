@@ -25,7 +25,7 @@ a `full-stack` request or choose what other units to deploy.
 | Environment | Operational scope: AWS account/region, secrets, state backend, catalog root, signer and approval policy, and the one chain it deploys to. `dev` is an example. |
 | Chain | The environment's on-chain network pair: L1 chain ID and genesis, Aztec Registry, rollup version and verified Rollup/Inbox/Outbox addresses. It is the `chain` block of the environment in `infra/root/env.json`. RPC URLs are connectivity, not identity. A different rollup is a different chain, so moving to it changes the environment's chain. |
 | Bridge seed | One bridge's own parameters: underlying token and code hash, subsidy owner, rate, global limit, FPC funding cut and withdrawal subsidy feed. It is checked in as `deployments/seeds/<environment>/<bridge ID>.json`. |
-| Unit ID | The name of one bridge, channel, fleet, relayer, name stack or deployment entry: `<prefix>-<digits>`, such as `brg-008`, at most 32 characters. The prefixes are `brg`, `chn`, `flt`, `rly`, `ns` and `dep`. An ID carries no environment; tooling combines the two wherever uniqueness needs both. Everything that holds the unit's state hangs off the ID: its catalog directory, Etherplan workspace and mixer, Terraform state keys, SSM overrides and AWS names. |
+| Unit ID | The name of one bridge, channel, fleet, relayer, name stack or deployment entry: `<prefix>-vN`, such as `brg-v8`, at most 32 characters. The prefixes are `brg`, `chn`, `flt`, `rly`, `ns` and `dep`. An ID carries no environment; tooling combines the two wherever uniqueness needs both. Everything that holds the unit's state hangs off the ID: its catalog directory, Etherplan workspace and mixer, Terraform state keys, SSM overrides and AWS names. |
 | Revision | One published receipt of a unit. Revisions are content addressed under `deployments/<unit>/<ID>/`, each names the one before it in `previous`, and `current.json` names the latest. There are no version numbers: a unit's in-place updates are its revision history. |
 | Anchor | The values fixed for the life of an ID, hashed into the receipt's `anchorSha256`. Every revision of a unit has the same anchor. A different value needs a new ID. |
 | Dependency | A unit's recorded use of another unit, under `requires.<role>`. It is pinned `exact` (the upstream must be on the recorded revision) or `identity` (any revision with the same ID and anchor serves). |
@@ -44,15 +44,15 @@ Every unit publishes the same envelope, filled in by one library,
 ```json
 {
   "kind": "relayer",
-  "id": "rly-008",
+  "id": "rly-v8",
   "environment": "dev",
   "stage": "verified",
   "anchorSha256": "…",
-  "previous": { "path": "oxide-poc/dev/deployments/relayer/rly-008/<sha256>.json", "sha256": "…" },
+  "previous": { "path": "oxide-poc/dev/deployments/relayer/rly-v8/<sha256>.json", "sha256": "…" },
   "requires": {
-    "core": { "kind": "bridge", "id": "brg-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
-    "fleet": { "kind": "fleet", "id": "flt-008", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
-    "channel": { "kind": "channel", "id": "chn-008", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
+    "core": { "kind": "bridge", "id": "brg-v8", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "fleet": { "kind": "fleet", "id": "flt-v8", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "channel": { "kind": "channel", "id": "chn-v8", "pin": "identity", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
   }
 }
 ```
@@ -107,7 +107,7 @@ an operator request):
 
 ```yaml
 unit: fleet
-id: flt-008
+id: flt-v8
 environment: dev
 requires:
   core: { path: "<bridge revision key>", sha256: "<digest>" }
@@ -279,7 +279,7 @@ records intact; migrating names and switching clients is a separate decision.
 ## Shared channel
 
 The L1 `OperationExecutor` and L2 `Broadcaster` form the **channel**, a unit
-in its own right: it has an ID (`chn-<digits>`), a `current.json` and an
+in its own right: it has an ID (`chn-vN`), a `current.json` and an
 anchor, which is the executor's address and code hash and the Broadcaster's
 address and class ID. Both the relayer and the resolver watcher consume it.
 The `ensure-channel` workflow either verifies a named existing pair or

@@ -10,8 +10,8 @@ variable "relayer_id" {
   type = string
   validation {
     # The relayer_id grammar of tools/deploy/src/lib/unit_id.ts.
-    condition     = can(regex("^rly-[0-9]+$", var.relayer_id)) && length(var.relayer_id) <= 32
-    error_message = "relayer_id must be rly-<digits>, at most 32 characters."
+    condition     = can(regex("^rly-v[1-9][0-9]*$", var.relayer_id)) && length(var.relayer_id) <= 32
+    error_message = "relayer_id must be rly-vN, at most 32 characters."
   }
 }
 variable "foundation_state_bucket" { type = string }

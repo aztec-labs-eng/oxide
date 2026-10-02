@@ -20,7 +20,7 @@ on:
         required: true
         type: environment
       deployment_id:
-        description: Current composed deployment entry (dep-<digits>)
+        description: Current composed deployment entry (dep-vN)
         required: true
         type: string
       release_label:

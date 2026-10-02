@@ -17,8 +17,8 @@ variable "fleet_id" {
   type = string
   validation {
     # The fleet_id grammar of tools/deploy/src/lib/unit_id.ts.
-    condition     = can(regex("^flt-[0-9]+$", var.fleet_id)) && length(var.fleet_id) <= 32
-    error_message = "fleet_id must be flt-<digits>, at most 32 characters."
+    condition     = can(regex("^flt-v[1-9][0-9]*$", var.fleet_id)) && length(var.fleet_id) <= 32
+    error_message = "fleet_id must be flt-vN, at most 32 characters."
   }
 }
 variable "platform_state_bucket" { type = string }
@@ -118,7 +118,7 @@ variable "releases" {
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
         release.host_release.path == "oxide-poc/${var.environment}/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        can(regex("^oxide-poc/${var.environment}/deployments/bridge/brg-[0-9]+/[a-f0-9]{64}\\.json$", release.core.path)) &&
+        can(regex("^oxide-poc/${var.environment}/deployments/bridge/brg-v[1-9][0-9]*/[a-f0-9]{64}\\.json$", release.core.path)) &&
         endswith(release.core.path, "/${release.core.sha256}.json")
       ])
     )

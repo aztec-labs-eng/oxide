@@ -4,12 +4,12 @@
 workflow or as authorization to seed credentials, fund accounts, change GitHub
 environments, apply Terraform, or dispatch a deployment. The setup baseline on
 `main` is `632194af` (`Set up Oxide PoC and coordinated CI`). The next session
-should implement and review this design before the first coordinated `001` run.
+should implement and review this design before the first coordinated `v1` run.
 
 ## Why this is needed
 
-`deploy-oxide.yml` derives `brg-001`, `chn-001`, `flt-001`, `rly-001`, `ns-001`,
-and `dep-001` from `unit_number=001`, but its preflight flows directly into the
+`deploy-oxide.yml` derives `brg-v1`, `chn-v1`, `flt-v1`, `rly-v1`, `ns-v1`,
+and `dep-v1` from `unit_version=v1`, but its preflight flows directly into the
 unit jobs. It neither calls `infra/root/scripts/seed_env.mjs` nor pauses for
 funding review. `docs/deploy-oxide-ci.md` currently lists funding and watcher
 setup as external prerequisites.
@@ -30,11 +30,9 @@ in the current dev account, but their catalog entries still permit the same
 fallback. The current `seed_env.mjs --stack <id>` can create unit identities
 manually; the coordinator does not invoke it.
 
-Observed in dev on 2026-10-02: `ns-008` uses
-`ns-008.oxide.dev.zk.money` and `origin-ns-008.oxide.dev.zk.money`.
-Neither corresponding `ns-001` hostname had a Route 53 record. No `flt-001`,
-`rly-001`, or `ns-001` deployment-input SSM parameters existed. Recheck live
-state before implementation or a run.
+The 2026-10-02 dev inventory covered the previous numeric IDs, so it does
+not establish DNS or SSM readiness for `v1`. Recheck live state before
+implementation or a run.
 
 ## Proposed input contract
 
@@ -42,9 +40,9 @@ state before implementation or a run.
 | --- | --- |
 | Resolver base domain | Add a dedicated `environment_domain` root output from `local.env.domain`; export it to SSM as a root output. Do not parse `manifest_base_url`. |
 | DNS zone ID | Export existing root `parent_zone_id` as `RESOLVER_ZONE_ID`, replacing the manual catalog input. |
-| Name stack public hostname | Derive `<namestack_id>.<environment_domain>`, e.g. `ns-001.oxide.dev.zk.money`. |
-| Name stack API origin hostname | Derive `origin-<namestack_id>.<environment_domain>`, e.g. `origin-ns-001.oxide.dev.zk.money`. |
-| Hostname persistence | Write the derived names as immutable unit-scoped SSM Strings for the existing loader, or change the loader to derive them directly. Choose one source of truth; on reruns, reject any stored value that disagrees. Keep the rehearsed `ns-008` values compatible. |
+| Name stack public hostname | Derive `<namestack_id>.<environment_domain>`, e.g. `ns-v1.oxide.dev.zk.money`. |
+| Name stack API origin hostname | Derive `origin-<namestack_id>.<environment_domain>`, e.g. `origin-ns-v1.oxide.dev.zk.money`. |
+| Hostname persistence | Write the derived names as immutable unit-scoped SSM Strings for the existing loader, or change the loader to derive them directly. Choose one source of truth; on reruns, reject any stored value that disagrees. |
 | Watcher scan floor | For a fresh name stack with no issued SIPAs or cursor, propose a Sepolia finalized block from the configured L1 RPC, record block number and hash, and require review before storing the unit-scoped floor. Reuse the stored floor on reruns. Never inherit an environment-wide floor. |
 
 The watcher saves the floor as the initial cursor and scans from **floor + 1**.
@@ -65,9 +63,9 @@ reviewed, but do not let new coordinator runs inherit them.
 
 | Unit | Required unit-scoped identity | Reason |
 | --- | --- | --- |
-| `flt-001` | `REGISTRAR_L1_PRIVATE_KEY`; `REGISTRAR_AZTEC_OPERATOR_SECRET` and `REGISTRAR_AZTEC_OPERATOR_SALT` as one account | Separate signing, nonce, and funding lifecycle for each live fleet. |
-| `rly-001` | `RELAYER_L1_PRIVATE_KEY` | Separate submission signer, nonce, and balance for each relayer. |
-| `ns-001` | `RESOLVER_L2_ACCOUNT_SECRET` and `RESOLVER_L2_ACCOUNT_SALT` as one watcher account; `RESOLVER_PRIVATE_KEY`; `RESOLVER_DB_APP` | Separate funded watcher, operator circuit key, and database credential for each name stack. |
+| `flt-v1` | `REGISTRAR_L1_PRIVATE_KEY`; `REGISTRAR_AZTEC_OPERATOR_SECRET` and `REGISTRAR_AZTEC_OPERATOR_SALT` as one account | Separate signing, nonce, and funding lifecycle for each live fleet. |
+| `rly-v1` | `RELAYER_L1_PRIVATE_KEY` | Separate submission signer, nonce, and balance for each relayer. |
+| `ns-v1` | `RESOLVER_L2_ACCOUNT_SECRET` and `RESOLVER_L2_ACCOUNT_SALT` as one watcher account; `RESOLVER_PRIVATE_KEY`; `RESOLVER_DB_APP` | Separate funded watcher, operator circuit key, and database credential for each name stack. |
 
 RPC URLs, node API credentials, and other shared settings can retain their
 environment-wide defaults. The current L1 deployer and Portal owner are
@@ -117,7 +115,7 @@ report.
 - Confirm the L1 RPC chain ID and the exact finalized block/hash before
   proposing a floor. Never choose a fresh floor when existing SIPAs, a cursor,
   or transfer-index history might predate it.
-- Verify domain derivation for `ns-001` and the existing `ns-008` path; test
+- Verify domain derivation for `ns-v1`; test
   scope rules so per-unit identities cannot fall back to the environment.
 - Validate the workflow with `actionlint`, Terraform with `fmt`/`validate` and
   a reviewed plan, and the new seeding/funding logic with focused tests. The

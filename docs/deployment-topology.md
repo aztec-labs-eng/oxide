@@ -38,7 +38,7 @@ profile: usdc-standard
 ```yaml
 operation: name-stack
 environment: staging
-bridgeId: brg-052 # required existing, finalized bridge
+bridgeId: brg-v52 # required existing, finalized bridge
 profile: names-standard
 ```
 
@@ -79,15 +79,15 @@ the `full-stack` request might return:
 ```yaml
 requestId: req-204
 created:
-  channel: chn-18
-  bridge: brg-52
-  fleet: flt-61
-  relayer: rly-43
-  nameStack: ns-29
-  deployment: dep-26
+  channel: chn-v18
+  bridge: brg-v52
+  fleet: flt-v61
+  relayer: rly-v43
+  nameStack: ns-v29
+  deployment: dep-v26
 ```
 
-Every unit ID is `<prefix>-<digits>` and carries no environment
+Every unit ID is `<prefix>-vN` and carries no environment
 ([unit workflow contracts](deployment-workflow-contracts.md#names-and-identity)).
 The trust contracts belong to the bridge and the resolver to the name stack;
 neither is a unit of its own.
@@ -151,7 +151,7 @@ network pair, not the environment: L1 chain ID/genesis plus Aztec Registry,
 rollup version and resolved Rollup/Inbox/Outbox addresses. RPC URLs are
 connectivity inputs, not chain identity.
 
-A unit ID is `<prefix>-<digits>` and carries no environment. The environment
+A unit ID is `<prefix>-vN` and carries no environment. The environment
 comes from the request, and tooling combines the two wherever uniqueness
 needs both: catalog paths, Etherplan workspaces and mixers, Terraform state
 keys, SSM overrides and AWS resource names. A bridge ID is permanently bound

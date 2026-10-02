@@ -17,7 +17,7 @@ that a deployment is live
 stage that makes that decision.
 
 An entry describes one Portal and the parts that make it usable. It is keyed
-by its deployment ID (`dep-<digits>`), not by its bridge, so several entries
+by its deployment ID (`dep-vN`), not by its bridge, so several entries
 can share a bridge: for example, one per fleet, or a bridge-only entry next
 to a full one. The entry is a unit like the others: its anchor is the
 bridge's identity, and its `requires` pins the exact revision of every part
@@ -176,8 +176,8 @@ An `oxide-full` entry looks like this. Every type has the fields from
 
 ```json
 {
-  "deploymentId": "dep-008",
-  "bridgeId": "brg-008",
+  "deploymentId": "dep-v8",
+  "bridgeId": "brg-v8",
   "deploymentType": "oxide-full",
   "warnings": [],
   "gitSha": "…",
@@ -371,18 +371,18 @@ The published record wraps the flat entry:
 ```json
 {
   "kind": "entry",
-  "id": "dep-008",
+  "id": "dep-v8",
   "environment": "dev",
   "stage": "composed",
   "anchorSha256": "…",
   "previous": null,
   "requires": {
-    "core": { "kind": "bridge", "id": "brg-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
-    "fleet": { "kind": "fleet", "id": "flt-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
-    "relayer": { "kind": "relayer", "id": "rly-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
-    "nameStack": { "kind": "nameStack", "id": "ns-008", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
+    "core": { "kind": "bridge", "id": "brg-v8", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "fleet": { "kind": "fleet", "id": "flt-v8", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "relayer": { "kind": "relayer", "id": "rly-v8", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" },
+    "nameStack": { "kind": "nameStack", "id": "ns-v8", "pin": "exact", "ref": { "path": "…", "sha256": "…" }, "anchorSha256": "…" }
   },
-  "entry": { "deploymentId": "dep-008", "…": "…" }
+  "entry": { "deploymentId": "dep-v8", "…": "…" }
 }
 ```
 
@@ -458,7 +458,7 @@ without touching the unit workflows.
 
 1. **Paths and namespacing.**
    - An entry is keyed by a deployment ID from the request, such as
-     `dep-008`. Several deployment IDs can name the same bridge.
+     `dep-v8`. Several deployment IDs can name the same bridge.
    - Each revision is published at
      `deployments/entry/<deployment ID>/<sha256>.json`, and `current.json`
      points to the current one. The record's `requires` holds the receipt

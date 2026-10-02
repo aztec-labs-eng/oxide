@@ -6,16 +6,16 @@ const release = (deploymentId: string, portal: string, updatedAt = 'first') =>
   ({ label: 'v1', deploymentId, portal, updatedAt }) as PublicRelease;
 
 test('public releases keep other deployments and replace a revised deployment by ID', () => {
-  const first = release('dep-008', '0x008');
-  const second = release('dep-010', '0x010');
+  const first = release('dep-v8', '0x008');
+  const second = release('dep-v10', '0x010');
   assert.deepEqual(upsertRelease([], first), [first]);
   assert.deepEqual(upsertRelease([second], first), [first, second]);
-  const revised = release('dep-008', '0x008', 'later');
+  const revised = release('dep-v8', '0x008', 'later');
   assert.deepEqual(upsertRelease([first, second], revised), [revised, second]);
 });
 
 test('public releases reject a wrong label or duplicate deployment ID', () => {
-  const first = release('dep-008', '0x008');
+  const first = release('dep-v8', '0x008');
   assert.throws(() => upsertRelease([{ ...first, label: 'v2' }], first), /another label/);
   assert.throws(() => upsertRelease([first, first], first), /duplicate deployment/);
 });

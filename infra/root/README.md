@@ -96,7 +96,7 @@ resolver, relayer, and TEE share Terraform state:
 
 Each TEE services root reads the shared certificate ARN from SSM and creates
 its own one-label hostname from the fleet ID, such as
-`flt-008.oxide.dev.zk.money`; the environment is in the domain, not the ID.
+`flt-v1.oxide.dev.zk.money`; the environment is in the domain, not the ID.
 The wildcard does not cover the bare `oxide.dev.zk.money` hostname or names
 with another label below the fleet name. The resolver gateway still needs its
 own endpoint decision.
@@ -165,8 +165,8 @@ for the SSM key.
 
 A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
 Workflows set `STACK_ID` to their bridge, fleet, channel, relayer, name-stack,
-or deployment ID. A unit ID is `<prefix>-<digits>`, such as `brg-008` or
-`ns-008`, and carries no environment: the environment is `TARGET_ENVIRONMENT`,
+or deployment ID. New unit IDs use `<prefix>-vN`, such as `brg-v1` or
+`ns-v1`. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
 and the two together scope the parameter path, the catalog directory, the
 Etherplan workspace, the Terraform state keys and the AWS resource names
 (`oxide-<kind>-<environment>-<id>`, shortened with a hash suffix where an AWS
@@ -198,7 +198,7 @@ Run the seeder from the repository root after `corepack yarn install --immutable
   process environment or their catalog value, and prints only public
   addresses. An entry with a `default` is stored only when its own value is set
   in the process environment. Missing inputs are listed at the end.
-- `node infra/root/scripts/seed_env.mjs dev --stack ns-008` creates that stack's own
+- `node infra/root/scripts/seed_env.mjs dev --stack ns-v1` creates that stack's own
   identities: the entries whose `stack` matches the ID's kind (`rly-` relayer
   signer; `ns-` resolver circuit key, watcher account, and database
   credential; `flt-` registrar signer and operator account). Without them, a
