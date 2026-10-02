@@ -1,11 +1,12 @@
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { OutboxAbi } from '@aztec/l1-artifacts/OutboxAbi';
 
 import { TestERC20Abi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, getContract, parseGwei } from 'viem';
+import { type Address, type Hex, getContract, parseEventLogs, parseGwei } from 'viem';
 
 import {
   GAS_LADDER,
@@ -39,16 +40,21 @@ const DEPOSIT_AMOUNT = 1_000n * TOKEN;
 const PROVER_TIP = 70n * TOKEN;
 /** The processor tip. The subsidy comes on top of it. */
 const PROCESSOR_TIP = 100n * TOKEN;
-
-/** The wallet's withdrawal tip. It covers the gas below the subsidy's start price: about 250k gas x 0.13 gwei. */
-const WALLET_TIP = TOKEN / 10n;
-/** The subsidy case's condition. At 50 gwei the subsidy is a large share of the relayer's floor. */
-const SUBSIDY_CASE_RUNG: GasRung = { name: '50 gwei', baseFeeWei: parseGwei('50'), step: 'hold' };
 /**
- * Below the relayer's floor at {@link SUBSIDY_CASE_RUNG}, about 32 tokens, and above it with the subsidy, about 17
- * tokens, on top. The subsidy's transfer adds gas, so the floor with it is about 38 tokens.
+ * The FPC funding cut of the production portals. Each deposit and each withdrawal pays it to the FPC funder, so a
+ * withdrawal makes the same token transfers as on mainnet.
  */
-const SUBSIDY_DECIDES_TIP = 26n * TOKEN;
+const FPC_FUNDING_CUT = TOKEN / 10n;
+/** What each deposit sends, so that the portal credits {@link DEPOSIT_AMOUNT} on L2 after the FPC funding cut. */
+const GROSS_DEPOSIT = DEPOSIT_AMOUNT + FPC_FUNDING_CUT;
+
+/**
+ * The wallet's withdrawal tip. It pays the gas of a relayed withdrawal below the subsidy's start price: the gas that
+ * the subsidy prices x 0.13 gwei.
+ */
+const WALLET_TIP = TOKEN / 10n;
+/** The subsidy cases' condition, the 5 gwei rung. There the wallet's tip is far below the relayer's floor. */
+const SUBSIDY_CASE_RUNG: GasRung = { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' };
 /** The withdrawal subsidy's start price in production. */
 const LADDER_START_PRICE_WEI = parseGwei('0.13');
 /** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
@@ -86,7 +92,8 @@ describe('e2e_withdrawal_subsidy', () => {
       portal = await new PortalFactory(rollupSetup).deployPortal({
         subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
         subsidyBudget: 1_000n * TOKEN,
-        mintAmount: DEPOSIT_AMOUNT,
+        mintAmount: GROSS_DEPOSIT,
+        fpcFundingCut: FPC_FUNDING_CUT,
       });
       ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
       relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
@@ -105,7 +112,7 @@ describe('e2e_withdrawal_subsidy', () => {
           portal: await portal.getPortalBalance(),
         });
 
-        await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+        await depositToAlice(rollupSetup, portal, GROSS_DEPOSIT);
         const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
           l1Recipient: BOB_L1_RECIPIENT,
           amount: DEPOSIT_AMOUNT,
@@ -147,8 +154,8 @@ describe('e2e_withdrawal_subsidy', () => {
 
         const after = await balances();
         expect(after.relayer - before.relayer).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
-        expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
-        // The prover tip stays in the portal for the prover claim.
+        expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP - FPC_FUNDING_CUT);
+        // The prover tip stays in the portal for the prover claim. The FPC funding cut goes to the FPC funder.
         expect(before.portal - after.portal).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
       },
       TIMEOUT,
@@ -170,11 +177,18 @@ describe('e2e_withdrawal_subsidy', () => {
       portal = await new PortalFactory(rollupSetup).deployPortal({
         subsidyPricing: { withdrawalSubsidyStartPriceWei: LADDER_START_PRICE_WEI, maxSubsidyPerWithdrawal: LADDER_POT },
         subsidyBudget: LADDER_POT,
-        mintAmount: BigInt(GAS_LADDER.length + 2) * DEPOSIT_AMOUNT,
+        mintAmount: BigInt(GAS_LADDER.length + 2) * GROSS_DEPOSIT,
+        fpcFundingCut: FPC_FUNDING_CUT,
       });
       ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
       await closeGate(rollupSetup);
       relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+      // A relayer that already holds the token, as the subsidy's model prices. Without it, the first settlement of the
+      // ladder also writes the relayer's new balance, so the result would depend on the order of the cases.
+      await waitForL1(
+        deployL1ContractsValues.l1Client,
+        await portal.token.write.mint([relayer.relayer.toString() as Address, 1n]),
+      );
 
       const subsidy = getContract({
         address: portal.withdrawalSubsidyAddress.toString() as Address,
@@ -199,7 +213,38 @@ describe('e2e_withdrawal_subsidy', () => {
     // settle it too, so each rung finds its settlement by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
-    /** A withdrawal from `portal` that tips the relayer `tip`. Each one pays a new recipient, which finds its settlement. */
+    /**
+     * Expects the settlement `hash` to consume the only Outbox message of its epoch. Logs the shape of the message's
+     * witness: the checkpoints of its epoch and the length of its path.
+     */
+    const expectOnlyMessageOfItsEpoch = async (hash: Hex) => {
+      const { l1Client, l1ContractAddresses } = rollupSetup.context.deployL1ContractsValues;
+      const outbox = l1ContractAddresses.outboxAddress.toString() as Address;
+      const consumed = parseEventLogs({
+        abi: OutboxAbi,
+        eventName: 'MessageConsumed',
+        logs: (await l1Client.getTransactionReceipt({ hash })).logs,
+      });
+      expect(consumed).toHaveLength(1);
+      const { epoch, leafId, numCheckpointsInEpoch } = consumed[0].args;
+      const consumedInEpoch = await l1Client.getContractEvents({
+        address: outbox,
+        abi: OutboxAbi,
+        eventName: 'MessageConsumed',
+        args: { epoch },
+        fromBlock: 0n,
+      });
+      expect(consumedInEpoch).toHaveLength(1);
+      logger.info(
+        `Settlement ${hash} consumed the only message of epoch ${epoch}: ${numCheckpointsInEpoch} checkpoints, path ` +
+          `length ${leafId.toString(2).length - 1}`,
+      );
+    };
+
+    /**
+     * A withdrawal from `portal` that tips the relayer `tip`. Each one pays a new recipient, which finds its settlement,
+     * and is the only message that its Outbox epoch consumes.
+     */
     const withdrawalFlow = (name: string, tip: bigint): LadderFlow => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       return {
@@ -209,8 +254,12 @@ describe('e2e_withdrawal_subsidy', () => {
         subsidy: portal.withdrawalSubsidyAddress,
         potBalance: () => portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress),
         prepare: async () => {
+          // The Outbox keeps one bitmap of consumed messages for each epoch. A withdrawal that is not the first of its
+          // epoch writes a used word of that bitmap, which costs about 17k gas less. The previous withdrawal is proven,
+          // so a new epoch can start.
+          await rollupSetup.context.cheatCodes.rollup.advanceToNextEpoch();
           const recipient = EthAddress.random();
-          await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+          await depositToAlice(rollupSetup, portal, GROSS_DEPOSIT);
           const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
             l1Recipient: recipient,
             amount: DEPOSIT_AMOUNT,
@@ -230,7 +279,8 @@ describe('e2e_withdrawal_subsidy', () => {
                 args: { to: recipient.toString() as Address },
                 fromBlock: 0n,
               });
-              expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP);
+              expect(paid.args.value).toBe(DEPOSIT_AMOUNT - tip - PROVER_TIP - FPC_FUNDING_CUT);
+              await expectOnlyMessageOfItsEpoch(paid.transactionHash);
               return paid.transactionHash;
             },
           };
@@ -240,14 +290,14 @@ describe('e2e_withdrawal_subsidy', () => {
       };
     };
 
-    // A tip below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the
-    // subsidy in the payout it quotes.
+    // The wallet's tip is below the relayer's floor, and the subsidy lifts the payout over it. The withdrawal settles
+    // only if the relayer counts the subsidy in the payout it quotes.
     it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
       async () => {
-        const flow = withdrawalFlow('withdrawal with a tip below the floor', SUBSIDY_DECIDES_TIP);
+        const flow = withdrawalFlow('withdrawal with a tip below the floor', WALLET_TIP);
         const settlement = await settleAtRung(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG);
-        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
+        expectSettledOnTheSubsidy(settlement, WALLET_TIP);
       },
       TIMEOUT,
     );
@@ -269,7 +319,7 @@ describe('e2e_withdrawal_subsidy', () => {
       `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`,
       async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-        const flow = withdrawalFlow('withdrawal after the pot is funded', SUBSIDY_DECIDES_TIP);
+        const flow = withdrawalFlow('withdrawal after the pot is funded', WALLET_TIP);
         const settlement = await settleAfterRefill(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG, {
           emptyPot: async () => {
             await waitForL1(
@@ -291,7 +341,7 @@ describe('e2e_withdrawal_subsidy', () => {
             );
           },
         });
-        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
+        expectSettledOnTheSubsidy(settlement, WALLET_TIP);
       },
       TIMEOUT,
     );

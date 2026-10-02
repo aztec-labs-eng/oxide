@@ -108,10 +108,9 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
 }
 
 /**
- * Expects the withdrawal subsidy of `portal` to have paid no more in `settlement` than the gas it prices: its modeled
- * gas, at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
- * modeled gas must be no more than the gas the settlement used, so the subsidy pays for no more gas than the relayer
- * spent. The forge tests of `WithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
+ * Expects the withdrawal subsidy of `portal` to have paid for no more gas than `settlement` used. The subsidy prices
+ * its gas at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
+ * forge tests of `WithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
  */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
@@ -124,29 +123,30 @@ export async function expectWithdrawalSubsidyWithinGas(
     abi: WithdrawalSubsidyAbi,
     client: l1Client,
   });
-  const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
   const [startPrice] = await subsidy.read.$flowPricing([WITHDRAWAL_FLOW]);
 
-  const { effectiveGasPrice } = settlement.receipt;
+  const { effectiveGasPrice, gasUsed } = settlement.receipt;
   const cappedGasPrice =
     effectiveGasPrice < settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI
       ? effectiveGasPrice
       : settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
   const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
   expect(settlement.subsidyPaid).toBeLessThanOrEqual(
-    (modeledGas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
+    (gasUsed * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
   );
-  expect(modeledGas).toBeLessThanOrEqual(settlement.receipt.gasUsed);
 }
 
-/** The first account deposits `amount` into `portal` and stores the note on L2. */
+/**
+ * The first account deposits `amount` into `portal` and stores the note on L2. The note holds what the portal credits:
+ * `amount` less the portal's FPC funding cut.
+ */
 export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
   const [alice] = rollupSetup.context.accounts;
   const sharedSecretSalt = Fr.random();
   const { event } = await portal.deposit(alice, amount, sharedSecretSalt);
-  const { leafIndex: messageLeafIndex, messageKey } = event!;
+  const { leafIndex: messageLeafIndex, messageKey, amount: credited } = event!;
   await rollupSetup.makeInboxMessageConsumable(messageKey);
-  await portal.storeDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
+  await portal.storeDeposit(alice, credited, sharedSecretSalt, messageLeafIndex);
 }
 
 /**
