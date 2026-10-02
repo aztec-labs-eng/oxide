@@ -2,6 +2,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import type { SubmitEpochProofGasModel } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 
 import type { PublicClient } from 'viem';
 
@@ -26,7 +27,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   priceOracle: ChainlinkPriceOracle;
   l1Client?: PublicClient;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
-  rollupSubmitEpochProofGas?: bigint;
+  submitEpochProofGasModel?: SubmitEpochProofGasModel;
 }
 
 export interface ProfitablePartialEpochPolicyOptions extends Omit<
@@ -58,7 +59,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
       provingCostPerCheckpoint:
         options.earlySubmitPolicy?.provingCostPerCheckpoint ?? config.EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
-      rollupSubmitEpochProofGas: options.rollupSubmitEpochProofGas ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
+      submitEpochProofGasModel: options.submitEpochProofGasModel ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL,
     });
   }
 
