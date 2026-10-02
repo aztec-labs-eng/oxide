@@ -107,10 +107,10 @@
       }
     },
     "resolverRecordOwner": {
-      "address": "0x2e30fb8e62fb248aacf14166537fa2b372df5a99",
+      "address": "0x9b85367dc1e5144b6b06729f36899fbad648d508",
       "key": {
         "service": "secrets-manager",
-        "name": "oxide/dev/resolver-record-owner-key"
+        "name": "oxide/dev/v2-resolver-record-owner-key"
       }
     },
     "account": {
@@ -121,15 +121,15 @@
       }
     }
   },
-  "activeLabel": "v1",
+  "activeLabel": "v2",
   "manifest": {
     "bucket": "oxide-deployment-env-manifest-dev",
     "key": "dev.v4.json",
     "distributionId": "E3EJDVCOWWWFT7",
     "kmsKeyArn": "arn:aws:kms:us-east-1:694559095512:key/8508dce3-fbbf-487e-8ec5-af4e197a18a6",
     "publicUrl": "https://d3g8h34ycbvqah.cloudfront.net/dev.v4.json",
-    "resolverGatewayUrl": "https://d1v0e7geyk39hy.cloudfront.net",
-    "accountServiceUrl": "http://34.198.130.106:8082",
+    "resolverGatewayUrl": "https://d3qeea09pc3z34.cloudfront.net",
+    "accountServiceUrl": "http://32.194.32.57:8082",
     "ensDomain": "oxidedev.eth",
     "ensRegistry": "0xbdc85dd5b15d7ecb354cd7cb6f2c50b4f2c4f0e2",
     "ensVersion": "v2"
@@ -253,5 +253,5 @@
   "registrationOwner": {
     "address": "0xcb8314f0b9136d5e719fb75fc0130927d0369dee"
   },
-  "runtimeGeneration": "next"
+  "runtimeGeneration": "v6"
 }
