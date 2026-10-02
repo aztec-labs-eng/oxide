@@ -193,6 +193,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     address sipa = _predictDepositSIPA(intent);
     underlying.mint(sipa, DEPOSIT);
     bytes memory cd = _deployCd(intent);
+    _openNextInboxBucket();
     _coolAll(sipa);
     _submit(cd);
     require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");

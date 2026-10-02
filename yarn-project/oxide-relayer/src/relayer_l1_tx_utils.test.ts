@@ -318,7 +318,7 @@ describe('RelayerL1TxUtils with submission disabled', () => {
     expect(sendSpy).not.toHaveBeenCalled();
     expect(monitorSpy).not.toHaveBeenCalled();
     expect(signer).not.toHaveBeenCalled();
-    expect(sent.state).toMatchObject({ status: TxUtilsState.MINED, gasLimit: 60_000n, gasPrice, request });
+    expect(sent.state).toMatchObject({ status: TxUtilsState.MINED, gasLimit: 60_000n, feesPerGas: gasPrice, request });
     await expect(sent.settled).resolves.toMatchObject({
       status: 'success',
       transactionHash: sent.txHash,
@@ -333,7 +333,7 @@ describe('RelayerL1TxUtils with submission disabled', () => {
 
     const sent = await wrapper.sendTransaction(request);
 
-    expect(sent.state.gasPrice).toEqual(gasPrice);
+    expect(sent.state.feesPerGas).toEqual(gasPrice);
     await expect(sent.settled).resolves.toMatchObject({ status: 'success', gasUsed: 0n });
   });
 });

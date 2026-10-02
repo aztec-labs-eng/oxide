@@ -56,7 +56,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
 
-  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 66_000;
+  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 78_000;
 
   Config public $depositConfig;
 
