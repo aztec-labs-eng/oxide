@@ -12,12 +12,19 @@ export interface SubmitEpochProofGasModel {
 }
 
 /**
+ * Gas the FirstProverProofSubmitter adds around the rollup call to prepare and record the first prover: 57,558 when
+ * the submitter landed, rounded up. The model below was measured through the submitter and already carries it; the
+ * measurement adds it to a proof that was not captured.
+ */
+export const FIRST_PROVER_PROOF_SUBMITTER__CAPTURE_GAS = 60_000n;
+
+/**
  * Measured on the Aztec v5 testnet rollup on Sepolia with `@oxide/scripts ops:measure-epoch-proof-gas`: 52 first
- * proofs of 8 to 32 checkpoints, each carrying 33 of 48 committee signatures, cost 1.67M to 2.16M gas, a fit of
- * 1.53M + 18.4k per checkpoint. The base adds the submitter's first-prover capture (about 58k); both parts round up.
+ * proofs of 8 to 32 checkpoints, each through the FirstProverProofSubmitter and carrying 33 of 48 committee
+ * signatures, cost 1.67M to 2.16M gas, a fit of 1.53M + 18.4k per checkpoint. Both parts round up.
  */
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
-  baseGas: 1_600_000n,
+  baseGas: 1_550_000n,
   gasPerCheckpoint: 20_000n,
 };
 
@@ -77,7 +84,7 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   usdPerEth: bigint;
   /** The prover subsidy's quote for one claim. */
   subsidyForOneClaim: bigint;
-  /** Number of checkpoints the proof covers: the burn's index in its epoch. Sets the gas and the proving cost. */
+  /** Checkpoints the proof covers, the burn's included: its one-based index in the epoch. Sets gas and proving cost. */
   checkpointCount: bigint;
   /** Default to {@link ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL}. */
   submitEpochProofGasModel?: SubmitEpochProofGasModel;

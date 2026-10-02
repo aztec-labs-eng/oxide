@@ -17,9 +17,9 @@ const USD_PER_ETH = 2_000n * 10n ** 8n;
 /** 18-decimal USD from dollars and cents. */
 const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-// A proof of one checkpoint is 1_620_000 gas, at 1 gwei 0.00162 ETH, or 3.24 USD at 2_000 USD per ETH. Each further
+// A proof of one checkpoint is 1_570_000 gas, at 1 gwei 0.00157 ETH, or 3.14 USD at 2_000 USD per ETH. Each further
 // checkpoint adds 20_000 gas, or 0.04 USD.
-const GAS_COST = usd(3n, 24n);
+const GAS_COST = usd(3n, 14n);
 const GAS_COST_PER_CHECKPOINT = usd(0n, 4n);
 
 const NO_TERMS: PartialEpochProofTerms = {
@@ -91,7 +91,7 @@ describe('quoteProverTip', () => {
   });
 
   it('asks for the part of the gas the subsidy does not cover', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(2n, 24n));
+    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(2n, 14n));
   });
 
   it('rounds the gas cost up', () => {

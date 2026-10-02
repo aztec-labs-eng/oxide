@@ -66,20 +66,20 @@ describe('EpochProfitTracker', () => {
   const getEffectiveGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
 
   // The gas an epoch pays for is the proof submission alone; the claim batch's gas is not part of the cost. A
-  // one-checkpoint prefix pays 1_620_000 gas and every further checkpoint 20_000 more.
-  const EPOCH_GAS = 1_620_000n;
+  // one-checkpoint prefix pays 1_570_000 gas and every further checkpoint 20_000 more.
+  const EPOCH_GAS = 1_570_000n;
   const CHECKPOINT_GAS = 20_000n;
 
-  // The same gas, priced through the rates above: 1_620_000 gas at 1 gwei is 0.00162 ETH, or 3.24 USD at 2_000 USD
+  // The same gas, priced through the rates above: 1_570_000 gas at 1 gwei is 0.00157 ETH, or 3.14 USD at 2_000 USD
   // per ETH, and each further checkpoint 0.04 USD.
-  const EPOCH_GAS_COST = usd(3n, 24n);
+  const EPOCH_GAS_COST = usd(3n, 14n);
   const CHECKPOINT_GAS_COST = usd(0n, 4n);
   // The tip on the discovered withdrawal, the only income. It is far above the gas to capture it, so the prefix
   // is profitable until an off-chain proving cost is charged.
   const REWARD = usd(100n);
-  // 100.00 reward − 3.24 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
+  // 100.00 reward − 3.14 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
   // from the chain, and each test sets its own.
-  const PROFIT_BEFORE_PROVING = usd(96n, 76n);
+  const PROFIT_BEFORE_PROVING = usd(96n, 86n);
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
@@ -133,25 +133,25 @@ describe('EpochProfitTracker', () => {
   });
 
   it('rejects the same prefix once the proving cost outweighs the profit', async () => {
-    // 110.00 to prove one checkpoint against 96.76 of profit leaves the epoch 13.24 short.
+    // 110.00 to prove one checkpoint against 96.86 of profit leaves the epoch 13.14 short.
     const decision = await makeTracker(usd(110n)).evaluate(EpochNumber(1), checkpoints(1));
     expect(decision.submit).toBe(false);
     expect(decision.details?.provingCostValue).toBe(usd(110n));
-    expect(decision.details?.profit).toBe(-usd(13n, 24n));
+    expect(decision.details?.profit).toBe(-usd(13n, 14n));
   });
 
   it('scales the proving cost with prefix length, rejecting a longer prefix with no extra claims', async () => {
-    // 40.00 per checkpoint: a 2-checkpoint prefix (3.28 of gas) still clears (96.72 − 80.00), a 3-checkpoint one
-    // (3.32 of gas) does not.
+    // 40.00 per checkpoint: a 2-checkpoint prefix (3.18 of gas) still clears (96.82 − 80.00), a 3-checkpoint one
+    // (3.22 of gas) does not.
     const short = await makeTracker(usd(40n)).evaluate(EpochNumber(1), checkpoints(2));
     expect(short.submit).toBe(true);
     expect(short.details?.provingCostValue).toBe(usd(80n));
-    expect(short.details?.profit).toBe(usd(16n, 72n));
+    expect(short.details?.profit).toBe(usd(16n, 82n));
 
     const long = await makeTracker(usd(40n)).evaluate(EpochNumber(2), checkpoints(3));
     expect(long.submit).toBe(false);
     expect(long.details?.provingCostValue).toBe(usd(120n));
-    expect(long.details?.profit).toBe(-usd(23n, 32n));
+    expect(long.details?.profit).toBe(-usd(23n, 22n));
   });
 
   it('declines a prefix with no tipped withdrawals without pricing it', async () => {
@@ -190,8 +190,8 @@ describe('EpochProfitTracker', () => {
 
     expect(discover).toHaveBeenCalledTimes(2);
     expect((discover.mock.calls[1] as unknown[])[1]).toHaveLength(2); // both checkpoints rediscovered
-    // 50.00 reward − 3.28 gas for two checkpoints: the stale 100.00 claim is gone from the estimate.
-    expect(afterReorg.details?.profit).toBe(usd(46n, 72n));
+    // 50.00 reward − 3.18 gas for two checkpoints: the stale 100.00 claim is gone from the estimate.
+    expect(afterReorg.details?.profit).toBe(usd(46n, 82n));
   });
 
   it('re-includes the claim once a reorg drops the first-prover coverage', async () => {
