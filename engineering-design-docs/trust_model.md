@@ -40,7 +40,7 @@
 - The account passkey authorizes frozen-fund recovery.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
-- Portal freeze is terminal and follows each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.
+- Portal freeze is terminal and can follow each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.
 - Recovery-kit builds refund proofs locally.
 - Raw refund witnesses stay with the user.
 - Relayers receive final refund requests only.
