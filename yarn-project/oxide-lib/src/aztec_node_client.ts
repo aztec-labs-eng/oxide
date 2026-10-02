@@ -6,6 +6,8 @@ const API_KEY_HEADER = 'x-api-key';
 const RATE_LIMIT_STATUS = 429;
 const RATE_LIMIT_DELAYS_MS = [250, 500, 1000, 2000];
 const TRANSPORT_DELAYS_MS = [1_000, 2_000, 3_000];
+// Public nodes such as the dRPC free plan reject a JSON-RPC batch of more than 3 requests.
+const MAX_BATCH_SIZE = 3;
 
 export interface AztecNodeEndpoint {
   url: string;
@@ -95,15 +97,15 @@ function isSafeForCredentials(url: string): boolean {
   return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
 }
 
-// Without a key this is the SDK default, unchanged. `x-api-key` is the only form the keyed
+// Without a key this is the SDK client with the batch cap. `x-api-key` is the only form the keyed
 // endpoints accept.
 export function createNodeClient({ url, apiKey }: AztecNodeEndpoint): AztecNode {
   const key = apiKey?.trim();
   if (!key) {
-    return createAztecNodeClient(url);
+    return createAztecNodeClient(url, { maxBatchSize: MAX_BATCH_SIZE });
   }
   if (!isSafeForCredentials(url)) {
     throw new Error(`Refusing to send the Aztec node API key to ${new URL(url).origin}: use https.`);
   }
-  return createAztecNodeClient(url, { fetch: keyedFetch(key) });
+  return createAztecNodeClient(url, { fetch: keyedFetch(key), maxBatchSize: MAX_BATCH_SIZE });
 }
