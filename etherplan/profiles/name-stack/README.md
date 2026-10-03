@@ -1,7 +1,7 @@
 # Name-stack Etherplan profiles
 
 Use one checked-in profile at `<environment>/<name stack ID>.ethpvars` for
-each name stack; new IDs use `ns-vN` and carry no environment, so the
+each name stack; new IDs use 1-4 lowercase letters followed by `-vN` and carry no environment, so the
 directory supplies it. The name-stack workflow reads the exact file from its
 checkout, validates its eight quoted string assignments, and records the file
 SHA-256 and parsed choices in the provisioned receipt. It fails before any

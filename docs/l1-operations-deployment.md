@@ -52,7 +52,7 @@ deployment and publishes a verified channel receipt under
 `deployments/channel/<channel ID>/`, moving its `current.json`. Dispatch it
 with the environment and `channel_id`. Nothing else is reviewed: the Broadcaster salt
 is derived from the two (see below). It takes the
-chain from the environment's `chain` in `infra/root/env.json` and checks the
+chain from the environment's `chain` in `deployments/environments/<environment>.json` and checks the
 L1 RPC and Aztec node against it. The receipt pins that chain (chain ID,
 genesis hash, rollup and rollup version), executor creation proof
 and live code hash, Broadcaster artifact, salt, class ID, address, and

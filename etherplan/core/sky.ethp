@@ -1,0 +1,55 @@
+# Sky external contracts and checks for the core project's Sky executor branch.
+
+resource "external" "skyDai" {
+  enabled = var.executorKind == "sky"
+  address = var.skyDaiAddress
+  code_hash = var.skyDaiCodeHash
+}
+
+resource "external" "skyUsds" {
+  enabled = var.executorKind == "sky"
+  address = var.skyUsdsAddress
+  code_hash = var.skyUsdsCodeHash
+}
+
+resource "external" "skySUsds" {
+  enabled = var.executorKind == "sky"
+  address = var.skySUsdsAddress
+  code_hash = var.skySUsdsCodeHash
+}
+
+resource "external" "skyDaiUsds" {
+  enabled = var.executorKind == "sky"
+  address = var.skyDaiUsdsAddress
+  code_hash = var.skyDaiUsdsCodeHash
+}
+
+resource "external" "skyDaiPortal" {
+  enabled = var.executorKind == "sky"
+  address = var.skyDaiPortalAddress
+  code_hash = var.skyDaiPortalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+  ]
+}
+
+resource "check" "skyDaiPortalState" {
+  target = externals.skyDaiPortal
+  UNDERLYING = externals.skyDai.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "external" "skyFpcFunder" {
+  enabled = var.executorKind == "sky"
+  address = var.skyFpcFunderAddress
+  code_hash = var.skyFpcFunderCodeHash
+}
+
+resource "check" "skyWithdrawalExecutorRoute" {
+  enabled = var.executorKind == "sky"
+  target = contracts.plainWithdrawalExecutor
+  USDS = externals.skyUsds.address
+  SUSDS = externals.skySUsds.address
+  DAI_USDS = externals.skyDaiUsds.address
+}

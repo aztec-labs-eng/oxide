@@ -110,7 +110,9 @@ jobs:
         with:
           terraform_wrapper: false
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -122,7 +124,6 @@ jobs:
           node infra/root/scripts/load_env.mjs --github-env
           RESOLVER_STATE_BUCKET NAME_STACK_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI
-          RESOLVER_DB_ENGINE_VERSION RESOLVER_VALKEY_ENGINE_VERSION
           RESOLVER_ZONE_ID RESOLVER_PUBLIC_DOMAIN RESOLVER_ORIGIN_DOMAIN RESOLVER_SDN_URL RESOLVER_WATCHER_SCAN_FLOOR_BLOCK
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
           AZTEC_NODE_URL AZTEC_NODE_API_KEY
@@ -252,7 +253,8 @@ jobs:
         run: |
           set -euo pipefail
           source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP RESOLVER_PRIVATE_KEY \
-            RESOLVER_L1_RPC_URL RESOLVER_AZTEC_NODE_URL RESOLVER_AZTEC_NODE_API_KEY \
+            RESOLVER_L1_RPC_URL=L1_RPC_URL RESOLVER_AZTEC_NODE_URL=AZTEC_NODE_URL \
+            RESOLVER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY \
             RESOLVER_L2_ACCOUNT_SECRET RESOLVER_L2_ACCOUNT_SALT
           bash tools/deploy/bash/shared/seed_secrets.sh infra/resolver/env.json \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" --require-all

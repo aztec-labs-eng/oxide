@@ -1,0 +1,55 @@
+# Executor selection and Sky-specific inputs for the core project.
+
+variable "executorKind" {
+  type = string
+  default = "plain"
+}
+
+variable "skyDaiAddress" {
+  type = address
+  default = null
+}
+variable "skyDaiCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "skyUsdsAddress" {
+  type = address
+  default = null
+}
+variable "skyUsdsCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "skySUsdsAddress" {
+  type = address
+  default = null
+}
+variable "skySUsdsCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "skyDaiUsdsAddress" {
+  type = address
+  default = null
+}
+variable "skyDaiUsdsCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "skyDaiPortalAddress" {
+  type = address
+  default = null
+}
+variable "skyDaiPortalCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "skyFpcFunderAddress" {
+  type = address
+  default = null
+}
+variable "skyFpcFunderCodeHash" {
+  type = bytes32
+  default = null
+}

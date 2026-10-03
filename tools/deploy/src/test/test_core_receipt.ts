@@ -10,7 +10,7 @@ import { deploymentSeedBytes, parseSeedDocument } from '../seed_catalog.js';
 import { fakeAws } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
-const chain = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev.chain;
+const chain = JSON.parse(readFileSync(path.join(root, 'deployments/environments/dev.json'), 'utf8')).chain;
 const bucket = 'oxidepoc-releases-dev-test';
 const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-v1/';
 const fakeGit = `#!/usr/bin/env node

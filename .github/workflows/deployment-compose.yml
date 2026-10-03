@@ -47,7 +47,7 @@ on:
         type: choice
         options: [plan, publish]
       deployment_id:
-        description: Deployment ID (dep-vN); it keys the entry, and several IDs can share a bridge
+        description: Deployment ID (1-4 lowercase letters followed by -vN); several entries can share a bridge
         required: true
         type: string
       deployment_type:
@@ -114,7 +114,9 @@ jobs:
         with:
           version: v1.7.1
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

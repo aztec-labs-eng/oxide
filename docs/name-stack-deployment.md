@@ -2,7 +2,7 @@
 
 The name stack consumes two catalog references: a core receipt and a verified
 channel receipt. The core receipt names the bridge seed, and the chain comes
-from the environment's `chain` in `infra/root/env.json`. Each reference is
+from the environment's `chain` in `deployments/environments/<environment>.json`. Each reference is
 `{path, sha256}` and every fetched object is checked against its digest. The
 preflight checks the live Portal, L2 token, and channel contracts before an
 apply. No operator-authored name-stack spec is published.

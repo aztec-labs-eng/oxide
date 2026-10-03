@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load deployment inputs from SSM by catalog name, for workflows and local runs.
+// Load requested deployment values from SSM for workflows and local runs.
 // TARGET_ENVIRONMENT selects /oxide/<environment>/deploy; when STACK_ID is set, its values win.
 //   --github-env  append to $GITHUB_ENV for the rest of the job
 //   (default)     print `export` lines for tools/deploy/bash/shared/load_deploy_env.sh to evaluate

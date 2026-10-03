@@ -10,8 +10,8 @@ variable "namestack_id" {
   type = string
   validation {
     # The namestack_id grammar of tools/deploy/src/lib/unit_id.ts.
-    condition     = can(regex("^ns-v[1-9][0-9]*$", var.namestack_id)) && length(var.namestack_id) <= 32
-    error_message = "namestack_id must be ns-vN, at most 32 characters."
+    condition     = can(regex("^[a-z]{1,4}-v[1-9][0-9]*$", var.namestack_id)) && length(var.namestack_id) <= 32
+    error_message = "namestack_id must be 1-4 lowercase letters followed by -vN, at most 32 characters."
   }
 }
 variable "db_name" {
@@ -23,7 +23,8 @@ variable "db_instance_class" {
   default = "db.t4g.micro"
 }
 variable "db_engine_version" {
-  type = string
+  type    = string
+  default = "17.11"
 }
 variable "db_allocated_storage_gb" {
   type    = number
@@ -34,7 +35,8 @@ variable "valkey_node_type" {
   default = "cache.t4g.micro"
 }
 variable "valkey_engine_version" {
-  type = string
+  type    = string
+  default = "8.2"
 }
 variable "bootstrap_enabled" {
   type    = bool

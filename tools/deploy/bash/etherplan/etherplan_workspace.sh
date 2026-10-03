@@ -10,8 +10,8 @@ unit_id=$2
   exit 2
 }
 # The unit ID grammar of tools/deploy/src/lib/unit_id.ts.
-[[ $unit_id =~ ^(brg|chn|flt|rly|ns|dep)-v[1-9][0-9]*$ && ${#unit_id} -le 32 ]] || {
-  echo 'Unit ID must be <prefix>-vN, at most 32 characters' >&2
+[[ $unit_id =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && ${#unit_id} -le 32 ]] || {
+  echo 'Unit ID must be 1-4 lowercase letters followed by -vN, at most 32 characters' >&2
   exit 2
 }
 

@@ -1,12 +1,3 @@
-data "aws_ssm_parameter" "network" {
-  count = local.network_owner ? 0 : 1
-  name  = "/oxide/${var.environment}/shared/network"
-}
-
-locals {
-  network = local.network_owner ? local.environment_outputs[var.environment] : nonsensitive(jsondecode(data.aws_ssm_parameter.network[0].value))
-}
-
 data "aws_subnet" "tee_host_build" {
   id         = local.network.service_subnet_ids[0]
   depends_on = [aws_ssm_parameter.environment]
@@ -132,8 +123,8 @@ resource "aws_imagebuilder_infrastructure_configuration" "tee_host" {
     precondition {
       condition = (
         local.network.environment == var.environment &&
-        local.network.network_id == local.env.networkId &&
-        local.network.account_id == local.expected_account_id &&
+        local.network.network_id == local.network_id &&
+        local.network.account_id == data.aws_caller_identity.current.account_id &&
         local.network.region == local.aws_region &&
         data.aws_subnet.tee_host_build.vpc_id == local.network.vpc_id &&
         !data.aws_subnet.tee_host_build.map_public_ip_on_launch

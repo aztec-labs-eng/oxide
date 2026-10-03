@@ -70,7 +70,9 @@ jobs:
         with:
           terraform_wrapper: false
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -81,7 +83,7 @@ jobs:
         run: >-
           node infra/root/scripts/load_env.mjs --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-          RELAYER_AMI_ID RELAYER_AZTEC_API_KEY_ENABLED
+          RELAYER_AZTEC_API_KEY_ENABLED
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Install deployment dependencies
         run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
@@ -102,7 +104,7 @@ jobs:
             "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
         run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
@@ -114,7 +116,7 @@ jobs:
         env:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - name: Publish verified relayer receipt
         run: |

@@ -85,8 +85,10 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.throws(() => parse('oxide-relayed', [bridge, relayer, fleet]), /wrong component/);
   assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'flt-v7/plans')]), /not a fleet revision/);
   assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /deployment ID must be dep-vN/);
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep-prod-007'), /dep-vN/);
+  assert.equal(parse('oxide-bridge', [bridge, fleet], 'sky-v7').deploymentId, 'sky-v7');
+  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /unit IDs must be distinct/);
+  assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'brg-v7')]), /unit IDs must be distinct/);
+  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep-prod-007'), /1-4 lowercase letters/);
 });
 
 test('a full entry is the flat field list of the design example, in order', () => {

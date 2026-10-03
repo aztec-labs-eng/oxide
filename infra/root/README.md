@@ -2,7 +2,7 @@
 
 This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
-hosted zone, domain and chain are its block in `env.json`; `dev` is the `zkmoney-dev`
+hosted zone, domain and chain are in `deployments/environments/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
 `chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
 rollup, Inbox and Outbox) is the identity every unit of the environment deploys
@@ -13,9 +13,9 @@ It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
 create GitHub roles.
 
-This root also owns the [shared VPC](NETWORK.md). The configured owner
-environment creates it and publishes each environment's network IDs to SSM.
-Other environments in the same account and Region read their handoff from SSM.
+This root also owns the [environment VPC](NETWORK.md) and publishes its network
+IDs to SSM. Each environment has its own VPC and root state, even when two
+environments use the same AWS account and Region.
 The network implementation is greenfield and is not an in-place migration of
 the existing VPCs.
 
@@ -37,7 +37,7 @@ repository does not manage the bucket or its access policy.
 | Resource | Purpose |
 | --- | --- |
 | `oxidepoc-tfstate-dev` (CLI prerequisite) | Root state only, at the environment's `rootStateKey`; it is outside this Terraform root. |
-| Shared VPC, NAT, endpoints, subnets, and network SSM parameters | One VPC per account and Region, owned by the configured environment's root state. Unit subnets are allocated per environment. |
+| Environment VPC, NAT, endpoints, subnets, and network SSM parameter | One VPC per environment, owned by that environment's root state. |
 | Resolver, relayer, and TEE state buckets | Independent versioned, KMS-encrypted backends. The existing roots keep their current keys; relayer keys include environment and relayer ID. |
 | Etherplan bucket, DynamoDB table, and KMS key | Immutable plans, conditional state/journal/leases, and signed-transaction encryption. The table uses Etherplan's `PK`/`SK` key schema. |
 | One releases bucket and KMS key | Private, versioned EIFs, release manifests, host/proxy bundles, locks, and future public deployment manifests. |
@@ -46,6 +46,7 @@ repository does not manage the bucket or its access policy.
 | SNS topic | An alarm destination ARN for the downstream roots. A subscription is needed before notifications reach an operator. |
 | Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/<environment>/shared/tee-host/ami`. |
 | Shared TEE ingress certificate and SSM parameter | A DNS-validated regional ACM certificate for the domain wildcard, published at `/oxide/<environment>/shared/tee/ingress-certificate-arn`. |
+| Deployment SSM parameters | Bucket names, KMS ARN, ECR URLs, and alarm topic ARN at `/oxide/<environment>/deploy/<NAME>`. Terraform updates them during root apply. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.
@@ -68,9 +69,8 @@ policy permits its decryption.
 
 ## Downstream handoff
 
-The shared host AMI build and its handoff to TEE release locks are described in
-[the TEE host AMI guide](../../docs/tee-host-ami.md). The builder is part of
-this root; the current AMI ID is also exposed as `tee_host_ami_id`.
+The shared host AMI builder is part of this root; the current AMI ID is
+exposed as `tee_host_ami_id` for the TEE release handoff.
 
 The outputs provide bucket names, KMS ARNs, the existing zone ID, ECR URLs,
 the CloudFront distribution ID, and the manifest base URL. They do not make
@@ -97,8 +97,7 @@ The unit state layout remains separate:
   as a review placeholder.
 - Deployment workflows load `releases_bucket`, the three state buckets, the TEE
   ECR repositories, `alerts_topic_arn`, and `releases_kms_key_arn` from SSM.
-  After every apply, run `node infra/root/scripts/export_outputs.mjs dev` to copy
-  them there.
+  This root writes those SSM parameters during apply.
 
 Each TEE services root reads the shared certificate ARN from SSM and creates
 its own one-label hostname from the fleet ID, such as
@@ -140,27 +139,52 @@ Image Builder image resource does not deregister the EC2 AMI.
 ## Local review without AWS resource changes
 
 Run Terraform through the wrapper, which takes the state bucket, region and
-profile, bucket, and key from the environment's `env.json` block and sets `var.environment`:
+profile, bucket, and key from its `deployments/environments/<environment>.json` file and sets `var.environment`:
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
+```
+
+The dev deployment parameters already exist in SSM. Before the first apply
+with Terraform-managed deployment parameters,
+import them into this root's state after `init`:
+
+```sh
+for name in RELEASE_BUCKET RELAYER_STATE_BUCKET RESOLVER_STATE_BUCKET TEE_STATE_BUCKET \
+  RELEASES_KMS_KEY_ARN TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY \
+  ALERTS_TOPIC_ARN; do
+  infra/root/scripts/root_terraform.sh dev import \
+    "aws_ssm_parameter.deploy[\"$name\"]" "/oxide/dev/deploy/$name"
+done
+```
+
+New environments have no existing deployment parameters to import.
+
+Then review a plan:
+
+```sh
 infra/root/scripts/root_terraform.sh dev plan
 ```
 
-A plan reads the account, hosted zone, and
-remote state and uses an S3 `.tflock` object, but does not create managed
-resources. Save plan files outside version control. Review any proposed changes
-before another apply.
+A plan reads the account, hosted zone, and remote state and uses an S3
+`.tflock` object, but does not create managed resources. Save plan files
+outside version control. Review any proposed changes before another apply.
 
 ## Deployment inputs in SSM
 
-Every deployment input lives in SSM Parameter Store at
-`/oxide/<environment>/deploy/<NAME>`. [`env.json`](env.json) is the catalog.
-Entries are identified by their parameter names. Each says whether its
-parameters are secrets (`SecureString`) or settings (`String`) and where the
-value comes from: an operator input, a generator, or a Terraform output of
-this root. An entry can also name the `default` names it falls back to, or a
-`stack` kind it is seeded for. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
+Deployment workflows read values from SSM Parameter Store at
+`/oxide/<environment>/deploy/<NAME>`. Terraform writes the root-owned settings
+in [`deploy_parameters.tf`](deploy_parameters.tf). [`env.json`](env.json) lists
+only operator inputs and generated credentials for the seeder. It also tells
+the loader which of those inputs are secrets, optional, or have a fallback
+name. Entries are grouped under `units` by consumer. The `environment` group
+holds shared inputs; `bridge`, `fleet`, `relayer`, `name-stack`, and `deployment`
+hold inputs used by those units. A group does not make an entry ID-specific:
+only its `stack` field changes where the seeder writes it. See the
+[input ownership review](DEPLOYMENT_INPUTS.md) for each group's values and
+which could move to checked-in config or be derived. The loader can read a
+requested SSM setting without an `env.json` entry; if it is absent, the load
+fails. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
 `AWS_REGION`. The root's `ci_role_arn` output supplies the role ARN. Its OIDC
 trust is limited to `aztec-labs-eng/poc` (including its immutable repository
 ID), the matching GitHub environment, and `main`. The role has
@@ -171,15 +195,19 @@ for the SSM key.
 
 A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
 Workflows set `STACK_ID` to their bridge, fleet, channel, relayer, name-stack,
-or deployment ID. New unit IDs use `<prefix>-vN`, such as `brg-v1` or
-`ns-v1`. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
+or deployment ID. Unit IDs use 1-4 lowercase letters followed by `-vN`, such as
+`brg-v1` or `sky-v2`, with a positive `N`, no leading zeroes, and at most 32
+characters. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
 and the two together scope the parameter path, the catalog directory, the
 Etherplan workspace, the Terraform state keys and the AWS resource names
 (`oxide-<kind>-<environment>-<id>`, shortened with a hash suffix where an AWS
 limit requires). A name resolves from the stack, then the environment, then the
-same two places for its `default`; for example `RELAYER_L1_RPC_URL` falls back to
-`L1_RPC_URL`. A missing optional name stays unset, and any other missing name
-fails the load.
+same two places for its `default`; for example `NAME_STACK_OWNER` falls back to
+`PORTAL_OWNER`. Fleet, relayer, and resolver jobs load shared `L1_RPC_URL`,
+`AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` and map them to the variable names
+expected by their runtime secret writers. They need no separate SSM inputs for
+those connections. A missing optional name stays unset, and any other missing
+name fails the load.
 
 To load inputs, export `TARGET_ENVIRONMENT` (and `STACK_ID` for a stack), then:
 
@@ -209,7 +237,8 @@ Run the seeder from the repository root after `corepack yarn install --immutable
   signer; `ns-` resolver circuit key, watcher account, and database
   credential; `flt-` registrar signer and operator account). Without them, a
   stack uses the environment's shared copy if one exists. Stacks that are live
-  at the same time must not share a signing account.
+  at the same time must not share a signing account. For a custom ID such as
+  `sky-v2`, pass its kind explicitly, for example `--stack sky-v2 --kind name-stack`.
 - `--rotate NAME` replaces the entry holding that name at the chosen level.
 
 Fund the printed addresses. Deploy and fund the watcher account before
@@ -219,25 +248,22 @@ check both if an owner rotation is interrupted. Rotation changes generated
 addresses and can invalidate a deployment's existing owner or deployer
 assumptions.
 
-Entries of kind `root-output` come from this root's Terraform outputs. Run
-`node infra/root/scripts/export_outputs.mjs dev` after every apply to copy them
-into SSM.
+Terraform-owned deployment settings are not in `env.json`; applying the root
+writes them to SSM.
 
 ## Setting up a new environment
 
-1. Add its block to `env.json`: account ID, region, AWS profile, root state
+1. Add `deployments/environments/<env>.json` with the account ID, region, AWS profile, root state
    bucket, unique root state key (for example,
-   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, chain, and
-   `networkId`. Add a unique `/20` allocation under the matching `networks`
-   entry.
-2. Create the root state bucket by hand, as was done for `dev`.
-3. Run `infra/root/scripts/root_terraform.sh <owner-env> init`, `plan`, and
-   `apply` for the network owner, then do the same for any other environment.
-4. `node infra/root/scripts/export_outputs.mjs <env>` and
-   `node infra/root/scripts/seed_env.mjs <env>`.
-5. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
-6. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
-   and `AWS_REGION` from `env.json`; every workflow
+   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, and chain.
+2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
+3. Create the root state bucket by hand, as was done for `dev`.
+4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
+   for that environment.
+5. Run `node infra/root/scripts/seed_env.mjs <env>` for the remaining inputs.
+6. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
+7. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
+   and `AWS_REGION` from `deployments/environments/<env>.json`; every workflow
    then runs against it by name.
 
 The stacks' own Secrets Manager secrets, listed in

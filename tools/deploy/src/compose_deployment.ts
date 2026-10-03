@@ -140,14 +140,18 @@ export function parseRequest(deploymentId: string, type: string, refs: unknown[]
   const deploymentType = type as DeploymentType;
   const count = rank(deploymentType) + 2;
   requireValue(refs.length === count, `${deploymentType} takes exactly ${count} receipt references`);
-  const [core, fleet, relayer, nameStack] = refs;
+  const kinds = ['bridge', 'fleet', 'relayer', 'nameStack'] as const;
+  const units = refs.map((ref, index) => parseRevisionRef(ref, environment, kinds[index]!));
+  const ids = [deploymentId, ...units.map(unit => unit.id)];
+  requireValue(new Set(ids).size === ids.length, 'unit IDs must be distinct across kinds');
+  const [core, fleet, relayer, nameStack] = units;
   return {
     deploymentId,
     deploymentType,
-    core: parseRevisionRef(core, environment, 'bridge').ref,
-    fleet: parseRevisionRef(fleet, environment, 'fleet').ref,
-    ...(relayer === undefined ? {} : { relayer: parseRevisionRef(relayer, environment, 'relayer').ref }),
-    ...(nameStack === undefined ? {} : { nameStack: parseRevisionRef(nameStack, environment, 'nameStack').ref }),
+    core: core!.ref,
+    fleet: fleet!.ref,
+    ...(relayer === undefined ? {} : { relayer: relayer.ref }),
+    ...(nameStack === undefined ? {} : { nameStack: nameStack.ref }),
   };
 }
 

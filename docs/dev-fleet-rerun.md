@@ -15,8 +15,8 @@ certificates, and other root resources. Historical on-chain contracts remain.
 
 Create and commit a fresh bridge seed,
 `deployments/seeds/<environment>/<bridge ID>.json`, and check the
-environment's `chain` in `infra/root/env.json`. Every unit ID is
-`<prefix>-vN`, for example `brg-v8`, `flt-v8`, `chn-v8`, `rly-v8`,
+environment's `chain` in `deployments/environments/<environment>.json`. Every unit ID uses 1-4
+lowercase letters followed by `-vN`, for example `brg-v8`, `flt-v8`, `chn-v8`, `rly-v8`,
 `ns-v8` and `dep-v8`; the environment is not part of the ID. Use clean
 checkouts for core and host builds. Keep generated JSON and logs in ignored
 `dist/` or `.context/`. Check the dev AWS account, region, SSM secrets,

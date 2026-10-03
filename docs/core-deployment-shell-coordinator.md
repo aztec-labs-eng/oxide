@@ -170,7 +170,7 @@ environment. The seed holds only the bridge's own parameters: the
 underlying token and its code hash, the subsidy owner, rate, global limit, FPC
 funding cut and withdrawal subsidy feed. The chain (chain ID, genesis hash,
 Registry, rollup, Inbox and Outbox) comes from the environment's `chain` block
-in [`infra/root/env.json`](../infra/root/env.json). The workflow reads the shared `etherplan/backends/dev.json`
+in [`deployments/environments/<environment>.json`](../deployments/environments/dev.json). The workflow reads the shared `etherplan/backends/dev.json`
 settings; the distinct workspace isolates the bridge's remote state and
 journal. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` (the role
 every workflow assumes through OIDC) and `AWS_REGION`. The job loads these

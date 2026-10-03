@@ -14,7 +14,7 @@ type Json = Record<string, unknown>;
 // A candidate as tests build it: any body, with a stage and dependencies.
 export type TestCandidate = Json & { stage: string; requires: Requires };
 
-export const dev = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')).environments.dev;
+export const dev = JSON.parse(readFileSync(path.join(root, 'deployments/environments/dev.json'), 'utf8'));
 export const chain = dev.chain;
 export const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
   rollup: chain.rollup };

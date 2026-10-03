@@ -25,5 +25,10 @@
       "maxSubsidyPerRefund": "100000000000000000000",
       "subsidyPerProverClaim": "50000000000000000"
     }
+  },
+  "token": {
+    "name": "Oxide Dev",
+    "symbol": "OXIDE",
+    "decimals": 18
   }
 }

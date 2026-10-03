@@ -3,7 +3,7 @@
 // from the process environment or their catalog value, and only public addresses are printed.
 // Existing parameters are kept unless their entry is rotated.
 //   node infra/root/scripts/seed_env.mjs ENVIRONMENT                   environment-wide entries
-//   node infra/root/scripts/seed_env.mjs ENVIRONMENT --stack STACK_ID  entries seeded per stack of that kind
+//   node infra/root/scripts/seed_env.mjs ENVIRONMENT --stack STACK_ID [--kind KIND]
 //   ... --rotate NAME                                          replace an entry at that level
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -16,30 +16,32 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import {
-  aws, catalog, checkAccount, checkStackId, defaultsOf, entryFor, environmentFacts, environmentPrefix, parameterPath,
+  aws, checkAccount, checkStackId, defaultsOf, entries, entryFor, environmentFacts, environmentPrefix, parameterPath,
   parametersOf, stackKind,
 } from './deploy_env.mjs';
 
-const usage = 'usage: node infra/root/scripts/seed_env.mjs ENVIRONMENT [--stack STACK_ID] [--rotate NAME]...';
+const usage = 'usage: node infra/root/scripts/seed_env.mjs ENVIRONMENT [--stack STACK_ID [--kind fleet|name-stack|relayer]] [--rotate NAME]...';
 const args = process.argv.slice(2);
 const environment = args.shift();
 let stack;
+let stackKindArg;
 const rotated = new Set();
 while (args.length) {
   const [flag, value] = args.splice(0, 2);
   if (flag === '--stack' && value && !stack) stack = checkStackId(value);
+  else if (flag === '--kind' && value && !stackKindArg) stackKindArg = value;
   else if (flag === '--rotate' && value) rotated.add(entryFor(value));
   else throw new Error(usage);
 }
 if (!environment || environment.startsWith('--')) throw new Error(usage);
+if (stackKindArg && !stack) throw new Error('--kind requires --stack');
 process.env.AWS_PROFILE ||= environmentFacts(environment).profile;
-const kind = stack && stackKind(stack);
+const kind = stack && stackKind(stack, stackKindArg);
 checkAccount(environment);
 
 // A stack seeds only its own kind of entry. The environment creates its shared entries and can rotate
 // any entry, including a shared copy of a per-stack identity.
-const selected = catalog.entries.filter(entry => {
-  if (entry.kind === 'root-output') return false;
+const selected = entries.filter(entry => {
   if (stack) return entry.stack === kind;
   return rotated.has(entry) || !entry.stack;
 });

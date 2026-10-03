@@ -9,7 +9,7 @@ import { environmentChain, environmentName } from './dist/lib/environment.js';
 import { etherplanMixer, parseUnitId } from './dist/lib/unit_id.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './dist/seed_catalog.js';
 
-// Core Etherplan inputs: the environment's chain from infra/root/env.json and the bridge's seed.
+// Core Etherplan inputs: the environment's chain from deployments/environments/<environment>.json and the bridge's seed.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const [bridgeIdArg, environment, outputFile, ...extra] = process.argv.slice(2);
 if (!bridgeIdArg || !environment || !outputFile || extra.length) {
@@ -78,6 +78,7 @@ try {
     ['globalLimit', seed.globalLimit],
     ['fpcBeneficiary', fpcBeneficiary],
     ['fpcFundingCut', seed.fpcFundingCut],
+    ['executorKind', seed.withdrawalExecutor?.kind ?? 'plain'],
     ['withdrawalSubsidyEnabled', seed.withdrawalSubsidyEnabled],
     ['subsidyPolicyEnabled', true],
     ['withdrawalSubsidyStartPriceWei', document.policies.pricing.withdrawalSubsidyStartPriceWei],
@@ -92,6 +93,13 @@ try {
       ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
     );
   }
+  if (seed.withdrawalExecutor?.kind === 'sky') {
+    for (const [name, pin] of Object.entries(seed.withdrawalExecutor)) {
+      if (name === 'kind') continue;
+      fields.push([`sky${name[0].toUpperCase()}${name.slice(1)}Address`, pin.address]);
+      fields.push([`sky${name[0].toUpperCase()}${name.slice(1)}CodeHash`, pin.codeHash]);
+    }
+  }
 
   const contents = fields.map(([name, value]) =>
     `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
@@ -100,7 +108,8 @@ try {
   console.log(JSON.stringify({ environment, bridgeId, mixer, workspace: `${environment}__${bridgeId}`,
     owner, genesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion, seedSha256,
     varFile: destination, fpcBeneficiary,
-    claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt }));
+    claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt,
+    tokenName: document.token.name, tokenSymbol: document.token.symbol, tokenDecimals: document.token.decimals }));
 } catch (error) {
   console.error(`prepare_core_inputs: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 2;

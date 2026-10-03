@@ -53,7 +53,9 @@ jobs:
         with:
           version: v1.7.1
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -79,7 +81,7 @@ jobs:
           corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null
           echo "CHANNEL_MIXER=$(corepack yarn deploy unit_id channel "$CHANNEL_ID" --mixer)" >> "$GITHUB_ENV"
           mkdir -p dist/channel
-          jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].chain.chainId | numbers | "chainId = \(.)"' infra/root/env.json > dist/channel/channel.ethpvars
+          jq -er '.chain.chainId | numbers | "chainId = \(.)"' "deployments/environments/$TARGET_ENVIRONMENT.json" > dist/channel/channel.ethpvars
           echo "CHANNEL_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
       - name: Ensure L1 executor
         run: |

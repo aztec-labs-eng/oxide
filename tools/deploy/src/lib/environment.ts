@@ -20,10 +20,8 @@ const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
 function environmentFacts(environment: string): Record<string, unknown> {
-  const catalog = record(parseJson(readFileSync(path.join(root, 'infra/root/env.json')), 'infra/root/env.json'),
-    'infra/root/env.json');
-  return record(record(catalog.environments, 'environments')[environment],
-    `environment ${environment} in infra/root/env.json`);
+  const file = `deployments/environments/${environment}.json`;
+  return record(parseJson(readFileSync(path.join(root, file)), file), `environment ${environment} in ${file}`);
 }
 
 // The chain identity checked in for one environment.
@@ -54,7 +52,7 @@ export function requireChain(chain: ChainIdentity,
 }
 
 // The one way deployment commands learn their environment: TARGET_ENVIRONMENT, resolved against
-// the facts in infra/root/env.json. There is no default.
+// the facts in deployments/environments/<environment>.json. There is no default.
 export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT): DeployEnvironment {
   const environment = stringField(name, 'TARGET_ENVIRONMENT', environmentName);
   const facts = environmentFacts(environment);

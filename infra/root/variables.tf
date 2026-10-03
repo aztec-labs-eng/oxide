@@ -1,13 +1,13 @@
 variable "environment" {
   type        = string
-  description = "Environment to stand up; its account, region, zone and domain come from env.json."
+  description = "Environment to stand up; its account, region, zone and domain come from deployments/environments/<environment>.json."
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be a lowercase deployment environment name."
   }
   validation {
-    condition     = contains(keys(jsondecode(file("${path.module}/env.json")).environments), var.environment)
-    error_message = "env.json has no facts for this environment."
+    condition     = fileexists("${path.module}/../../deployments/environments/${var.environment}.json")
+    error_message = "deployments/environments has no facts for this environment."
   }
 }
 

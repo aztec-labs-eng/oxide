@@ -1,6 +1,7 @@
-// Shared reader for the deployment input catalog (infra/root/env.json) and its SSM parameters.
-// The catalog holds one block of facts per environment (account, region, zone, domain) and the list
-// of inputs. Values live at /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
+// Shared reader for deployment SSM values. env.json describes seedable inputs,
+// their defaults, and which are secrets; Terraform-owned settings need no catalog entry.
+// Environment facts live in deployments/environments/<environment>.json. Values live at
+// /oxide/<environment>/deploy/<NAME>; a stack can override any of them at
 // /oxide/<environment>/deploy/<stack-id>/<NAME>.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -8,12 +9,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const catalog = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'env.json'), 'utf8'));
+export const entries = Object.values(catalog.units).flat();
 
 export const parametersOf = entry => entry.parameters ?? [entry.parameter];
 // An entry's fallback names, in the same order as its parameters.
 export const defaultsOf = entry => entry.default === undefined ? [] : [entry.default].flat();
 
-const entriesByParameter = new Map(catalog.entries.flatMap(entry =>
+const entriesByParameter = new Map(entries.flatMap(entry =>
   parametersOf(entry).map(name => [name, entry])));
 
 export function entryFor(name) {
@@ -27,9 +29,13 @@ export function environmentFacts(environment) {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
   }
-  const facts = catalog.environments[environment];
-  if (!facts) throw new Error(`env.json has no environment ${environment}`);
-  return facts;
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'deployments', 'environments', `${environment}.json`);
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`deployments/environments has no environment ${environment}`);
+    throw error;
+  }
 }
 
 export function environmentPrefix(environment) {
@@ -40,15 +46,19 @@ export function environmentPrefix(environment) {
 export function checkStackId(stack) {
   if (!stack) return undefined;
   // The unit ID grammar of tools/deploy/src/lib/unit_id.ts; this script runs before that module is built.
-  if (!/^(brg|chn|flt|rly|ns|dep)-v[1-9][0-9]*$/.test(stack) || stack.length > 32) throw new Error(`Invalid STACK_ID: ${stack}`);
+  if (!/^[a-z]{1,4}-v[1-9][0-9]*$/.test(stack) || stack.length > 32) throw new Error(`Invalid STACK_ID: ${stack}`);
   return stack;
 }
 
-// The stack kind whose ID prefix matches, for entries seeded once per stack.
-export function stackKind(stack) {
+// Legacy prefixes identify a kind when none is supplied. Custom IDs need an explicit kind.
+export function stackKind(stack, explicitKind) {
+  if (explicitKind) {
+    if (!Object.hasOwn(catalog.stacks, explicitKind)) throw new Error(`Unknown stack kind: ${explicitKind}`);
+    return explicitKind;
+  }
   const kind = Object.entries(catalog.stacks).find(([, prefix]) => stack.startsWith(prefix))?.[0];
   if (!kind) {
-    throw new Error(`Stack ${stack} is not one of: ${Object.values(catalog.stacks).map(p => `${p}*`).join(', ')}`);
+    throw new Error(`Pass --kind ${Object.keys(catalog.stacks).join('|')} for custom stack ID ${stack}`);
   }
   return kind;
 }
@@ -85,11 +95,12 @@ export function getParameters(environment, paths) {
 // A name, then the names it defaults to, in lookup order.
 function fallbackChain(name) {
   const chain = [name];
-  for (let entry = entryFor(name); entry.default !== undefined;) {
+  for (let entry = entriesByParameter.get(name); entry?.default !== undefined;) {
     const next = defaultsOf(entry)[parametersOf(entry).indexOf(chain.at(-1))];
     if (!next || chain.includes(next)) throw new Error(`Invalid default for ${chain.at(-1)}`);
     chain.push(next);
-    entry = entryFor(next);
+    entry = entriesByParameter.get(next);
+    if (!entry) throw new Error(`Unknown default deployment input: ${next}`);
   }
   return chain;
 }
@@ -105,14 +116,17 @@ export function resolve(environment, stack, names) {
   const values = new Map();
   const missing = [];
   for (const name of names) {
+    const requestedEntry = entriesByParameter.get(name);
     const path = candidates(name).find(candidate => found.has(candidate));
     if (!path) {
-      if (!entryFor(name).optional) missing.push(name);
+      if (!requestedEntry?.optional) missing.push(name);
       continue;
     }
     const parameter = found.get(path);
-    const secret = Boolean(entryFor(name).secret || entryFor(path.slice(path.lastIndexOf('/') + 1)).secret);
-    if (secret && parameter.Type !== 'SecureString') throw new Error(`${path} holds a secret but is not a SecureString`);
+    const sourceEntry = entriesByParameter.get(path.slice(path.lastIndexOf('/') + 1));
+    const expectedSecret = Boolean(requestedEntry?.secret || sourceEntry?.secret);
+    if (expectedSecret && parameter.Type !== 'SecureString') throw new Error(`${path} holds a secret but is not a SecureString`);
+    const secret = expectedSecret || parameter.Type === 'SecureString';
     if (parameter.Value.startsWith('REPLACE_')) throw new Error(`${path} is still a placeholder`);
     values.set(name, { value: parameter.Value, secret, path });
   }

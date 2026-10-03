@@ -20,7 +20,7 @@ test('the Broadcaster salt is pinned to the environment and channel ID and separ
   assert.notEqual(salt, broadcasterSalt('staging', 'chn-v1'));
   assert.notEqual(salt, deriveL2TokenSalt('dev', 'brg-v1'));
   assert.notEqual(salt, claimFpcSalt('dev', 'brg-v1'));
-  // The salt is a channel's, never a bridge's or a free value.
-  assert.throws(() => broadcasterSalt('dev', 'brg-v1'), /channel ID/);
+  assert.notEqual(salt, broadcasterSalt('dev', 'sky-v1'));
+  assert.throws(() => broadcasterSalt('dev', 'abcde-v1'), /channel ID/);
   assert.throws(() => broadcasterSalt('dev', 'ops-dev-006'), /channel ID/);
 });

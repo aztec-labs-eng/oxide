@@ -44,18 +44,18 @@ resource "contract" "withdrawalSubsidy" {
   salt = derive
   args = [
     var.subsidyOwner,
-    contracts.oxidePortal.address,
+    var.executorKind == "sky" ? externals.skyDaiPortal.address : contracts.oxidePortal.address,
     contracts.plainWithdrawalExecutor.address,
     externals.withdrawalPriceFeed.address,
   ]
-  after = [contracts.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
+  after = var.executorKind == "sky" ? [externals.skyDaiPortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed] : [contracts.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
 }
 
 resource "check" "withdrawalSubsidyState" {
   target = contracts.withdrawalSubsidy
   owner = var.subsidyOwner
   EXECUTOR = contracts.plainWithdrawalExecutor.address
-  TOKEN = externals.underlying.address
+  TOKEN = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
   PRICE_FEED = externals.withdrawalPriceFeed.address
 }
 

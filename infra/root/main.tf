@@ -1,8 +1,8 @@
 data "aws_caller_identity" "current" {}
 
-# One block of facts per environment; the same file drives the deployment scripts.
+# AWS environment facts are shared with the deployment scripts.
 locals {
-  env                 = jsondecode(file("${path.module}/env.json")).environments[var.environment]
+  env                 = jsondecode(file("${path.module}/../../deployments/environments/${var.environment}.json"))
   aws_region          = local.env.region
   expected_account_id = local.env.accountId
   manifest_hostname   = local.env.domain

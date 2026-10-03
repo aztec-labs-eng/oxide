@@ -102,7 +102,9 @@ jobs:
           node-version: '24'
 
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -150,8 +152,9 @@ jobs:
       - name: Seed registrar funded keys
         if: inputs.stage == 'seed-registrar'
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh REGISTRAR_L1_RPC_URL REGISTRAR_L1_PRIVATE_KEY \
-            REGISTRAR_AZTEC_NODE_URL REGISTRAR_AZTEC_NODE_API_KEY REGISTRAR_AZTEC_OPERATOR_SECRET REGISTRAR_AZTEC_OPERATOR_SALT
+          source tools/deploy/bash/shared/load_deploy_env.sh REGISTRAR_L1_RPC_URL=L1_RPC_URL REGISTRAR_L1_PRIVATE_KEY \
+            REGISTRAR_AZTEC_NODE_URL=AZTEC_NODE_URL REGISTRAR_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY \
+            REGISTRAR_AZTEC_OPERATOR_SECRET REGISTRAR_AZTEC_OPERATOR_SALT
           bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
       - name: Start TEE registrar

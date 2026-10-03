@@ -53,7 +53,9 @@ jobs:
           node-version: '24'
 
       - name: Select the AWS region of the environment
-        run: echo "AWS_REGION=$(jq -er --arg e "$TARGET_ENVIRONMENT" '.environments[$e].region' infra/root/env.json)" >> "$GITHUB_ENV"
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -94,8 +96,6 @@ jobs:
           source tools/deploy/bash/shared/load_deploy_env.sh CORE_RELEASE_BUCKET=RELEASE_BUCKET \
             L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
             ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=CORE_MAX_SPEND_WEI \
-            L2_TOKEN_NAME=CORE_TOKEN_NAME L2_TOKEN_SYMBOL=CORE_TOKEN_SYMBOL \
-            L2_TOKEN_DECIMALS=CORE_TOKEN_DECIMALS AZTEC_LOCAL=CORE_AZTEC_LOCAL \
             DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
           bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
