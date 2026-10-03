@@ -15,7 +15,30 @@ it is a shared egress failure point.
 
 ## State and inputs
 
-Use a versioned, encrypted, access-restricted S3 state bucket. The relayer takes three catalog references: the core receipt, a channel receipt on the same chain, and the fleet receipt for that bridge. Each is a `{path, sha256}` object. `relayer_prepare` fetches and checks all three and writes a generated config file. The Portal comes from the core receipt. Site settings come from the environment: `TARGET_ENVIRONMENT`, `RELAYER_ID`, `AWS_REGION`, `RELEASE_BUCKET` (the catalog bucket), `RELAYER_STATE_BUCKET`, `RELAYER_AMI_ID`, and optional `RELAYER_AZTEC_API_KEY_ENABLED`, `RELAYER_ALARM_TOPIC_ARN`, and `RELAYER_DEPLOYMENT_ENV_MANIFEST_URL`. The workflows load these settings from SSM with the relayer ID as the stack (see [deployment inputs](../root/README.md#deployment-inputs-in-ssm)); `RELEASE_BUCKET`, `RELAYER_STATE_BUCKET`, and `RELAYER_ALARM_TOPIC_ARN` (from `ALERTS_TOPIC_ARN`) are written there by `infra/root` Terraform. The manifest URL only adds older deployments for the relayer to watch; the relayer stage never publishes a manifest, and `relayer_check_inputs` checks that the URL serves a schema v4 document. Terraform defaults cover the remaining sizing and alarm settings. The deploy commands derive separate backend keys from `environment` and `relayer_id`: `relayer/<environment>/<relayer_id>/{foundation,runtime}/terraform.tfstate`. They pass the same foundation key into runtime's remote-state reader. AWS resource names, tags, and log groups include the relayer ID. Both Terraform roots bind their state to the environment and relayer ID; runtime also binds that ID to its Portal. Changing a binding is rejected. This is a provisional deployment namespace, not the stack-wide identity or receipt format.
+Use a versioned, encrypted, access-restricted S3 state bucket. The relayer
+uses three catalog references: a core receipt, a channel receipt on the same
+chain, and a fleet receipt for that bridge. Each is a `{path, sha256}` object.
+`relayer_prepare` checks them and writes a generated config file. The Portal
+address comes from the core receipt.
+
+The workflow input selects `TARGET_ENVIRONMENT` and `RELAYER_ID`. The Region
+comes from `deployments/environments/<environment>.json`. Root Terraform
+publishes the release bucket, relayer state bucket, KMS key ARN, and alarm topic
+ARN to SSM. Optional API-key mode, dev unprofitable-operation mode, and
+manifest URL settings are read from SSM.
+The reviewed regional host AMI ID comes from the checked-in
+`deployments/relayer/<environment>.json` file. The manifest URL only adds older
+deployments for the relayer to watch; `relayer_check_inputs` checks that it
+serves a schema v4 document. Terraform defaults cover the remaining sizing
+and alarm settings.
+
+The deploy commands derive separate backend keys from the environment and
+relayer ID: `relayer/<environment>/<relayer_id>/{foundation,runtime}/terraform.tfstate`.
+They pass the matching foundation key to runtime's remote-state reader. AWS
+resource names, tags, and log groups include the relayer ID. Both Terraform
+roots bind their state to the environment and relayer ID; runtime also binds
+that ID to its Portal. Changing a binding is rejected. This is a provisional
+deployment namespace, not the receipt format.
 
 Keep secret **values** out of the config, tfvars, plan files, user data, and Terraform state; the state contains only secret container ARNs. The release SSM parameter is a plain String containing only an image digest, the catalog bucket, the three receipt references, the Portal address, and two switches. Supply `RELAYER_L1_RPC_URL`, `RELAYER_AZTEC_NODE_URL`, `RELAYER_AZTEC_NODE_API_KEY`, and `RELAYER_L1_PRIVATE_KEY` through the calling environment, or set each corresponding `_FILE` variable. The shared seeder copies them into the secret containers that foundation creates from [`env.json`](env.json).
 
@@ -35,7 +58,8 @@ corepack yarn deploy relayer_check_inputs "$config" "$out"
 bash tools/deploy/bash/relayer/build_relayer_image.sh "$out"
 bash tools/deploy/bash/relayer/apply_relayer_foundation.sh "$config" "$out"
 STACK_ID=$(jq -r .relayer_id "$config") source tools/deploy/bash/shared/load_deploy_env.sh \
-  RELAYER_L1_RPC_URL RELAYER_AZTEC_NODE_URL RELAYER_AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
+  RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_URL=AZTEC_NODE_URL \
+  RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
 bash tools/deploy/bash/shared/seed_secrets.sh infra/relayer/env.json "$out/foundation-outputs.json"
 corepack yarn deploy relayer_check_secrets "$config" "$out"
 corepack yarn deploy relayer_publish_image "$out"

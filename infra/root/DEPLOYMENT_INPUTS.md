@@ -61,7 +61,7 @@ deployment choice is easier to review alongside the code and the unit seed.
 | --- | --- |
 | Relayer RPC, node URL, and API key | The relayer jobs load the three shared environment inputs into the relayer's expected runtime variable names, then copy them to its runtime secrets. There are no relayer-specific SSM inputs for these values. |
 | `RELAYER_L1_PRIVATE_KEY` | Keep generated per relayer ID in SSM SecureString and copied to its runtime secret. Each live relayer needs a funded signer. |
-| `RELAYER_AMI_ID` | Keep an explicit image choice, but pin it in a reviewed release/config record if relayer deployments must be reproducible from Git. It is not a secret or a Terraform root output. |
+| Relayer host AMI ID | Pinned per environment in `deployments/relayer/<environment>.json`. It selects the regional host image and is no longer seeded or loaded from SSM. |
 | `RELAYER_AZTEC_API_KEY_ENABLED` | Optional override only. The seeder no longer writes a redundant `false`; `relayer.ts` defaults to `false`, while a relayer that needs API-key mode can still set the SSM value to `true`. |
 | `RELAYER_ALLOW_UNPROFITABLE`, `RELAYER_DEPLOYMENT_ENV_MANIFEST_URL` | Keep as optional operational overrides. The former defaults to `false` in code and is restricted to dev; the latter is an optional external HTTPS manifest source. Missing SSM values are allowed. |
 

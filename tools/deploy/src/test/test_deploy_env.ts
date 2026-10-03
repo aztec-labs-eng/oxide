@@ -136,9 +136,9 @@ test('shell mode registers masks when running in GitHub Actions', () => {
 });
 
 test('missing and unsafe inputs are rejected; optional ones are skipped', () => {
-  const missing = load(['RELAYER_AMI_ID']);
+  const missing = load(['CORE_MAX_SPEND_WEI']);
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /Missing deployment inputs in SSM for environment dev: RELAYER_AMI_ID/);
+  assert.match(missing.stderr, /Missing deployment inputs in SSM for environment dev: CORE_MAX_SPEND_WEI/);
 
   const optional = load(['RELAYER_ALLOW_UNPROFITABLE', 'AZTEC_NODE_URL']);
   assert.equal(optional.status, 0, optional.stderr);
