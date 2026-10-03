@@ -83,41 +83,41 @@ export function environmentPrefix(environment: string): string {
   return `/oxide/${environment}/deploy`;
 }
 
-export function checkStackId(stack: string | undefined): string | undefined {
-  if (!stack) return undefined;
-  if (!unitIdPattern.test(stack) || stack.length > maxUnitIdLength) throw new Error(`Invalid STACK_ID: ${stack}`);
-  return stack;
+export function checkUnitId(unitId: string | undefined): string | undefined {
+  if (!unitId) return undefined;
+  if (!unitIdPattern.test(unitId) || unitId.length > maxUnitIdLength) throw new Error(`Invalid UNIT_ID: ${unitId}`);
+  return unitId;
 }
 
-export function stackKind(stack: string, explicitKind?: string): string {
+export function unitKind(unitId: string, explicitKind?: string): string {
   if (explicitKind) {
-    if (!Object.hasOwn(unitKinds, explicitKind)) throw new Error(`Unknown stack kind: ${explicitKind}`);
+    if (!Object.hasOwn(unitKinds, explicitKind)) throw new Error(`Unknown unit kind: ${explicitKind}`);
     return explicitKind;
   }
-  const kind = Object.entries(prefixes).find(([, prefix]) => stack.startsWith(prefix))?.[0];
-  if (!kind) throw new Error(`Pass --kind ${Object.keys(prefixes).join('|')} for custom stack ID ${stack}`);
+  const kind = Object.entries(prefixes).find(([, prefix]) => unitId.startsWith(prefix))?.[0];
+  if (!kind) throw new Error(`Pass --kind ${Object.keys(prefixes).join('|')} for custom unit ID ${unitId}`);
   return kind;
 }
 
-export function parameterPath(environment: string, stack: string | undefined, name: string): string {
+export function parameterPath(environment: string, unitId: string | undefined, name: string): string {
   const entry = entryFor(name);
-  if (entry.ref) return parameterPath(environment, stack, entry.ref);
+  if (entry.ref) return parameterPath(environment, unitId, entry.ref);
   const prefix = environmentPrefix(environment);
   if (entry.scope === 'unit') {
-    if (!stack) throw new Error(`${name} needs STACK_ID`);
-    return `${prefix}/${stack}/${entry.name}`;
+    if (!unitId) throw new Error(`${name} needs UNIT_ID`);
+    return `${prefix}/${unitId}/${entry.name}`;
   }
   return `${prefix}/${entry.name}`;
 }
 
-export function secretName(environment: string, stack: string | undefined, name: string): string {
+export function secretName(environment: string, unitId: string | undefined, name: string): string {
   const entry = entryFor(name);
-  if (entry.ref) return secretName(environment, stack, entry.ref);
+  if (entry.ref) return secretName(environment, unitId, entry.ref);
   if (entry.section !== 'secrets') throw new Error(`${name} is not a secret`);
   environmentFacts(environment);
   if (entry.scope === 'environment') return `oxide/${environment}/shared/${entry.secretName}`;
-  if (!stack) throw new Error(`${name} needs STACK_ID`);
-  return `oxide-${entry.unit}-${environment}-${stack}/${entry.secretName}`;
+  if (!unitId) throw new Error(`${name} needs UNIT_ID`);
+  return `oxide-${entry.unit}-${environment}-${unitId}/${entry.secretName}`;
 }
 
 export function aws<T = Record<string, unknown>>(environment: string, args: string[]): T {
@@ -141,18 +141,18 @@ export function checkAccount(environment: string): void {
   if (actual !== expected) throw new Error(`AWS credentials point to account ${actual}, expected ${expected} for ${environment}`);
 }
 
-function readOwned(environment: string, stack: string | undefined, entry: Entry, field?: string): LoadedValue | undefined {
+function readOwned(environment: string, unitId: string | undefined, entry: Entry, field?: string): LoadedValue | undefined {
   let value: unknown;
   let location: string;
   if (entry.section === 'vars') {
-    location = parameterPath(environment, stack, entry.name);
+    location = parameterPath(environment, unitId, entry.name);
     const parameter = awsOrMissing<{ Parameter?: { Type?: string; Value?: string } }>(environment,
       ['ssm', 'get-parameter', '--name', location])?.Parameter;
     if (!parameter) return undefined;
     if (parameter.Type !== 'String') throw new Error(`${location} must be an SSM String`);
     value = parameter.Value;
   } else {
-    location = secretName(environment, stack, entry.name);
+    location = secretName(environment, unitId, entry.name);
     const secret = awsOrMissing<{ SecretString?: string }>(environment,
       ['secretsmanager', 'get-secret-value', '--secret-id', location]);
     if (!secret) return undefined;
@@ -170,24 +170,24 @@ function readOwned(environment: string, stack: string | undefined, entry: Entry,
   return { value, secret: entry.section === 'secrets', path: location };
 }
 
-function readEntry(environment: string, stack: string | undefined, name: string, field?: string,
+function readEntry(environment: string, unitId: string | undefined, name: string, field?: string,
   seen = new Set<string>()): LoadedValue | undefined {
   if (seen.has(name)) throw new Error(`Circular deployment input reference: ${name}`);
   seen.add(name);
   const entry = entryFor(name);
   const selectedField = field ?? fieldFor(name);
-  if (entry.ref) return readEntry(environment, stack, entry.ref, selectedField, seen);
-  const own = readOwned(environment, stack, entry, selectedField);
+  if (entry.ref) return readEntry(environment, unitId, entry.ref, selectedField, seen);
+  const own = readOwned(environment, unitId, entry, selectedField);
   if (own) return own;
-  if (entry.default) return readEntry(environment, stack, entry.default, selectedField, seen);
+  if (entry.default) return readEntry(environment, unitId, entry.default, selectedField, seen);
   if (entry.optional || entry.requiredWhen) return undefined;
   throw new Error(`Missing deployment input: ${name}`);
 }
 
-export function resolve(environment: string, stack: string | undefined, names: string[]): Map<string, LoadedValue> {
+export function resolve(environment: string, unitId: string | undefined, names: string[]): Map<string, LoadedValue> {
   const values = new Map<string, LoadedValue>();
   for (const name of names) {
-    const value = readEntry(environment, stack, name);
+    const value = readEntry(environment, unitId, name);
     if (value) values.set(name, value);
   }
   return values;

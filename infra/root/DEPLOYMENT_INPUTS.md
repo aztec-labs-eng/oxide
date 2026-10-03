@@ -15,7 +15,7 @@ seeder. No secret value is stored in either manifest or SSM.
 
 Relayer, resolver, and registrar manifests reference shared `L1_RPC_URL`,
 `AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` directly. They create no runtime
-copies. A unit-scoped credential requires `STACK_ID` and has no environment
+copies. A unit-scoped credential requires `UNIT_ID` and has no environment
 fallback. The name-stack owner and keystore have explicit defaults to the
 environment's Portal owner entries. Paired keystore and Aztec account fields
 are stored as one JSON secret version and exposed under their existing
@@ -29,9 +29,9 @@ corresponding containers exist:
 ```sh
 # Supply required inputs such as AZTEC_NODE_URL and L1_VERIFICATION_RPC_URL first.
 corepack yarn deploy seed_aws_params dev
-corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --vars-only
+corepack yarn deploy seed_aws_params dev --unit ns-v1 --kind name-stack --vars-only
 # Apply the name-stack foundation, then:
-corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --secrets-only
+corepack yarn deploy seed_aws_params dev --unit ns-v1 --kind name-stack --secrets-only
 ```
 
 The relayer and fleet workflows seed unit identities after creating their

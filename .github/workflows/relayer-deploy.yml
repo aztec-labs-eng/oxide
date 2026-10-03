@@ -77,7 +77,7 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       RELAYER_ID: ${{ inputs.relayer_id }}
-      STACK_ID: ${{ inputs.relayer_id }}
+      UNIT_ID: ${{ inputs.relayer_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" \
-            --stack "$RELAYER_ID" --kind relayer --secrets-only
+            --unit "$RELAYER_ID" --kind relayer --secrets-only
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Publish relayer image
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"

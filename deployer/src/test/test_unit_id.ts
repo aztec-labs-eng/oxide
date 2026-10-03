@@ -94,8 +94,8 @@ test('the deployment loader recognizes unit prefixes and requires a kind for cus
   const module = await import('../lib/aws_param_helpers.js');
   for (const kind of ['fleet', 'relayer', 'name-stack'] as const) {
     const prefix = unitPrefix[kind === 'name-stack' ? 'nameStack' : kind];
-    assert.equal(module.stackKind(`${prefix}-v1`), kind);
+    assert.equal(module.unitKind(`${prefix}-v1`), kind);
   }
-  assert.throws(() => module.stackKind('sky-v2'), /Pass --kind/);
-  assert.equal(module.stackKind('sky-v2', 'name-stack'), 'name-stack');
+  assert.throws(() => module.unitKind('sky-v2'), /Pass --kind/);
+  assert.equal(module.unitKind('sky-v2', 'name-stack'), 'name-stack');
 });

@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 180
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      STACK_ID: ${{ inputs.channel_id }}
+      UNIT_ID: ${{ inputs.channel_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       AZTEC_LOCAL: 'false'
       CHANNEL_ID: ${{ inputs.channel_id }}

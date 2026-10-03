@@ -40,7 +40,7 @@ roots bind their state to the environment and relayer ID; runtime also binds
 that ID to its Portal. Changing a binding is rejected. This is a provisional
 deployment namespace, not the receipt format.
 
-Keep secret **values** out of config, tfvars, plans, user data, and Terraform state. The release SSM parameter is a plain String containing the image digest, catalog bucket, receipt references, Portal address, and switches. Foundation creates the relayer signer container from [`env.json`](env.json) and references the shared L1 RPC and Aztec API-key secrets. The host reads `AZTEC_NODE_URL` directly from the shared SSM String at startup. Seed this unit's signer after foundation apply with `corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" --stack <relayer-id> --kind relayer --secrets-only`.
+Keep secret **values** out of config, tfvars, plans, user data, and Terraform state. The release SSM parameter is a plain String containing the image digest, catalog bucket, receipt references, Portal address, and switches. Foundation creates the relayer signer container from [`env.json`](env.json) and references the shared L1 RPC and Aztec API-key secrets. The host reads `AZTEC_NODE_URL` directly from the shared SSM String at startup. Seed this unit's signer after foundation apply with `corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" --unit <relayer-id> --kind relayer --secrets-only`.
 
 The `ami_id` is a reviewed **regional x86_64 Amazon Linux 2023** image. Pinning it avoids replacing the singleton host when AWS updates the public latest-AMI parameter. The image must likewise be a reviewed **linux/amd64** ECR image manifest pinned by `sha256:` digest, not a mutable tag. The relayer's read L1 RPC must support `eth_simulateV1` for L1 operations, and the signing account needs funds and any required roles. Review L1 chain ID, deployed code, Portal, TEE reachability, SDN list fetch, and Aztec node reachability before enabling submission.
 
@@ -54,13 +54,13 @@ out=/path/to/private-relayer-workdir
 YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
 corepack yarn deploy:build
 corepack yarn deploy relayer_prepare "$config" "$out" bridge-ref.json channel-ref.json fleet-ref.json
-export STACK_ID=$(jq -r .relayer_id "$config")
+export UNIT_ID=$(jq -r .relayer_id "$config")
 source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
 corepack yarn deploy relayer_check_inputs "$config" "$out"
 bash deployer/bash/relayer/build_relayer_image.sh "$out"
 bash deployer/bash/relayer/apply_relayer_foundation.sh "$config" "$out"
 corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" \
-  --stack "$(jq -r .relayer_id "$config")" --kind relayer --secrets-only
+  --unit "$(jq -r .relayer_id "$config")" --kind relayer --secrets-only
 corepack yarn deploy relayer_check_secrets "$config" "$out"
 corepack yarn deploy relayer_publish_image "$out"
 bash deployer/bash/relayer/apply_relayer_runtime.sh "$config" "$out"

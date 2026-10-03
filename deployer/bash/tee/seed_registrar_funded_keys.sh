@@ -8,4 +8,4 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 jq -e '.secret_arns.value["registrar/l1-private-key"] and
   .secret_arns.value["registrar/operator"]' "$outputs" >/dev/null
 node "$root/deployer/dist/cli.js" seed_aws_params "$TARGET_ENVIRONMENT" \
-  --stack "$TEE_FLEET_ID" --kind fleet --secrets-only
+  --unit "$TEE_FLEET_ID" --kind fleet --secrets-only

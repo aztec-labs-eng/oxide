@@ -1,10 +1,10 @@
 // Run a local command with the bridge deployment inputs and temporary Portal-owner keystore files.
-//   TARGET_ENVIRONMENT=dev [STACK_ID=brg-...] corepack yarn deploy run_cmd_with_bridge_params -- COMMAND [ARGS...]
+//   TARGET_ENVIRONMENT=dev [UNIT_ID=brg-...] corepack yarn deploy run_cmd_with_bridge_params -- COMMAND [ARGS...]
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkAccount, checkStackId, resolve } from '../lib/aws_param_helpers.js';
+import { checkAccount, checkUnitId, resolve } from '../lib/aws_param_helpers.js';
 
 export function runCmdWithBridgeParams(argv: string[]): void {
   const [separator, command, ...args] = argv;
@@ -18,7 +18,7 @@ export function runCmdWithBridgeParams(argv: string[]): void {
   ];
   const environment = process.env.TARGET_ENVIRONMENT ?? '';
   checkAccount(environment);
-  const loaded = resolve(environment, checkStackId(process.env.STACK_ID), names);
+  const loaded = resolve(environment, checkUnitId(process.env.UNIT_ID), names);
   const value = (name: string): string => {
     const found = loaded.get(name);
     if (!found) throw new Error(`Missing deployment input: ${name}`);

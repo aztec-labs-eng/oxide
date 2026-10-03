@@ -42,7 +42,7 @@ jobs:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       BRIDGE_ID: ${{ inputs.bridge_id }}
-      STACK_ID: ${{ inputs.bridge_id }}
+      UNIT_ID: ${{ inputs.bridge_id }}
     steps:
       - uses: actions/checkout@v4
         with:

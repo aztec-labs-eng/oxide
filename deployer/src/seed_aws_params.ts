@@ -11,16 +11,16 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import {
-  aws, awsOrMissing, checkAccount, checkStackId, entries, entryFor, environmentFacts, parameterPath,
-  secretName, stackKind, unitKinds, type Entry, type Section,
+  aws, awsOrMissing, checkAccount, checkUnitId, entries, entryFor, environmentFacts, parameterPath,
+  secretName, unitKind, unitKinds, type Entry, type Section,
 } from './lib/aws_param_helpers.js';
 
-const usage = 'usage: seed_aws_params ENVIRONMENT [--stack STACK_ID [--kind fleet|name-stack|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
+const usage = 'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|name-stack|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
 
 export async function seedAwsParams(args: string[]): Promise<void> {
   args = [...args];
   const environmentInput = args.shift();
-  let stack: string | undefined;
+  let unitId: string | undefined;
   let kindArg: string | undefined;
   let section: Section | undefined;
   const rotated = new Set<Entry>();
@@ -32,19 +32,19 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       continue;
     }
     const [flag, value] = args.splice(0, 2);
-    if (flag === '--stack' && value && !stack) stack = checkStackId(value);
+    if (flag === '--unit' && value && !unitId) unitId = checkUnitId(value);
     else if (flag === '--kind' && value && !kindArg) kindArg = value;
     else if (flag === '--rotate' && value) rotated.add(entryFor(value));
     else throw new Error(usage);
   }
-  if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !stack)) throw new Error(usage);
+  if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
   const environment: string = environmentInput;
   process.env.AWS_PROFILE ||= environmentFacts(environment).profile;
-  const unit = stack ? unitKinds[stackKind(stack, kindArg)] : undefined;
+  const unit = unitId ? unitKinds[unitKind(unitId, kindArg)] : undefined;
   checkAccount(environment);
 
   const selected = entries.filter(entry => !entry.ref && !entry.managedBy &&
-    (stack ? entry.scope === 'unit' && entry.unit === unit : entry.scope === 'environment') &&
+    (unitId ? entry.scope === 'unit' && entry.unit === unit : entry.scope === 'environment') &&
     (!section || entry.section === section));
   for (const entry of rotated) {
     if (!selected.includes(entry)) throw new Error(`${entry.name} cannot be rotated here`);
@@ -110,11 +110,11 @@ export async function seedAwsParams(args: string[]): Promise<void> {
   function existing(entry: Entry): boolean {
     if (entry.section === 'vars') {
       const parameter = awsOrMissing<{ Parameter?: { Type?: string } }>(environment, ['ssm', 'get-parameter',
-        '--name', parameterPath(environment, stack, entry.name)])?.Parameter;
+        '--name', parameterPath(environment, unitId, entry.name)])?.Parameter;
       if (parameter && parameter.Type !== 'String') throw new Error(`${entry.name} must be an SSM String`);
       return Boolean(parameter);
     }
-    const name = secretName(environment, stack, entry.name);
+    const name = secretName(environment, unitId, entry.name);
     if (!awsOrMissing(environment, ['secretsmanager', 'describe-secret', '--secret-id', name])) {
       throw new Error(`Secret container ${name} is missing; apply its Terraform root first`);
     }
@@ -126,11 +126,11 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     writeFileSync(input, value, { mode: 0o600 });
     try {
       if (entry.section === 'vars') {
-        aws(environment, ['ssm', 'put-parameter', '--name', parameterPath(environment, stack, entry.name),
+        aws(environment, ['ssm', 'put-parameter', '--name', parameterPath(environment, unitId, entry.name),
           '--type', 'String', '--value', value, ...(overwrite ? ['--overwrite'] : [])]);
       } else {
         aws(environment, ['secretsmanager', 'put-secret-value', '--secret-id',
-          secretName(environment, stack, entry.name), '--secret-string', `file://${input}`]);
+          secretName(environment, unitId, entry.name), '--secret-string', `file://${input}`]);
       }
     } finally {
       rmSync(input, { force: true });

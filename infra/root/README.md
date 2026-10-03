@@ -165,7 +165,7 @@ containers. Unit foundation or services roots create unit secret containers.
 The manifests declare the producer of each value and explicit references to
 shared values. See [deployment input ownership](DEPLOYMENT_INPUTS.md).
 
-Deployment workflows set `TARGET_ENVIRONMENT` and, for unit inputs, `STACK_ID`.
+Deployment workflows set `TARGET_ENVIRONMENT` and, for unit inputs, `UNIT_ID`.
 Unit IDs use 1-4 lowercase letters followed by `-vN`, such as `ns-v1` or
 `sky-v2`. Unit-scoped signing and database credentials have no environment
 fallback. The name-stack owner and owner keystore explicitly default to the
@@ -197,7 +197,7 @@ writes secret values to SSM. Use `--rotate NAME` only when intentionally
 replacing a value; a paired identity rotates as one JSON secret version.
 
 Seed unit vars before planning a unit, for example
-`corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --vars-only`.
+`corepack yarn deploy seed_aws_params dev --unit ns-v1 --kind name-stack --vars-only`.
 After the unit's foundation or services root creates its secret containers,
 run the same command with `--secrets-only`. The deployment workflows do this
 at their secret-seeding stages. Fund generated accounts before a service

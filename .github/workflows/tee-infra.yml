@@ -86,7 +86,7 @@ jobs:
         shell: bash
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      STACK_ID: ${{ inputs.fleet_id }}
+      UNIT_ID: ${{ inputs.fleet_id }}
       TEE_FLEET_ID: ${{ inputs.fleet_id }}
       TEE_BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       TEE_HOST_REFERENCE: ${{ inputs.host_reference }}

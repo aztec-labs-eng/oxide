@@ -1,7 +1,7 @@
 // Export selected SSM parameters and Secrets Manager values to a shell or GitHub Actions job.
 import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import { checkAccount, checkStackId, resolve } from './lib/aws_param_helpers.js';
+import { checkAccount, checkUnitId, resolve } from './lib/aws_param_helpers.js';
 
 const usage = 'usage: load_aws_params [--github-env] [TARGET=]NAME...';
 
@@ -16,9 +16,9 @@ export function loadAwsParams(args: string[]): void {
   if (githubEnv && !process.env.GITHUB_ENV) throw new Error('--github-env needs GITHUB_ENV');
 
   const environment = process.env.TARGET_ENVIRONMENT ?? '';
-  const stack = checkStackId(process.env.STACK_ID);
+  const unitId = checkUnitId(process.env.UNIT_ID);
   checkAccount(environment);
-  const values = resolve(environment, stack, [...new Set(mappings.map(mapping => mapping.name))]);
+  const values = resolve(environment, unitId, [...new Set(mappings.map(mapping => mapping.name))]);
 
   // Workflow commands unescape %, CR, and LF, and mask one line at a time.
   const escape = (line: string): string => line.replaceAll('%', '%25');

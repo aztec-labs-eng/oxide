@@ -94,7 +94,7 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       NAMESTACK_ID: ${{ inputs.namestack_id }}
-      STACK_ID: ${{ inputs.namestack_id }}
+      UNIT_ID: ${{ inputs.namestack_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
     steps:
       - uses: actions/checkout@v4

@@ -49,7 +49,7 @@ terraform -chdir="$project" apply -input=false "$plan"
 mkdir -p "$(dirname "$output_file")"
 terraform -chdir="$project" output -json > "$output_file"
 node "$root/deployer/dist/cli.js" seed_aws_params "$TARGET_ENVIRONMENT" \
-  --stack "$NAMESTACK_ID" --kind name-stack --secrets-only
+  --unit "$NAMESTACK_ID" --kind name-stack --secrets-only
 bootstrap_instance=$(jq -er '.bootstrap_instance_id.value' "$output_file")
 migration_command=$(bash "$root/deployer/bash/resolver/bootstrap_resolver_db.sh" "$output_file" "$runtime_vars")
 

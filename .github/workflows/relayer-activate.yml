@@ -55,7 +55,7 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       RELAYER_ID: ${{ inputs.relayer_id }}
-      STACK_ID: ${{ inputs.relayer_id }}
+      UNIT_ID: ${{ inputs.relayer_id }}
     steps:
       - uses: actions/checkout@v4
         with:

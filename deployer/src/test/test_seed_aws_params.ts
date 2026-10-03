@@ -70,7 +70,7 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
     assert.ok(!writes.some(write => String(write.name).includes('L1_RPC_URL')));
     assert.ok(!writes.some(write => String(write.name).includes('L1_VERIFICATION_RPC_URL')));
 
-    const secrets = spawnSync('node', [script, 'seed_aws_params', 'dev', '--stack', 'ns-v1', '--kind', 'name-stack',
+    const secrets = spawnSync('node', [script, 'seed_aws_params', 'dev', '--unit', 'ns-v1', '--kind', 'name-stack',
       '--secrets-only'], { encoding: 'utf8', env });
     assert.equal(secrets.status, 0, secrets.stderr);
     assert.match(readFileSync(log, 'utf8'), /oxide-resolver-dev-ns-v1\/db-app/);

@@ -77,7 +77,7 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
     ['RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
       'RESOLVER_L2_ACCOUNT_SECRET', 'RESOLVER_L2_ACCOUNT_SALT',
       'NAME_STACK_OWNER', 'NAME_STACK_OWNER_KEYSTORE_JSON'],
-    { STACK_ID: 'ns-v9' });
+    { UNIT_ID: 'ns-v9' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     RESOLVER_L1_RPC_URL: 'https://l1.invalid/key',
@@ -95,8 +95,8 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
 test('unit credentials require their own ID and never use an environment fallback', () => {
   const withoutId = load(['RESOLVER_PRIVATE_KEY']);
   assert.equal(withoutId.status, 1);
-  assert.match(withoutId.stderr, /needs STACK_ID/);
-  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { STACK_ID: 'ns-v8' });
+  assert.match(withoutId.stderr, /needs UNIT_ID/);
+  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { UNIT_ID: 'ns-v8' });
   assert.equal(missingUnit.status, 1);
   assert.match(missingUnit.stderr, /Missing deployment input: RESOLVER_PRIVATE_KEY/);
 });
@@ -123,7 +123,7 @@ test('missing, placeholder, and unknown inputs fail; optional vars stay unset', 
   assert.match(load(['RESOLVER_SDN_URL']).stderr, /empty or placeholder/);
   assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
-  const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { STACK_ID: 'rly-v1' });
+  const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { UNIT_ID: 'rly-v1' });
   assert.equal(optional.status, 0, optional.stderr);
   assert.equal(optional.stdout.trim(), '');
 });

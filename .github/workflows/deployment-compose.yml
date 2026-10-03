@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 45
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      STACK_ID: ${{ inputs.deployment_id }}
+      UNIT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
       MODE: ${{ inputs.mode }}
