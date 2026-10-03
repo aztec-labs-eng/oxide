@@ -92,18 +92,25 @@ test('environment facts are stored separately from the shared input catalog', ()
   }
 });
 
-test('every secret a stack seeds from its deploy job has a catalog input', () => {
+test('every runtime secret has a catalog input or a workflow mapping from a shared input', () => {
+  const checkSource = (name: string, workflowFile: string) => {
+    if (parameters.has(name)) return;
+    const source = /^(?:REGISTRAR|RELAYER|RESOLVER)_(L1_RPC_URL|AZTEC_NODE_URL|AZTEC_NODE_API_KEY)$/.exec(name)?.[1];
+    assert.ok(source && parameters.has(source), `${name} has no shared catalog source`);
+    const workflow = workflows.find(item => item.file === workflowFile);
+    assert.ok(workflow?.text.includes(`${name}=${source}`), `${workflowFile} does not map ${source} to ${name}`);
+  };
   for (const stack of ['relayer', 'resolver']) {
     const manifest = JSON.parse(read(`infra/${stack}/env.json`)) as StackManifest;
     for (const [name, secret] of Object.entries(manifest.secrets)) {
       if ((secret.managedBy ?? 'seed') !== 'seed') continue;
-      assert.ok(parameters.has(name), `infra/${stack}/env.json seeds ${name}, which env.json does not list`);
+      checkSource(name, stack === 'relayer' ? 'relayer-deploy.yml' : 'name-stack-deploy.yml');
     }
   }
   // The registrar's one JSON secret is assembled from REGISTRAR_<field> inputs.
   const tee = JSON.parse(read('infra/tee/env.json')) as StackManifest;
   for (const field of tee.secrets.TEE_REGISTRAR_FUNDED_KEYS?.fields ?? []) {
-    assert.ok(parameters.has(`REGISTRAR_${field}`), `no REGISTRAR_${field} for the registrar secret`);
+    checkSource(`REGISTRAR_${field}`, 'tee-infra.yml');
   }
 });
 

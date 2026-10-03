@@ -104,7 +104,7 @@ jobs:
             "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
         run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
@@ -116,7 +116,7 @@ jobs:
         env:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - name: Publish verified relayer receipt
         run: |

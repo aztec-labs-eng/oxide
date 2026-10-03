@@ -202,9 +202,12 @@ and the two together scope the parameter path, the catalog directory, the
 Etherplan workspace, the Terraform state keys and the AWS resource names
 (`oxide-<kind>-<environment>-<id>`, shortened with a hash suffix where an AWS
 limit requires). A name resolves from the stack, then the environment, then the
-same two places for its `default`; for example `RELAYER_L1_RPC_URL` falls back to
-`L1_RPC_URL`. A missing optional name stays unset, and any other missing name
-fails the load.
+same two places for its `default`; for example `NAME_STACK_OWNER` falls back to
+`PORTAL_OWNER`. Fleet, relayer, and resolver jobs load shared `L1_RPC_URL`,
+`AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` and map them to the variable names
+expected by their runtime secret writers. They need no separate SSM inputs for
+those connections. A missing optional name stays unset, and any other missing
+name fails the load.
 
 To load inputs, export `TARGET_ENVIRONMENT` (and `STACK_ID` for a stack), then:
 

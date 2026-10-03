@@ -52,14 +52,14 @@ deployment choice is easier to review alongside the code and the unit seed.
 
 | Inputs | Assessment |
 | --- | --- |
-| `REGISTRAR_L1_RPC_URL`, `REGISTRAR_AZTEC_NODE_URL`, `REGISTRAR_AZTEC_NODE_API_KEY` | Keep as optional override names while the registrar runtime secret writer expects them. Their `default` fields read the corresponding shared environment inputs, so a separate SSM value is unnecessary unless this fleet uses another endpoint or credential. |
+| Registrar RPC, node URL, and API key | The fleet workflow loads shared `L1_RPC_URL`, `AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` into the registrar's expected runtime variable names. There are no registrar-specific SSM inputs for these values. |
 | `REGISTRAR_L1_PRIVATE_KEY`, `REGISTRAR_AZTEC_OPERATOR_SECRET`, `REGISTRAR_AZTEC_OPERATOR_SALT` | Keep generated per fleet ID in SSM SecureString. The deploy job then writes them into the registrar's runtime secret. A live fleet needs its own funded identities. |
 
 ### Relayer
 
 | Inputs | Assessment |
 | --- | --- |
-| `RELAYER_L1_RPC_URL`, `RELAYER_AZTEC_NODE_URL`, `RELAYER_AZTEC_NODE_API_KEY` | Keep as optional overrides of shared endpoints and credentials. The deploy job copies the resolved values to Secrets Manager; no separate SSM value is needed when the shared input is suitable. |
+| Relayer RPC, node URL, and API key | The relayer jobs load the three shared environment inputs into the relayer's expected runtime variable names, then copy them to its runtime secrets. There are no relayer-specific SSM inputs for these values. |
 | `RELAYER_L1_PRIVATE_KEY` | Keep generated per relayer ID in SSM SecureString and copied to its runtime secret. Each live relayer needs a funded signer. |
 | `RELAYER_AMI_ID` | Keep an explicit image choice, but pin it in a reviewed release/config record if relayer deployments must be reproducible from Git. It is not a secret or a Terraform root output. |
 | `RELAYER_AZTEC_API_KEY_ENABLED` | Optional override only. The seeder no longer writes a redundant `false`; `relayer.ts` defaults to `false`, while a relayer that needs API-key mode can still set the SSM value to `true`. |
@@ -76,7 +76,7 @@ deployment choice is easier to review alongside the code and the unit seed.
 | `RESOLVER_PUBLIC_DOMAIN`, `RESOLVER_ORIGIN_DOMAIN` | Derive from the name stack ID and checked-in environment domain once the hostname convention is made explicit in code. They are currently manual, per-name-stack SSM inputs; Terraform uses them for DNS and CloudFront. |
 | `RESOLVER_SDN_URL` | Keep as an environment service endpoint for now. Move it to checked-in environment config if it is intended to be a reviewed, stable choice. |
 | `RESOLVER_WATCHER_SCAN_FLOOR_BLOCK` | Keep an explicit per-name-stack deployment decision. It sets the initial watcher cursor, so deriving a new value on every run could skip old events. Record the reviewed block with that unit. |
-| `RESOLVER_L1_RPC_URL`, `RESOLVER_AZTEC_NODE_URL`, `RESOLVER_AZTEC_NODE_API_KEY` | Keep as optional overrides of the shared inputs. The deploy job copies the resolved values to runtime secrets; separate SSM values are needed only for a resolver-specific endpoint or credential. |
+| Resolver RPC, node URL, and API key | The name-stack workflow loads the three shared environment inputs into the resolver's expected runtime variable names, then copies them to runtime secrets. There are no resolver-specific SSM inputs for these values. |
 | `RESOLVER_PRIVATE_KEY`, `RESOLVER_L2_ACCOUNT_SECRET`, `RESOLVER_L2_ACCOUNT_SALT`, `RESOLVER_DB_APP` | Keep generated per name stack ID in SSM SecureString and copied to runtime secrets. The watcher account must be deployed and funded before use. |
 
 ### Deployment composition

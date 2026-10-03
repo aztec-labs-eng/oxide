@@ -131,7 +131,7 @@ jobs:
             "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
+          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Build relayer image
         run: bash tools/deploy/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer"
@@ -141,7 +141,8 @@ jobs:
         run: |
           set -euo pipefail
           source tools/deploy/bash/shared/load_deploy_env.sh \
-            RELAYER_L1_RPC_URL RELAYER_AZTEC_NODE_URL RELAYER_AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
+            RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_URL=AZTEC_NODE_URL \
+            RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
           bash tools/deploy/bash/shared/seed_secrets.sh infra/relayer/env.json \
             "$RUNNER_TEMP/relayer/foundation-outputs.json"
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"

@@ -253,7 +253,8 @@ jobs:
         run: |
           set -euo pipefail
           source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP RESOLVER_PRIVATE_KEY \
-            RESOLVER_L1_RPC_URL RESOLVER_AZTEC_NODE_URL RESOLVER_AZTEC_NODE_API_KEY \
+            RESOLVER_L1_RPC_URL=L1_RPC_URL RESOLVER_AZTEC_NODE_URL=AZTEC_NODE_URL \
+            RESOLVER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY \
             RESOLVER_L2_ACCOUNT_SECRET RESOLVER_L2_ACCOUNT_SALT
           bash tools/deploy/bash/shared/seed_secrets.sh infra/resolver/env.json \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" --require-all
