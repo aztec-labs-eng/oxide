@@ -128,13 +128,4 @@ with the target chain ID and reads both runtime hashes. Plan review then
 requires the saved plan to place and pin the factory exactly as computed
 before anything is signed. The pin must be committed
 before signing; a previously signed deployment cannot gain this creation
-proof retroactively. See the [name-registration runbook](../docs/name-registration-deployment.md).
-
-The [core deployment runbook](../docs/deployment-pipeline.md) and the other
-release runbooks show build, plan, and apply commands. The
-[AWS backend test](../docs/etherplan-005-aws-remote-stress.md) covers all five
-release specs with shared remote state and an interrupted-runner recovery. The
-[0.0.5-beta stress report](../docs/etherplan-005-live-stress.md) covers the split
-projects. The historical [0.0.4-beta stress report](../docs/etherplan-004-live-stress.md)
-and [0.0.3-beta report](../docs/etherplan-003-live-stress.md)
-record earlier behavior and the replay failure.
+proof retroactively.

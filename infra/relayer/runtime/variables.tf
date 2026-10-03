@@ -71,13 +71,6 @@ variable "instance_type" {
   type    = string
   default = "t3.large"
 }
-variable "ami_id" {
-  type = string
-  validation {
-    condition     = can(regex("^ami-[0-9a-f]+$", var.ami_id))
-    error_message = "ami_id must be a reviewed regional x86_64 Amazon Linux 2023 AMI ID."
-  }
-}
 variable "host_az_index" {
   type    = number
   default = 0

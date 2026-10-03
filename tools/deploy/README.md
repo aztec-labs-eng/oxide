@@ -21,7 +21,7 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
 `publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`,
-`publish_deployment_manifest` ([deployment composer and public publisher](../../docs/deployment-composition.md)),
+`publish_deployment_manifest`,
 and `unit_id`.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
@@ -33,8 +33,7 @@ Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`.
 Bash scripts and workflows call it instead of carrying their own regexes;
 `lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal
 copies in Terraform, shell and the registrar against it. Every unit's
-receipts share one record shape and one revision library, `unit_record.ts`
-([unit workflow contracts](../../docs/deployment-workflow-contracts.md#one-record-shape)):
+receipts share one record shape and one revision library, `unit_record.ts`:
 a prepare step refuses to change an anchored value under an existing ID, and
 a publish step writes a revision only when the stage, dependencies or facts
 changed and `current.json` still names the revision prepare saw.
@@ -58,8 +57,7 @@ also be run directly with its interpreter.
 verifies a catalog host release and checks Portal state. Approval mode requires
 the token to be present at the Aztec node's checkpointed tip and the owner keystore;
 it submits once, or verifies the supplied transaction hash after an
-interruption. See the
-[approval guide](../../docs/tee-release-approval.md).
+interruption.
 
 `deploy_bridge [WORKSPACE] [--var name=value] [--var-file path.ethpvars]...`
 builds the refund verifiers and core L1/L2 artifacts, runs Etherplan's core
@@ -83,8 +81,7 @@ before Portal initialization. A proven-state gate before owner renounce is a
 later step. An AWS backend supplies its confirmation
 count to Portal initialization; the dev Sepolia backend uses 1 L1 confirmation.
 The final output line is JSON with both
-addresses and the initialization transaction hash when a call was sent. See
-the [coordinator guide](../../docs/core-deployment-shell-coordinator.md).
+addresses and the initialization transaction hash when a call was sent.
 For noninteractive initialization, set `OWNER_KEYSTORE_PASSWORD_FILE` to a
 readable file containing the keystore password. The
 [manual dispatch workflow](../../.github/workflows/core-contract-deploy.yml)
@@ -114,7 +111,7 @@ stores it at `oxide-poc/<environment>/deployments/bridge/<bridge ID>/<sha256>.js
 moves the bridge's `current.json` and returns `{path,sha256}`. On a rerun,
 it returns the current revision if the bridge facts match, preserving the
 original transaction hashes; a run whose periphery contracts differ
-publishes a new revision ([core revisions](../../docs/deployment-composition.md#core-revisions)).
+publishes a new revision.
 `core_current BUCKET BRIDGE_ID OUT_DIR` writes the current revision and its
 reference for the core run's plan check.
 `fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that catalog path and checks its byte hash and namespace before writing to an ignored path.
@@ -162,17 +159,15 @@ missing. See [the backend files](../../etherplan/backends/dev.json) for the fiel
 local L1 chain. Build the L1 artifacts and start `aztec start --local-network`
 first. The runner checks apply, verify, repeat plans, two workspaces, a new
 split-file resource, and expected errors. It saves evidence under ignored
-`.context/etherplan-live-005/`. See the [stress report](../../docs/etherplan-005-live-stress.md).
+`.context/etherplan-live-005/`.
 
 `build_l1_stealth_deposit_contracts` compiles `SIPAFactory` and `DepositSIPA`
 into `dist/l1_stealth_deposit/artifacts/`. Its output is separate from the core
-L1 artifacts. The local Etherplan spec and runbook are in
-[`etherplan/stealth-deposit/main.ethp`](../../etherplan/stealth-deposit/main.ethp)
-and [`docs/stealth-deposit-deployment.md`](../../docs/stealth-deposit-deployment.md).
+L1 artifacts. The local Etherplan spec is
+[`etherplan/stealth-deposit/main.ethp`](../../etherplan/stealth-deposit/main.ethp).
 
 `build_l1_operation_executor_contract` and `build_l2_broadcaster` write separate
-artifact directories. The [L1 operations runbook](../../docs/l1-operations-deployment.md)
-covers their deployment and verification. `run_l1_operations PHASE ENVIRONMENT
+artifact directories. `run_l1_operations PHASE ENVIRONMENT
 CHANNEL_ID` derives the independent channel workspace and selects that
 environment's remote Etherplan backend for the L1 executor. It also passes
 the channel's Etherplan mixer, `oxide/<environment>/<channel ID>`.
@@ -184,9 +179,8 @@ The separate local Etherplan spec is
 
 `build_l1_resolver_contracts` compiles the pinned resolver verifier and
 Resolver into `dist/l1_resolver/artifacts/`. The separate
-[`resolver spec`](../../etherplan/resolver/main.ethp) and
-[`runbook`](../../docs/resolver-deployment.md) cover the four deployments and
-the later registry-pointer cutover.
+[`resolver spec`](../../etherplan/resolver/main.ethp) covers the four deployments
+and the later registry-pointer cutover.
 
 `build_resolver_l1_abis` compiles production Solidity sources and the canonical
 EntryPoint, then writes the 39 literal-typed ABI and bytecode modules used by
@@ -202,7 +196,7 @@ and root `yarn.lock` define the CLI build; `dist/` is generated and
 ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so it
 can be redirected to a file. Build logs go to stderr.
 
-The [name-stack workflow](../../docs/name-stack-deployment.md) resolves the
+The name-stack workflow resolves the
 host and channel receipts, then composes the three Etherplan projects with
 resolver foundation, image publication, runtime, startup, and separate
 activation. Its catalog commands include `publish_seed`, `publish_channel`,
@@ -227,8 +221,7 @@ four systemd units into a repeatable tar.gz archive.
 an immutable-tag ECR repository in `AWS_REGION` (`eu-west-2` by default),
 checks the local image and source revision, and prints an immutable image-digest
 receipt. An existing tag is reusable only when its remote config digest equals
-the local image ID. The integrated workflow and local sequence are in
-[`docs/tee-release-build.md`](../../docs/tee-release-build.md).
+the local image ID.
 
 `publish_catalog_artifact` and `publish_tee_host_bundles` write immutable
 SHA-named artifact keys. `publish_host_release` combines the core reference,
@@ -239,5 +232,4 @@ after its first rollout, and writes temporary Terraform variables.
 `publish_fleet` requires applied outputs and readiness evidence before it
 publishes an immutable fleet record and conditionally advances `current.json`;
 a rollout that changes nothing publishes nothing.
-The [release guide](../../docs/tee-release-build.md) and
-[Terraform guide](../../infra/tee/README.md) show the workflow handoffs.
+The [Terraform guide](../../infra/tee/README.md) shows the workflow handoffs.

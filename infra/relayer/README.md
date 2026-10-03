@@ -26,8 +26,8 @@ comes from `deployments/environments/<environment>.json`. Root Terraform
 publishes the release bucket, relayer state bucket, KMS key ARN, and alarm topic
 ARN to SSM. Optional API-key mode, dev unprofitable-operation mode, and
 manifest URL settings are read from SSM.
-The reviewed regional host AMI ID comes from the checked-in
-`deployments/relayer/<environment>.json` file. The manifest URL only adds older
+The reviewed eu-west-2 host AMI ID is pinned in `runtime/host.tf`.
+The manifest URL only adds older
 deployments for the relayer to watch; `relayer_check_inputs` checks that it
 serves a schema v4 document. Terraform defaults cover the remaining sizing
 and alarm settings.

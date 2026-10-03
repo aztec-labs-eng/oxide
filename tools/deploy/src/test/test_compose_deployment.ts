@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import { buildEntry, entryPlanSha256, parseRequest, planEntry, publishEntry, resolveRecords,
   type ComposeRequest } from '../compose_deployment.js';
 import { bridgeUnit, readCore } from '../core_receipt.js';
 import { fleetUnit } from '../fleet_catalog.js';
-import { root } from '../lib/commands.js';
 import { nameStackUnit } from '../name_stack_catalog.js';
 import { relayerUnit } from '../relayer.js';
 import { unitDirectory } from '../unit_record.js';
@@ -91,12 +88,23 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep-prod-007'), /1-4 lowercase letters/);
 });
 
-test('a full entry is the flat field list of the design example, in order', () => {
+test('a full entry has the ordered public field list', () => {
   const { store, request } = fixture();
   const entry = buildEntry(resolveRecords(request, store), live, meta) as Json;
-  const doc = readFileSync(path.join(root, 'docs/deployment-composition.md'), 'utf8');
-  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(doc)![1]!) as Json;
-  assert.deepEqual(Object.keys(entry), Object.keys(example));
+  assert.deepEqual(Object.keys(entry), [
+    'deploymentId', 'bridgeId', 'deploymentType', 'warnings', 'gitSha', 'deployedAt', 'updatedAt',
+    'chainId', 'token', 'portal', 'portalOwner', 'l2Token', 'rollupVersion', 'certManager',
+    'nitroValidator', 'fpcFunder', 'fpcBeneficiary', 'fpcBeneficiarySalt', 'proverSubsidy',
+    'withdrawalSubsidy', 'plainWithdrawalExecutor', 'firstProverProofSubmitter',
+    'frozenNotesRefundVerifier', 'frozenDepositRefundVerifier', 'unprocessedDepositRefundVerifier',
+    'frozenNotesRefundVkSha256', 'frozenDepositRefundVkSha256', 'unprocessedDepositRefundVkSha256',
+    'pcr0', 'enclaveUrl', 'operationExecutor', 'l2Broadcaster', 'withdrawalProtocol',
+    'relayerAddress', 'nameRegistry', 'accountMetadataRegistry', 'registrationController',
+    'namePortal', 'sipaFactory', 'depositSIPAImplementation', 'registrationSIPAImplementation',
+    'updateMetadataSIPAImplementation', 'depositSubsidy', 'sipaResolver', 'resolverProofVerifier',
+    'zkTranscriptLib', 'accountFactory', 'entryPoint', 'paymaster', 'resolverGatewayUrl',
+    'resolverOperator', 'ensDomain', 'ensNode', 'accountServiceUrl',
+  ]);
   assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
   assert.equal(entry.deploymentId, 'dep-v7');
   assert.equal(entry.bridgeId, 'brg-v7');

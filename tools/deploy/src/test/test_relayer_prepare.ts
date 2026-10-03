@@ -48,7 +48,7 @@ test('relayer_prepare derives its config from linked core, channel, and fleet re
   assert.equal(config.portal_address, portal.toLowerCase());
   assert.equal(config.catalog_bucket, 'oxidepoc-releases-dev-test');
   assert.deepEqual(config.receipts, { core: coreRef, channel: channelRef, fleet: fleetRef });
-  assert.equal(config.ami_id, 'ami-0506d85c3cdb18989');
+  assert.equal('ami_id' in config, false);
   assert.equal('vpc_cidr' in config, false);
   assert.equal(config.aztec_api_key_enabled, true);
   assert.equal(config.allow_unprofitable, false);

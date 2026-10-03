@@ -23,8 +23,6 @@ import { dependency, parseRevisionRef, planRevision, publishRevision, readCurren
   requireCurrentRevision, requireSatisfied, s3Store, type Candidate, type Current, type Requires, type Store,
   type UnitSpec } from './unit_record.js';
 
-// The deployment composer: see docs/deployment-composition.md.
-
 type Json = Record<string, unknown>;
 
 export const deploymentTypes = ['oxide-bridge', 'oxide-relayed', 'oxide-full'] as const;

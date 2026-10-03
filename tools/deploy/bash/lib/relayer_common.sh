@@ -20,7 +20,6 @@ relayer_load() {
     (.receipts | type == "object" and ([.core, .channel, .fleet] | all(. as $ref |
       ($ref | type == "object") and ($ref.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
       ($ref.path | type == "string" and endswith("/" + $ref.sha256 + ".json"))))) and
-    (.ami_id | type == "string" and test("^ami-[0-9a-f]+$")) and
     ((.deployment_env_manifest_url // "https://unset/") | type == "string" and test("^https://[^/@?#]+($|/)") and (contains("@") | not))
   ' "$relayer_config" >/dev/null || { echo 'Invalid relayer deployment config' >&2; return 2; }
   relayer_environment=$(jq -er '.environment' "$relayer_config")
