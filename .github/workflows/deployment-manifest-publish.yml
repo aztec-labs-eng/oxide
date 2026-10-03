@@ -56,18 +56,18 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
-      - name: Load releases bucket
-        run: node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
       - name: Build deployment tools
         run: corepack yarn deploy:build
+      - name: Load releases bucket
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
       - name: Publish current entry
         run: |
           set -euo pipefail

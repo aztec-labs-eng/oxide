@@ -58,7 +58,7 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -66,27 +66,27 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
 
-      - name: Load deployment settings
-        run: node infra/root/scripts/load_env.mjs --github-env TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
-
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+
       - name: Build and publish selected service
-        run: bash tools/deploy/bash/tee/tee_service_release.sh "${{ inputs.service }}"
+        run: bash deployer/bash/tee/tee_service_release.sh "${{ inputs.service }}"
 
       - name: Export registrar image receipt
         id: registrar
         if: inputs.service == 'registrar' || inputs.service == 'both'
-        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-services/registrar-ref.json ref
+        run: bash deployer/bash/shared/write_ref_output.sh dist/tee-services/registrar-ref.json ref
 
       - name: Export router image receipt
         id: router
         if: inputs.service == 'router' || inputs.service == 'both'
-        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-services/router-ref.json ref
+        run: bash deployer/bash/shared/write_ref_output.sh dist/tee-services/router-ref.json ref
 
       - name: Save image reference
         uses: actions/upload-artifact@v4

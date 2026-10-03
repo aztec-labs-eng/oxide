@@ -87,7 +87,7 @@ jobs:
           [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
           [[ $UNIT_VERSION =~ ^v[1-9][0-9]*$ ]]
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          environment_file="deployments/environments/$TARGET_ENVIRONMENT.json"
+          environment_file="environments/profiles/$TARGET_ENVIRONMENT.json"
           account_id=$(jq -er .accountId "$environment_file")
           region=$(jq -er .region "$environment_file")
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* ]]
@@ -96,7 +96,7 @@ jobs:
           [[ $BRIDGE_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && $FLEET_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && $DEPLOYMENT_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ ]]
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
           unit_ids=("$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          [[ -f "deployments/seeds/$TARGET_ENVIRONMENT/$BRIDGE_ID.json" ]]
+          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json" ]]
           if [[ $DEPLOYMENT_TYPE == oxide-bridge ]]; then
             [[ -z $CHANNEL_ID_OVERRIDE && -z $RELAYER_ID_OVERRIDE && -z $NAMESTACK_ID_OVERRIDE ]]
           else
@@ -106,6 +106,7 @@ jobs:
             if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
               [[ $NAMESTACK_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ ]]
               [[ ${#NAMESTACK_ID} -le 32 ]]
+              [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/namestacks/$NAMESTACK_ID.json" ]]
               unit_ids+=("$NAMESTACK_ID")
             else
               [[ -z $NAMESTACK_ID_OVERRIDE ]]

@@ -36,7 +36,7 @@ security groups still decide what each workload can access.
 and two pinned AZs. Terraform reserves the first `/20` for egress and endpoint
 subnets, and uses the second `/20` for the environment's subnets. Within that
 second `/20`, subnet indices 0–7 serve the four tiers across two AZs. Account
-and Region come from `deployments/environments/<environment>.json`. The network
+and Region come from `environments/profiles/<environment>.json`. The network
 ID is derived from the environment and Region. Review the VPC CIDR and AZs
 before apply.
 
@@ -49,7 +49,7 @@ infra/root/scripts/root_terraform.sh dev apply
 ```
 
 Apply an environment's root before its unit foundations. Give each environment
-a unique `rootStateKey` in `deployments/environments/<environment>.json`; `dev`
+a unique `rootStateKey` in `environments/profiles/<environment>.json`; `dev`
 keeps its existing `oxide/root/terraform.tfstate` key. The deployment role needs
 `ssm:GetParameter` for `/oxide/<environment>/shared/network`.
 The one NAT is a deliberate dev egress availability tradeoff: an outage in its

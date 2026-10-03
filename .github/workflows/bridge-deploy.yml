@@ -19,7 +19,7 @@ on:
         required: true
         type: environment
       bridge_id:
-        description: Bridge ID, for example brg-v8; its seed is deployments/seeds/<environment>/<bridge_id>.json
+        description: Bridge ID, for example brg-v8; its seed is environments/deployments/seeds/<environment>/bridges/<bridge_id>.json
         required: true
         type: string
 
@@ -55,7 +55,7 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -71,38 +71,38 @@ jobs:
 
       - name: Prepare bridge inputs
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh \
+          source deployer/bash/shared/load_deploy_env.sh \
             PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD_HASH
-          bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
+          bash deployer/bash/bridge/prepare_bridge_deployment.sh
 
       - name: Check Etherplan backend
-        run: bash tools/deploy/bash/bridge/select_bridge_backend.sh
+        run: bash deployer/bash/bridge/select_bridge_backend.sh
 
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.7.1
 
       - name: Install Aztec 5.2.0 toolchain
-        run: bash tools/deploy/bash/shared/install_aztec.sh
+        run: bash deployer/bash/shared/install_aztec.sh
 
       - name: Publish immutable seed
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET
           corepack yarn deploy publish_seed "$BRIDGE_ID" "$BRIDGE_RELEASE_BUCKET" "$BRIDGE_SEED_SHA256" \
             > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
 
       - name: Deploy bridge and bind token
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
             L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
             ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=BRIDGE_MAX_SPEND_WEI \
             DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
-          bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
+          bash deployer/bash/bridge/deploy_bridge_contracts.sh
 
       - name: Export bridge receipt
         id: receipt
-        run: bash tools/deploy/bash/shared/write_ref_output.sh "$BRIDGE_OUTPUT_DIR/bridge-ref.json" ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$BRIDGE_OUTPUT_DIR/bridge-ref.json" ref
 
       - uses: actions/upload-artifact@v4
         with:

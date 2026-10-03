@@ -16,7 +16,7 @@ variable "expected_account_id" {
 variable "fleet_id" {
   type = string
   validation {
-    # The fleet_id grammar of tools/deploy/src/lib/unit_id.ts.
+    # The fleet_id grammar of deployer/src/lib/unit_id.ts.
     condition     = can(regex("^[a-z]{1,4}-v[1-9][0-9]*$", var.fleet_id)) && length(var.fleet_id) <= 32
     error_message = "fleet_id must be 1-4 lowercase letters followed by -vN, at most 32 characters."
   }

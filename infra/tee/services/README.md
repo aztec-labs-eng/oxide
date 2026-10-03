@@ -12,7 +12,7 @@ checks their Portal and token context, and downloads the L2 artifact named by
 the bridge receipt. Its role can read only those selected catalog objects.
 
 On a first deployment, apply with registrar count zero, then run
-`tools/deploy/bash/tee/seed_registrar_funded_keys.sh` to generate the fleet's
+`deployer/bash/tee/seed_registrar_funded_keys.sh` to generate the fleet's
 L1 signer and Aztec operator account in Secrets Manager. Fund the printed
 identities and apply with count one. Shared RPC and API credentials are
 referenced directly, and the public node URL comes from SSM. Values stay out of

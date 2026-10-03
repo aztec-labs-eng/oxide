@@ -25,7 +25,7 @@ Local commands use the same inputs:
 
 ```sh
 export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2 TARGET_ENVIRONMENT=dev
-source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
+source deployer/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
   TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
 export TEE_BRIDGE_REFERENCE=$(jq -c . bridge-ref.json)
 export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
@@ -34,20 +34,20 @@ export TEE_ROUTER_REFERENCE=$(jq -c . router-ref.json)
 corepack yarn deploy:build
 fleet=flt-v1
 out=.context/008/tee-infra
-bash tools/deploy/bash/tee/apply_tee.sh platform "$fleet" "$out"
-bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
+bash deployer/bash/tee/apply_tee.sh platform "$fleet" "$out"
+bash deployer/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
 # Seed this fleet's signing identities after services creates their containers.
 export TEE_FLEET_ID=$fleet
-bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$out/services-outputs.json"
-bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 1
-bash tools/deploy/bash/tee/apply_tee.sh releases "$fleet" "$out"
+bash deployer/bash/tee/seed_registrar_funded_keys.sh "$out/services-outputs.json"
+bash deployer/bash/tee/apply_tee.sh services "$fleet" "$out" all 1
+bash deployer/bash/tee/apply_tee.sh releases "$fleet" "$out"
 # Build the public sealed probe before the final local gate.
 (cd yarn-project && corepack yarn install --immutable && \
   corepack yarn workspace @oxide/oxide-lib build && \
   corepack yarn workspace @oxide/telemetry build && \
   corepack yarn workspace @oxide/tee-router build && \
   corepack yarn workspace @oxide/tee-registrar build)
-bash tools/deploy/bash/tee/publish_verified_fleet.sh "$fleet" "$out"
+bash deployer/bash/tee/publish_verified_fleet.sh "$fleet" "$out"
 ```
 
 The final command reads the three applied Terraform states, requires completed
@@ -70,7 +70,7 @@ for example:
 ```sh
 unset TEE_BRIDGE_REFERENCE TEE_HOST_REFERENCE TEE_REGISTRAR_REFERENCE
 export TEE_ROUTER_REFERENCE=$(jq -c . new-router-ref.json)
-bash tools/deploy/bash/tee/update_tee_fleet.sh "$fleet" "$out"
+bash deployer/bash/tee/update_tee_fleet.sh "$fleet" "$out"
 ```
 
 A service-only selection applies `services/` and retains the host and AMI.
@@ -84,7 +84,7 @@ the S3 pointer condition also rejects a concurrent selection change.
 
 Use `plan` followed by `apply-plan` with the same inputs to inspect one root's
 saved plan. The input hash prevents applying a saved plan with changed catalog
-selection. `resolve_host_ami.mjs` checks the shared AMI's account, ownership,
+selection. `corepack yarn deploy resolve_tee_host_ami` checks the shared AMI's account, ownership,
 architecture, and availability when preparing a host apply. The applied AMI is
 recorded in the fleet result, never in the host release.
 

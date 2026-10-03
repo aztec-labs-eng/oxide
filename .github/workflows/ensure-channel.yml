@@ -55,23 +55,25 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
+      - name: Install deployment tools
+        run: |
+          corepack yarn install --immutable
+          corepack yarn deploy:build
       - name: Load deployment settings
         run: >-
-          node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET
+          node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_STACK_OWNER
           ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
           ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
-      - run: bash tools/deploy/bash/shared/install_aztec.sh
+      - run: bash deployer/bash/shared/install_aztec.sh
       - run: |
-          corepack yarn install --immutable
-          corepack yarn deploy:build
           corepack yarn deploy setup_l1_dependencies
           corepack yarn deploy build_l1_operation_executor_contract
           corepack yarn deploy build_l2_broadcaster
@@ -81,20 +83,20 @@ jobs:
           corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null
           echo "CHANNEL_MIXER=$(corepack yarn deploy unit_id channel "$CHANNEL_ID" --mixer)" >> "$GITHUB_ENV"
           mkdir -p dist/channel
-          jq -er '.chain.chainId | numbers | "chainId = \(.)"' "deployments/environments/$TARGET_ENVIRONMENT.json" > dist/channel/channel.ethpvars
-          echo "CHANNEL_WORKSPACE=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
+          jq -er '.chain.chainId | numbers | "chainId = \(.)"' "environments/profiles/$TARGET_ENVIRONMENT.json" > dist/channel/channel.ethpvars
+          echo "CHANNEL_WORKSPACE=$(bash deployer/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
       - name: Ensure L1 executor
         run: |
           set -euo pipefail
-          source tools/deploy/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
-          cp "etherplan/l1-operations/.etherplan/$CHANNEL_WORKSPACE/plan.json" dist/channel/first-plan.json
+          cp "etherplan/channel/.etherplan/$CHANNEL_WORKSPACE/plan.json" dist/channel/first-plan.json
           # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
           owner_args=()
           if jq -e '.signers.owner != null' dist/channel/first-plan.json > /dev/null; then
             owner_args=(--owner "$ETHERPLAN_OWNER")
           fi
-          (cd etherplan/l1-operations && node ../../node_modules/etherplan/dist/cli.js schedule \
+          (cd etherplan/channel && node ../../node_modules/etherplan/dist/cli.js schedule \
             --workspace "$CHANNEL_WORKSPACE" --plan ".etherplan/$CHANNEL_WORKSPACE/plan.json" \
             --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
             --var-file "../../dist/channel/channel.ethpvars" --var "mixer=$CHANNEL_MIXER")
@@ -102,13 +104,13 @@ jobs:
           corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
       - name: Ensure L2 Broadcaster
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
           corepack yarn deploy deploy_l2_broadcaster "$CHANNEL_ID" > dist/channel/broadcaster.json
       - name: Publish verified channel receipt
         run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" dist/channel/broadcaster.json > dist/channel/channel-ref.json
       - name: Export channel receipt
         id: receipt
-        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/channel/channel-ref.json ref
+        run: bash deployer/bash/shared/write_ref_output.sh dist/channel/channel-ref.json ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -116,6 +118,6 @@ jobs:
           path: |
             dist/channel/channel-ref.json
             dist/channel/first-plan.json
-            etherplan/l1-operations/.etherplan/${{ env.CHANNEL_WORKSPACE }}/plan.json
+            etherplan/channel/.etherplan/${{ env.CHANNEL_WORKSPACE }}/plan.json
           if-no-files-found: ignore
           include-hidden-files: true

@@ -109,7 +109,7 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -117,16 +117,16 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
 
-      - name: Load deployment settings
-        run: >-
-          node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
-          TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
+
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+          TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
 
       - name: Build public sealed RPC probe
         if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
@@ -144,40 +144,40 @@ jobs:
 
       - name: Apply TEE platform
         if: inputs.stage == 'platform'
-        run: bash tools/deploy/bash/tee/apply_tee.sh platform "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+        run: bash deployer/bash/tee/apply_tee.sh platform "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - name: Create TEE services and registrar secret
         if: inputs.stage == 'services-bootstrap'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
+        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
 
       - name: Read TEE services outputs
         if: inputs.stage == 'seed-registrar' || inputs.stage == 'releases'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" outputs
+        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" outputs
 
       - name: Seed registrar funded keys
         if: inputs.stage == 'seed-registrar'
-        run: bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
+        run: bash deployer/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
       - name: Start TEE registrar
         if: inputs.stage == 'services-start'
-        run: bash tools/deploy/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1
+        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1
 
       - name: Apply TEE host pool
         if: inputs.stage == 'releases'
-        run: bash tools/deploy/bash/tee/apply_tee.sh releases "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+        run: bash deployer/bash/tee/apply_tee.sh releases "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - name: Verify and publish first fleet deployment
         if: inputs.stage == 'verify-publish'
-        run: bash tools/deploy/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+        run: bash deployer/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - name: Export verified fleet receipt
         id: receipt
         if: inputs.stage == 'verify-publish'
-        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
 
       - name: Apply selected component update and publish
         if: inputs.stage == 'update'
-        run: bash tools/deploy/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+        run: bash deployer/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - uses: actions/upload-artifact@v4
         if: always()

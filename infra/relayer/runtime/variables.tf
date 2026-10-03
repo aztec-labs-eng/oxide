@@ -9,7 +9,7 @@ variable "environment" {
 variable "relayer_id" {
   type = string
   validation {
-    # The relayer_id grammar of tools/deploy/src/lib/unit_id.ts.
+    # The relayer_id grammar of deployer/src/lib/unit_id.ts.
     condition     = can(regex("^[a-z]{1,4}-v[1-9][0-9]*$", var.relayer_id)) && length(var.relayer_id) <= 32
     error_message = "relayer_id must be 1-4 lowercase letters followed by -vN, at most 32 characters."
   }

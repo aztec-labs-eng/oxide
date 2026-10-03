@@ -1,0 +1,12 @@
+{
+  "deployment": {
+    "owner": "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A",
+    "domainOwner": "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A",
+    "initialBeneficiary": "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A",
+    "depositFee": "250000000000000000",
+    "registrationMin": "9500000000000000000",
+    "registrationFee": "5000000000000000000",
+    "registrationDepositFee": "500000000000000000",
+    "metadataUpdateFee": "500000000000000000"
+  }
+}

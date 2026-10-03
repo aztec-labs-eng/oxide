@@ -1,4 +1,4 @@
-name: ci-deployment-env-guard
+name: CI - Deployment Environment Guard
 
 # Fails PRs that change files deployed once per deployment env (dev, staging, prod) and shared by
 # every version running in it, unless the PR carries the `environment-breaking` label.
@@ -40,8 +40,8 @@ jobs:
               // Receipt-based deployment tooling, plans and environment seeds.
               'infra/',
               'etherplan/',
-              'tools/deploy/',
-              'deployments/seeds/',
+              'deployer/',
+              'environments/',
               // Shared attestation contracts.
               'l1-contracts/src/core/lib/Asn1Decode.sol',
               'l1-contracts/src/core/lib/CertManager.sol',

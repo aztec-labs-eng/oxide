@@ -1,0 +1,90 @@
+# Relayer
+
+> **Do not change this document with an AI agent.** Only humans write this file.
+
+The purpose of the relayer is to complete actions on L1 on behalf of users so that they do not need to own ETH for gas.
+
+The relayer is a long-running process that looks for operations to execute.
+Anyone can publicly emit these operations on the `Broadcaster` contract deployed on Aztec L2.
+
+An L1 operation consists of:
+- `target` - the Ethereum address of the contract to call
+- `calldata` - the calldata used to invoke a function on `target`
+- `payout_token` - the Ethereum address of the ERC20 contract used to pay the relayer
+- `condition` - a condition that determines when the operation is ready to execute
+
+Condition kinds:
+
+| Kind | Fires when |
+| --- | --- |
+| `Immediate` | at discovery |
+| `Balance` | a token balance reaches a recipient |
+| `MessageInOutbox` | the L2 to L1 message of the broadcast's own tx is in the `Outbox` |
+
+The `Immediate` condition is used when an operation can be executed on Ethereum immediately.
+The `Balance` condition means that an operation can be executed only when the `recipient` address receives the `token` (both `recipient` and `token` are specified in the `Condition` struct).
+The `MessageInOutbox` condition means that an operation can be executed only when the L2 to L1 message emitted by the same L2 transaction (tx) as the operation has an `Outbox` membership witness.
+
+This need for a `Condition`, together with our wish to broadcast L1 operations on Aztec L2, is why ERC4337 relayers are not practical for zk.money:
+- We use the `Balance` condition to relay a SIPA that has not yet been funded at the time of broadcasting.
+- We use the `MessageInOutbox` condition to process a withdrawal.
+
+We want to broadcast on Aztec L2 because we commonly send a private log with information about the operation to an L2 recipient, who then uses it for discovery (e.g. it can inform the L2 recipient about a deposit to Aztec).
+
+Other than this, the relayer behaves just like an ERC4337 relayer: it is not trusted and it is profit-motivated.
+It simulates an operation and submits it on L1 only if it is profitable to do so.
+
+There will be multiple relayers in competition with each other.
+Hence we do not need to worry about relaying liveness, and a relayer can treat each operation as an ephemeral piece of data: if the operation is dropped from its db/memory for whatever reason, a different relayer will relay it.
+
+Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
+This is achieved by:
+- relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
+- simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate
+- setting `_minPayout` to the gas that the simulation uses after refunds, times the max gas price of the transaction, so that the transaction costs more than `_minPayout` only if it uses more gas at inclusion than in the simulation,
+- on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
+
+On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.
+
+Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are protected against DoS attacks.
+
+## Broadcaster.nr
+
+Anyone can call the `broadcast` function on the `Broadcaster` contract with `(target, payoutToken, calldata, condition)`.
+Because the caller selects the `payoutToken`, a relayer may choose to accept only those operations that pay out in a token from its own approved list.
+The function has multiple versions for different calldata sizes.
+Every variant calls a public function with the data, but the public function never declares the arguments or emits them. Instead, it emits the smallest possible public log to signal that a broadcast happened.
+
+This gives us very cheap temporary data availability: between a transaction being checkpointed and finalized, the node makes the tx object available and its public logs are observable at the same time.
+So a relayer can listen for the small public logs and, when it finds one, fetch the tx object from the node and read the public function calldata that contains the operation's data.
+After the tx is finalized, the tx object is dropped from the node's mempool and the data is no longer available, so as long as relayers poll these events fast enough, the availability is sufficient.
+None of the calldata makes it to Ethereum blobs.
+
+## Sanctions screening
+
+The relayer supports screening of the addresses touched by the L1 operation.
+
+This is achieved by simulating the operation with `eth_simulateV1` and then loading the ERC20 `Transfer` events from the simulation.
+Then we screen the contract address that emitted each event, the `from` and `to` of each event, and the `payoutToken` and `target` of the operation.
+
+These addresses are screened against the OFAC SDN list, and then against Predicate when configured.
+
+On a match, the relayer drops the operation.
+
+## Deployment compatibility
+
+The relayer watches the pinned portal and historical manifest entries on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. If it cannot read a historical entry, for example because the entry does not have a field that this relayer uses, it logs a warning and does not watch that entry. Labels do not determine compatibility. In L1-operation mode, the relayer refreshes the manifest every 5 minutes to add compatible workers and keeps existing workers active.
+
+Each selected deployment uses the existing L1-operation pipeline and its own database, portal, broadcaster, token, executor, and enclave. Historical startup failures have a bounded retry schedule and do not stop the primary worker. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. Epoch-proof and FPC-funding services stay with the primary deployment.
+
+## Releases
+
+The relayer is not part of the protocol. External operators run it in prod, and we run it only in dev and staging. So the relayer has its own semantic version, separate from the protocol labels (`staging/vN`, `prod/vN`). A relayer fix does not need a protocol deployment.
+
+A `relayer/vX.Y.Z` tag on `main` publishes the image `azteclabs/oxide-relayer:X.Y.Z`. The version tells operators what changed:
+
+- MAJOR: a breaking change to flags, environment variables, or the state database, or support removed for a live prod deployment.
+- MINOR: support for a new deployment or protocol version, or a new feature.
+- PATCH: fixes only.
+
+Each release lists the prod manifest entries that it serves. A relayer serves the deployments that it can read (see [Deployment compatibility](#deployment-compatibility)).

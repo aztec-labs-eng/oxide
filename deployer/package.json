@@ -1,0 +1,28 @@
+{
+  "name": "@oxide/deployer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "yarn build && TARGET_ENVIRONMENT=dev node --test dist/test/test_*.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "5.2.0",
+    "@aztec/constants": "5.2.0",
+    "@aztec/foundation": "5.2.0",
+    "@aztec/noir-contracts.js": "5.2.0",
+    "@aztec/stdlib": "5.2.0",
+    "@aztec/wallets": "5.2.0",
+    "tar": "7.5.22",
+    "viem": "npm:@aztec/viem@2.38.2"
+  }
+}

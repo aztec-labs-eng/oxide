@@ -1,4 +1,4 @@
-name: ci-e2e
+name: CI - E2E
 
 # Protocol checks share a bootstrapped workspace. An artifact is shared only
 # within one workflow run, so lint and jest live here next to the e2e matrix.

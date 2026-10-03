@@ -12,12 +12,15 @@ external contract, fee, deployment ID, and runtime pins. The
 rehearsal. Select it with `--workspace local`; Etherplan keeps that workspace's
 state and journal in `.etherplan/local/` beside the spec.
 
-For a remote backend, fill in `backends/dev.json`, `backends/staging.json`, or
-`backends/prod.json`. Each file holds the AWS region, DynamoDB table, S3 plan
-bucket, symmetric KMS key ARN, and confirmation count. The helper normally
+For a remote backend, fill in `.backend/dev.json`, `.backend/staging.json`, or
+`.backend/prod.json`. This directory is our deployment tooling's choice;
+Etherplan reads the config file path passed with `--backend`. Each file holds
+the AWS region, DynamoDB table, S3 plan bucket, symmetric KMS key ARN, and
+confirmation count. The helper normally
 selects the file by workspace. For a deployment workspace such as `dev__alpha`,
-set `TARGET_ENVIRONMENT=dev` to reuse `backends/dev.json`. The helper
-adds the spec directory as `scope.project`, uses the full workspace as
+set `TARGET_ENVIRONMENT=dev` to reuse `.backend/dev.json`. The helper
+adds the spec directory as `scope.project` (except `channel`, which retains
+`l1-operations` to keep its existing remote state), uses the full workspace as
 `scope.environment`, and defaults `scope.label` to `main`. AWS credentials
 come from the runner environment. The `REPLACE_` placeholders prevent a remote
 run until configured. Deployments on the same chain that share a signer must
@@ -34,7 +37,7 @@ changed mixer changes predicted addresses and conflicts with saved deployment
 state. The local overlays keep their original mixer strings, so the
 rehearsal's pinned addresses stay put.
 
-`tools/deploy/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` makes an
+`deployer/bash/etherplan/etherplan_workspace.sh ENVIRONMENT UNIT_ID` makes an
 unambiguous workspace such as `dev__brg-v1`. The L1 operations
 Etherplan project stores the executor; Broadcaster deployment needs a matching
 receipt outside Etherplan.
@@ -45,7 +48,7 @@ receipt outside Etherplan.
 | Stealth deposit | [stealth-deposit](stealth-deposit/main.ethp) |
 | Name registration | [name-registration](name-registration/main.ethp) |
 | Resolver | [resolver](resolver/main.ethp) |
-| L1 operations | [l1-operations](l1-operations/main.ethp) |
+| Channel L1 executor | [channel](channel/main.ethp) |
 
 The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. It also deploys
 `WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the bridge
@@ -105,8 +108,8 @@ change also requires new
 values for `accountFactoryCodeHash` and `accountImplementationCodeHash`.
 
 The staged name-stack workflow reads owner and fee values
-from a checked-in [Etherplan profile](profiles/name-stack/README.md) at
-`profiles/name-stack/<environment>/<namestack_id>.ethpvars`. It generates
+from a checked-in [name-stack seed](../environments/deployments/seeds/README.md) at
+`environments/deployments/seeds/<environment>/namestacks/<namestack_id>.json`. It generates
 separate temporary variables for the three Etherplan projects while deriving
 bridge and operations addresses from verified receipts.
 
@@ -115,7 +118,7 @@ address list and supply the matching ordered `DEPLOYER_PRIVATE_KEYS` for apply.
 Pass `--parallel` to both helper phases. Etherplan assigns only resources marked
 `sender_independent = true` to secondary deployers; none of these release specs
 currently have that declaration. Review the saved plan with `etherplan schedule`
-before applying. See the [deployment helper](../tools/deploy/README.md).
+before applying. See the [deployment helper](../deployer/README.md).
 
 The name-registration spec declares `creation_proof_mode = "pinned_runtime"`
 only for `OxideAccountFactory`. Its local overlay pins the parent and

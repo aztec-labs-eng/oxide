@@ -28,10 +28,10 @@ corresponding containers exist:
 
 ```sh
 # Supply required inputs such as AZTEC_NODE_URL and L1_VERIFICATION_RPC_URL first.
-node infra/root/scripts/seed_env.mjs dev
-node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --vars-only
+corepack yarn deploy seed_aws_params dev
+corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --vars-only
 # Apply the name-stack foundation, then:
-node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --secrets-only
+corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --secrets-only
 ```
 
 The relayer and fleet workflows seed unit identities after creating their
@@ -41,7 +41,8 @@ that use them. `--rotate NAME` is explicit and replaces the entire logical
 entry, including both fields of a paired identity.
 
 Environment account, Region, zone, domain, and chain facts live in
-`deployments/environments/<environment>.json`. Bridge seed and policy live
-in `deployments/seeds/<environment>/<bridge-id>.json`; receipts provide
+`environments/profiles/<environment>.json`. Bridge seed and policy live
+in `environments/deployments/seeds/<environment>/bridges/<bridge-id>.json`; name-stack owners and fees live in
+`environments/deployments/seeds/<environment>/namestacks/<name-stack-id>.json`. Receipts provide
 deployed contract identities. These checked-in or derived facts are not
 independently seeded just because a runtime ultimately uses them.

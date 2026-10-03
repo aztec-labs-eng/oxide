@@ -1,4 +1,4 @@
-name: ci-draft
+name: CI - Draft PR
 
 # Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
 # skipped on an unrelated label toggle records a `skipped` check run over the real result on the same

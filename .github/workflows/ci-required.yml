@@ -1,4 +1,4 @@
-name: ci-required
+name: CI - Required
 
 # umbrella check that goes green only once every
 # PR-validation check on the same SHA has gone green. List this single check

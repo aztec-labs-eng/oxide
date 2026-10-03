@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run Terraform for infra/root against one environment from deployments/environments/.
+# Run Terraform for infra/root against one profile from environments/profiles/.
 #   infra/root/scripts/root_terraform.sh ENVIRONMENT init|plan|apply|output [TERRAFORM_ARGS...]
 # init reads the state bucket, key, and region from the environment's facts; every command gets var.environment.
 set -euo pipefail
@@ -10,7 +10,7 @@ command=$2
 shift 2
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Invalid environment: $environment" >&2; exit 2; }
-facts=$(jq -ce . "$root/../../deployments/environments/$environment.json")
+facts=$(jq -ce . "$root/../../environments/profiles/$environment.json")
 
 export AWS_PROFILE=${AWS_PROFILE:-$(jq -er .profile <<< "$facts")}
 export TF_VAR_environment=$environment

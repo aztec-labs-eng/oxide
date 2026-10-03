@@ -116,19 +116,19 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
-      - name: Load deployment settings
-        run: node infra/root/scripts/load_env.mjs --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
       - name: Build deployment tools
         run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
       - name: Build public sealed RPC probe
         working-directory: yarn-project
         run: |
@@ -156,7 +156,7 @@ jobs:
       - name: Compose entry
         run: |
           set -euo pipefail
-          source tools/deploy/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
           mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}"
@@ -169,7 +169,7 @@ jobs:
       - name: Export published entry receipt
         id: receipt
         if: inputs.mode == 'publish'
-        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
       - name: Export entry plan digest
         id: plan
         if: inputs.mode == 'plan'

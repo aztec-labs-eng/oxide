@@ -2,7 +2,7 @@
 
 This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
-hosted zone, domain and chain are in `deployments/environments/<environment>.json`; `dev` is the `zkmoney-dev`
+hosted zone, domain and chain are in `environments/profiles/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
 `chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
 rollup, Inbox and Outbox) is the identity every unit of the environment deploys
@@ -92,7 +92,7 @@ The unit state layout remains separate:
 - `infra/tee/{platform,services,releases}` use `tee_state_bucket` with
   `tee/dev/<fleet_id>/{platform,services,releases}/terraform.tfstate` keys.
   Services and releases read the matching platform outputs.
-- `etherplan/backends/dev.json` takes the bucket, table, and symmetric KMS key
+- `etherplan/.backend/dev.json` takes the bucket, table, and symmetric KMS key
   from `etherplan_backend`. The dev Sepolia deployment policy uses 12 canonical
   block confirmations; the Terraform output leaves this chain-specific value
   as a review placeholder.
@@ -129,7 +129,7 @@ After an apply, verify the SSM handoff using the same account and region checks
 as release preparation:
 
 ```sh
-TARGET_ENVIRONMENT=dev node infra/tee/resolve_host_ami.mjs
+TARGET_ENVIRONMENT=dev corepack yarn deploy resolve_tee_host_ami
 ```
 
 The SSM parameter uses `aws:ec2:image`, whose validation is asynchronous, so
@@ -140,7 +140,7 @@ Image Builder image resource does not deregister the EC2 AMI.
 ## Local review without AWS resource changes
 
 Run Terraform through the wrapper, which takes the state bucket, region and
-profile, bucket, and key from its `deployments/environments/<environment>.json` file and sets `var.environment`:
+profile, bucket, and key from its `environments/profiles/<environment>.json` file and sets `var.environment`:
 
 ```sh
 infra/root/scripts/root_terraform.sh dev init
@@ -171,23 +171,25 @@ Unit IDs use 1-4 lowercase letters followed by `-vN`, such as `ns-v1` or
 fallback. The name-stack owner and owner keystore explicitly default to the
 shared Portal owner entries.
 
-To load inputs, export the environment and optional unit ID, then use either:
+Build the deployment tools with `corepack yarn install --immutable` and
+`corepack yarn deploy:build` before using the commands below. To load inputs,
+export the environment and optional unit ID, then use either:
 
-- `source tools/deploy/bash/shared/load_deploy_env.sh [TARGET=]NAME...` for a
+- `source deployer/bash/shared/load_deploy_env.sh [TARGET=]NAME...` for a
   command in the current shell.
-- `node infra/root/scripts/load_env.mjs --github-env [TARGET=]NAME...` to append
+- `corepack yarn deploy load_aws_params --github-env [TARGET=]NAME...` to append
   values to `$GITHUB_ENV`.
 
 The loader reads SSM or Secrets Manager according to the manifest and masks
 secret values in GitHub Actions logs. The GitHub environment holds the AWS
 deployment role ARN; the checked-in environment facts select its Region and
-account. `with_deploy_env.mjs` supplies bridge deployment inputs and temporary
+account. `run_cmd_with_bridge_params` supplies bridge deployment inputs and temporary
 Portal-owner keystore files for local commands.
 
 ### Seeding
 
 After applying the root, supply required inputs (including `AZTEC_NODE_URL`
-and `L1_VERIFICATION_RPC_URL`) and run `node infra/root/scripts/seed_env.mjs dev`
+and `L1_VERIFICATION_RPC_URL`) and run `corepack yarn deploy seed_aws_params dev`
 from the repository root. The seeder writes operator inputs and generated values,
 retains existing values, and prints only public addresses. Supply an input
 through its named environment variable or `<NAME>_FILE` for a file. It never
@@ -195,7 +197,7 @@ writes secret values to SSM. Use `--rotate NAME` only when intentionally
 replacing a value; a paired identity rotates as one JSON secret version.
 
 Seed unit vars before planning a unit, for example
-`node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --vars-only`.
+`corepack yarn deploy seed_aws_params dev --stack ns-v1 --kind name-stack --vars-only`.
 After the unit's foundation or services root creates its secret containers,
 run the same command with `--secrets-only`. The deployment workflows do this
 at their secret-seeding stages. Fund generated accounts before a service
@@ -204,17 +206,17 @@ explicit `--kind`.
 
 ## Setting up a new environment
 
-1. Add `deployments/environments/<env>.json` with the account ID, region, AWS profile, root state
+1. Add `environments/profiles/<env>.json` with the account ID, region, AWS profile, root state
    bucket, unique root state key (for example,
    `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, and chain.
 2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
 3. Create the root state bucket by hand, as was done for `dev`.
 4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
    for that environment.
-5. Run `node infra/root/scripts/seed_env.mjs <env>` for the remaining inputs.
-6. Add an `etherplan/backends/<env>.json` from the `etherplan_backend` output.
+5. Run `corepack yarn deploy seed_aws_params <env>` for the remaining inputs.
+6. Add an `etherplan/.backend/<env>.json` from the `etherplan_backend` output.
 7. Create the GitHub environment with `AWS_DEPLOYMENT_ROLE_ARN` from `ci_role_arn`
-   and `AWS_REGION` from `deployments/environments/<env>.json`; every workflow
+   and `AWS_REGION` from `environments/profiles/<env>.json`; every workflow
    then runs against it by name.
 
 Apply each unit foundation or services root before seeding that unit's

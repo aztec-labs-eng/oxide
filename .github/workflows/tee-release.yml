@@ -67,7 +67,7 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -75,31 +75,31 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
 
-      - name: Load deployment settings
-        run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
-
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
+
       - name: Check bridge receipt and Portal
-        run: bash tools/deploy/bash/tee/tee_release_prepare.sh
+        run: bash deployer/bash/tee/tee_release_prepare.sh
 
       - name: Build and compare release artifacts
         id: identity
-        run: bash tools/deploy/bash/tee/tee_release_build.sh
+        run: bash deployer/bash/tee/tee_release_build.sh
 
       - name: Publish release artifacts
-        run: bash tools/deploy/bash/tee/tee_release_publish.sh
+        run: bash deployer/bash/tee/tee_release_publish.sh
 
       - name: Publish host release and simulate approval
-        run: bash tools/deploy/bash/tee/tee_release_finish.sh
+        run: bash deployer/bash/tee/tee_release_finish.sh
 
       - name: Export host release receipt
         id: receipt
-        run: bash tools/deploy/bash/shared/write_ref_output.sh dist/tee-release/host-ref.json ref
+        run: bash deployer/bash/shared/write_ref_output.sh dist/tee-release/host-ref.json ref
 
       - name: Save host release evidence
         uses: actions/upload-artifact@v4

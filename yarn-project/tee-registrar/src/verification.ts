@@ -78,7 +78,7 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
   const bridge = hostRelease.requires?.bridge;
   requireMatch(bridge?.ref?.sha256, /^[a-f0-9]{64}$/, 'bridge SHA256');
   requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
-  // The bridge ID grammar of tools/deploy/src/lib/unit_id.ts.
+  // The bridge ID grammar of deployer/src/lib/unit_id.ts.
   if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
       !new RegExp(`^oxide-poc/${environment}/deployments/bridge/[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$`).test(bridge.ref.path) ||
       bridge.ref.path !== `oxide-poc/${environment}/deployments/bridge/${bridge.id}/${bridge.ref.sha256}.json`) {

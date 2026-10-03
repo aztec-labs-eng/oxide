@@ -94,25 +94,25 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
+      - name: Install deployment dependencies
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
       - name: Load deployment settings
         run: >-
-          node infra/root/scripts/load_env.mjs --github-env
+          node deployer/dist/cli.js load_aws_params --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
           RELAYER_AZTEC_API_KEY_ENABLED
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
-      - name: Install deployment dependencies
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
-      - name: Build deployment tools
-        run: corepack yarn deploy:build
       - name: Install Aztec 5.2.0 toolchain
-        run: bash tools/deploy/bash/shared/install_aztec.sh
+        run: bash deployer/bash/shared/install_aztec.sh
       - name: Resolve bridge, channel, and fleet receipts
         env:
           BRIDGE_PATH: ${{ inputs.bridge_path }}
@@ -131,22 +131,22 @@ jobs:
             "$RUNNER_TEMP/relayer/bridge-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
+          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Build relayer image
-        run: bash tools/deploy/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer"
+        run: bash deployer/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer"
       - name: Apply relayer foundation
-        run: bash tools/deploy/bash/relayer/apply_relayer_foundation.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+        run: bash deployer/bash/relayer/apply_relayer_foundation.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Seed runtime secrets
         run: |
           set -euo pipefail
-          node infra/root/scripts/seed_env.mjs "$TARGET_ENVIRONMENT" \
+          corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" \
             --stack "$RELAYER_ID" --kind relayer --secrets-only
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Publish relayer image
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
       - name: Apply relayer runtime
-        run: bash tools/deploy/bash/relayer/apply_relayer_runtime.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+        run: bash deployer/bash/relayer/apply_relayer_runtime.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Start relayer discovery
         run: corepack yarn deploy relayer_start "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check discovery and publish deployed relayer receipt
@@ -155,7 +155,7 @@ jobs:
             > "$RUNNER_TEMP/relayer/deployed-ref.json"
       - name: Export deployed relayer receipt
         id: receipt
-        run: bash tools/deploy/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/deployed-ref.json" ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/deployed-ref.json" ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

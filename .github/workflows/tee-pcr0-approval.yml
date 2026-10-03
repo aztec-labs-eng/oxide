@@ -78,7 +78,7 @@ jobs:
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -86,23 +86,23 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
 
-      - name: Load deployment settings
-        run: node infra/root/scripts/load_env.mjs --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
-
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
+        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
+
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
 
       - name: Simulate and submit Portal approval
         env:
           HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
           EXISTING_TRANSACTION_HASH: ${{ inputs.transaction_hash }}
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh \
+          source deployer/bash/shared/load_deploy_env.sh \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
-          bash tools/deploy/bash/tee/run_tee_pcr0_approval.sh
+          bash deployer/bash/tee/run_tee_pcr0_approval.sh
 
       - name: Renounce Portal ownership
         if: inputs.renounce_owner
@@ -110,9 +110,9 @@ jobs:
           HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
           FLEET_REFERENCE: ${{ inputs.fleet_reference }}
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh \
+          source deployer/bash/shared/load_deploy_env.sh \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
-          bash tools/deploy/bash/tee/run_tee_pcr0_approval.sh renounce
+          bash deployer/bash/tee/run_tee_pcr0_approval.sh renounce
 
       - name: Save approval record
         if: always()

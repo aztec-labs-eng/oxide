@@ -1,6 +1,6 @@
 # Build context = repo root.
 #
-# PREREQUISITE: run tools/deploy/bash/relayer/prepare-relayer-image.sh (the refund circuit targets are
+# PREREQUISITE: run deployer/bash/relayer/prepare-relayer-image.sh (the refund circuit targets are
 # compile-time JSON imports of @oxide/refund-proof).
 #
 # Public operator image: `docker run <image> run --bridge-receipt ... --read-l1-rpc ...` (see
