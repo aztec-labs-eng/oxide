@@ -12,17 +12,25 @@ corepack yarn deploy:test
 ```
 
 TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
-`build_refund_verifiers`, `build_l1_contracts`, `build_l1_stealth_deposit_contracts`,
+`build_refund_verifiers`, `build_bridge_l1_contracts`, `build_l1_stealth_deposit_contracts`,
 `build_l1_name_registration_contracts`, `build_l1_operation_executor_contract`,
 `build_l1_resolver_contracts`,
-`build_resolver_l1_abis`,
-`build_l2_contracts`, `deploy_l2_token`, `build_l2_broadcaster`,
+`generate_l1_abis`,
+`build_l2_token`, `deploy_l2_token`, `build_l2_broadcaster`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
 `publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`,
 `publish_deployment_manifest`,
 and `unit_id`.
+
+The TypeScript sources are grouped by deployment area: `bridge/`, `channel/`,
+`resolver/`, `relayer/`, and `tee/`. Cross-area contract build commands live in
+`contracts/`, deployment composition and manifest commands in `composer/`,
+and shared catalog, record, and environment helpers in `lib/`. `cli.ts` stays at
+the root so the operator entrypoint remains `dist/cli.js`; tests stay in `test/`.
+The former command names `build_l1_contracts`, `build_l2_contracts`, and
+`build_resolver_l1_abis` remain accepted as compatibility aliases.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
 unit shares: 1-4 lowercase letters followed by `-vN`, with a positive `N`,
@@ -60,7 +68,7 @@ it submits once, or verifies the supplied transaction hash after an
 interruption.
 
 `deploy_bridge [WORKSPACE] [--var name=value] [--var-file path.ethpvars]...`
-builds the refund verifiers and core L1/L2 artifacts, runs Etherplan's core
+builds the refund verifiers and bridge L1/L2 artifacts, runs Etherplan's bridge
 plan/apply sequence, deploys or reuses the L2 token, and initializes the
 Portal only after the token is verified at `CHECKPOINTED` on the Aztec node.
 Set `L1_RPC_URL` for the primary L1 RPC. Optionally set
@@ -70,7 +78,7 @@ fallback. An explicit `ETH_RPC_URL` overrides the primary RPC for a local
 saved-plan retry. Also set `AZTEC_NODE_URL` and, when the node requires an
 `x-api-key` header, `AZTEC_NODE_API_KEY`. Set the `ETHERPLAN_*` planning inputs,
 `L2_TOKEN_NAME`, `L2_TOKEN_SYMBOL`, `L2_TOKEN_DECIMALS`, and
-`L2_DEPLOYMENT_SALT`. The core
+`L2_DEPLOYMENT_SALT`. The bridge
 Etherplan vars must include `mixer`, the bridge's `oxide/<environment>/<bridge ID>`;
 Etherplan 0.0.8-beta derives each L1 CREATE2 salt from it. The L2 deployment
 salt remains a separate input. Supply
@@ -84,37 +92,37 @@ The final output line is JSON with both
 addresses and the initialization transaction hash when a call was sent.
 For noninteractive initialization, set `OWNER_KEYSTORE_PASSWORD_FILE` to a
 readable file containing the keystore password. The
-[manual dispatch workflow](../../.github/workflows/core-contract-deploy.yml)
+[manual dispatch workflow](../../.github/workflows/bridge-deploy.yml)
 writes that file from the password it loads from SSM. Local runs can load the
-core inputs from SSM with [`with_deploy_env.mjs`](../../infra/root/scripts/with_deploy_env.mjs).
+bridge inputs from SSM with [`with_deploy_env.mjs`](../../infra/root/scripts/with_deploy_env.mjs).
 
-The core dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
-Set environment variable `CORE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled
-class ID and secret `CORE_CLAIM_FPC_PASSWORD_HASH` to its private constructor
+The bridge dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
+Set environment variable `BRIDGE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled
+class ID and secret `BRIDGE_CLAIM_FPC_PASSWORD_HASH` to its private constructor
 input. `derive_claim_fpc_address BRIDGE_ID` computes a stable, public salt from
 `TARGET_ENVIRONMENT` and the bridge ID (`oxide:claim-fpc:salt:v2:<environment>/<bridge ID>`,
 reduced into the field) and prints the beneficiary, class ID, and salt
 without printing the password hash. The workflow writes the beneficiary to
-`main.ethpvars` and puts the three public values in `core.json`. It
+`main.ethpvars` and puts the three public values in `bridge.json`. It
 separately derives the L2 token's public salt from the same environment and
 ID with the `l2-token` purpose and records it under `l2Deployment.salt`;
-`CORE_TOKEN_SALT` is not needed for the target-file workflow.
+`BRIDGE_TOKEN_SALT` is not needed for the target-file workflow.
 The wallet team's ClaimFPC deployment must use its published salt and the same
 class ID and password hash.
 
-The core entrypoint requires a clean Git tree before building or deploying. It
-writes generated inputs, logs, `core.json`, and `core-ref.json` under ignored
-`dist/core-deployment/<environment>/<bridge-id>/`. The receipt records the
+The bridge entrypoint requires a clean Git tree before building or deploying. It
+writes generated inputs, logs, `bridge.json`, and `bridge-ref.json` under ignored
+`dist/bridge-deployment/<environment>/<bridge-id>/`. The receipt records the
 source commit, target SHA256, L1 genesis, rollup version, deployment addresses,
-and verification results. `publish_core_receipt CORE_JSON RELEASES_BUCKET`
+and verification results. `publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET`
 stores it at `oxide-poc/<environment>/deployments/bridge/<bridge ID>/<sha256>.json`,
 moves the bridge's `current.json` and returns `{path,sha256}`. On a rerun,
 it returns the current revision if the bridge facts match, preserving the
 original transaction hashes; a run whose periphery contracts differ
 publishes a new revision.
-`core_current BUCKET BRIDGE_ID OUT_DIR` writes the current revision and its
-reference for the core run's plan check.
-`fetch_core_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that catalog path and checks its byte hash and namespace before writing to an ignored path.
+`bridge_current BUCKET BRIDGE_ID OUT_DIR` writes the current revision and its
+reference for the bridge run's plan check.
+`fetch_bridge_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET` reads that catalog path and checks its byte hash and namespace before writing to an ignored path.
 The TEE release workflow consumes this reference.
 
 `run_etherplan {init|plan|apply|verify|all|status} SPEC_DIRECTORY [WORKSPACE]` requires
@@ -162,7 +170,7 @@ split-file resource, and expected errors. It saves evidence under ignored
 `.context/etherplan-live-005/`.
 
 `build_l1_stealth_deposit_contracts` compiles `SIPAFactory` and `DepositSIPA`
-into `dist/l1_stealth_deposit/artifacts/`. Its output is separate from the core
+into `dist/l1_stealth_deposit/artifacts/`. Its output is separate from the bridge
 L1 artifacts. The local Etherplan spec is
 [`etherplan/stealth-deposit/main.ethp`](../../etherplan/stealth-deposit/main.ethp).
 
@@ -182,7 +190,7 @@ Resolver into `dist/l1_resolver/artifacts/`. The separate
 [`resolver spec`](../../etherplan/resolver/main.ethp) covers the four deployments
 and the later registry-pointer cutover.
 
-`build_resolver_l1_abis` compiles production Solidity sources and the canonical
+`generate_l1_abis` compiles production Solidity sources and the canonical
 EntryPoint, then writes the 39 literal-typed ABI and bytecode modules used by
 the resolver image to `yarn-project/l1-contracts/src/abis/`. It clears stale
 generated modules, including test fixtures. Run `setup_l1_dependencies` first.
@@ -224,7 +232,7 @@ receipt. An existing tag is reusable only when its remote config digest equals
 the local image ID.
 
 `publish_catalog_artifact` and `publish_tee_host_bundles` write immutable
-SHA-named artifact keys. `publish_host_release` combines the core reference,
+SHA-named artifact keys. `publish_host_release` combines the bridge reference,
 EIF, measurements, and host bundles into one record without selecting an AMI.
 `prepare_fleet` reads the explicit references or the last verified S3 pointer,
 validates the selected records, refuses a bridge other than the fleet's own

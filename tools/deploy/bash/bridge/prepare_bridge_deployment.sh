@@ -12,11 +12,11 @@ cd "$(dirname "$0")/../../../.."
   exit 2
 }
 
-# prepare_core_inputs checks the bridge ID and reads deployments/seeds/<environment>/<bridge ID>.json.
-output_dir="dist/core-deployment/$TARGET_ENVIRONMENT/$BRIDGE_ID"
+# prepare_bridge_inputs checks the bridge ID and reads deployments/seeds/<environment>/<bridge ID>.json.
+output_dir="dist/bridge-deployment/$TARGET_ENVIRONMENT/$BRIDGE_ID"
 mkdir -p "$output_dir"
 
-node tools/deploy/prepare_core_inputs.mjs \
+node tools/deploy/prepare_bridge_inputs.mjs \
   "$BRIDGE_ID" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
   > "$output_dir/inputs.json"
 
@@ -27,19 +27,19 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
       WORKSPACE: .workspace,
       ETHERPLAN_OWNER: .owner,
       EXPECTED_L1_GENESIS_HASH: .genesisHash,
-      CORE_ROLLUP_VERSION: .rollupVersion,
-      CORE_SEED_SHA256: .seedSha256,
-      CORE_OUTPUT_DIR: $output_dir,
-      CORE_VARS_FILE: .varFile,
-      CORE_FPC_BENEFICIARY: .fpcBeneficiary,
-      CORE_CLAIM_FPC_CLASS_ID: .claimFpcClassId,
-      CORE_CLAIM_FPC_SALT: .claimFpcSalt,
+      BRIDGE_ROLLUP_VERSION: .rollupVersion,
+      BRIDGE_SEED_SHA256: .seedSha256,
+      BRIDGE_OUTPUT_DIR: $output_dir,
+      BRIDGE_VARS_FILE: .varFile,
+      BRIDGE_FPC_BENEFICIARY: .fpcBeneficiary,
+      BRIDGE_CLAIM_FPC_CLASS_ID: .claimFpcClassId,
+      BRIDGE_CLAIM_FPC_SALT: .claimFpcSalt,
       L2_DEPLOYMENT_SALT: .l2TokenSalt
     }
     | to_entries[]
     | if (.value | type == "string" and (test("[\r\n]") | not))
       then "\(.key)=\(.value)"
-      else error("Invalid core input environment value")
+      else error("Invalid bridge input environment value")
       end
   ' "$output_dir/inputs.json" >> "$GITHUB_ENV"
 fi

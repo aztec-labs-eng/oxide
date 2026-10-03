@@ -143,7 +143,7 @@ describe('createCliProgram', () => {
     expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
     expect(redacted.readL1RpcUrl).toBe('https://eth.example');
     expect(redacted.receipts).toEqual({
-      core: '/receipts/core.json',
+      bridge: '/receipts/bridge.json',
       channel: '/receipts/channel.json',
       fleet: '/receipts/fleet.json',
     });
@@ -172,7 +172,7 @@ describe('createCliProgram', () => {
   it('requires --fleet-receipt or OXIDE_FLEET_RECEIPT', async () => {
     await expect(
       parseRunConfig([], {
-        OXIDE_CORE_RECEIPT: '/receipts/core.json',
+        OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
         OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
         READ_L1_RPC_URL: 'https://rpc.example',
         AZTEC_NODE_URL: 'https://aztec.example',
@@ -183,7 +183,7 @@ describe('createCliProgram', () => {
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
@@ -192,7 +192,7 @@ describe('createCliProgram', () => {
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.receipts.core).toBe('/receipts/core.json');
+    expect(config.receipts.bridge).toBe('/receipts/bridge.json');
     expect(config.receipts.fleet).toBe('/receipts/fleet.json');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
@@ -208,7 +208,7 @@ describe('createCliProgram', () => {
 
   it('reads the Aztec node API key from the environment', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
@@ -222,7 +222,7 @@ describe('createCliProgram', () => {
 
   it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
@@ -236,7 +236,7 @@ describe('createCliProgram', () => {
 
   it('leaves the Aztec node API key unset when the environment holds none', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
@@ -249,7 +249,7 @@ describe('createCliProgram', () => {
 
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       L1_RPC_URL: 'https://legacy-rpc.example',
@@ -262,7 +262,7 @@ describe('createCliProgram', () => {
 
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_CORE_RECEIPT: '/receipts/core.json',
+      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
       OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
       OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
       READ_L1_RPC_URL: 'https://rpc.example',
@@ -321,7 +321,7 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('rejects the subsidy manager flags: the core receipt is the only source', async () => {
+  it('rejects the subsidy manager flags: the bridge receipt is the only source', async () => {
     const address = '0x2222222222222222222222222222222222222222';
     await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-subsidy-manager', address], {})).rejects.toThrow(
       /unknown option '--deposit-subsidy-manager'/,

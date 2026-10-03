@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildEntry, entryPlanSha256, parseRequest, planEntry, publishEntry, resolveRecords,
-  type ComposeRequest } from '../compose_deployment.js';
-import { bridgeUnit, readCore } from '../core_receipt.js';
-import { fleetUnit } from '../fleet_catalog.js';
-import { nameStackUnit } from '../name_stack_catalog.js';
-import { relayerUnit } from '../relayer.js';
-import { unitDirectory } from '../unit_record.js';
-import { addChannel, addCore, dependsOn, hex, hostRelease, memoryStore, portal } from './fixtures.js';
+  type ComposeRequest } from '../composer/compose_deployment.js';
+import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
+import { fleetUnit } from '../tee/fleet_record.js';
+import { nameStackUnit } from '../resolver/name_stack_record.js';
+import { relayerUnit } from '../relayer/relayer.js';
+import { unitDirectory } from '../lib/unit_record.js';
+import { addChannel, addBridge, dependsOn, hex, hostRelease, memoryStore, portal } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 type Ref = { path: string; sha256: string };
@@ -20,22 +20,22 @@ const choices = { owner: portal, domainOwner: portal, initialBeneficiary: portal
 // A full deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
 function fixture() {
   const store = memoryStore();
-  const { ref: coreRef, candidate: core } = addCore(store, 'brg-v7');
-  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', coreRef));
+  const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7');
+  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', bridgeRef));
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = store.add('deployments/service/registrar', { service: 'registrar',
     image: image('registrar') });
   const routerRef = store.add('deployments/service/router', { service: 'router', image: image('router') });
   const fleetCandidate = (routerUrl: string, values: Json = {}) => ({ stage: 'ready',
-    requires: { core: dependsOn(store, 'identity', coreRef) }, host: hostRef,
+    requires: { bridge: dependsOn(store, 'identity', bridgeRef) }, host: hostRef,
     services: { registrar: registrarRef, router: routerRef }, amiId: 'ami-1234abcd',
     outputs: { platform: {}, services: { router_url: routerUrl, registrar_image: image('registrar'),
       router_image: image('router') }, releases: { host_id: 'enc-007-abc' } },
     readiness: { ready: true }, ...values });
   const fleetRef = store.addRecord(fleetUnit, 'flt-v7', fleetCandidate('https://flt-v7.example'));
   const channelRef = addChannel(store, 'chn-v1');
-  const relayerRequires = (values: Partial<Record<'core' | 'fleet' | 'channel', Ref>> = {}) => ({
-    core: dependsOn(store, 'exact', values.core ?? coreRef),
+  const relayerRequires = (values: Partial<Record<'bridge' | 'fleet' | 'channel', Ref>> = {}) => ({
+    bridge: dependsOn(store, 'exact', values.bridge ?? bridgeRef),
     fleet: dependsOn(store, 'identity', values.fleet ?? fleetRef),
     channel: dependsOn(store, 'identity', values.channel ?? channelRef) });
   const deployed = store.addRecord(relayerUnit, 'rly-v7', { stage: 'deployed', requires: relayerRequires(),
@@ -51,7 +51,7 @@ function fixture() {
     updateMetadataSIPAAddress: hex('0', 39) + '9', depositSubsidyAddress: hex('0', 39) + 'a',
     resolverAddress: hex('0', 39) + '5', resolverVerifierAddress: hex('0', 39) + '6',
     resolverTranscriptAddress: hex('0', 39) + '7', entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108' };
-  const nameStackRequires = { core: dependsOn(store, 'identity', coreRef),
+  const nameStackRequires = { bridge: dependsOn(store, 'identity', bridgeRef),
     channel: dependsOn(store, 'identity', channelRef) };
   const provisionedRef = store.addRecord(nameStackUnit, 'ns-v7', { stage: 'provisioned',
     requires: nameStackRequires, contractChoices: choices, resolverPin: pin, contracts,
@@ -61,9 +61,9 @@ function fixture() {
     requires: { ...nameStackRequires, relayer: dependsOn(store, 'identity', relayerRef) },
     provisioned: provisionedRef, contractChoices: choices, resolverPin: pin,
     resolverOperator: choices.domainOwner }, { previous: provisionedRef });
-  const request: ComposeRequest = { deploymentId: 'dep-v7', deploymentType: 'oxide-full', core: coreRef,
+  const request: ComposeRequest = { deploymentId: 'dep-v7', deploymentType: 'oxide-full', bridge: bridgeRef,
     fleet: fleetRef, relayer: relayerRef, nameStack: nameStackRef };
-  return { store, request, core, channelRef, coreRef, fleetRef, relayerRef, provisionedRef, fleetCandidate,
+  return { store, request, bridge, channelRef, bridgeRef, fleetRef, relayerRef, provisionedRef, fleetCandidate,
     relayerRequires, relayerCandidate };
 }
 
@@ -121,7 +121,7 @@ test('a full entry has the ordered public field list', () => {
 test('lower types stop at their own fields', () => {
   const { store, request } = fixture();
   const bridge = buildEntry(resolveRecords({ deploymentId: 'dep-v17', deploymentType: 'oxide-bridge',
-    core: request.core, fleet: request.fleet }, store), live, meta) as Json;
+    bridge: request.bridge, fleet: request.fleet }, store), live, meta) as Json;
   assert.equal(Object.keys(bridge).at(-1), 'enclaveUrl');
   assert.equal(bridge.operationExecutor, undefined);
   const relayed = buildEntry(resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined },
@@ -140,10 +140,10 @@ test('catalog checks reject records that do not form one deployment', () => {
   assert.throws(() => resolveRecords(stale.request, stale.store), /fleet's current revision/);
 
   const superseded = fixture();
-  superseded.store.addRecord(bridgeUnit, 'brg-v7', { ...superseded.core, proverSubsidy: hex('D', 40) },
-    { previous: superseded.coreRef });
+  superseded.store.addRecord(bridgeUnit, 'brg-v7', { ...superseded.bridge, proverSubsidy: hex('D', 40) },
+    { previous: superseded.bridgeRef });
   assert.throws(() => resolveRecords(superseded.request, superseded.store),
-    /core reference is not the bridge's current revision/);
+    /bridge reference is not the bridge's current revision/);
 
   const router = fixture();
   const otherFleet = router.store.addRecord(fleetUnit, 'flt-v7', router.fleetCandidate('https://old.example'),
@@ -168,11 +168,11 @@ test('catalog checks reject records that do not form one deployment', () => {
     /channel is on another chain/);
 
   const offChain = fixture();
-  const offChainCore = offChain.store.add(unitDirectory('bridge', 'brg-v7'),
-    { ...offChain.store.read(offChain.coreRef.path), rollup: hex('3', 40) });
-  offChain.store.setCurrent(unitDirectory('bridge', 'brg-v7'), offChainCore);
-  assert.throws(() => resolveRecords({ ...offChain.request, core: offChainCore }, offChain.store),
-    /core receipt was deployed on another chain than its environment/);
+  const offChainBridge = offChain.store.add(unitDirectory('bridge', 'brg-v7'),
+    { ...offChain.store.read(offChain.bridgeRef.path), rollup: hex('3', 40) });
+  offChain.store.setCurrent(unitDirectory('bridge', 'brg-v7'), offChainBridge);
+  assert.throws(() => resolveRecords({ ...offChain.request, bridge: offChainBridge }, offChain.store),
+    /bridge receipt was deployed on another chain than its environment/);
 
   const provisioning = fixture();
   provisioning.store.setCurrent(unitDirectory('nameStack', 'ns-v7'), provisioning.provisionedRef);
@@ -180,28 +180,28 @@ test('catalog checks reject records that do not form one deployment', () => {
     provisioning.store), /not an activated name stack/);
 });
 
-test('a core periphery revision keeps the fleet, host and name stack, and moves the relayer onto it', () => {
-  const { store, request, core, coreRef, relayerRequires, relayerCandidate } = fixture();
+test('a bridge periphery revision keeps the fleet, host and name stack, and moves the relayer onto it', () => {
+  const { store, request, bridge, bridgeRef, relayerRequires, relayerCandidate } = fixture();
   const executor = hex('9', 39) + '1';
-  const revisionRef = store.addRecord(bridgeUnit, 'brg-v7', { ...core, sourceCommit: 'b'.repeat(40),
-    plainWithdrawalExecutor: executor, peripheryDeployment: { ...(core.peripheryDeployment as Json),
+  const revisionRef = store.addRecord(bridgeUnit, 'brg-v7', { ...bridge, sourceCommit: 'b'.repeat(40),
+    plainWithdrawalExecutor: executor, peripheryDeployment: { ...(bridge.peripheryDeployment as Json),
       plainWithdrawalExecutor: { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64),
         codeHash: hex('d', 64) } },
-    retiredExecutors: [{ plainWithdrawalExecutor: core.plainWithdrawalExecutor, withdrawalSubsidy: null,
-      revision: coreRef }] }, { previous: coreRef });
-  assert.throws(() => resolveRecords({ ...request, core: revisionRef }, store),
-    /relayer serves another core revision/);
+    retiredExecutors: [{ plainWithdrawalExecutor: bridge.plainWithdrawalExecutor, withdrawalSubsidy: null,
+      revision: bridgeRef }] }, { previous: bridgeRef });
+  assert.throws(() => resolveRecords({ ...request, bridge: revisionRef }, store),
+    /relayer serves another bridge revision/);
 
-  const movedRelayer = store.addRecord(relayerUnit, 'rly-v7', relayerCandidate(relayerRequires({ core: revisionRef })));
-  const records = resolveRecords({ ...request, core: revisionRef, relayer: movedRelayer }, store);
+  const movedRelayer = store.addRecord(relayerUnit, 'rly-v7', relayerCandidate(relayerRequires({ bridge: revisionRef })));
+  const records = resolveRecords({ ...request, bridge: revisionRef, relayer: movedRelayer }, store);
   const entry = buildEntry(records, live, meta);
   assert.equal(entry.plainWithdrawalExecutor, executor);
   assert.equal(entry.portal, portal);
 
   const otherPortal = hex('E', 40);
-  const otherBridge = store.addRecord(bridgeUnit, 'brg-v7', { ...core, portal: otherPortal,
-    l2Deployment: { ...(core.l2Deployment as Json), portal: otherPortal } });
-  assert.throws(() => resolveRecords({ ...request, core: otherBridge, relayer: movedRelayer }, store),
+  const otherBridge = store.addRecord(bridgeUnit, 'brg-v7', { ...bridge, portal: otherPortal,
+    l2Deployment: { ...(bridge.l2Deployment as Json), portal: otherPortal } });
+  assert.throws(() => resolveRecords({ ...request, bridge: otherBridge, relayer: movedRelayer }, store),
     /fleet serves another bridge/);
 });
 
@@ -215,7 +215,7 @@ test('an entry revision is published only when a field other than provenance cha
     ['kind', 'id', 'environment', 'stage', 'anchorSha256', 'previous', 'requires', 'entry']);
   assert.equal(published.record.stage, 'composed');
   assert.deepEqual(published.record.requires.relayer?.ref, request.relayer);
-  assert.equal(published.record.requires.core?.pin, 'exact');
+  assert.equal(published.record.requires.bridge?.pin, 'exact');
   assert.equal(store.keys().some(key => key.includes('/requests/')), false);
 
   assert.equal(planEntry(store, records, buildEntry(records, live, later)).changed, false);
@@ -256,11 +256,11 @@ test('a deployment ID stays on its bridge, and several IDs can share one bridge'
   const records = resolveRecords(request, store);
   publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
   const second = resolveRecords({ deploymentId: 'dep-v17', deploymentType: 'oxide-bridge',
-    core: request.core, fleet: request.fleet }, store);
+    bridge: request.bridge, fleet: request.fleet }, store);
   assert.equal(publishEntry(store, planEntry(store, second, buildEntry(second, live, meta))).published, true);
 
-  const other = addCore(store, 'brg-v8');
-  const moved = { ...records, core: readCore(store, other.ref), request: { ...records.request, core: other.ref } };
+  const other = addBridge(store, 'brg-v8');
+  const moved = { ...records, bridge: readBridge(store, other.ref), request: { ...records.request, bridge: other.ref } };
   assert.throws(() => planEntry(store, moved, buildEntry(moved, live, later)),
-    /core is fixed for dep-v7; a new value needs a new deployment ID/);
+    /bridge is fixed for dep-v7; a new value needs a new deployment ID/);
 });

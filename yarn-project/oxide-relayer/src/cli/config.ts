@@ -38,7 +38,7 @@ export interface L1OperationsSubmissionConfig {
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
 export interface RunConfig extends ProverRunConfig {
-  /** The deployment this relayer serves: local copies of its core, channel, and fleet receipts. */
+  /** The deployment this relayer serves: local copies of its bridge, channel, and fleet receipts. */
   receipts: DeploymentReceiptPaths;
   /** Optional manifest naming other L1-operation deployments on the same rollup for this relayer to watch. */
   deploymentEnvManifestUrl?: string;
@@ -127,7 +127,7 @@ export function urlOrigin(url: string): string {
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions extends ProverCommanderOptions {
-  coreReceipt?: string;
+  bridgeReceipt?: string;
   channelReceipt?: string;
   fleetReceipt?: string;
   deploymentEnvManifest?: string;

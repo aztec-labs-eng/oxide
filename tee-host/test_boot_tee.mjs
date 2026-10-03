@@ -30,7 +30,7 @@ function fixture() {
   const measurements = { PCR0: pcr('A'), PCR1: pcr('B'), PCR2: pcr('C') };
   const sourceCommit = 'a'.repeat(40);
   const releaseId = 'enc-dev-test-001';
-  const coreSha = 'c'.repeat(64);
+  const bridgeSha = 'c'.repeat(64);
   const files = {
     'package.json': Buffer.from(JSON.stringify({ name: '@oxide/tee-proxy', type: 'module' })).toString('base64'),
     'dest/framing.js': Buffer.from('export const frame = x => x;').toString('base64'),
@@ -40,9 +40,9 @@ function fixture() {
   writeFileSync(bundlePath, bundle);
   const host = {
     environment: 'dev', hostReleaseId: releaseId, sourceCommit,
-    requires: { core: {
+    requires: { bridge: {
       kind: 'bridge', id: 'brg-dev-test', anchorSha256: 'd'.repeat(64), pin: 'identity',
-      ref: { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${coreSha}.json`, sha256: coreSha },
+      ref: { path: `oxide-poc/dev/deployments/bridge/brg-dev-test/${bridgeSha}.json`, sha256: bridgeSha },
     } },
     eif: { path: `oxide-poc/dev/artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
     hostRuntimeBundle: { path: `oxide-poc/dev/artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },
@@ -122,10 +122,10 @@ test('wrong host release reference stops before launch', () => {
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
-test('host release with an invalid core path stops before launch', () => {
+test('host release with an invalid bridge path stops before launch', () => {
   const f = fixture();
   const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  host.requires.core.ref.path = 'oxide-poc/prod/deployments/bridge/wrong.json';
+  host.requires.bridge.ref.path = 'oxide-poc/prod/deployments/bridge/wrong.json';
   writeFileSync(f.hostPath, JSON.stringify(host));
   f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
   f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
@@ -136,17 +136,17 @@ test('host release with an invalid core path stops before launch', () => {
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
-test('host release without a core dependency stops before launch', () => {
+test('host release without a bridge dependency stops before launch', () => {
   const f = fixture();
   const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  delete host.requires.core;
+  delete host.requires.bridge;
   writeFileSync(f.hostPath, JSON.stringify(host));
   f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
   f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
   writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
   const result = f.execute();
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /invalid core dependency/);
+  assert.match(result.stderr, /invalid bridge dependency/);
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 

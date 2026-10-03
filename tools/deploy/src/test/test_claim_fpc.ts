@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claimFpcSalt, deriveClaimFpcAddress } from '../derive_claim_fpc_address.js';
+import { claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
 
 // Published wallet-team counterfactuals from the upstream Oxide address-calculator test.
 const classId = '0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69';

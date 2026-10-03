@@ -100,7 +100,7 @@ export class RelayerHarness {
     const stateTemplate = path.join(dir, STATE_PATH_TEMPLATE);
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
     const receipts = {
-      core: path.join(dir, 'core-receipt.json'),
+      bridge: path.join(dir, 'bridge-receipt.json'),
       channel: path.join(dir, 'channel-receipt.json'),
       fleet: path.join(dir, 'fleet-receipt.json'),
     };
@@ -319,11 +319,11 @@ async function writeRelayerReceipts(
     rollup: deployment.portal,
   };
   await Promise.all([
-    writeFile(paths.core, JSON.stringify({
+    writeFile(paths.bridge, JSON.stringify({
       kind: 'bridge',
       id: deployment.label,
       environment: 'e2e',
-      stage: 'core',
+      stage: 'verified',
       anchorSha256,
       ...chain,
       portal: deployment.portal,
@@ -344,7 +344,7 @@ async function writeRelayerReceipts(
     writeFile(paths.fleet, JSON.stringify({
       kind: 'fleet',
       readiness: { ready: true },
-      requires: { core: { kind: 'bridge', id: deployment.label, anchorSha256 } },
+      requires: { bridge: { kind: 'bridge', id: deployment.label, anchorSha256 } },
       // eslint-disable-next-line camelcase
       outputs: { services: { router_url: deployment.enclaveUrl || 'https://enclave.example' } },
     })),

@@ -9,7 +9,7 @@ on:
       environment:
         required: true
         type: string
-      core_receipt_reference:
+      bridge_receipt_reference:
         required: true
         type: string
   workflow_dispatch:
@@ -18,8 +18,8 @@ on:
         description: Environment whose release bucket, region and L1 RPC this release uses
         required: true
         type: environment
-      core_receipt_reference:
-        description: Core receipt {path,sha256} from the core deployment
+      bridge_receipt_reference:
+        description: Bridge receipt {path,sha256} from the bridge deployment
         required: true
         type: string
 
@@ -39,7 +39,7 @@ jobs:
         shell: bash
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      CORE_RECEIPT_REFERENCE: ${{ inputs.core_receipt_reference }}
+      BRIDGE_RECEIPT_REFERENCE: ${{ inputs.bridge_receipt_reference }}
       EXPECTED_DOCKER_VERSION: '29.8.2'
       EXPECTED_BUILDX_VERSION: 'v0.36.1'
       EXPECTED_BUILDKIT_VERSION: '0.32.2'
@@ -84,7 +84,7 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
-      - name: Check core receipt and Portal
+      - name: Check bridge receipt and Portal
         run: bash tools/deploy/bash/tee/tee_release_prepare.sh
 
       - name: Build and compare release artifacts

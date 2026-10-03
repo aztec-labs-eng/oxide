@@ -29,13 +29,13 @@ fi
 exec '${process.execPath}' "$@"
 `;
 
-const fakeCorepack = `#!/usr/bin/env node
+const fakeBridgepack = `#!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args[0] !== 'yarn' || args[1] !== 'deploy' || args[2] !== 'fetch_catalog_object') process.exit(2);
 const ref = JSON.parse(readFileSync(args[3], 'utf8'));
-const bytes = Buffer.from(ref.path.includes('/deployments/host/') ? process.env.FAKE_HOST : process.env.FAKE_CORE, 'base64');
+const bytes = Buffer.from(ref.path.includes('/deployments/host/') ? process.env.FAKE_HOST : process.env.FAKE_BRIDGE, 'base64');
 if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) {
   console.error('catalog SHA256 mismatch'); process.exit(1);
 }
@@ -84,20 +84,20 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
   mkdirSync(bin);
-  writeFileSync(path.join(bin, 'corepack'), fakeCorepack, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'corepack'), fakeBridgepack, { mode: 0o755 });
   writeFileSync(path.join(bin, 'cast'), fakeCast, { mode: 0o755 });
   writeFileSync(path.join(bin, 'node'), fakeNode, { mode: 0o755 });
 
   const commit = 'a'.repeat(40);
   const anchor = 'c'.repeat(64);
-  const core = Buffer.from(JSON.stringify({ kind: 'bridge', id: 'brg-v1', stage: 'core', anchorSha256: anchor,
+  const bridge = Buffer.from(JSON.stringify({ kind: 'bridge', id: 'brg-v1', stage: 'verified', anchorSha256: anchor,
     portal, token: `0x${'7'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0' }));
-  const coreSha = createHash('sha256').update(core).digest('hex');
-  const coreRef = { path: `oxide-poc/dev/deployments/bridge/brg-v1/${coreSha}.json`, sha256: coreSha };
+  const bridgeSha = createHash('sha256').update(bridge).digest('hex');
+  const bridgeRef = { path: `oxide-poc/dev/deployments/bridge/brg-v1/${bridgeSha}.json`, sha256: bridgeSha };
   const eifSha = 'b'.repeat(64);
   const host = Buffer.from(JSON.stringify({ environment: 'dev',
     hostReleaseId: 'enc-001-001', sourceCommit: commit,
-    requires: { core: { kind: 'bridge', id: 'brg-v1', pin: 'identity', ref: coreRef, anchorSha256: anchor } },
+    requires: { bridge: { kind: 'bridge', id: 'brg-v1', pin: 'identity', ref: bridgeRef, anchorSha256: anchor } },
     eif: { path: `oxide-poc/dev/artifacts/host/eif/${eifSha}/oxide.eif`, sha256: eifSha },
     bridgeContext: { PORTAL_ADDRESS: portal, L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
       L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
@@ -119,7 +119,7 @@ function fixture(t: TestContext) {
       OWNER_KEYSTORE: path.join(directory, 'owner.json'),
       OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
       APPROVAL_TX_HASH_FILE: hashFile,
-      FAKE_HOST: host.toString('base64'), FAKE_CORE: core.toString('base64'), FAKE_STATE: state,
+      FAKE_HOST: host.toString('base64'), FAKE_BRIDGE: bridge.toString('base64'), FAKE_STATE: state,
       FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
       FAKE_ROLLUP: rollup, FAKE_CHECKPOINTED_LOG: checkpointedLog,
       FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,

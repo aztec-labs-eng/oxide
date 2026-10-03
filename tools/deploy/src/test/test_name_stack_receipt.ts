@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nameStackUnit } from '../name_stack_catalog.js';
-import { currentProvisioned, lastActivated, readNameStackCurrent } from '../name_stack_receipt.js';
-import { planRevision, publishRevision, unitDirectory } from '../unit_record.js';
-import { addChannel, addCore, dependsOn, hex, memoryStore, portal } from './fixtures.js';
+import { nameStackUnit } from '../resolver/name_stack_record.js';
+import { currentProvisioned, lastActivated, readNameStackCurrent } from '../resolver/name_stack_receipt.js';
+import { planRevision, publishRevision, unitDirectory } from '../lib/unit_record.js';
+import { addChannel, addBridge, dependsOn, hex, memoryStore, portal } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -15,9 +15,9 @@ const resolver = hex('5', 40);
 
 function fixture() {
   const store = memoryStore();
-  const { ref: coreRef } = addCore(store, 'brg-v8');
+  const { ref: bridgeRef } = addBridge(store, 'brg-v8');
   const channelRef = addChannel(store, 'chn-v8');
-  const requires = { core: dependsOn(store, 'identity', coreRef), channel: dependsOn(store, 'identity', channelRef) };
+  const requires = { bridge: dependsOn(store, 'identity', bridgeRef), channel: dependsOn(store, 'identity', channelRef) };
   // An activation names its relayer by identity; nothing here reads the relayer's record.
   const relayerRef = store.add(unitDirectory('relayer', 'rly-v8'),
     { kind: 'relayer', id: 'rly-v8', anchorSha256: 'b'.repeat(64) });

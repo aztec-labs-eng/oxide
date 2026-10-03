@@ -109,7 +109,7 @@ variable "releases" {
   type = list(object({
     id           = string
     host_release = object({ path = string, sha256 = string })
-    core         = object({ path = string, sha256 = string })
+    bridge       = object({ path = string, sha256 = string })
   }))
   validation {
     condition = (
@@ -118,8 +118,8 @@ variable "releases" {
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
         release.host_release.path == "oxide-poc/${var.environment}/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        can(regex("^oxide-poc/${var.environment}/deployments/bridge/[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$", release.core.path)) &&
-        endswith(release.core.path, "/${release.core.sha256}.json")
+        can(regex("^oxide-poc/${var.environment}/deployments/bridge/[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$", release.bridge.path)) &&
+        endswith(release.bridge.path, "/${release.bridge.sha256}.json")
       ])
     )
     error_message = "Select one host release, or two distinct releases during a host update."

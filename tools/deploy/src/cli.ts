@@ -1,70 +1,74 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { buildHostBundle } from './build_tee_host_bundle.js';
-import { buildProxyBundle } from './build_tee_proxy_bundle.js';
-import { buildL1Contracts } from './build_l1_contracts.js';
-import { buildL1NameRegistrationContracts } from './build_l1_name_registration_contracts.js';
-import { buildL1OperationExecutorContract } from './build_l1_operation_executor_contract.js';
-import { buildL1ResolverContracts } from './build_l1_resolver_contracts.js';
-import { buildL1StealthDepositContracts } from './build_l1_stealth_deposit_contracts.js';
-import { buildResolverL1Abis } from './build_resolver_l1_abis.js';
-import { buildL2Contracts } from './build_l2_contracts.js';
-import { buildL2Broadcaster } from './build_l2_broadcaster.js';
-import { buildRefundVerifiers } from './build_refund_verifiers.js';
-import { checkContractConstants } from './check_contract_constants.js';
-import { composeDeployment } from './compose_deployment.js';
-import { publishDeploymentManifest } from './publish_deployment_manifest.js';
-import { checkCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { checkCorePlan, fetchCoreReceipt, publishCoreReceipt, writeCoreCurrent } from './core_receipt.js';
-import { checkResolverBootstrap } from './check_resolver_bootstrap.js';
-import { checkResolverPreRelayer } from './check_resolver_pre_relayer.js';
-import { writeResolverDbUrl } from './configure_resolver_db_url.js';
+import { buildHostBundle } from './tee/build_tee_host_bundle.js';
+import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
+import { buildBridgeL1Contracts } from './bridge/build_bridge_l1_contracts.js';
+import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
+import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
+import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
+import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
+import { generateL1Abis } from './contracts/generate_l1_abis.js';
+import { buildL2Token } from './bridge/build_l2_token.js';
+import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
+import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
+import { checkContractConstants } from './contracts/check_contract_constants.js';
+import { composeDeployment } from './composer/compose_deployment.js';
+import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
+import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
+import { checkBridgePlan, fetchBridgeReceipt, publishBridgeReceipt, writeBridgeCurrent } from './bridge/bridge_receipt.js';
+import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
+import { checkResolverPreRelayer } from './resolver/check_resolver_pre_relayer.js';
+import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { root } from './lib/commands.js';
 import { unitIdCommand } from './lib/unit_id.js';
-import { nameStackInputs } from './name_stack_inputs.js';
-import { nameStackSmoke } from './name_stack_smoke.js';
-import { publishResolverImage } from './publish_resolver_image.js';
-import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, prepareRelayer, publishDeployedRelayer, publishRelayerImage, publishVerifiedRelayer, restartRelayer, startRelayer, writeRelayerCurrentRefs } from './relayer.js';
-import { publishHostBundles } from './publish_tee_host_bundles.js';
-import { publishL2TokenArtifact } from './publish_l2_token_artifact.js';
-import { publishSeed } from './seed_catalog.js';
-import { checkResolverWatcherAccount } from './check_resolver_watcher_account.js';
-import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './review_name_stack_plan.js';
-import { prepareNameStack } from './name_stack_catalog.js';
-import { publishChannel } from './channel_catalog.js';
-import { activateNameStack, publishNameStackBootstrap, publishNameStackImage, publishNameStackPlan, publishProvisionedNameStack, verifyCurrentNameStack, verifyNameStackBootstrap } from './name_stack_receipt.js';
-import { fetchCatalogObject, publishCatalogArtifact } from './catalog.js';
-import { publishHostRelease } from './host_release.js';
-import { prepareFleet, publishFleet } from './fleet_catalog.js';
-import { setupL1Dependencies } from './setup_l1_dependencies.js';
-import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee_service_image.js';
+import { nameStackInputs } from './resolver/name_stack_inputs.js';
+import { nameStackSmoke } from './resolver/name_stack_smoke.js';
+import { publishResolverImage } from './resolver/publish_resolver_image.js';
+import { checkRelayer, checkRelayerInputs, checkRelayerSecrets, prepareRelayer, publishDeployedRelayer, publishRelayerImage, publishVerifiedRelayer, restartRelayer, startRelayer, writeRelayerCurrentRefs } from './relayer/relayer.js';
+import { publishHostBundles } from './tee/publish_tee_host_bundles.js';
+import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
+import { publishSeed } from './bridge/publish_seed.js';
+import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
+import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './resolver/review_name_stack_plan.js';
+import { prepareNameStack } from './resolver/prepare_name_stack.js';
+import { publishChannel } from './channel/publish_channel.js';
+import { activateNameStack, publishNameStackBootstrap, publishNameStackImage, publishNameStackPlan, publishProvisionedNameStack, verifyCurrentNameStack, verifyNameStackBootstrap } from './resolver/name_stack_receipt.js';
+import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
+import { publishHostRelease } from './tee/host_release.js';
+import { prepareFleet } from './tee/prepare_fleet.js';
+import { publishFleet } from './tee/publish_fleet.js';
+import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
+import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
 
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
-  build_l1_contracts: buildL1Contracts,
+  build_bridge_l1_contracts: buildBridgeL1Contracts,
+  build_l1_contracts: buildBridgeL1Contracts,
   build_l1_name_registration_contracts: buildL1NameRegistrationContracts,
   build_l1_operation_executor_contract: buildL1OperationExecutorContract,
   build_l1_resolver_contracts: buildL1ResolverContracts,
   build_l1_stealth_deposit_contracts: buildL1StealthDepositContracts,
-  build_resolver_l1_abis: buildResolverL1Abis,
-  build_l2_contracts: buildL2Contracts,
+  generate_l1_abis: generateL1Abis,
+  build_resolver_l1_abis: generateL1Abis,
+  build_l2_token: buildL2Token,
+  build_l2_contracts: buildL2Token,
   build_l2_broadcaster: buildL2Broadcaster,
   build_refund_verifiers: buildRefundVerifiers,
   build_tee_host_bundle: buildHostBundle,
   build_tee_proxy_bundle: buildProxyBundle,
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
-  check_core_plan: checkCorePlan,
+  check_bridge_plan: checkBridgePlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_resolver_pre_relayer: checkResolverPreRelayer,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
-  core_current: writeCoreCurrent,
+  bridge_current: writeBridgeCurrent,
   write_resolver_db_url: writeResolverDbUrl,
-  deploy_l2_token: async args => (await import('./deploy_l2_token.js')).deployL2Token(args),
-  deploy_l2_broadcaster: async args => (await import('./deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
-  derive_claim_fpc_address: async args => (await import('./derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
-  fetch_core_receipt: fetchCoreReceipt,
+  deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
+  deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
+  derive_claim_fpc_address: async args => (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
+  fetch_bridge_receipt: fetchBridgeReceipt,
   name_stack_inputs: nameStackInputs,
   name_stack_smoke: nameStackSmoke,
   publish_tee_host_bundles: publishHostBundles,
@@ -89,7 +93,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_fleet: publishFleet,
   publish_tee_service_image: publishTeeServiceImage,
   publish_service_record: publishServiceRecord,
-  publish_core_receipt: publishCoreReceipt,
+  publish_bridge_receipt: publishBridgeReceipt,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
   relayer_current_refs: writeRelayerCurrentRefs,

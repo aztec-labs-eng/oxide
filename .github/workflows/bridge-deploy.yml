@@ -1,0 +1,126 @@
+name: Deploy bridge contracts and L2 token
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      bridge_id:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: environment
+      bridge_id:
+        description: Bridge ID, for example brg-v8; its seed is deployments/seeds/<environment>/<bridge_id>.json
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: bridge-contract-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    env:
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      BRIDGE_ID: ${{ inputs.bridge_id }}
+      STACK_ID: ${{ inputs.bridge_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "deployments/environments/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+
+      - name: Install Yarn dependencies
+        run: corepack yarn install --immutable
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Prepare bridge inputs
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh \
+            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD_HASH
+          bash tools/deploy/bash/bridge/prepare_bridge_deployment.sh
+
+      - name: Check Etherplan backend
+        run: bash tools/deploy/bash/bridge/select_bridge_backend.sh
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
+      - name: Install Aztec 5.2.0 toolchain
+        run: bash tools/deploy/bash/shared/install_aztec.sh
+
+      - name: Publish immutable seed
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET
+          corepack yarn deploy publish_seed "$BRIDGE_ID" "$BRIDGE_RELEASE_BUCKET" "$BRIDGE_SEED_SHA256" \
+            > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
+
+      - name: Deploy bridge and bind token
+        run: |
+          source tools/deploy/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
+            L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=BRIDGE_MAX_SPEND_WEI \
+            DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
+            OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          bash tools/deploy/bash/bridge/deploy_bridge_contracts.sh
+
+      - name: Export bridge receipt
+        id: receipt
+        run: bash tools/deploy/bash/shared/write_ref_output.sh "$BRIDGE_OUTPUT_DIR/bridge-ref.json" ref
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-deployment-${{ env.BRIDGE_ID }}-${{ github.run_id }}
+          path: |
+            ${{ env.BRIDGE_OUTPUT_DIR }}/bridge.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/bridge-ref.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/seed-ref.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/l2-artifact-ref.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/portal-deployment.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/deployment-plan.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/verified-plan.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bridge-etherplan-plan-${{ github.run_id }}
+          path: etherplan/bridge/.etherplan/${{ env.WORKSPACE }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

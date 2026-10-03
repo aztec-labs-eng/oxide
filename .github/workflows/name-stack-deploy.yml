@@ -12,10 +12,10 @@ on:
       namestack_id:
         required: true
         type: string
-      core_path:
+      bridge_path:
         required: false
         type: string
-      core_sha256:
+      bridge_sha256:
         required: false
         type: string
       channel_path:
@@ -47,10 +47,10 @@ on:
       namestack_id:
         required: true
         type: string
-      core_path:
+      bridge_path:
         required: false
         type: string
-      core_sha256:
+      bridge_sha256:
         required: false
         type: string
       channel_path:
@@ -134,23 +134,23 @@ jobs:
       - name: Install Aztec toolchain
         if: ${{ inputs.stage != 'verify' }}
         run: bash tools/deploy/bash/shared/install_aztec.sh
-      - name: Resolve core and channel receipts and preflight
+      - name: Resolve bridge and channel receipts and preflight
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'bootstrap' || inputs.stage == 'provision' }}
         env:
-          CORE_PATH: ${{ inputs.core_path }}
-          CORE_SHA256: ${{ inputs.core_sha256 }}
+          BRIDGE_PATH: ${{ inputs.bridge_path }}
+          BRIDGE_SHA256: ${{ inputs.bridge_sha256 }}
           CHANNEL_PATH: ${{ inputs.channel_path }}
           CHANNEL_SHA256: ${{ inputs.channel_sha256 }}
         run: |
           set -euo pipefail
           : "${ETH_RPC_URL:?}" "${AZTEC_NODE_URL:?}" "${RESOLVER_STATE_BUCKET:?}" "${NAME_STACK_RELEASE_BUCKET:?}"
-          : "${CORE_PATH:?}" "${CORE_SHA256:?}" "${CHANNEL_PATH:?}" "${CHANNEL_SHA256:?}"
+          : "${BRIDGE_PATH:?}" "${BRIDGE_SHA256:?}" "${CHANNEL_PATH:?}" "${CHANNEL_SHA256:?}"
           mkdir -p "$RUNNER_TEMP/name-stack/plans"
-          jq -n --arg path "$CORE_PATH" --arg sha256 "$CORE_SHA256" \
-            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/core-ref.json"
+          jq -n --arg path "$BRIDGE_PATH" --arg sha256 "$BRIDGE_SHA256" \
+            '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/bridge-ref.json"
           jq -n --arg path "$CHANNEL_PATH" --arg sha256 "$CHANNEL_SHA256" \
             '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/name-stack/channel-ref.json"
-          corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/core-ref.json" \
+          corepack yarn deploy prepare_name_stack "$RUNNER_TEMP/name-stack/bridge-ref.json" \
             "$RUNNER_TEMP/name-stack/channel-ref.json" "$NAME_STACK_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$RUNNER_TEMP/name-stack"
           {

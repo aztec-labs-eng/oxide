@@ -11,15 +11,15 @@ data "aws_s3_object" "host" {
   }
 }
 
-data "aws_s3_object" "core" {
+data "aws_s3_object" "bridge" {
   for_each      = { for release in var.releases : release.id => release }
   bucket        = var.catalog_bucket
-  key           = each.value.core.path
+  key           = each.value.bridge.path
   download_body = true
   lifecycle {
     postcondition {
-      condition     = sha256(base64decode(self.body_base64)) == each.value.core.sha256
-      error_message = "Selected core receipt bytes differ from SHA256."
+      condition     = sha256(base64decode(self.body_base64)) == each.value.bridge.sha256
+      error_message = "Selected bridge receipt bytes differ from SHA256."
     }
   }
 }
@@ -27,13 +27,13 @@ data "aws_s3_object" "core" {
 locals {
   platform    = data.terraform_remote_state.platform.outputs
   domain_name = "${var.fleet_id}.${var.domain}"
-  cores       = { for id, object in data.aws_s3_object.core : id => jsondecode(base64decode(object.body_base64)) }
+  bridges     = { for id, object in data.aws_s3_object.bridge : id => jsondecode(base64decode(object.body_base64)) }
   hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
     asgName     = local.asg_names[release.id]
     hostRelease = release.host_release
-    core        = release.core
+    bridge      = release.bridge
   }])
 }
 

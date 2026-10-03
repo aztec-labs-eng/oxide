@@ -87,7 +87,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   });
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
-  // and every instrument is a no-op. The core receipt's bridge ID is service.version.
+  // and every instrument is a no-op. The bridge receipt's bridge ID is service.version.
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-relayer',
     serviceVersion: current.label,

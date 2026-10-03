@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bridgeUnit } from '../core_receipt.js';
+import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { stringField } from '../lib/commands.js';
 import { canonicalSha256, dependency, parseRevisionRef, planRevision, publishRevision, readCurrent, readRecord,
-  readRequired, requireSatisfied, unitDirectory, type Store, type UnitSpec } from '../unit_record.js';
-import { addCore, memoryStore, portal, type TestCatalog } from './fixtures.js';
+  readRequired, requireSatisfied, unitDirectory, type Store, type UnitSpec } from '../lib/unit_record.js';
+import { addBridge, memoryStore, portal, type TestCatalog } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
 const testUnit: UnitSpec<Json> = {
   kind: 'relayer',
   stages: ['deployed', 'verified'],
-  anchoredBy: ['core'],
+  anchoredBy: ['bridge'],
   fixed: body => ({ name: body.name }),
   facts: ({ checkedAt: _checkedAt, ...facts }) => facts,
   parseBody: r => ({ ...r, name: stringField(r.name, 'name') }),
@@ -20,12 +20,12 @@ const testUnit: UnitSpec<Json> = {
 
 function fixture() {
   const store = memoryStore();
-  const core = addCore(store, 'brg-v1');
-  const record = store.read(core.ref.path);
-  const requires = { core: dependency('exact', core.ref, record as never) };
+  const bridge = addBridge(store, 'brg-v1');
+  const record = store.read(bridge.ref.path);
+  const requires = { bridge: dependency('exact', bridge.ref, record as never) };
   const candidate = (values: Json = {}) => ({ stage: 'deployed', requires, name: 'one', value: 1,
     checkedAt: new Date().toISOString(), ...values });
-  return { store, core, requires, candidate };
+  return { store, bridge, requires, candidate };
 }
 
 const pointer = (store: TestCatalog) => store.pointer(unitDirectory('relayer', 'rly-v1'))?.ref;
@@ -61,18 +61,18 @@ test('a first revision publishes once, and a rerun that changes only evidence pu
 });
 
 test('an ID keeps its anchor: its own fixed values and the identity of what it is anchored on', () => {
-  const { store, candidate, core } = fixture();
+  const { store, candidate, bridge } = fixture();
   publishRevision(store, testUnit, 'rly-v1', candidate());
   assert.throws(() => publishRevision(store, testUnit, 'rly-v1', candidate({ name: 'two' })),
     /name is fixed for rly-v1; a new value needs a new relayer ID/);
-  const other = addCore(store, 'brg-v2', { workspace: 'dev__brg-v2' });
-  const otherBridge = { core: dependency('exact', other.ref, store.read(other.ref.path) as never) };
+  const other = addBridge(store, 'brg-v2', { workspace: 'dev__brg-v2' });
+  const otherBridge = { bridge: dependency('exact', other.ref, store.read(other.ref.path) as never) };
   assert.throws(() => publishRevision(store, testUnit, 'rly-v1', candidate({ requires: otherBridge })),
-    /core is fixed for rly-v1/);
-  // Another core revision of the same bridge keeps the anchor.
-  const revision = store.addRecord(bridgeUnit, 'brg-v1', { ...store.read(core.ref.path), stage: 'core', requires: {},
-    proverSubsidy: `0x${'8'.repeat(40)}` }, { previous: core.ref });
-  const moved = { core: dependency('exact', revision, store.read(revision.path) as never) };
+    /bridge is fixed for rly-v1/);
+  // Another bridge revision of the same bridge keeps the anchor.
+  const revision = store.addRecord(bridgeUnit, 'brg-v1', { ...store.read(bridge.ref.path), stage: 'verified', requires: {},
+    proverSubsidy: `0x${'8'.repeat(40)}` }, { previous: bridge.ref });
+  const moved = { bridge: dependency('exact', revision, store.read(revision.path) as never) };
   assert.equal(publishRevision(store, testUnit, 'rly-v1', candidate({ requires: moved })).published, true);
 });
 
@@ -108,11 +108,11 @@ test('carry keeps fields from the current revision, after the anchor is checked 
 });
 
 test('records and references are checked against their kind, environment, path and anchor', () => {
-  const { store, candidate, core } = fixture();
+  const { store, candidate, bridge } = fixture();
   const { ref } = publishRevision(store, testUnit, 'rly-v1', candidate());
   assert.equal(readRecord(store, testUnit, ref).id, 'rly-v1');
   assert.throws(() => readRecord(store, bridgeUnit, ref), /wrong component/);
-  assert.throws(() => readRecord(store, testUnit, core.ref), /wrong component/);
+  assert.throws(() => readRecord(store, testUnit, bridge.ref), /wrong component/);
   const plan = store.add('deployments/relayer/rly-v1/plans/runtime', { stage: 'deployed' });
   assert.throws(() => readRecord(store, testUnit, plan), /not a relayer revision/);
   const value = store.read(ref.path);
@@ -129,35 +129,35 @@ test('records and references are checked against their kind, environment, path a
 });
 
 test('a dependency names a revision of its unit and the identity it had', () => {
-  const { store, candidate, core } = fixture();
-  const record = store.read(core.ref.path);
-  assert.throws(() => dependency('exact', core.ref, { ...record, id: 'brg-v2' } as never), /not a revision of brg-v2/);
+  const { store, candidate, bridge } = fixture();
+  const record = store.read(bridge.ref.path);
+  assert.throws(() => dependency('exact', bridge.ref, { ...record, id: 'brg-v2' } as never), /not a revision of brg-v2/);
   const { ref } = publishRevision(store, testUnit, 'rly-v1', candidate());
   const value = readRecord(store, testUnit, ref);
-  assert.equal(readRequired(store, bridgeUnit, value.requires, 'core').id, 'brg-v1');
-  assert.throws(() => readRequired(store, bridgeUnit, { core: { ...value.requires.core!, anchorSha256: 'f'.repeat(64) } },
-    'core'), /recorded another identity/);
+  assert.equal(readRequired(store, bridgeUnit, value.requires, 'bridge').id, 'brg-v1');
+  assert.throws(() => readRequired(store, bridgeUnit, { bridge: { ...value.requires.bridge!, anchorSha256: 'f'.repeat(64) } },
+    'bridge'), /recorded another identity/);
   const badRef = store.add('deployments/relayer/rly-v1', { ...store.read(ref.path),
-    requires: { core: { ...value.requires.core, id: 'brg-v2' } } });
-  assert.throws(() => readRecord(store, testUnit, badRef), /requires.core.ref is not a revision of brg-v2/);
+    requires: { bridge: { ...value.requires.bridge, id: 'brg-v2' } } });
+  assert.throws(() => readRecord(store, testUnit, badRef), /requires.bridge.ref is not a revision of brg-v2/);
 });
 
 test('an exact dependency is satisfied by its revision alone, an identity one by any revision of its unit', () => {
-  const { store, core } = fixture();
-  const record = store.read(core.ref.path) as never;
-  const revision = store.addRecord(bridgeUnit, 'brg-v1', { ...store.read(core.ref.path), stage: 'core', requires: {},
-    proverSubsidy: `0x${'8'.repeat(40)}` }, { previous: core.ref });
+  const { store, bridge } = fixture();
+  const record = store.read(bridge.ref.path) as never;
+  const revision = store.addRecord(bridgeUnit, 'brg-v1', { ...store.read(bridge.ref.path), stage: 'verified', requires: {},
+    proverSubsidy: `0x${'8'.repeat(40)}` }, { previous: bridge.ref });
   const revised = store.read(revision.path) as never;
-  const other = addCore(store, 'brg-v2', { workspace: 'dev__brg-v2' });
-  const exact = dependency('exact', core.ref, record);
-  const identity = dependency('identity', core.ref, record);
-  requireSatisfied(exact, core.ref, record, 'exact');
+  const other = addBridge(store, 'brg-v2', { workspace: 'dev__brg-v2' });
+  const exact = dependency('exact', bridge.ref, record);
+  const identity = dependency('identity', bridge.ref, record);
+  requireSatisfied(exact, bridge.ref, record, 'exact');
   assert.throws(() => requireSatisfied(exact, revision, revised, 'exact moved'), /exact moved/);
-  requireSatisfied(identity, core.ref, record, 'identity');
+  requireSatisfied(identity, bridge.ref, record, 'identity');
   requireSatisfied(identity, revision, revised, 'identity revision');
   assert.throws(() => requireSatisfied(identity, other.ref, store.read(other.ref.path) as never, 'other bridge'),
     /other bridge/);
-  assert.throws(() => requireSatisfied(undefined, core.ref, record, 'missing'), /missing/);
+  assert.throws(() => requireSatisfied(undefined, bridge.ref, record, 'missing'), /missing/);
 });
 
 test('the canonical hash ignores key order and hex case', () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the core receipt and check its Portal before building the host.
+# Fetch the bridge receipt and check its Portal before building the host.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../.."
@@ -14,7 +14,7 @@ require_env() {
   [[ -n ${!1:-} ]] || fail "$1 is required"
 }
 
-for name in CORE_RECEIPT_REFERENCE ENCLAVE_RELEASE_BUCKET L1_RPC_URL \
+for name in BRIDGE_RECEIPT_REFERENCE ENCLAVE_RELEASE_BUCKET L1_RPC_URL \
   EXPECTED_BUILDX_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
   require_env "$name"
 done
@@ -40,20 +40,20 @@ df -h .
 
 rm -rf -- "$output_dir" dist/enclave-release
 mkdir -p "$output_dir"
-printf '%s\n' "$CORE_RECEIPT_REFERENCE" > "$output_dir/core-ref.json"
+printf '%s\n' "$BRIDGE_RECEIPT_REFERENCE" > "$output_dir/bridge-ref.json"
 
-corepack yarn deploy fetch_core_receipt \
-  "$output_dir/core-ref.json" "$output_dir/core.json" "$ENCLAVE_RELEASE_BUCKET"
+corepack yarn deploy fetch_bridge_receipt \
+  "$output_dir/bridge-ref.json" "$output_dir/bridge.json" "$ENCLAVE_RELEASE_BUCKET"
 
-bridge_id=$(jq -er .id "$output_dir/core.json")
-[[ $bridge_id == brg-* ]] || fail 'Core bridge ID must start with brg-'
+bridge_id=$(jq -er .id "$output_dir/bridge.json")
+[[ $bridge_id == brg-* ]] || fail 'Bridge bridge ID must start with brg-'
 
-portal=$(jq -er .portal "$output_dir/core.json")
-token=$(jq -er .token "$output_dir/core.json")
-chain_id=$(jq -er .l1ChainId "$output_dir/core.json")
-genesis_hash=$(jq -er .l1GenesisHash "$output_dir/core.json")
-rollup=$(jq -er .rollup "$output_dir/core.json")
-rollup_version=$(jq -er .rollupVersion "$output_dir/core.json")
+portal=$(jq -er .portal "$output_dir/bridge.json")
+token=$(jq -er .token "$output_dir/bridge.json")
+chain_id=$(jq -er .l1ChainId "$output_dir/bridge.json")
+genesis_hash=$(jq -er .l1GenesisHash "$output_dir/bridge.json")
+rollup=$(jq -er .rollup "$output_dir/bridge.json")
+rollup_version=$(jq -er .rollupVersion "$output_dir/bridge.json")
 
 [[ $portal =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'Invalid Portal address'
 [[ $token =~ ^0x[[:xdigit:]]{64}$ ]] || fail 'Invalid L2 token address'
@@ -61,7 +61,7 @@ rollup_version=$(jq -er .rollupVersion "$output_dir/core.json")
 [[ $rollup_version =~ ^(0|[1-9][0-9]*)$ ]] || fail 'Invalid rollup version'
 
 [[ $(cast chain-id --rpc-url "$L1_RPC_URL") == "$chain_id" ]] ||
-  fail 'L1 chain differs from the core receipt'
+  fail 'L1 chain differs from the bridge receipt'
 
 actual_genesis=$(cast block 0 --field hash --rpc-url "$L1_RPC_URL")
 actual_rollup=$(cast call "$portal" 'ROLLUP()(address)' --rpc-url "$L1_RPC_URL")
@@ -70,13 +70,13 @@ initialized=$(cast call "$portal" "\$initialized()(bool)" --rpc-url "$L1_RPC_URL
 actual_token=$(cast call "$portal" "\$l2Portal()(bytes32)" --rpc-url "$L1_RPC_URL")
 
 [[ ${actual_genesis,,} == "${genesis_hash,,}" ]] ||
-  fail 'L1 genesis differs from the core receipt'
+  fail 'L1 genesis differs from the bridge receipt'
 [[ ${actual_rollup,,} == "${rollup,,}" ]] ||
-  fail 'Portal Rollup differs from the core receipt'
+  fail 'Portal Rollup differs from the bridge receipt'
 [[ $actual_version == "$rollup_version" ]] ||
-  fail 'Portal version differs from the core receipt'
+  fail 'Portal version differs from the bridge receipt'
 [[ $initialized == true ]] || fail 'Portal is not initialized'
 [[ ${actual_token,,} == "${token,,}" ]] ||
-  fail 'Portal token differs from the core receipt'
+  fail 'Portal token differs from the bridge receipt'
 
 printf 'Prepared host build for %s\n' "$bridge_id"

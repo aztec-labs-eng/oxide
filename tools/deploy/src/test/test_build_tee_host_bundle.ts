@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildHostBundle } from '../build_tee_host_bundle.js';
+import { buildHostBundle } from '../tee/build_tee_host_bundle.js';
 import { root } from '../lib/commands.js';
 
 const expectedFiles = [

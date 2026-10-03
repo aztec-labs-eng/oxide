@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { verifyCheckpointedL2Token } from '../check_checkpointed_l2_token.js';
+import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 
 const tokenText = `0x${'1'.repeat(64)}`;
 const portalText = `0x${'2'.repeat(40)}`;

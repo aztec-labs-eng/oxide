@@ -57,8 +57,8 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       PATH: `${directory}:${process.env.PATH}`, HOME: directory, FAKE_LOG: log, FAKE_WRITTEN: written,
       L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
       AZTEC_NODE_URL: 'https://node.invalid',
-      PORTAL_OWNER: '0x2222222222222222222222222222222222222222', CORE_CLAIM_FPC_CLASS_ID: '0x123',
-      CORE_MAX_SPEND_WEI: '100', NAME_STACK_MAX_SPEND_WEI: '200',
+      PORTAL_OWNER: '0x2222222222222222222222222222222222222222', BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
+      BRIDGE_MAX_SPEND_WEI: '100', NAME_STACK_MAX_SPEND_WEI: '200',
       RESOLVER_ZONE_ID: 'ZTEST', RESOLVER_SDN_URL: 'https://sdn.invalid',
     };
     const vars = spawnSync('node', [script, 'dev', '--vars-only'], { encoding: 'utf8', env });

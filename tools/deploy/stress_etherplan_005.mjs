@@ -53,8 +53,8 @@ function baseline(release, vars = []) {
   results.push(row); console.log(JSON.stringify(row));
 }
 try {
-  baseline('core');
-  const portal = output('core', 'oxidePortal');
+  baseline('bridge');
+  const portal = output('bridge', 'oxidePortal');
   const portalCodeHash = await codeHash(portal);
   run('portal-initialize', 'cast', ['send', portal, 'initialize(bytes32)', `0x${'00'.repeat(30)}1234`, '--private-key', key, '--rpc-url', rpc, '--json']);
   baseline('l1-operations');
@@ -92,17 +92,17 @@ try {
     console.log(JSON.stringify(results.at(-1)));
   } finally { rmSync(canary, { force: true }); }
 
-  const duplicate = join(project('core'), 'duplicate.stress.ethp');
+  const duplicate = join(project('bridge'), 'duplicate.stress.ethp');
   writeFileSync(duplicate, 'resource "contract" "certManager" {\n  artifact = "../../dist/l1_contracts/artifacts/CertManager.sol/CertManager.json"\n  source = "src/core/lib/CertManager.sol"\n  name = "CertManager"\n  salt = derive\n  args = []\n}\n');
   try {
-    const r = cli('duplicate-declaration', 'validate', 'core', [], [], 'local', false);
+    const r = cli('duplicate-declaration', 'validate', 'bridge', [], [], 'local', false);
     if (!/duplicate/i.test(r.stderr + r.stdout) || !/main\.ethp/.test(r.stderr + r.stdout) || !/duplicate\.stress\.ethp/.test(r.stderr + r.stdout)) throw Error('duplicate did not identify both files');
     results.push({ scenario: 'duplicate declaration across files', expectedError: 'duplicate with both source files' });
   } finally { rmSync(duplicate, { force: true }); }
-  const broken = join(project('core'), 'broken.stress.ethp');
+  const broken = join(project('bridge'), 'broken.stress.ethp');
   writeFileSync(broken, 'resource "check" "broken" {\n  target = contracts.doesNotExist\n  getter = "owner"\n  equals = var.owner\n}\n');
   try {
-    const r = cli('unknown-cross-file-ref', 'validate', 'core', [], [], 'local', false);
+    const r = cli('unknown-cross-file-ref', 'validate', 'bridge', [], [], 'local', false);
     if (!/broken\.stress\.ethp/.test(r.stderr + r.stdout) || !/doesNotExist/.test(r.stderr + r.stdout)) throw Error('missing cross-file reference diagnostic');
     results.push({ scenario: 'unknown cross-file reference', expectedError: 'source location and missing reference' });
   } finally { rmSync(broken, { force: true }); }
@@ -111,32 +111,32 @@ try {
   if (!/main\.ethp/.test(missingResult.stderr + missingResult.stdout)) throw Error('missing main error absent');
   results.push({ scenario: 'missing main', expectedError: 'main.ethp required' });
 
-  const wrong = cli('wrong-chain', 'plan', 'core', [['chainId', '1']], ['--deployers', signer, '--owner', signer, '--max-spend-wei', env.ETHERPLAN_MAX_SPEND_WEI, '--out', join(evidence, 'wrong-chain.json')], 'local', false);
+  const wrong = cli('wrong-chain', 'plan', 'bridge', [['chainId', '1']], ['--deployers', signer, '--owner', signer, '--max-spend-wei', env.ETHERPLAN_MAX_SPEND_WEI, '--out', join(evidence, 'wrong-chain.json')], 'local', false);
   if (!/Connected to chain 31337; spec requires 1/.test(wrong.stderr + wrong.stdout)) throw Error('wrong-chain error absent');
   results.push({ scenario: 'wrong chain', expectedError: 'chain 31337 vs 1' });
 
   const wrongHashPath = join(evidence, 'wrong-code-hash.json');
-  cli('wrong-code-hash', 'plan', 'core', [['underlyingCodeHash', `0x${'00'.repeat(32)}`]], ['--deployers', signer, '--owner', signer, '--max-spend-wei', env.ETHERPLAN_MAX_SPEND_WEI, '--out', wrongHashPath], 'local', false);
+  cli('wrong-code-hash', 'plan', 'bridge', [['underlyingCodeHash', `0x${'00'.repeat(32)}`]], ['--deployers', signer, '--owner', signer, '--max-spend-wei', env.ETHERPLAN_MAX_SPEND_WEI, '--out', wrongHashPath], 'local', false);
   const wrongHash = JSON.parse(readFileSync(wrongHashPath));
   const conflicts = wrongHash.resources.filter(r => r.action === 'conflict').map(r => r.id);
   if (!conflicts.includes('external:underlying')) throw Error(`wrong hash did not conflict: ${JSON.stringify(conflicts)}`);
   results.push({ scenario: 'wrong live external code hash', expectedResult: 'conflict', conflicts });
 
-  const removedOption = run('removed-spec-option', bin, ['validate', '--spec', 'main.ethp', '--workspace', 'local'], project('core'), false);
+  const removedOption = run('removed-spec-option', bin, ['validate', '--spec', 'main.ethp', '--workspace', 'local'], project('bridge'), false);
   if (!/--spec/.test(removedOption.stderr + removedOption.stdout)) throw Error('removed --spec option was accepted');
   results.push({ scenario: 'removed --spec option', expectedError: 'unknown --spec' });
 
-  helper('stale-plan', 'plan', 'core');
-  const subsidiesFile = join(project('core'), 'subsidies.ethp');
+  helper('stale-plan', 'plan', 'bridge');
+  const subsidiesFile = join(project('bridge'), 'subsidies.ethp');
   const original = readFileSync(subsidiesFile, 'utf8');
   if (!original.includes('PORTAL = contracts.oxidePortal.address')) throw Error('subsidy PORTAL check not found');
   writeFileSync(subsidiesFile, original.replace('PORTAL = contracts.oxidePortal.address', 'PORTAL = "0x0000000000000000000000000000000000000000"'));
   try {
-    const stale = run('stale-split-apply', 'corepack', ['yarn', 'deploy', 'run_etherplan', 'apply', 'etherplan/core', 'local'], root, false);
+    const stale = run('stale-split-apply', 'corepack', ['yarn', 'deploy', 'run_etherplan', 'apply', 'etherplan/bridge', 'local'], root, false);
     if (!/stale-spec/i.test(stale.stderr + stale.stdout)) throw Error('split-file stale-spec error absent');
     results.push({ scenario: 'edited split file after plan', expectedError: 'stale-spec before signing' });
   } finally { writeFileSync(subsidiesFile, original); }
-  helper('core-post-stale-verify', 'verify', 'core');
+  helper('bridge-post-stale-verify', 'verify', 'bridge');
   writeFileSync(join(evidence, 'results.json'), JSON.stringify(results, null, 2));
 } catch (error) {
   writeFileSync(join(evidence, 'partial-results.json'), JSON.stringify(results, null, 2));

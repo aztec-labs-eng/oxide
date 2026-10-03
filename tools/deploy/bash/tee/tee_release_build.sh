@@ -6,16 +6,16 @@ cd "$(dirname "$0")/../../../.."
 output_dir=dist/tee-release
 enclave_dir=dist/enclave-release
 
-core_receipt="$output_dir/core.json"
-[[ -f $core_receipt && -f $output_dir/core-ref.json ]] || {
+bridge_receipt="$output_dir/bridge.json"
+[[ -f $bridge_receipt && -f $output_dir/bridge-ref.json ]] || {
   echo 'Run tee_release_prepare.sh first' >&2
   exit 2
 }
 
-PORTAL_ADDRESS=$(jq -er .portal "$core_receipt")
-L1_CHAIN_ID=$(jq -er .l1ChainId "$core_receipt")
-L2_TOKEN_ADDRESS=$(jq -er .token "$core_receipt")
-ROLLUP_VERSION=$(jq -er .rollupVersion "$core_receipt")
+PORTAL_ADDRESS=$(jq -er .portal "$bridge_receipt")
+L1_CHAIN_ID=$(jq -er .l1ChainId "$bridge_receipt")
+L2_TOKEN_ADDRESS=$(jq -er .token "$bridge_receipt")
+ROLLUP_VERSION=$(jq -er .rollupVersion "$bridge_receipt")
 export PORTAL_ADDRESS L1_CHAIN_ID L2_TOKEN_ADDRESS ROLLUP_VERSION
 
 wait_for_builds() {
@@ -56,8 +56,8 @@ source_commit=$(git rev-parse HEAD)
 
 # The enclave ID names one build for one bridge: it changes when the bridge, the source or a host artifact
 # changes. A release belongs to no fleet; every fleet of the bridge can run it under its one approved PCR0.
-bridge_id=$(jq -er .id "$core_receipt")
-core_sha=$(jq -er .sha256 "$output_dir/core-ref.json")
+bridge_id=$(jq -er .id "$bridge_receipt")
+bridge_sha=$(jq -er .sha256 "$output_dir/bridge-ref.json")
 eif_sha=$(sha256sum "$enclave_dir/first/oxide.eif" | cut -d' ' -f1)
 host_sha=$(sha256sum "$output_dir/host-runtime.tar.gz" | cut -d' ' -f1)
 proxy_sha=$(sha256sum "$output_dir/proxy.bundle" | cut -d' ' -f1)
@@ -65,7 +65,7 @@ proxy_sha=$(sha256sum "$output_dir/proxy.bundle" | cut -d' ' -f1)
 release_inputs=(
   "$bridge_id"
   "$source_commit"
-  "$core_sha"
+  "$bridge_sha"
   "$eif_sha"
   "$host_sha"
   "$proxy_sha"

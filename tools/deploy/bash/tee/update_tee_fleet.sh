@@ -10,7 +10,7 @@ bash "$root/tools/deploy/bash/tee/prepare_tee_tfvars.sh" platform "$fleet_id" "$
 changes="$output_dir/changes.json"
 [[ $(jq -r .first "$changes") == false ]] || { echo 'Update needs an existing current.json' >&2; exit 1; }
 host_changed=$(jq -r .host "$changes")
-services_changed=$(jq -r '.core or .host or .services' "$changes")
+services_changed=$(jq -r '.bridge or .host or .services' "$changes")
 [[ $services_changed == true ]] || {
   echo 'No component selection changed' >&2; exit 1;
 }

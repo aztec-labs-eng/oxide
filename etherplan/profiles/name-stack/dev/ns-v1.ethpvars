@@ -1,4 +1,4 @@
-# Dev owner key (also the dev core owner); fees borrowed from live staging v12 on Sepolia.
+# Dev owner key (also the dev bridge owner); fees borrowed from live staging v12 on Sepolia.
 owner = "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A"
 domainOwner = "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A"
 initialBeneficiary = "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A"

@@ -39,22 +39,22 @@ load_host() {
   jq -e --arg env "$TARGET_ENVIRONMENT" '.environment == $env and
     (.hostReleaseId | test("^enc-[a-z0-9-]{1,27}$")) and
     (.eif.path == ("oxide-poc/" + $env + "/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif")) and
-    .requires.core.kind == "bridge" and .requires.core.pin == "identity" and
-    (.requires.core.ref.path == ("oxide-poc/" + $env + "/deployments/bridge/" + .requires.core.id + "/" +
-      .requires.core.ref.sha256 + ".json"))' \
+    .requires.bridge.kind == "bridge" and .requires.bridge.pin == "identity" and
+    (.requires.bridge.ref.path == ("oxide-poc/" + $env + "/deployments/bridge/" + .requires.bridge.id + "/" +
+      .requires.bridge.ref.sha256 + ".json"))' \
     "$stage/host-release.json" >/dev/null || fail 'invalid host release'
-  # The core revision the host was built with, which must be one of the bridge's.
-  jq '.requires.core.ref' "$stage/host-release.json" > "$stage/core-ref.json"
-  corepack yarn deploy fetch_catalog_object "$stage/core-ref.json" \
-    "$stage/core.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
-  jq -e --slurpfile core "$stage/core.json" '
-    $core[0].kind == "bridge" and $core[0].id == .requires.core.id and
-    $core[0].anchorSha256 == .requires.core.anchorSha256 and
-    (.bridgeContext.PORTAL_ADDRESS | ascii_downcase) == ($core[0].portal | ascii_downcase) and
-    .bridgeContext.L1_CHAIN_ID == ($core[0].l1ChainId | tostring) and
-    (.bridgeContext.L2_TOKEN_ADDRESS | ascii_downcase) == ($core[0].token | ascii_downcase) and
-    .bridgeContext.ROLLUP_VERSION == $core[0].rollupVersion
-  ' "$stage/host-release.json" >/dev/null || fail 'host release and core receipt disagree'
+  # The bridge revision the host was built with, which must be one of the bridge's.
+  jq '.requires.bridge.ref' "$stage/host-release.json" > "$stage/bridge-ref.json"
+  corepack yarn deploy fetch_catalog_object "$stage/bridge-ref.json" \
+    "$stage/bridge.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
+  jq -e --slurpfile bridge "$stage/bridge.json" '
+    $bridge[0].kind == "bridge" and $bridge[0].id == .requires.bridge.id and
+    $bridge[0].anchorSha256 == .requires.bridge.anchorSha256 and
+    (.bridgeContext.PORTAL_ADDRESS | ascii_downcase) == ($bridge[0].portal | ascii_downcase) and
+    .bridgeContext.L1_CHAIN_ID == ($bridge[0].l1ChainId | tostring) and
+    (.bridgeContext.L2_TOKEN_ADDRESS | ascii_downcase) == ($bridge[0].token | ascii_downcase) and
+    .bridgeContext.ROLLUP_VERSION == $bridge[0].rollupVersion
+  ' "$stage/host-release.json" >/dev/null || fail 'host release and bridge receipt disagree'
 
   manifest="$stage/host-release.json"
   source_commit=$(jq -er '.sourceCommit | select(test("^[a-f0-9]{40}$"))' "$manifest")
@@ -74,13 +74,13 @@ load_fleet() {
     "$stage/fleet-ref.json" >/dev/null || fail 'fleet reference is not a fleet receipt'
   corepack yarn deploy fetch_catalog_object "$stage/fleet-ref.json" \
     "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
-  # The fleet depends on its bridge by identity; its own core revision need not be the host's.
+  # The fleet depends on its bridge by identity; its own bridge revision need not be the host's.
   jq -e --arg env "$TARGET_ENVIRONMENT" --slurpfile host "$stage/reference.json" \
     --slurpfile manifest "$manifest" '
     .kind == "fleet" and .stage == "ready" and .environment == $env and
-    .host == $host[0] and .requires.core.kind == "bridge" and
-    .requires.core.id == $manifest[0].requires.core.id and
-    .requires.core.anchorSha256 == $manifest[0].requires.core.anchorSha256 and
+    .host == $host[0] and .requires.bridge.kind == "bridge" and
+    .requires.bridge.id == $manifest[0].requires.bridge.id and
+    .requires.bridge.anchorSha256 == $manifest[0].requires.bridge.anchorSha256 and
     .readiness.ready == true and .readiness.hostReleaseId == $manifest[0].hostReleaseId
   ' "$stage/fleet.json" >/dev/null || fail 'fleet is not ready on this host release'
 }

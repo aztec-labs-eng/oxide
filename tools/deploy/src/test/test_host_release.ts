@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addCore, chain, fakeAws } from './fixtures.js';
+import { addBridge, chain, fakeAws } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -26,7 +26,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   mkdirSync(build, { recursive: true });
   writeFileSync(path.join(bin, 'git'), fakeGit, { mode: 0o755 });
   const commit = 'a'.repeat(40);
-  const core = addCore(catalog, 'brg-v1').ref;
+  const bridge = addBridge(catalog, 'brg-v1').ref;
   const artifact = (kind: string, name: string, bytes: Buffer) => {
     const digest = hash(bytes);
     return { path: `oxide-poc/dev/artifacts/host/${kind}/${digest}/${name}`, sha256: digest };
@@ -48,7 +48,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
     L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`, ROLLUP_VERSION: chain.rollupVersion,
   }));
   writeFileSync(path.join(release, 'enclave-id'), 'enc-0123456789ab');
-  writeFileSync(path.join(release, 'core-ref.json'), JSON.stringify(core));
+  writeFileSync(path.join(release, 'bridge-ref.json'), JSON.stringify(bridge));
   writeFileSync(path.join(release, 'eif-ref.json'), JSON.stringify(artifact('eif', 'oxide.eif', eif)));
   writeFileSync(path.join(release, 'bundle-receipt.json'), JSON.stringify({ sourceCommit: commit,
     hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz', runtime),
@@ -61,10 +61,10 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   assert.equal(first.status, 0, first.stderr);
   const ref = JSON.parse(first.stdout);
   const host = JSON.parse(readFileSync(path.join(release, 'host-release.json'), 'utf8'));
-  assert.deepEqual(host.requires.core.ref, core);
-  assert.equal(host.requires.core.pin, 'identity');
-  assert.equal(host.requires.core.id, 'brg-v1');
-  assert.equal('core' in host, false);
+  assert.deepEqual(host.requires.bridge.ref, bridge);
+  assert.equal(host.requires.bridge.pin, 'identity');
+  assert.equal(host.requires.bridge.id, 'brg-v1');
+  assert.equal('bridge' in host, false);
   assert.equal('amiId' in host, false);
   assert.equal(host.eif.sha256, hash(eif));
   assert.deepEqual(JSON.parse(publish().stdout), ref);
@@ -74,5 +74,5 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   }));
   const mismatch = publish();
   assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /host Portal differs from core receipt/);
+  assert.match(mismatch.stderr, /host Portal differs from bridge receipt/);
 });

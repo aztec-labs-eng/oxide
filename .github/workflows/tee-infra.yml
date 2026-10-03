@@ -12,7 +12,7 @@ on:
       fleet_id:
         required: true
         type: string
-      core_reference:
+      bridge_reference:
         required: false
         type: string
       host_reference:
@@ -37,8 +37,8 @@ on:
         description: Fleet ID, for example flt-v8
         required: true
         type: string
-      core_reference:
-        description: Core {path,sha256}; required for a first deployment
+      bridge_reference:
+        description: Bridge {path,sha256}; required for a first deployment
         required: false
         type: string
       host_reference:
@@ -88,7 +88,7 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       STACK_ID: ${{ inputs.fleet_id }}
       TEE_FLEET_ID: ${{ inputs.fleet_id }}
-      TEE_CORE_REFERENCE: ${{ inputs.core_reference }}
+      TEE_BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       TEE_HOST_REFERENCE: ${{ inputs.host_reference }}
       TEE_REGISTRAR_REFERENCE: ${{ inputs.registrar_reference }}
       TEE_ROUTER_REFERENCE: ${{ inputs.router_reference }}

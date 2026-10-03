@@ -2,8 +2,8 @@
 
 Each release is one Etherplan project. `main.ethp` is the required entry point
 and contains the deployment's primary resources. L1 operations, stealth deposit,
-and resolver fit entirely in that file. Core and name registration keep their
-larger sets of typed inputs in `variables.ethp`; core also keeps its verifiers,
+and resolver fit entirely in that file. Bridge and name registration keep their
+larger sets of typed inputs in `variables.ethp`; bridge also keeps its verifiers,
 subsidies, and conditional Sky resources in separate files. Sky inputs live in
 `sky_variables.ethp`. Etherplan loads all
 root-level `.ethp` files in a project together. The inputs cover chain, owner,
@@ -26,7 +26,7 @@ use the same DynamoDB table, even across environments.
 Etherplan 0.0.7-beta derives CREATE2 salts from each project's top-level
 `mixer`. Every spec takes it as the `mixer` variable, and the deploy tooling
 passes the unit's mixer, `oxide/<environment>/<unit ID>`: the bridge ID for
-core, the channel ID for L1 operations and the name stack ID for the three
+bridge, the channel ID for L1 operations and the name stack ID for the three
 name-stack projects. `corepack yarn deploy unit_id KIND ID --mixer` prints it.
 Each deployable contract uses `salt = derive`, so a `.ethpvars` file needs one
 mixer instead of contract-specific salts. Keep it stable for repeat plans. A
@@ -41,14 +41,14 @@ receipt outside Etherplan.
 
 | Release | Spec |
 | --- | --- |
-| Core L1 contracts | [core](core/main.ethp) |
+| Bridge L1 contracts | [bridge](bridge/main.ethp) |
 | Stealth deposit | [stealth-deposit](stealth-deposit/main.ethp) |
 | Name registration | [name-registration](name-registration/main.ethp) |
 | Resolver | [resolver](resolver/main.ethp) |
 | L1 operations | [l1-operations](l1-operations/main.ethp) |
 
-The core project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. It also deploys
-`WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the core
+The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. It also deploys
+`WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the bridge
 `PlainWithdrawalExecutor` and a verified ETH/USD feed. New workspaces default
 to enabled. The local overlay leaves withdrawal disabled because that
 rehearsal has no feed. `SIPAFactory` stays in the stealth-deposit project;
@@ -64,8 +64,8 @@ with a new mixer or on a fresh chain.
 Build the required artifacts before validation. For example:
 
 ```sh
-(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
-(cd etherplan/core && node ../../node_modules/etherplan/dist/cli.js compile --workspace local)
+(cd etherplan/bridge && node ../../node_modules/etherplan/dist/cli.js validate --workspace local)
+(cd etherplan/bridge && node ../../node_modules/etherplan/dist/cli.js compile --workspace local)
 ```
 
 For another environment, add a `main.<workspace>.ethpvars` beside the same
@@ -82,7 +82,7 @@ remote plan, apply, or verify when the local init marker is absent. Init checks
 the connected chain and AWS table, bucket, and KMS key, then creates or checks
 the empty scoped state item. It needs `ETH_RPC_URL`, AWS credentials with init
 permissions, and the same variable files or overrides as the later commands.
-For an explicit check, run `corepack yarn deploy run_etherplan init etherplan/core
+For an explicit check, run `corepack yarn deploy run_etherplan init etherplan/bridge
 <workspace> --var-file <values.ethpvars>` (substitute the release directory).
 After changing a backend file, review the new target and rerun that command
 with `--reconfigure`. Init will reject existing local state, journal, or
@@ -92,7 +92,7 @@ The deployment helper forwards target inputs to all phases. A target script
 can set its workspace and override values supplied by its overlay:
 
 ```sh
-corepack yarn deploy run_etherplan plan etherplan/core "$TARGET_WORKSPACE" \
+corepack yarn deploy run_etherplan plan etherplan/bridge "$TARGET_WORKSPACE" \
   --var-file "$TARGET_VARS_FILE" \
   --var "chainId=$TARGET_CHAIN_ID" \
   --var "mixer=$(corepack yarn deploy unit_id bridge "$BRIDGE_ID" --mixer)"

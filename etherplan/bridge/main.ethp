@@ -1,0 +1,141 @@
+# bridge deployment
+
+chain_id = var.chainId
+mixer = var.mixer
+
+# Foundation
+
+resource "external" "registry" {
+  address = var.registryAddress
+  code_hash = var.registryCodeHash
+}
+
+resource "external" "underlying" {
+  address = var.underlyingAddress
+  code_hash = var.underlyingCodeHash
+}
+
+resource "contract" "certManager" {
+  artifact = "../../dist/l1_contracts/artifacts/CertManager.sol/CertManager.json"
+  source = "src/core/lib/CertManager.sol"
+  name = "CertManager"
+  salt = derive
+  args = []
+}
+
+resource "contract" "nitroValidator" {
+  artifact = "../../dist/l1_contracts/artifacts/NitroValidator.sol/NitroValidator.json"
+  source = "src/core/lib/NitroValidator.sol"
+  name = "NitroValidator"
+  salt = derive
+  args = [contracts.certManager.address]
+  after = [contracts.certManager]
+}
+
+resource "check" "nitroValidatorState" {
+  target = contracts.nitroValidator
+  certManager = contracts.certManager.address
+}
+
+# Portal
+
+resource "contract" "fpcFunder" {
+  enabled = var.executorKind == "plain"
+  artifact = "../../dist/l1_contracts/artifacts/FPCFunderTestnet.sol/FPCFunderTestnet.json"
+  source = "src/periphery/fpc_funder/FPCFunderTestnet.sol"
+  name = "FPCFunderTestnet"
+  salt = derive
+  args = [
+    externals.registry.address,
+    var.rollupVersion,
+    var.fpcBeneficiary,
+    externals.underlying.address,
+  ]
+}
+
+resource "check" "fpcFunderState" {
+  target = contracts.fpcFunder
+  L2_BENEFICIARY = var.fpcBeneficiary
+  TESTNET_TOKEN = externals.underlying.address
+}
+
+resource "contract" "oxidePortal" {
+  artifact = "../../dist/l1_contracts/artifacts/OxidePortal.sol/OxidePortal.json"
+  source = "src/core/OxidePortal.sol"
+  name = "OxidePortal"
+  salt = derive
+  args = [
+    var.owner,
+    [var.executorKind == "sky" ? externals.skyFpcFunder.address : contracts.fpcFunder.address, var.fpcFundingCut],
+    contracts.certManager.address,
+    contracts.nitroValidator.address,
+    externals.underlying.address,
+    externals.registry.address,
+    var.rollupVersion,
+    [contracts.frozenNotesVerifier.address, contracts.frozenDepositVerifier.address, contracts.unprocessedDepositVerifier.address],
+    var.rate,
+    var.globalLimit,
+  ]
+  after = [
+    var.executorKind == "sky" ? externals.skyFpcFunder : contracts.fpcFunder,
+    contracts.certManager,
+    contracts.nitroValidator,
+    contracts.frozenNotesVerifier,
+    contracts.frozenDepositVerifier,
+    contracts.unprocessedDepositVerifier,
+  ]
+}
+
+resource "check" "oxidePortalState" {
+  target = contracts.oxidePortal
+  owner = var.portalOwnerRenounced ? "0x0000000000000000000000000000000000000000" : var.owner
+  UNDERLYING = externals.underlying.address
+  REGISTRY = externals.registry.address
+  ROLLUP = var.rollup
+  INBOX = var.inbox
+  OUTBOX = var.outbox
+  ROLLUP_VERSION = var.rollupVersion
+  TEE_CERT_MANAGER = contracts.certManager.address
+  TEE_NITRO_VALIDATOR = contracts.nitroValidator.address
+  FROZEN_NOTES_REFUND_VERIFIER = contracts.frozenNotesVerifier.address
+  FROZEN_DEPOSIT_REFUND_VERIFIER = contracts.frozenDepositVerifier.address
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address
+  FPC_FUNDER = var.executorKind == "sky" ? externals.skyFpcFunder.address : contracts.fpcFunder.address
+  FPC_FUNDING_CUT = var.fpcFundingCut
+  RATE = var.rate
+  GLOBAL_LIMIT = var.globalLimit
+}
+
+# Proof submission
+
+resource "contract" "firstProverProofSubmitter" {
+  artifact = "../../dist/l1_contracts/artifacts/FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json"
+  source = "src/periphery/FirstProverProofSubmitter.sol"
+  name = "FirstProverProofSubmitter"
+  salt = derive
+  args = [var.rollup, contracts.oxidePortal.address]
+  after = [contracts.oxidePortal]
+}
+
+resource "check" "firstProverProofSubmitterState" {
+  target = contracts.firstProverProofSubmitter
+  ROLLUP = var.rollup
+  PORTAL = contracts.oxidePortal.address
+}
+
+# Withdrawal executor
+
+resource "contract" "plainWithdrawalExecutor" {
+  artifact = var.executorKind == "sky" ? "../../dist/l1_contracts/artifacts/SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json" : "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
+  source = var.executorKind == "sky" ? "src/periphery/experiments/sky/SkyWithdrawalExecutor.sol" : "src/periphery/PlainWithdrawalExecutor.sol"
+  name = var.executorKind == "sky" ? "SkyWithdrawalExecutor" : "PlainWithdrawalExecutor"
+  salt = derive
+  args = var.executorKind == "sky" ? [contracts.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address]] : [contracts.oxidePortal.address]
+  after = var.executorKind == "sky" ? [contracts.oxidePortal, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [contracts.oxidePortal]
+}
+
+resource "check" "plainWithdrawalExecutorState" {
+  target = contracts.plainWithdrawalExecutor
+  PORTAL = contracts.oxidePortal.address
+  ASSET = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
+}

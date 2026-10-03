@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CatalogRef } from '../catalog.js';
-import { bridgeUnit } from '../core_receipt.js';
-import { channelUnit } from '../channel_catalog.js';
+import type { CatalogRef } from '../lib/s3_catalog_store.js';
+import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { channelUnit } from '../channel/channel_record.js';
 import { root } from '../lib/commands.js';
 import { buildRecord, dependency, unitDirectory, type Candidate, type Requires, type Store, type UnitIdentity,
-  type UnitSpec } from '../unit_record.js';
+  type UnitSpec } from '../lib/unit_record.js';
 
 // Shared test fixtures: a catalog in memory or behind a fake `aws`, and unit records to fill it with.
 
@@ -160,10 +160,10 @@ export const proof = (digit: string) => ({ blockNumber: '1', transactionHash: he
 export const portal = hex('1', 40);
 export const token = hex('2', 64);
 
-// A bridge's core run, on a seed already in the catalog.
-export function coreCandidate(id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
+// A bridge's bridge run, on a seed already in the catalog.
+export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
   const value = {
-    stage: 'core', requires: {}, retiredExecutors: [],
+    stage: 'verified', requires: {}, retiredExecutors: [],
     workspace: `dev__${id}`, sourceCommit: 'a'.repeat(40), seed: seedRef, ...onChain, portal, token,
     proverSubsidy: hex('9', 40), withdrawalSubsidy: null, withdrawalPriceFeed: null,
     plainWithdrawalExecutor: hex('a', 40), firstProverProofSubmitter: hex('8', 40),
@@ -184,10 +184,10 @@ export function coreCandidate(id: string, seedRef: CatalogRef, overrides: Json =
   return value;
 }
 
-// Publishes a seed and a first core revision of `id`, current unless told otherwise.
-export function addCore(catalog: TestCatalog, id: string, overrides: Json = {}, current = true) {
+// Publishes a seed and a first bridge revision of `id`, current unless told otherwise.
+export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}, current = true) {
   const seedRef = catalog.add(`deployments/seeds/${id}`, seed);
-  const candidate = coreCandidate(id, seedRef, overrides);
+  const candidate = bridgeCandidate(id, seedRef, overrides);
   return { seedRef, candidate, ref: catalog.addRecord(bridgeUnit, id, candidate, { current }) };
 }
 
@@ -204,13 +204,13 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
   return catalog.addRecord(channelUnit, id, channelCandidate(overrides));
 }
 
-// A host release built against `coreRef` in `catalog`, for the Portal and token `coreCandidate` uses.
-export function hostRelease(catalog: TestCatalog, id: string, coreRef: CatalogRef,
+// A host release built against `bridgeRef` in `catalog`, for the Portal and token `bridgeCandidate` uses.
+export function hostRelease(catalog: TestCatalog, id: string, bridgeRef: CatalogRef,
   values: { portal?: string; token?: string } = {}) {
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
   return {
-    environment: 'dev', hostReleaseId: id, requires: { core: dependsOn(catalog, 'identity', coreRef) },
+    environment: 'dev', hostReleaseId: id, requires: { bridge: dependsOn(catalog, 'identity', bridgeRef) },
     sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
     eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),

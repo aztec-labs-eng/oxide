@@ -17,7 +17,7 @@ if [[ -n ${BRIDGE_ID:-} ]]; then
   expected_workspace=$(bash "$(dirname "${BASH_SOURCE[0]}")/../etherplan/etherplan_workspace.sh" \
     "$TARGET_ENVIRONMENT" "$BRIDGE_ID")
   [[ $workspace == "$expected_workspace" ]] || {
-    echo 'Core workspace does not match TARGET_ENVIRONMENT and BRIDGE_ID' >&2
+    echo 'Bridge workspace does not match TARGET_ENVIRONMENT and BRIDGE_ID' >&2
     exit 2
   }
 fi
@@ -53,7 +53,7 @@ esac
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 cd "$repo_root"
 [[ -z $(git status --porcelain --untracked-files=all) ]] || {
-  echo 'Core deployment requires a clean, committed source tree' >&2
+  echo 'Bridge deployment requires a clean, committed source tree' >&2
   exit 2
 }
 for command in corepack cast jq; do
@@ -69,23 +69,23 @@ if [[ ! -f l1-contracts/node_modules/@aztec/l1-artifacts/package.json ||
   "${deploy_cli[@]}" setup_l1_dependencies
 fi
 "${deploy_cli[@]}" build_refund_verifiers
-"${deploy_cli[@]}" build_l1_contracts
-"${deploy_cli[@]}" build_l2_contracts
+"${deploy_cli[@]}" build_bridge_l1_contracts
+"${deploy_cli[@]}" build_l2_token
 
-"${deploy_cli[@]}" run_etherplan plan etherplan/core "$workspace" --pipeline "${variable_args[@]}"
-# A bridge with a core revision keeps its Portal; only periphery contracts may deploy.
-if [[ -n ${CORE_CURRENT_PORTAL:-} ]]; then
-  "${deploy_cli[@]}" check_core_plan "etherplan/core/.etherplan/$workspace/plan.json" "$CORE_CURRENT_PORTAL"
+"${deploy_cli[@]}" run_etherplan plan etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
+# A bridge with a bridge revision keeps its Portal; only periphery contracts may deploy.
+if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then
+  "${deploy_cli[@]}" check_bridge_plan "etherplan/bridge/.etherplan/$workspace/plan.json" "$BRIDGE_CURRENT_PORTAL"
 fi
-if jq -e '.signers.owner != null' "etherplan/core/.etherplan/$workspace/plan.json" >/dev/null; then
+if jq -e '.signers.owner != null' "etherplan/bridge/.etherplan/$workspace/plan.json" >/dev/null; then
   : "${ETHERPLAN_OWNER:?ETHERPLAN_OWNER is required for subsidy policy calls}"
-  (cd etherplan/core && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
+  (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
     --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
     --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${variable_args[@]}")
 fi
-"${deploy_cli[@]}" run_etherplan apply etherplan/core "$workspace" --pipeline "${variable_args[@]}"
+"${deploy_cli[@]}" run_etherplan apply etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 backend_args=()
-backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" core "$workspace")
+backend=$(bash "$repo_root/tools/deploy/bash/etherplan/etherplan_backend_config.sh" bridge "$workspace")
 if [[ -n $backend ]]; then
   backend_args=(--backend "$backend")
   AWS_REGION=$(jq -er '.region' "$backend")
@@ -96,7 +96,7 @@ fi
 deployment_output_dir=$(mktemp -d)
 trap 'rm -rf -- "$deployment_output_dir"' EXIT
 etherplan_output_file="$deployment_output_dir/etherplan.json"
-(cd etherplan/core && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
+(cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
   --workspace "$workspace" "${backend_args[@]}") > "$etherplan_output_file"
 portal=$(jq -er '.addresses["contract:oxidePortal"]' "$etherplan_output_file")
 prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
@@ -122,7 +122,7 @@ chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
    ( ( -z $withdrawal_subsidy && -z $withdrawal_price_feed ) ||
      ( -n $withdrawal_subsidy && -n $withdrawal_price_feed ) ) &&
    $chain_id =~ ^[0-9]+$ ]] || {
-  echo 'Etherplan output has an invalid core address or chain ID' >&2
+  echo 'Etherplan output has an invalid bridge address or chain ID' >&2
   exit 1
 }
 # build_refund_verifiers wrote these keys above and matched their verifiers to the checked-in ones.

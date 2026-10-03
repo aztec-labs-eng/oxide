@@ -38,9 +38,9 @@ variable "catalog_kms_key_arn" {
   }
 }
 variable "receipts" {
-  description = "Content-addressed core, channel, and fleet catalog references the relayer serves."
+  description = "Content-addressed bridge, channel, and fleet catalog references the relayer serves."
   type = object({
-    core    = object({ path = string, sha256 = string })
+    bridge  = object({ path = string, sha256 = string })
     channel = object({ path = string, sha256 = string })
     fleet   = object({ path = string, sha256 = string })
   })

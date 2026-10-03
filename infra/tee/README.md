@@ -4,7 +4,7 @@
 
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
 fleet by ID (`flt-vN`, such as `flt-v1`). For a first rollout, pass
-the four catalog references from the core, host, registrar, and router
+the four catalog references from the bridge, host, registrar, and router
 publishers. Each reference is `{path,sha256}` under
 `oxide-poc/<environment>/`; the private bucket is the `RELEASE_BUCKET` input
 that `infra/root` exports to SSM. The helper downloads and checks the
@@ -27,7 +27,7 @@ Local commands use the same inputs:
 export AWS_PROFILE=zkmoney-dev AWS_REGION=eu-west-2 TARGET_ENVIRONMENT=dev
 source tools/deploy/bash/shared/load_deploy_env.sh ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET \
   TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-export TEE_CORE_REFERENCE=$(jq -c . core-ref.json)
+export TEE_BRIDGE_REFERENCE=$(jq -c . bridge-ref.json)
 export TEE_HOST_REFERENCE=$(jq -c . host-ref.json)
 export TEE_REGISTRAR_REFERENCE=$(jq -c . registrar-ref.json)
 export TEE_ROUTER_REFERENCE=$(jq -c . router-ref.json)
@@ -63,12 +63,12 @@ that changes nothing publishes nothing. The registrar itself requires a
 fresh sealed host probe before writing READY.
 
 For a later rollout, `current.json` supplies omitted component references:
-the bridge revision from the fleet's `requires.core`, and the host and
+the bridge revision from the fleet's `requires.bridge`, and the host and
 service records from the current revision. Set only the override you want,
 for example:
 
 ```sh
-unset TEE_CORE_REFERENCE TEE_HOST_REFERENCE TEE_REGISTRAR_REFERENCE
+unset TEE_BRIDGE_REFERENCE TEE_HOST_REFERENCE TEE_REGISTRAR_REFERENCE
 export TEE_ROUTER_REFERENCE=$(jq -c . new-router-ref.json)
 bash tools/deploy/bash/tee/update_tee_fleet.sh "$fleet" "$out"
 ```
@@ -102,8 +102,8 @@ state bucket.
 The host instance role reads only its selected host record, EIF, runtime, and
 proxy paths. User data verifies the host record and bundles before installing
 code. `boot-tee` verifies the record, EIF hash, and measured PCRs before
-launch. The registrar reads the selected host record, the core revision that
-host was built with (its `requires.core`) and that revision's L2 artifact;
+launch. The registrar reads the selected host record, the bridge revision that
+host was built with (its `requires.bridge`) and that revision's L2 artifact;
 its attestation and sealed readiness checks control admission.
 
 The release root reads platform outputs for subnets, security group, and proxy

@@ -11,8 +11,8 @@ corepack yarn deploy publish_host_release "$output_dir" "$ENCLAVE_RELEASE_BUCKET
 corepack yarn deploy tee_pcr0_approval simulate "$output_dir/host-ref.json" \
   > "$output_dir/approval-simulation.json"
 
-jq -e --slurpfile core "$output_dir/core.json" \
-  '(.portalCodeHash | ascii_downcase) == ($core[0].portalDeployment.codeHash | ascii_downcase)' \
+jq -e --slurpfile bridge "$output_dir/bridge.json" \
+  '(.portalCodeHash | ascii_downcase) == ($bridge[0].portalDeployment.codeHash | ascii_downcase)' \
   "$output_dir/approval-simulation.json" >/dev/null
 
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then

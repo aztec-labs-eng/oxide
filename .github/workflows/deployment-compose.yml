@@ -20,7 +20,7 @@ on:
       deployment_type:
         required: true
         type: string
-      core_reference:
+      bridge_reference:
         required: true
         type: string
       fleet_reference:
@@ -55,8 +55,8 @@ on:
         required: true
         type: choice
         options: [oxide-bridge, oxide-relayed, oxide-full]
-      core_reference:
-        description: Core receipt reference JSON
+      bridge_reference:
+        description: Bridge receipt reference JSON
         required: true
         type: string
       fleet_reference:
@@ -98,7 +98,7 @@ jobs:
       DEPLOYMENT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
       MODE: ${{ inputs.mode }}
-      CORE_REFERENCE: ${{ inputs.core_reference }}
+      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
       RELAYER_REFERENCE: ${{ inputs.relayer_reference }}
       NAME_STACK_REFERENCE: ${{ inputs.name_stack_reference }}
@@ -141,8 +141,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/compose/refs"
-          refs=("$RUNNER_TEMP/compose/refs/core.json" "$RUNNER_TEMP/compose/refs/fleet.json")
-          printf '%s' "$CORE_REFERENCE" > "${refs[0]}"
+          refs=("$RUNNER_TEMP/compose/refs/bridge.json" "$RUNNER_TEMP/compose/refs/fleet.json")
+          printf '%s' "$BRIDGE_REFERENCE" > "${refs[0]}"
           printf '%s' "$FLEET_REFERENCE" > "${refs[1]}"
           if [[ -n $RELAYER_REFERENCE ]]; then
             printf '%s' "$RELAYER_REFERENCE" > "$RUNNER_TEMP/compose/refs/relayer.json"

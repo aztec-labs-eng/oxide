@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { broadcasterSalt } from '../channel_catalog.js';
-import { claimFpcSalt } from '../derive_claim_fpc_address.js';
-import { deriveL2TokenSalt } from '../derive_l2_token_salt.js';
+import { broadcasterSalt } from '../channel/derive_broadcaster_salt.js';
+import { claimFpcSalt } from '../bridge/derive_claim_fpc_address.js';
+import { deriveL2TokenSalt } from '../bridge/derive_l2_token_salt.js';
 
 test('L2 token salt is pinned to the environment and bridge ID and separate from ClaimFPC', () => {
   const salt = deriveL2TokenSalt('dev', 'brg-v1');

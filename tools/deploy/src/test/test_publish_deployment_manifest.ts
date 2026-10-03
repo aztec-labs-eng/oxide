@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { publicReleasePrefix, upsertRelease, type PublicRelease } from '../publish_deployment_manifest.js';
+import { publicReleasePrefix, upsertRelease, type PublicRelease } from '../composer/publish_deployment_manifest.js';
 
 const release = (deploymentId: string, portal: string, updatedAt = 'first') =>
   ({ label: 'v1', deploymentId, portal, updatedAt }) as PublicRelease;

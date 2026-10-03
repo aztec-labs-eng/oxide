@@ -16,11 +16,11 @@ const chain = {
   rollup: '0x' + 'aa'.padStart(40, '0'),
 };
 const anchor = 'c'.repeat(64);
-const core = {
+const bridge = {
   kind: 'bridge',
   id: 'brg-006',
   environment: 'dev',
-  stage: 'core',
+  stage: 'verified',
   anchorSha256: anchor,
   ...chain,
   portal: '0x1111111111111111111111111111111111111111',
@@ -47,7 +47,7 @@ describe('readDeploymentReceipts', () => {
   beforeEach(async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'relayer-receipts-'));
     paths = {
-      core: path.join(directory, 'core.json'),
+      bridge: path.join(directory, 'bridge.json'),
       channel: path.join(directory, 'channel.json'),
       fleet: path.join(directory, 'fleet.json'),
     };
@@ -57,51 +57,51 @@ describe('readDeploymentReceipts', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function write(values: { core?: Record<string, unknown>; channel?: object; fleetCore?: object } = {}) {
-    const coreValue = values.core ?? core;
-    const coreBytes = JSON.stringify(coreValue);
-    const coreSha256 = createHash('sha256').update(coreBytes).digest('hex');
+  async function write(values: { bridge?: Record<string, unknown>; channel?: object; fleetBridge?: object } = {}) {
+    const bridgeValue = values.bridge ?? bridge;
+    const bridgeBytes = JSON.stringify(bridgeValue);
+    const bridgeSha256 = createHash('sha256').update(bridgeBytes).digest('hex');
     const fleet = {
       kind: 'fleet',
       stage: 'ready',
       requires: {
-        core: {
+        bridge: {
           kind: 'bridge',
-          id: coreValue.id,
-          anchorSha256: coreValue.anchorSha256,
+          id: bridgeValue.id,
+          anchorSha256: bridgeValue.anchorSha256,
           pin: 'identity',
-          ref: { path: `oxide-poc/dev/deployments/bridge/${String(coreValue.id)}/${coreSha256}.json`, sha256: coreSha256 },
-          ...values.fleetCore,
+          ref: { path: `oxide-poc/dev/deployments/bridge/${String(bridgeValue.id)}/${bridgeSha256}.json`, sha256: bridgeSha256 },
+          ...values.fleetBridge,
         },
       },
       readiness: { ready: true },
       // eslint-disable-next-line camelcase
       outputs: { services: { router_url: 'https://router.dev.example' } },
     };
-    await writeFile(paths.core, coreBytes);
+    await writeFile(paths.bridge, bridgeBytes);
     await writeFile(paths.channel, JSON.stringify(values.channel ?? channel));
     await writeFile(paths.fleet, JSON.stringify(fleet));
   }
 
-  it('takes the public config from linked core, channel, and fleet receipts', async () => {
+  it('takes the public config from linked bridge, channel, and fleet receipts', async () => {
     await write();
 
     const deployment = await readDeploymentReceipts(paths);
 
     expect(deployment.label).toBe('brg-006');
     const config = deployment.publicConfig;
-    expect(config.portal.toString()).toBe(core.portal);
-    expect(config.l2Token.toString()).toBe(core.token);
+    expect(config.portal.toString()).toBe(bridge.portal);
+    expect(config.l2Token.toString()).toBe(bridge.token);
     expect(config.rollupVersion).toBe(1821665230n);
     expect(config.enclaveUrl).toBe('https://router.dev.example/rpc');
     expect(config.broadcaster.toString()).toBe(channel.broadcaster.address);
     expect(config.operationExecutor.toString()).toBe(channel.executor.address);
-    expect(config.plainWithdrawalExecutor.toString()).toBe(core.plainWithdrawalExecutor);
-    expect(config.fpcFunder.toString()).toBe(core.fpcFunder);
+    expect(config.plainWithdrawalExecutor.toString()).toBe(bridge.plainWithdrawalExecutor);
+    expect(config.fpcFunder.toString()).toBe(bridge.fpcFunder);
   });
 
-  it('uses the zero address when the core receipt has no withdrawal subsidy', async () => {
-    await write({ core: { ...core, withdrawalSubsidy: null } });
+  it('uses the zero address when the bridge receipt has no withdrawal subsidy', async () => {
+    await write({ bridge: { ...bridge, withdrawalSubsidy: null } });
 
     const deployment = await readDeploymentReceipts(paths);
 
@@ -110,7 +110,7 @@ describe('readDeploymentReceipts', () => {
 
   it('serves one channel to every bridge on its chain', async () => {
     for (const id of ['brg-006', 'brg-007']) {
-      await write({ core: { ...core, id } });
+      await write({ bridge: { ...bridge, id } });
       await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: id });
     }
   });
@@ -126,31 +126,31 @@ describe('readDeploymentReceipts', () => {
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/channel receipt belongs to another environment/);
   });
 
-  it('accepts a fleet on an earlier core revision of the same bridge', async () => {
+  it('accepts a fleet on an earlier bridge revision of the same bridge', async () => {
     const earlier = 'b'.repeat(64);
-    await write({ fleetCore: { ref: { path: `oxide-poc/dev/deployments/bridge/brg-006/${earlier}.json`, sha256: earlier } } });
+    await write({ fleetBridge: { ref: { path: `oxide-poc/dev/deployments/bridge/brg-006/${earlier}.json`, sha256: earlier } } });
 
     await expect(readDeploymentReceipts(paths)).resolves.toMatchObject({ label: 'brg-006' });
   });
 
   it('rejects a fleet receipt published for another bridge', async () => {
-    await write({ fleetCore: { id: 'brg-005' } });
+    await write({ fleetBridge: { id: 'brg-005' } });
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
 
-    await write({ fleetCore: { anchorSha256: hash } });
+    await write({ fleetBridge: { anchorSha256: hash } });
     await expect(readDeploymentReceipts(paths)).rejects.toThrow(/fleet receipt was published for another bridge/);
   });
 
-  it('rejects a receipt that is not a core receipt', async () => {
-    await write({ core: { ...core, stage: 'verified' } });
+  it('rejects a receipt that is not a bridge receipt', async () => {
+    await write({ bridge: { ...bridge, stage: 'draft' } });
 
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/core receipt has the wrong stage/);
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/bridge receipt has the wrong stage/);
   });
 
-  it('rejects a core receipt without the plain withdrawal executor', async () => {
-    const { plainWithdrawalExecutor: _omitted, ...older } = core;
-    await write({ core: older });
+  it('rejects a bridge receipt without the plain withdrawal executor', async () => {
+    const { plainWithdrawalExecutor: _omitted, ...older } = bridge;
+    await write({ bridge: older });
 
-    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/core plainWithdrawalExecutor missing/);
+    await expect(readDeploymentReceipts(paths)).rejects.toThrow(/bridge plainWithdrawalExecutor missing/);
   });
 });

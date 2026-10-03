@@ -12,7 +12,7 @@ workspace=$(bash tools/deploy/bash/etherplan/etherplan_workspace.sh \
   "$TARGET_ENVIRONMENT" "$BRIDGE_ID")
 
 [[ $workspace == "$WORKSPACE" ]] || {
-  echo 'Core workspace does not match its environment and bridge ID' >&2
+  echo 'Bridge workspace does not match its environment and bridge ID' >&2
   exit 2
 }
 

@@ -121,16 +121,16 @@ jobs:
           echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared version: $UNIT_VERSION" >> "$GITHUB_STEP_SUMMARY"
 
-  core:
+  bridge:
     needs: preflight
-    uses: ./.github/workflows/core-contract-deploy.yml
+    uses: ./.github/workflows/bridge-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_version) }}
 
   channel:
     if: inputs.deployment_type != 'oxide-bridge'
-    needs: core
+    needs: bridge
     uses: ./.github/workflows/ensure-channel.yml
     with:
       environment: ${{ inputs.environment }}
@@ -151,11 +151,11 @@ jobs:
       service: router
 
   host_release:
-    needs: core
+    needs: bridge
     uses: ./.github/workflows/tee-release.yml
     with:
       environment: ${{ inputs.environment }}
-      core_receipt_reference: ${{ needs.core.outputs.ref }}
+      bridge_receipt_reference: ${{ needs.bridge.outputs.ref }}
 
   pcr0_review:
     needs: host_release
@@ -183,72 +183,72 @@ jobs:
       renounce_owner: false
 
   fleet_platform:
-    needs: [core, host_release, registrar_image, router_image, pcr0_approval]
+    needs: [bridge, host_release, registrar_image, router_image, pcr0_approval]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: platform
 
   fleet_services_bootstrap:
-    needs: [fleet_platform, core, host_release, registrar_image, router_image]
+    needs: [fleet_platform, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: services-bootstrap
 
   fleet_seed_registrar:
-    needs: [fleet_services_bootstrap, core, host_release, registrar_image, router_image]
+    needs: [fleet_services_bootstrap, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: seed-registrar
 
   fleet_services_start:
-    needs: [fleet_seed_registrar, core, host_release, registrar_image, router_image]
+    needs: [fleet_seed_registrar, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: services-start
 
   fleet_releases:
-    needs: [fleet_services_start, core, host_release, registrar_image, router_image]
+    needs: [fleet_services_start, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: releases
 
   fleet_verify:
-    needs: [fleet_releases, core, host_release, registrar_image, router_image]
+    needs: [fleet_releases, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_version) }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
@@ -256,50 +256,50 @@ jobs:
 
   name_plan:
     if: inputs.deployment_type == 'oxide-full'
-    needs: [core, channel]
+    needs: [bridge, channel]
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
-      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
-      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      bridge_path: ${{ fromJSON(needs.bridge.outputs.ref).path }}
+      bridge_sha256: ${{ fromJSON(needs.bridge.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
       channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
       stage: plan
 
   name_bootstrap:
-    needs: [core, channel, name_plan]
+    needs: [bridge, channel, name_plan]
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
-      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
-      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      bridge_path: ${{ fromJSON(needs.bridge.outputs.ref).path }}
+      bridge_sha256: ${{ fromJSON(needs.bridge.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
       channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
       stage: bootstrap
 
   name_provision:
-    needs: [core, channel, name_bootstrap]
+    needs: [bridge, channel, name_bootstrap]
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       namestack_id: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
-      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
-      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      bridge_path: ${{ fromJSON(needs.bridge.outputs.ref).path }}
+      bridge_sha256: ${{ fromJSON(needs.bridge.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
       channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
       stage: provision
 
   relayer_deploy:
     if: inputs.deployment_type != 'oxide-bridge'
-    needs: [core, channel, fleet_verify]
+    needs: [bridge, channel, fleet_verify]
     uses: ./.github/workflows/relayer-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
-      core_path: ${{ fromJSON(needs.core.outputs.ref).path }}
-      core_sha256: ${{ fromJSON(needs.core.outputs.ref).sha256 }}
+      bridge_path: ${{ fromJSON(needs.bridge.outputs.ref).path }}
+      bridge_sha256: ${{ fromJSON(needs.bridge.outputs.ref).sha256 }}
       channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
       channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
       fleet_path: ${{ fromJSON(needs.fleet_verify.outputs.ref).path }}
@@ -327,15 +327,15 @@ jobs:
       expected_provisioned_reference: ${{ needs.name_provision.outputs.ref }}
 
   compose_plan:
-    if: ${{ !cancelled() && needs.core.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type == 'oxide-bridge' || needs.relayer_activate.result == 'success') && (inputs.deployment_type != 'oxide-full' || needs.name_activate.result == 'success') }}
-    needs: [core, fleet_verify, relayer_activate, name_activate]
+    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type == 'oxide-bridge' || needs.relayer_activate.result == 'success') && (inputs.deployment_type != 'oxide-full' || needs.name_activate.result == 'success') }}
+    needs: [bridge, fleet_verify, relayer_activate, name_activate]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
       mode: plan
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
       deployment_type: ${{ inputs.deployment_type }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
       relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
       name_stack_reference: ${{ needs.name_activate.outputs.ref }}
@@ -360,14 +360,14 @@ jobs:
 
   compose_publish:
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
-    needs: [compose_plan, entry_review, core, fleet_verify, relayer_activate, name_activate]
+    needs: [compose_plan, entry_review, bridge, fleet_verify, relayer_activate, name_activate]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
       mode: publish
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
       deployment_type: ${{ inputs.deployment_type }}
-      core_reference: ${{ needs.core.outputs.ref }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
       relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
       name_stack_reference: ${{ needs.name_activate.outputs.ref }}
@@ -384,7 +384,7 @@ jobs:
 
   report:
     if: always()
-    needs: [preflight, core, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -398,7 +398,7 @@ jobs:
       RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_version) }}
       NAMESTACK_ID: ${{ inputs.namestack_id || format('ns-{0}', inputs.unit_version) }}
       PUBLICATION: ${{ inputs.publication }}
-      CORE_REF: ${{ needs.core.outputs.ref }}
+      BRIDGE_REF: ${{ needs.bridge.outputs.ref }}
       CHANNEL_REF: ${{ needs.channel.outputs.ref }}
       HOST_REF: ${{ needs.host_release.outputs.ref }}
       REGISTRAR_REF: ${{ needs.registrar_image.outputs.registrar_ref }}
@@ -411,7 +411,7 @@ jobs:
       ENTRY_REF: ${{ needs.compose_publish.outputs.ref }}
       ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
       PREFLIGHT_RESULT: ${{ needs.preflight.result }}
-      CORE_RESULT: ${{ needs.core.result }}
+      BRIDGE_RESULT: ${{ needs.bridge.result }}
       CHANNEL_RESULT: ${{ needs.channel.result }}
       REGISTRAR_IMAGE_RESULT: ${{ needs.registrar_image.result }}
       ROUTER_IMAGE_RESULT: ${{ needs.router_image.result }}
@@ -450,13 +450,13 @@ jobs:
             --arg channelId "$CHANNEL_ID" --arg relayerId "$RELAYER_ID" \
             --arg nameStackId "$NAMESTACK_ID" \
             --arg publication "$PUBLICATION" \
-            --arg core "$CORE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
+            --arg bridge "$BRIDGE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
             --arg registrar "$REGISTRAR_REF" --arg router "$ROUTER_REF" --arg fleet "$FLEET_REF" \
             --arg nameProvisioned "$NAME_PROVISIONED_REF" --arg relayerDeployed "$RELAYER_DEPLOYED_REF" \
             --arg relayer "$RELAYER_REF" \
             --arg nameActivated "$NAME_ACTIVATED_REF" --arg entry "$ENTRY_REF" \
             --arg entryPlanSha256 "$ENTRY_PLAN_SHA256" \
-            --arg preflightResult "$PREFLIGHT_RESULT" --arg coreResult "$CORE_RESULT" \
+            --arg preflightResult "$PREFLIGHT_RESULT" --arg bridgeResult "$BRIDGE_RESULT" \
             --arg channelResult "$CHANNEL_RESULT" --arg registrarImageResult "$REGISTRAR_IMAGE_RESULT" \
             --arg routerImageResult "$ROUTER_IMAGE_RESULT" \
             --arg hostReleaseResult "$HOST_RELEASE_RESULT" --arg pcr0ReviewResult "$PCR0_REVIEW_RESULT" \
@@ -480,12 +480,12 @@ jobs:
                  relayer: (if $deploymentType == "oxide-bridge" then null else $relayerId end),
                  nameStack: (if $deploymentType == "oxide-full" then $nameStackId else null end)},
                entryPlanSha256: $entryPlanSha256,
-               references: {core: ref($core), channel: ref($channel), host: ref($host),
+               references: {bridge: ref($bridge), channel: ref($channel), host: ref($host),
                  registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
                  nameProvisioned: ref($nameProvisioned), relayerDeployed: ref($relayerDeployed),
                  relayer: ref($relayer),
                  nameActivated: ref($nameActivated), entry: ref($entry)},
-               results: {preflight: $preflightResult, core: $coreResult, channel: $channelResult,
+               results: {preflight: $preflightResult, bridge: $bridgeResult, channel: $channelResult,
                  registrarImage: $registrarImageResult, routerImage: $routerImageResult,
                  hostRelease: $hostReleaseResult, pcr0Review: $pcr0ReviewResult,
                  pcr0Approval: $pcr0Result,

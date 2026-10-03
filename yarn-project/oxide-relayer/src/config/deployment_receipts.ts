@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Reader for the three deployment receipts the relayer serves: core, channel, and fleet. The deploy stage fetches
+ * Reader for the three deployment receipts the relayer serves: bridge, channel, and fleet. The deploy stage fetches
  * each receipt from the private catalog and checks its SHA-256 before startup. The relayer checks that the three
  * belong to one deployment and takes its public config from them.
  */
@@ -25,15 +25,15 @@ export interface DeploymentPublicConfig {
   fpcFunder: EthAddress;
 }
 
-/** The deployment and the label that names it: the core receipt's bridge ID. */
+/** The deployment and the label that names it: the bridge receipt's bridge ID. */
 export interface ResolvedDeployment {
   label: string;
   publicConfig: DeploymentPublicConfig;
 }
 
-/** Local files holding the deployment's core, channel, and fleet receipts. */
+/** Local files holding the deployment's bridge, channel, and fleet receipts. */
 export interface DeploymentReceiptPaths {
-  core: string;
+  bridge: string;
   channel: string;
   fleet: string;
 }
@@ -42,50 +42,50 @@ type Json = Record<string, unknown>;
 
 /** Read the three receipts, require that they describe one deployment, and return its public config. */
 export async function readDeploymentReceipts(paths: DeploymentReceiptPaths): Promise<ResolvedDeployment> {
-  const coreBytes = await readFile(paths.core);
-  const core = parse('core', paths.core, coreBytes);
+  const bridgeBytes = await readFile(paths.bridge);
+  const bridge = parse('bridge', paths.bridge, bridgeBytes);
   const channel = parse('channel', paths.channel, await readFile(paths.channel));
   const fleet = parse('fleet', paths.fleet, await readFile(paths.fleet));
 
-  const label = text(core, 'core', 'id');
+  const label = text(bridge, 'bridge', 'id');
   try {
-    if (core.kind !== 'bridge' || core.stage !== 'core') {
-      throw new Error('core receipt has the wrong stage');
+    if (bridge.kind !== 'bridge' || bridge.stage !== 'verified') {
+      throw new Error('bridge receipt has the wrong stage');
     }
-    if (channel.kind !== 'channel' || channel.stage !== 'verified' || channel.environment !== core.environment) {
+    if (channel.kind !== 'channel' || channel.stage !== 'verified' || channel.environment !== bridge.environment) {
       throw new Error('channel receipt belongs to another environment');
     }
     // A channel serves its environment's chain, so any bridge on that chain can use it.
-    if (!sameChain(channel, core)) {
+    if (!sameChain(channel, bridge)) {
       throw new Error('channel receipt is on another chain');
     }
     if (fleet.kind !== 'fleet' || object(fleet, 'fleet', 'readiness').ready !== true) {
       throw new Error('fleet receipt is not ready');
     }
-    // The fleet keeps the core revision its host release was built with, which can predate this one. It depends on
+    // The fleet keeps the bridge revision its host release was built with, which can predate this one. It depends on
     // the bridge by identity: the same bridge ID and the same anchor, which every revision of a bridge shares.
-    const fleetCore = object(object(fleet, 'fleet', 'requires'), 'fleet requires', 'core');
-    if (fleetCore.kind !== 'bridge' || fleetCore.id !== label || fleetCore.anchorSha256 !== core.anchorSha256) {
+    const fleetBridge = object(object(fleet, 'fleet', 'requires'), 'fleet requires', 'bridge');
+    if (fleetBridge.kind !== 'bridge' || fleetBridge.id !== label || fleetBridge.anchorSha256 !== bridge.anchorSha256) {
       throw new Error('fleet receipt was published for another bridge');
     }
 
     const withdrawalSubsidy =
-      core.withdrawalSubsidy === null ? EthAddress.ZERO : ethAddress(core, 'core', 'withdrawalSubsidy');
+      bridge.withdrawalSubsidy === null ? EthAddress.ZERO : ethAddress(bridge, 'bridge', 'withdrawalSubsidy');
     const services = object(object(fleet, 'fleet', 'outputs'), 'fleet outputs', 'services');
     return {
       label,
       publicConfig: {
-        portal: ethAddress(core, 'core', 'portal'),
-        l2Token: aztecAddress(core, 'core', 'token'),
-        rollupVersion: rollupVersionOf(text(core, 'core', 'rollupVersion')),
+        portal: ethAddress(bridge, 'bridge', 'portal'),
+        l2Token: aztecAddress(bridge, 'bridge', 'token'),
+        rollupVersion: rollupVersionOf(text(bridge, 'bridge', 'rollupVersion')),
         // The fleet stores the router origin; enclave requests go to its /rpc route.
         enclaveUrl: new URL('/rpc', text(services, 'fleet services', 'router_url')).href,
         broadcaster: aztecAddress(object(channel, 'channel', 'broadcaster'), 'channel broadcaster', 'address'),
         withdrawalSubsidy,
-        proverSubsidy: ethAddress(core, 'core', 'proverSubsidy'),
-        plainWithdrawalExecutor: ethAddress(core, 'core', 'plainWithdrawalExecutor'),
+        proverSubsidy: ethAddress(bridge, 'bridge', 'proverSubsidy'),
+        plainWithdrawalExecutor: ethAddress(bridge, 'bridge', 'plainWithdrawalExecutor'),
         operationExecutor: ethAddress(object(channel, 'channel', 'executor'), 'channel executor', 'address'),
-        fpcFunder: ethAddress(core, 'core', 'fpcFunder'),
+        fpcFunder: ethAddress(bridge, 'bridge', 'fpcFunder'),
       },
     };
   } catch (err: unknown) {
@@ -156,7 +156,7 @@ function convert<T>(value: Json, name: string, key: string, fn: (value: string) 
 
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
-    throw new Error('core rollupVersion is not a decimal integer');
+    throw new Error('bridge rollupVersion is not a decimal integer');
   }
   return BigInt(value);
 }

@@ -119,7 +119,7 @@ test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitH
 });
 
 test('missing, placeholder, and unknown inputs fail; optional vars stay unset', () => {
-  assert.match(load(['CORE_MAX_SPEND_WEI']).stderr, /Missing deployment input: CORE_MAX_SPEND_WEI/);
+  assert.match(load(['BRIDGE_MAX_SPEND_WEI']).stderr, /Missing deployment input: BRIDGE_MAX_SPEND_WEI/);
   assert.match(load(['RESOLVER_SDN_URL']).stderr, /empty or placeholder/);
   assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);

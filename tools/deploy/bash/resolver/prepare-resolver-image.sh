@@ -6,7 +6,7 @@ root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$root"
 YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
 corepack yarn deploy:build
-corepack yarn deploy build_resolver_l1_abis
+corepack yarn deploy generate_l1_abis
 
 cd "$root/yarn-project"
 corepack yarn install --immutable

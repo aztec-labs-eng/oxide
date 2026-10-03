@@ -101,7 +101,7 @@ jobs:
               "$RUNNER_TEMP/relayer/current-ref.json" > /dev/null
           fi
           corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            "$RUNNER_TEMP/relayer/core-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
+            "$RUNNER_TEMP/relayer/bridge-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
       - name: Check inputs and existing identity
         run: |
           source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL

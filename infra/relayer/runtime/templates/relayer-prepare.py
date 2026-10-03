@@ -65,9 +65,9 @@ if not re.fullmatch(r"0x[0-9a-fA-F]{40}", release["portal_address"]):
 if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{2,62}", release["catalog_bucket"]):
     raise ValueError("Invalid catalog bucket")
 receipts = {name: receipt(release["catalog_bucket"], release["receipts"][name], region)
-            for name in ("core", "channel", "fleet")}
-if json.loads(receipts["core"])["portal"].lower() != release["portal_address"].lower():
-    raise ValueError("Core receipt Portal differs from the release Portal")
+            for name in ("bridge", "channel", "fleet")}
+if json.loads(receipts["bridge"])["portal"].lower() != release["portal_address"].lower():
+    raise ValueError("Bridge receipt Portal differs from the release Portal")
 manifest_url = release.get("manifest_url")
 if manifest_url is not None:
     parts = urlsplit(manifest_url)
@@ -80,7 +80,7 @@ secrets = bootstrap["secret_arns"]
 modes = "l1-operations,fpc-funding" if release["submission_enabled"] else "l1-operations"
 lines = [
     env_line("AWS_REGION", region),
-    env_line("OXIDE_CORE_RECEIPT", "/receipts/core.json"),
+    env_line("OXIDE_BRIDGE_RECEIPT", "/receipts/bridge.json"),
     env_line("OXIDE_CHANNEL_RECEIPT", "/receipts/channel.json"),
     env_line("OXIDE_FLEET_RECEIPT", "/receipts/fleet.json"),
     env_line("READ_L1_RPC_URL", secret(secrets["l1-rpc-url"], region)),

@@ -5,11 +5,11 @@ ALB, lifecycle queue, DynamoDB claim and job stores, registrar secret, IAM,
 and alarms. Apply the platform root first.
 
 The [fleet apply entry point](../README.md#fleet-apply-entry-point) reads the
-selected core, host, registrar, and router records from the private catalog.
+selected bridge, host, registrar, and router records from the private catalog.
 Terraform receives the two ECR digests and `{path,sha256}` references for the
-matching core and host. The registrar reads and hashes those records at start,
+matching bridge and host. The registrar reads and hashes those records at start,
 checks their Portal and token context, and downloads the L2 artifact named by
-the core receipt. Its role can read only those selected catalog objects.
+the bridge receipt. Its role can read only those selected catalog objects.
 
 On a first deployment, apply with registrar count zero, then run
 `tools/deploy/bash/tee/seed_registrar_funded_keys.sh` to generate the fleet's

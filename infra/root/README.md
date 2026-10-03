@@ -181,7 +181,7 @@ To load inputs, export the environment and optional unit ID, then use either:
 The loader reads SSM or Secrets Manager according to the manifest and masks
 secret values in GitHub Actions logs. The GitHub environment holds the AWS
 deployment role ARN; the checked-in environment facts select its Region and
-account. `with_deploy_env.mjs` supplies core deployment inputs and temporary
+account. `with_deploy_env.mjs` supplies bridge deployment inputs and temporary
 Portal-owner keystore files for local commands.
 
 ### Seeding

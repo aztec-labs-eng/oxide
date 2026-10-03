@@ -6,8 +6,8 @@ import { RELAYER_ENV_VARS } from './options.js';
 
 /** The flags that every `run` needs, for tests that parse the CLI. */
 export const REQUIRED_ARGS = [
-  '--core-receipt',
-  '/receipts/core.json',
+  '--bridge-receipt',
+  '/receipts/bridge.json',
   '--channel-receipt',
   '/receipts/channel.json',
   '--fleet-receipt',

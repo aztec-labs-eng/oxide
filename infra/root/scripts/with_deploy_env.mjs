@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run a local command with the core deployment inputs and temporary Portal-owner keystore files.
+// Run a local command with the bridge deployment inputs and temporary Portal-owner keystore files.
 //   TARGET_ENVIRONMENT=dev [STACK_ID=brg-...] node infra/root/scripts/with_deploy_env.mjs -- COMMAND [ARGS...]
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ if (separator !== '--' || !command) {
 
 const names = [
   'L1_RPC_URL', 'AZTEC_NODE_URL', 'AZTEC_NODE_API_KEY', 'L1_DEPLOYER_PRIVATE_KEY', 'L2_DEPLOYER_SECRET',
-  'CORE_CLAIM_FPC_PASSWORD_HASH', 'PORTAL_OWNER_KEYSTORE_JSON', 'PORTAL_OWNER_KEYSTORE_PASSWORD',
+  'BRIDGE_CLAIM_FPC_PASSWORD_HASH', 'PORTAL_OWNER_KEYSTORE_JSON', 'PORTAL_OWNER_KEYSTORE_PASSWORD',
 ];
 const environment = process.env.TARGET_ENVIRONMENT;
 checkAccount(environment);

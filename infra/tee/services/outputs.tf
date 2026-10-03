@@ -3,7 +3,7 @@ output "registrar_image" { value = var.registrar_image }
 output "router_image" { value = var.router_image }
 output "registrar_task_definition_arn" { value = aws_ecs_task_definition.registrar.arn }
 output "router_task_definition_arn" { value = aws_ecs_task_definition.router.arn }
-output "core_ref" { value = var.releases[0].core }
+output "bridge_ref" { value = var.releases[0].bridge }
 output "host_ref" { value = var.releases[0].host_release }
 output "router_url" { value = "https://${aws_route53_record.router.fqdn}" }
 output "secret_arns" {
