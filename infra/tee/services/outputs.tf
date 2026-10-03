@@ -6,11 +6,8 @@ output "router_task_definition_arn" { value = aws_ecs_task_definition.router.arn
 output "core_ref" { value = var.releases[0].core }
 output "host_ref" { value = var.releases[0].host_release }
 output "router_url" { value = "https://${aws_route53_record.router.fqdn}" }
-output "registrar_secret_arn" { value = aws_secretsmanager_secret.registrar.arn }
 output "secret_arns" {
-  value = {
-    (jsondecode(file("${path.module}/../env.json")).secrets.TEE_REGISTRAR_FUNDED_KEYS.secretName) = aws_secretsmanager_secret.registrar.arn
-  }
+  value = { for name, secret in aws_secretsmanager_secret.registrar : name => secret.arn }
 }
 output "cluster_name" { value = aws_ecs_cluster.fleet.name }
 output "identity_registry_table" { value = local.platform.identity_registry_table }

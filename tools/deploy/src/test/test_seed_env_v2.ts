@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('../../../../infra/root/scripts/seed_env.mjs', import.meta.url));
+const fakeAws = `#!/usr/bin/env bash
+case "$1 $2" in
+  'sts get-caller-identity') echo '{"Account":"537528034684"}' ;;
+  'ssm get-parameter') echo ParameterNotFound >&2; exit 254 ;;
+  'ssm put-parameter')
+    shift 2
+    while [[ $# -gt 0 ]]; do
+      case $1 in
+        --name) name=$2; shift 2 ;;
+        --type) type=$2; shift 2 ;;
+        --value) value=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    jq -nc --arg name "$name" --arg type "$type" --arg value "$value" \
+      '{name:$name,type:$type,value:$value}' >> "$FAKE_LOG"
+    echo '{}' ;;
+  'secretsmanager describe-secret') echo '{"Name":"container"}' ;;
+  'secretsmanager get-secret-value')
+    case "$*" in
+      *'/db-app '*|*'/name-stack-owner-keystore '*) echo ResourceNotFoundException >&2; exit 254 ;;
+      *) echo '{"SecretString":"existing"}' ;;
+    esac ;;
+  'secretsmanager put-secret-value')
+    shift 2
+    while [[ $# -gt 0 ]]; do
+      case $1 in
+        --secret-id) name=$2; shift 2 ;;
+        --secret-string) file=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    cp "$(printf '%s' "$file" | sed 's#^file://##')" "$FAKE_WRITTEN"
+    printf '%s\n' "$name" >> "$FAKE_LOG"
+    echo '{}' ;;
+  *) exit 2 ;;
+esac
+`;
+
+test('greenfield seeder writes public vars only to SSM and a unit JSON credential only to Secrets Manager', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-v2-'));
+  try {
+    writeFileSync(path.join(directory, 'aws'), fakeAws);
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    const log = path.join(directory, 'writes');
+    const written = path.join(directory, 'secret');
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`, HOME: directory, FAKE_LOG: log, FAKE_WRITTEN: written,
+      L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
+      AZTEC_NODE_URL: 'https://node.invalid',
+      PORTAL_OWNER: '0x2222222222222222222222222222222222222222', CORE_CLAIM_FPC_CLASS_ID: '0x123',
+      CORE_MAX_SPEND_WEI: '100', NAME_STACK_MAX_SPEND_WEI: '200',
+      RESOLVER_ZONE_ID: 'ZTEST', RESOLVER_SDN_URL: 'https://sdn.invalid',
+    };
+    const vars = spawnSync('node', [script, 'dev', '--vars-only'], { encoding: 'utf8', env });
+    assert.equal(vars.status, 0, vars.stderr);
+    const writes = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(writes.length > 0);
+    assert.ok(writes.every(write => write.type === 'String'));
+    assert.ok(writes.some(write => write.name === '/oxide/dev/deploy/AZTEC_NODE_URL'));
+    assert.ok(!writes.some(write => String(write.name).includes('L1_RPC_URL')));
+    assert.ok(!writes.some(write => String(write.name).includes('L1_VERIFICATION_RPC_URL')));
+
+    const secrets = spawnSync('node', [script, 'dev', '--stack', 'ns-v1', '--kind', 'name-stack',
+      '--secrets-only'], { encoding: 'utf8', env });
+    assert.equal(secrets.status, 0, secrets.stderr);
+    assert.match(readFileSync(log, 'utf8'), /oxide-resolver-dev-ns-v1\/db-app/);
+    const credential = JSON.parse(readFileSync(written, 'utf8'));
+    assert.equal(credential.username, 'resolver_app');
+    assert.ok(credential.password.length >= 32);
+    assert.ok(!secrets.stdout.includes(credential.password));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -62,12 +62,21 @@ resource "aws_iam_role_policy" "router" {
 
 data "aws_iam_policy_document" "registrar_secret" {
   statement {
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.registrar.arn]
+    actions = ["secretsmanager:GetSecretValue"]
+    resources = concat(
+      [for secret in values(aws_secretsmanager_secret.registrar) : secret.arn],
+      [for secret in values(data.aws_secretsmanager_secret.shared) : secret.arn]
+    )
+  }
+  statement {
+    actions = ["ssm:GetParameters"]
+    resources = [
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL"
+    ]
   }
   statement {
     actions   = ["kms:Decrypt"]
-    resources = [aws_kms_key.registrar.arn]
+    resources = [aws_kms_key.registrar.arn, data.aws_kms_key.shared_secrets.arn]
   }
 }
 resource "aws_iam_role_policy" "registrar_secret" {

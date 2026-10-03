@@ -11,10 +11,11 @@ matching core and host. The registrar reads and hashes those records at start,
 checks their Portal and token context, and downloads the L2 artifact named by
 the core receipt. Its role can read only those selected catalog objects.
 
-On a first deployment, apply with registrar count zero, seed
-`TEE_REGISTRAR_FUNDED_KEYS` with `tools/deploy/bash/tee/seed_registrar_funded_keys.sh` from the
-`REGISTRAR_*` inputs in SSM,
-then apply with count one. The secret stays out of
+On a first deployment, apply with registrar count zero, then run
+`tools/deploy/bash/tee/seed_registrar_funded_keys.sh` to generate the fleet's
+L1 signer and Aztec operator account in Secrets Manager. Fund the printed
+identities and apply with count one. Shared RPC and API credentials are
+referenced directly, and the public node URL comes from SSM. Values stay out of
 Terraform state and images. A later image-only deployment applies this root
 without changing the host pool. During a host update, the registrar reviews
 both the old and new releases until the new host is READY and the old pool has

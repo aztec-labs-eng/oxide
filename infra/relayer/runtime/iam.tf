@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -20,9 +22,12 @@ resource "aws_iam_role_policy" "relayer" {
   name = "${local.name}-runtime"
   role = aws_iam_role.relayer.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = aws_ssm_parameter.release.arn },
+    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [
+      aws_ssm_parameter.release.arn,
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL"
+    ] },
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(local.foundation.secret_arns) },
-    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.foundation.secrets_kms_key_arn },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [local.foundation.secrets_kms_key_arn, local.foundation.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["s3:GetObject"], Resource = [for ref in values(var.receipts) : "arn:aws:s3:::${var.catalog_bucket}/${ref.path}"] },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.catalog_kms_key_arn, Condition = { StringEquals = { "kms:ViaService" = "s3.${var.aws_region}.amazonaws.com" } } },
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },

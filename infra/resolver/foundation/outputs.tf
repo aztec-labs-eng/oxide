@@ -15,8 +15,18 @@ output "db_name" { value = var.db_name }
 output "db_endpoint" { value = aws_db_instance.resolver.endpoint }
 output "db_master_secret_arn" { value = aws_db_instance.resolver.master_user_secret[0].secret_arn }
 output "valkey_endpoint" { value = aws_elasticache_replication_group.resolver.primary_endpoint_address }
-output "secret_arns" { value = { for name, secret in aws_secretsmanager_secret.resolver : name => secret.arn } }
+output "secret_arns" {
+  value = merge(
+    { for name, secret in aws_secretsmanager_secret.resolver : name => secret.arn },
+    { for slot, name in local.shared_secret_slots : slot => data.aws_secretsmanager_secret.shared[name].arn },
+    {
+      "l2-account-secret" = aws_secretsmanager_secret.resolver["l2-account"].arn
+      "l2-account-salt"   = aws_secretsmanager_secret.resolver["l2-account"].arn
+    }
+  )
+}
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
+output "shared_secrets_kms_key_arn" { value = data.aws_kms_key.shared_secrets.arn }
 output "log_groups" {
   value = { gateway = aws_cloudwatch_log_group.gateway.name, authorizer = aws_cloudwatch_log_group.authorizer.name, watcher = aws_cloudwatch_log_group.watcher.name, bootstrap = aws_cloudwatch_log_group.bootstrap.name, api = aws_cloudwatch_log_group.api.name }
 }

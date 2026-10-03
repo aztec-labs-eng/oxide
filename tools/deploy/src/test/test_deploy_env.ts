@@ -11,150 +11,119 @@ const loader = path.join(root, 'infra/root/scripts/load_env.mjs');
 const wrapper = path.join(root, 'tools/deploy/bash/shared/load_deploy_env.sh');
 const prefix = '/oxide/dev/deploy';
 
-// A stand-in AWS CLI: STS answers FAKE_ACCOUNT, SSM reads parameters from FAKE_SSM.
 const fakeAws = `#!/usr/bin/env bash
 case "$1 $2" in
   'sts get-caller-identity') jq -n --arg account "$FAKE_ACCOUNT" '{Account: $account}' ;;
-  'ssm get-parameters')
+  'ssm get-parameter')
     shift 2
-    names=()
     while [[ $# -gt 0 ]]; do
-      if [[ $1 == --names ]]; then
-        shift
-        while [[ $# -gt 0 && $1 != --* ]]; do names+=("$1"); shift; done
-      else
-        shift
-      fi
+      if [[ $1 == --name ]]; then path=$2; break; fi
+      shift
     done
-    jq '[$ARGS.positional[] as $name | (.[$name] // empty) + {Name: $name}] | {Parameters: .}' \\
-      "$FAKE_SSM" --args "\${names[@]}" ;;
+    jq -e --arg path "$path" '.[$path] | select(.) | {Parameter: .}' "$FAKE_SSM" ||
+      { echo ParameterNotFound >&2; exit 254; } ;;
+  'secretsmanager get-secret-value')
+    shift 2
+    while [[ $# -gt 0 ]]; do
+      if [[ $1 == --secret-id ]]; then name=$2; break; fi
+      shift
+    done
+    jq -e --arg name "$name" '.[$name] | select(.) | {SecretString: .}' "$FAKE_SECRETS" ||
+      { echo ResourceNotFoundException >&2; exit 254; } ;;
   *) exit 2 ;;
 esac
 `;
 
-const directory = mkdtempSync(path.join(os.tmpdir(), 'deploy-env-'));
+const directory = mkdtempSync(path.join(os.tmpdir(), 'deploy-env-v2-'));
 after(() => rmSync(directory, { recursive: true, force: true }));
 writeFileSync(path.join(directory, 'aws'), fakeAws);
 chmodSync(path.join(directory, 'aws'), 0o755);
-
-const keystore = '{\n  "address": "abc",\n  "crypto": "it\'s secret"\n}';
-const store: Record<string, { Value: string; Type: string }> = {
-  [`${prefix}/L1_RPC_URL`]: { Value: 'https://l1.invalid/key', Type: 'SecureString' },
+const ssm = path.join(directory, 'ssm.json');
+const secrets = path.join(directory, 'secrets.json');
+const keystore = '{\n  "address": "abc",\n  "crypto": "secret"\n}';
+writeFileSync(ssm, JSON.stringify({
   [`${prefix}/AZTEC_NODE_URL`]: { Value: 'https://node.invalid', Type: 'String' },
   [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
-  [`${prefix}/UNLISTED_SECRET`]: { Value: 'opaque-secret', Type: 'SecureString' },
-  [`${prefix}/AZTEC_NODE_API_KEY`]: { Value: 'api%key', Type: 'SecureString' },
-  [`${prefix}/RESOLVER_PRIVATE_KEY`]: { Value: 'environment-key', Type: 'SecureString' },
-  [`${prefix}/ns-v9/RESOLVER_PRIVATE_KEY`]: { Value: 'stack-key', Type: 'SecureString' },
-  [`${prefix}/sky-v2/RESOLVER_PRIVATE_KEY`]: { Value: 'custom-stack-key', Type: 'SecureString' },
   [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
-  [`${prefix}/PORTAL_OWNER_KEYSTORE_JSON`]: { Value: keystore, Type: 'SecureString' },
-  [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'leaked', Type: 'String' },
+  [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
   [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
-};
-const ssm = path.join(directory, 'ssm.json');
-writeFileSync(ssm, JSON.stringify(store));
-
+}));
+writeFileSync(secrets, JSON.stringify({
+  'oxide/dev/shared/l1-rpc-url': 'https://l1.invalid/key',
+  'oxide/dev/shared/l1-verification-rpc-url': 'https://verification.invalid/key',
+  'oxide/dev/shared/aztec-node-api-key': 'api%key',
+  'oxide/dev/shared/portal-owner-keystore': JSON.stringify({ keystore, password: 'password' }),
+  'oxide-resolver-dev-ns-v9/circuit-key': 'unit-key',
+  'oxide-resolver-dev-ns-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
+}));
 const baseEnv = {
-  PATH: `${directory}:${process.env.PATH}`, HOME: directory, FAKE_SSM: ssm, FAKE_ACCOUNT: '537528034684',
-  TARGET_ENVIRONMENT: 'dev',
+  PATH: `${directory}:${process.env.PATH}`, HOME: directory, FAKE_SSM: ssm, FAKE_SECRETS: secrets,
+  FAKE_ACCOUNT: '537528034684', TARGET_ENVIRONMENT: 'dev',
 };
 const load = (args: string[], env: Record<string, string> = {}) =>
   spawnSync('node', [loader, ...args], { encoding: 'utf8', env: { ...baseEnv, ...env } });
-// Source the wrapper in bash and print the named variables as JSON.
-const source = (args: string[], names: string[], env: Record<string, string> = {}) => spawnSync('bash', ['-c', `
-  set -euo pipefail
-  source "$0" "$@"
-  jq -n '$ENV | {${names.map(name => `${name}: .${name}`).join(', ')}}'
-`, wrapper, ...args], { encoding: 'utf8', env: { ...baseEnv, ...env } });
+const source = (args: string[], names: string[], env: Record<string, string> = {}) =>
+  spawnSync('bash', ['-c', `
+    set -euo pipefail
+    source "$0" "$@"
+    jq -n '$ENV | {${names.map(name => `${name}: .${name}`).join(', ')}}'
+  `, wrapper, ...args], { encoding: 'utf8', env: { ...baseEnv, ...env } });
 
-test('workflow mappings use shared connections while unit identities and defaults still resolve', () => {
+test('the loader resolves shared references, unit identities, and JSON fields', () => {
   const result = source(
-    ['ETH_RPC_URL=L1_RPC_URL', 'RESOLVER_L1_RPC_URL=L1_RPC_URL', 'RESOLVER_PRIVATE_KEY',
-      'RESOLVER_AZTEC_NODE_URL=AZTEC_NODE_URL', 'RESOLVER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY',
-      'NAME_STACK_OWNER', 'PORTAL_OWNER_KEYSTORE_JSON'],
-    ['ETH_RPC_URL', 'RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
-      'RESOLVER_AZTEC_NODE_API_KEY', 'NAME_STACK_OWNER', 'PORTAL_OWNER_KEYSTORE_JSON'],
+    ['RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
+      'RESOLVER_L2_ACCOUNT_SECRET', 'RESOLVER_L2_ACCOUNT_SALT',
+      'NAME_STACK_OWNER', 'NAME_STACK_OWNER_KEYSTORE_JSON'],
+    ['RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
+      'RESOLVER_L2_ACCOUNT_SECRET', 'RESOLVER_L2_ACCOUNT_SALT',
+      'NAME_STACK_OWNER', 'NAME_STACK_OWNER_KEYSTORE_JSON'],
     { STACK_ID: 'ns-v9' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
-    ETH_RPC_URL: 'https://l1.invalid/key',
     RESOLVER_L1_RPC_URL: 'https://l1.invalid/key',
-    RESOLVER_PRIVATE_KEY: 'stack-key',
+    RESOLVER_PRIVATE_KEY: 'unit-key',
     RESOLVER_AZTEC_NODE_URL: 'https://node.invalid',
-    RESOLVER_AZTEC_NODE_API_KEY: 'api%key',
+    RESOLVER_L2_ACCOUNT_SECRET: 'secret-value',
+    RESOLVER_L2_ACCOUNT_SALT: 'salt-value',
     NAME_STACK_OWNER: '0x1111111111111111111111111111111111111111',
-    PORTAL_OWNER_KEYSTORE_JSON: keystore,
+    NAME_STACK_OWNER_KEYSTORE_JSON: keystore,
   });
-  assert.match(result.stderr, /RESOLVER_PRIVATE_KEY: ns-v9\/RESOLVER_PRIVATE_KEY/);
-  assert.match(result.stderr, /RESOLVER_L1_RPC_URL: L1_RPC_URL/);
-  assert.match(result.stderr, /NAME_STACK_OWNER: PORTAL_OWNER/);
-
-  const custom = source(['RESOLVER_PRIVATE_KEY'], ['RESOLVER_PRIVATE_KEY'], { STACK_ID: 'sky-v2' });
-  assert.equal(custom.status, 0, custom.stderr);
-  assert.deepEqual(JSON.parse(custom.stdout), { RESOLVER_PRIVATE_KEY: 'custom-stack-key' });
-
-  const withoutStack = source(['RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL=AZTEC_NODE_URL'],
-    ['RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL']);
-  assert.equal(withoutStack.status, 0, withoutStack.stderr);
-  assert.deepEqual(JSON.parse(withoutStack.stdout),
-    { RESOLVER_PRIVATE_KEY: 'environment-key', RESOLVER_AZTEC_NODE_URL: 'https://node.invalid' });
+  assert.match(result.stderr, /oxide-resolver-dev-ns-v9\/circuit-key/);
+  assert.match(result.stderr, /oxide\/dev\/shared\/l1-rpc-url/);
 });
 
-test('Terraform-owned settings load directly from SSM without catalog entries', () => {
-  const result = load(['RELEASE_BUCKET']);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), "export RELEASE_BUCKET='releases-bucket'");
-
-  const secure = load(['UNLISTED_SECRET'], { GITHUB_ACTIONS: 'true' });
-  assert.equal(secure.status, 0, secure.stderr);
-  assert.match(secure.stdout, /::add-mask::opaque-secret/);
+test('unit credentials require their own ID and never use an environment fallback', () => {
+  const withoutId = load(['RESOLVER_PRIVATE_KEY']);
+  assert.equal(withoutId.status, 1);
+  assert.match(withoutId.stderr, /needs STACK_ID/);
+  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { STACK_ID: 'ns-v8' });
+  assert.equal(missingUnit.status, 1);
+  assert.match(missingUnit.stderr, /Missing deployment input: RESOLVER_PRIVATE_KEY/);
 });
 
-test('GitHub mode masks only secrets and writes multi-line values to GITHUB_ENV', () => {
+test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitHub mode', () => {
   const githubEnv = path.join(directory, 'github-env');
   writeFileSync(githubEnv, '');
-  const result = load(['--github-env', 'AZTEC_NODE_URL', 'AZTEC_NODE_API_KEY', 'OWNER=PORTAL_OWNER_KEYSTORE_JSON'],
-    { GITHUB_ENV: githubEnv });
+  const result = load(['--github-env', 'RELEASE_BUCKET', 'AZTEC_NODE_API_KEY',
+    'ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL',
+    'OWNER=PORTAL_OWNER_KEYSTORE_JSON'], { GITHUB_ENV: githubEnv });
   assert.equal(result.status, 0, result.stderr);
-  const masks = result.stdout.trim().split('\n');
-  assert.ok(masks.includes('::add-mask::api%25key'));
-  assert.ok(masks.includes('::add-mask::"crypto": "it\'s secret"'));
-  assert.ok(!result.stdout.includes('node.invalid'));
+  assert.match(result.stdout, /::add-mask::api%25key/);
+  assert.match(result.stdout, /::add-mask::https:\/\/verification.invalid\/key/);
+  assert.ok(!result.stdout.includes('releases-bucket'));
   const written = readFileSync(githubEnv, 'utf8');
-  const entries = [...written.matchAll(/^([A-Z_]+)<<(EOF_[0-9a-f]+)\n([\s\S]*?)\n\2$/gm)]
-    .map(match => [match[1], match[3]]);
-  assert.deepEqual(Object.fromEntries(entries),
-    { AZTEC_NODE_URL: 'https://node.invalid', AZTEC_NODE_API_KEY: 'api%key', OWNER: keystore });
+  assert.match(written, /RELEASE_BUCKET<<EOF_/);
+  assert.match(written, /ETH_VERIFICATION_RPC_URL<<EOF_/);
+  assert.match(written, /OWNER<<EOF_/);
+  assert.match(written, /"crypto": "secret"/);
 });
 
-test('shell mode registers masks when running in GitHub Actions', () => {
-  const result = load(['AZTEC_NODE_API_KEY'], { GITHUB_ACTIONS: 'true' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^printf '%s\\n' '::add-mask::api%25key'$/m);
-  assert.match(result.stdout, /^export AZTEC_NODE_API_KEY='api%key'$/m);
-});
-
-test('missing and unsafe inputs are rejected; optional ones are skipped', () => {
-  const missing = load(['CORE_MAX_SPEND_WEI']);
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /Missing deployment inputs in SSM for environment dev: CORE_MAX_SPEND_WEI/);
-
-  const optional = load(['RELAYER_ALLOW_UNPROFITABLE', 'AZTEC_NODE_URL']);
-  assert.equal(optional.status, 0, optional.stderr);
-  assert.equal(optional.stdout.trim(), "export AZTEC_NODE_URL='https://node.invalid'");
-
-  assert.match(load(['L2_DEPLOYER_SECRET']).stderr, /holds a secret but is not a SecureString/);
-  assert.match(load(['RESOLVER_SDN_URL']).stderr, /is still a placeholder/);
-  assert.match(load(['NOT_IN_CATALOG']).stderr, /Missing deployment inputs in SSM for environment dev: NOT_IN_CATALOG/);
+test('missing, placeholder, and unknown inputs fail; optional vars stay unset', () => {
+  assert.match(load(['CORE_MAX_SPEND_WEI']).stderr, /Missing deployment input: CORE_MAX_SPEND_WEI/);
+  assert.match(load(['RESOLVER_SDN_URL']).stderr, /empty or placeholder/);
+  assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
-  assert.match(load(['L1_RPC_URL'], { STACK_ID: 'Bad Stack' }).stderr, /Invalid STACK_ID/);
-  assert.match(load(['L1_RPC_URL'], { TARGET_ENVIRONMENT: 'prod' }).stderr, /no environment prod/);
-});
-
-test('a failed load stops a sourcing script', () => {
-  const result = spawnSync('bash', ['-c', 'set -e; source "$0" NOT_IN_CATALOG; echo continued', wrapper],
-    { encoding: 'utf8', env: baseEnv });
-  assert.notEqual(result.status, 0);
-  assert.ok(!result.stdout.includes('continued'));
+  const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { STACK_ID: 'rly-v1' });
+  assert.equal(optional.status, 0, optional.stderr);
+  assert.equal(optional.stdout.trim(), '');
 });

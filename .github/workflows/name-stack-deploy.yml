@@ -124,7 +124,7 @@ jobs:
           node infra/root/scripts/load_env.mjs --github-env
           RESOLVER_STATE_BUCKET NAME_STACK_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI
-          RESOLVER_ZONE_ID RESOLVER_PUBLIC_DOMAIN RESOLVER_ORIGIN_DOMAIN RESOLVER_SDN_URL RESOLVER_WATCHER_SCAN_FLOOR_BLOCK
+          RESOLVER_ZONE_ID RESOLVER_PUBLIC_DOMAIN RESOLVER_ORIGIN_DOMAIN RESOLVER_WATCHER_SCAN_FLOOR_BLOCK
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
           AZTEC_NODE_URL AZTEC_NODE_API_KEY
       - name: Install deployment tools
@@ -203,7 +203,6 @@ jobs:
       - name: Bootstrap database and retire temporary host
         if: ${{ inputs.stage == 'bootstrap' }}
         run: |
-          source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP
           corepack yarn deploy bootstrap_resolver_foundation \
             "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
             "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
@@ -252,12 +251,6 @@ jobs:
         if: ${{ inputs.stage == 'provision' }}
         run: |
           set -euo pipefail
-          source tools/deploy/bash/shared/load_deploy_env.sh RESOLVER_DB_APP RESOLVER_PRIVATE_KEY \
-            RESOLVER_L1_RPC_URL=L1_RPC_URL RESOLVER_AZTEC_NODE_URL=AZTEC_NODE_URL \
-            RESOLVER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY \
-            RESOLVER_L2_ACCOUNT_SECRET RESOLVER_L2_ACCOUNT_SALT
-          bash tools/deploy/bash/shared/seed_secrets.sh infra/resolver/env.json \
-            "$RUNNER_TEMP/name-stack/resolver-foundation.json" --require-all
           corepack yarn deploy check_resolver_watcher_account \
             "$RUNNER_TEMP/name-stack/resolver-foundation.json" \
             > "$RUNNER_TEMP/name-stack/watcher-account.json"

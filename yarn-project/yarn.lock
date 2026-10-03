@@ -5382,6 +5382,7 @@ __metadata:
   resolution: "@oxide/resolver-service@workspace:resolver-service"
   dependencies:
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
+    "@aws-sdk/client-ssm": "npm:^3.1045.0"
     "@aztec/accounts": "npm:5.2.0"
     "@aztec/aztec.js": "npm:5.2.0"
     "@aztec/constants": "npm:5.2.0"

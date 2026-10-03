@@ -40,7 +40,7 @@ roots bind their state to the environment and relayer ID; runtime also binds
 that ID to its Portal. Changing a binding is rejected. This is a provisional
 deployment namespace, not the receipt format.
 
-Keep secret **values** out of the config, tfvars, plan files, user data, and Terraform state; the state contains only secret container ARNs. The release SSM parameter is a plain String containing only an image digest, the catalog bucket, the three receipt references, the Portal address, and two switches. Supply `RELAYER_L1_RPC_URL`, `RELAYER_AZTEC_NODE_URL`, `RELAYER_AZTEC_NODE_API_KEY`, and `RELAYER_L1_PRIVATE_KEY` through the calling environment, or set each corresponding `_FILE` variable. The shared seeder copies them into the secret containers that foundation creates from [`env.json`](env.json).
+Keep secret **values** out of config, tfvars, plans, user data, and Terraform state. The release SSM parameter is a plain String containing the image digest, catalog bucket, receipt references, Portal address, and switches. Foundation creates the relayer signer container from [`env.json`](env.json) and references the shared L1 RPC and Aztec API-key secrets. The host reads `AZTEC_NODE_URL` directly from the shared SSM String at startup. Seed this unit's signer after foundation apply with `seed_env.mjs --stack <relayer-id> --kind relayer --secrets-only`.
 
 The `ami_id` is a reviewed **regional x86_64 Amazon Linux 2023** image. Pinning it avoids replacing the singleton host when AWS updates the public latest-AMI parameter. The image must likewise be a reviewed **linux/amd64** ECR image manifest pinned by `sha256:` digest, not a mutable tag. The relayer's read L1 RPC must support `eth_simulateV1` for L1 operations, and the signing account needs funds and any required roles. Review L1 chain ID, deployed code, Portal, TEE reachability, SDN list fetch, and Aztec node reachability before enabling submission.
 
@@ -54,13 +54,13 @@ out=/path/to/private-relayer-workdir
 YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deploy-tools
 corepack yarn deploy:build
 corepack yarn deploy relayer_prepare "$config" "$out" core-ref.json channel-ref.json fleet-ref.json
+export STACK_ID=$(jq -r .relayer_id "$config")
+source tools/deploy/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL
 corepack yarn deploy relayer_check_inputs "$config" "$out"
 bash tools/deploy/bash/relayer/build_relayer_image.sh "$out"
 bash tools/deploy/bash/relayer/apply_relayer_foundation.sh "$config" "$out"
-STACK_ID=$(jq -r .relayer_id "$config") source tools/deploy/bash/shared/load_deploy_env.sh \
-  RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_URL=AZTEC_NODE_URL \
-  RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
-bash tools/deploy/bash/shared/seed_secrets.sh infra/relayer/env.json "$out/foundation-outputs.json"
+node infra/root/scripts/seed_env.mjs "$TARGET_ENVIRONMENT" \
+  --stack "$(jq -r .relayer_id "$config")" --kind relayer --secrets-only
 corepack yarn deploy relayer_check_secrets "$config" "$out"
 corepack yarn deploy relayer_publish_image "$out"
 bash tools/deploy/bash/relayer/apply_relayer_runtime.sh "$config" "$out"
@@ -76,7 +76,7 @@ The image publisher requires a clean committed source tree and verifies the loca
 
 ## Secrets and release gate
 
-Foundation creates `l1-rpc-url`, `aztec-node-url`, `aztec-node-api-key`, and `l1-private-key` secret containers under `oxide-relayer-<environment>-<relayer_id>/`, using [`env.json`](env.json) for the slot list. The shared seeder copies supplied values outside Terraform; `relayer_check_secrets` confirms required containers have nonempty current versions. Store plain string values, not JSON wrappers. `l1-rpc-url` and `aztec-node-url` are always required. Set `aztec_api_key_enabled=true` only after seeding its container. The `l1-private-key` is fetched only when `submission_enabled=true`; the key remains in Secrets Manager and the root-only `/run/oxide-relayer/runtime.env` tmpfs file during a running service. Host root and Docker administrators can access it, so limit SSM access and treat the host as a signing machine.
+Foundation creates only the unit's `l1-private-key` container. The L1 RPC and optional Aztec API key come from environment Secrets Manager values; the public Aztec node URL comes from SSM. `relayer_check_secrets` confirms required inputs exist. Set `aztec_api_key_enabled=true` only after seeding the shared API key. The `l1-private-key` is fetched only when `submission_enabled=true`; it remains in Secrets Manager and the root-only `/run/oxide-relayer/runtime.env` tmpfs file during a running service. Host root and Docker administrators can access it, so treat the host as a signing machine.
 
 The EC2 instance runs in a private subnet with no public IP. User data installs Docker, mounts the state volume, and installs a systemd relayer service **disabled by default**. The release parameter is read on each service start, so image digest, receipt, and submission setting updates do not replace the host. Before each start the host fetches the three receipts from the catalog, checks each SHA-256, and mounts them read-only at `/receipts`. The relayer reads them through `OXIDE_CORE_RECEIPT`, `OXIDE_CHANNEL_RECEIPT`, and `OXIDE_FLEET_RECEIPT`, plus `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` when the release sets one. Both relayer receipts record that URL, or null. The host role may read only those three catalog objects. The deploy workflow starts the service through SSM, restarting it if it is already running so a redeploy loads the new release, with `submission_enabled=false` for a new deployment, and checks the mount, running image, cursor, probe, and CloudWatch log stream. The separate [activation workflow](../../.github/workflows/relayer-activate.yml) takes only the environment and relayer ID. It reads the receipt references from the relayer's current deployed receipt, checks the signer secret and discovery, applies `submission_enabled=true`, restarts through SSM, and checks that the service loaded the new setting. It then publishes a **verified** receipt that names the deployed receipt and moves `current.json` to it; name-stack activation consumes that receipt. Its AWS role needs read access to the private catalog records and write access to its relayer receipt prefix. Locally, run `corepack yarn deploy relayer_current_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$RELAYER_ID" "$out"` and `relayer_prepare`, then `bash tools/deploy/bash/relayer/set_relayer_submission.sh "$config" "$out" on`, `corepack yarn deploy relayer_check "$config" "$out" submission`, and `corepack yarn deploy relayer_publish_verified "$config" "$out"`.
 

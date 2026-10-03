@@ -51,9 +51,7 @@ resource "aws_ssm_parameter" "ip_budget_mb" {
   value = tostring(var.router_ip_budget_mb)
 }
 
-# Terraform creates the custody path, but never receives funded key values.
-# Operators seed a JSON secret with L1_RPC_URL, L1_PRIVATE_KEY, AZTEC_NODE_URL,
-# AZTEC_OPERATOR_SECRET, and AZTEC_OPERATOR_SALT before starting the service.
+# Terraform creates the registrar's unit secret containers but never receives key values.
 resource "aws_kms_key" "registrar" {
   description             = "Registrar funded key secret"
   deletion_window_in_days = 30
@@ -66,7 +64,24 @@ resource "aws_kms_alias" "registrar" {
 }
 
 resource "aws_secretsmanager_secret" "registrar" {
-  name                    = "${local.name}/${jsondecode(file("${path.module}/../env.json")).secrets.TEE_REGISTRAR_FUNDED_KEYS.secretName}"
+  for_each = toset([
+    for secret in values(jsondecode(file("${path.module}/../env.json")).secrets) : secret.secretName
+    if can(secret.secretName)
+  ])
+  name                    = "${local.name}/${each.key}"
   kms_key_id              = aws_kms_key.registrar.arn
   recovery_window_in_days = 30
+}
+
+data "aws_secretsmanager_secret" "shared" {
+  for_each = toset([
+    for secret in values(jsondecode(file("${path.module}/../env.json")).secrets) :
+    jsondecode(file("${path.module}/../../root/env.json")).secrets[secret.ref].secretName
+    if can(secret.ref)
+  ])
+  name = "oxide/${var.environment}/shared/${each.key}"
+}
+
+data "aws_kms_key" "shared_secrets" {
+  key_id = "alias/oxide-${var.environment}-deployment-secrets"
 }

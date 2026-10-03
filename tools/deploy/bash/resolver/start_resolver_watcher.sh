@@ -11,10 +11,14 @@ runtime_file=$2
 instance=$(jq -er '.watcher_instance_id.value' "$runtime_file")
 
 # Check versions, not values. The gateway and watcher load these at process start.
-for name in db-url circuit-key l1-rpc-url aztec-node-url l2-account-secret l2-account-salt; do
+for name in db-url circuit-key l1-rpc-url l2-account; do
   secret=$(jq -er --arg name "$name" '.secret_arns.value[$name]' "$foundation_file")
   aws secretsmanager get-secret-value --secret-id "$secret" \
     --query VersionId --output text --no-cli-pager >/dev/null
+done
+for name in AZTEC_NODE_URL RESOLVER_SDN_URL; do
+  aws ssm get-parameter --name "/oxide/$TARGET_ENVIRONMENT/deploy/$name" \
+    --query Parameter.Value --output text --no-cli-pager >/dev/null
 done
 
 # The watcher opens its store through the RDS proxy at startup and exits if the proxy cannot reach the database yet,

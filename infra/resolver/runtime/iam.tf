@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 data "aws_iam_policy_document" "lambda_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -39,7 +41,7 @@ resource "aws_iam_role_policy" "gateway_secrets" {
   role = aws_iam_role.gateway.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "valkey-url", "circuit-key", "l1-rpc-url"] : local.foundation.secret_arns[k]] },
-    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.foundation.secrets_kms_key_arn },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [local.foundation.secrets_kms_key_arn, local.foundation.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = local.foundation.repository_arn }
   ] })
 }
@@ -78,8 +80,12 @@ resource "aws_iam_role_policy" "watcher" {
   name = "${local.name}-watcher-runtime"
   role = aws_iam_role.watcher.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "l1-rpc-url", "aztec-node-url", "aztec-node-api-key", "l2-account-secret", "l2-account-salt"] : local.foundation.secret_arns[k]] },
-    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.foundation.secrets_kms_key_arn },
+    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "l1-rpc-url", "aztec-node-api-key", "l2-account-secret", "l2-account-salt"] : local.foundation.secret_arns[k]] },
+    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL",
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/RESOLVER_SDN_URL"
+    ] },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [local.foundation.secrets_kms_key_arn, local.foundation.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
     { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = local.foundation.repository_arn },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = "${local.foundation.log_group_arns.watcher}:*" },

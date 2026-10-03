@@ -36,10 +36,8 @@ fleet=flt-v1
 out=.context/008/tee-infra
 bash tools/deploy/bash/tee/apply_tee.sh platform "$fleet" "$out"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
-# The fleet's own registrar keys win over the environment's; seed them with seed_env.mjs --stack.
-export STACK_ID=$fleet
-source tools/deploy/bash/shared/load_deploy_env.sh REGISTRAR_L1_RPC_URL REGISTRAR_L1_PRIVATE_KEY \
-  REGISTRAR_AZTEC_NODE_URL REGISTRAR_AZTEC_NODE_API_KEY REGISTRAR_AZTEC_OPERATOR_SECRET REGISTRAR_AZTEC_OPERATOR_SALT
+# Seed this fleet's signing identities after services creates their containers.
+export TEE_FLEET_ID=$fleet
 bash tools/deploy/bash/tee/seed_registrar_funded_keys.sh "$out/services-outputs.json"
 bash tools/deploy/bash/tee/apply_tee.sh services "$fleet" "$out" all 1
 bash tools/deploy/bash/tee/apply_tee.sh releases "$fleet" "$out"
@@ -111,5 +109,7 @@ its attestation and sealed readiness checks control admission.
 The release root reads platform outputs for subnets, security group, and proxy
 port. The services root reads the same platform state and the ingress
 certificate from SSM. Review the registrar RPC egress CIDRs and seed the
-funded-keys secret before starting the registrar. The apply script requires
+fleet's signer and operator secrets before starting the registrar. Shared
+credentials are referenced directly and the public node URL comes from SSM.
+The apply script requires
 the registrar to be running before creating a host pool.
