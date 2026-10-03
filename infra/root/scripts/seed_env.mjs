@@ -16,7 +16,7 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import {
-  aws, catalog, checkAccount, checkStackId, defaultsOf, entryFor, environmentFacts, environmentPrefix, parameterPath,
+  aws, checkAccount, checkStackId, defaultsOf, entries, entryFor, environmentFacts, environmentPrefix, parameterPath,
   parametersOf, stackKind,
 } from './deploy_env.mjs';
 
@@ -41,7 +41,7 @@ checkAccount(environment);
 
 // A stack seeds only its own kind of entry. The environment creates its shared entries and can rotate
 // any entry, including a shared copy of a per-stack identity.
-const selected = catalog.entries.filter(entry => {
+const selected = entries.filter(entry => {
   if (stack) return entry.stack === kind;
   return rotated.has(entry) || !entry.stack;
 });

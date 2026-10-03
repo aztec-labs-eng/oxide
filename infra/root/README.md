@@ -69,9 +69,8 @@ policy permits its decryption.
 
 ## Downstream handoff
 
-The shared host AMI build and its handoff to TEE release locks are described in
-[the TEE host AMI guide](../../docs/tee-host-ami.md). The builder is part of
-this root; the current AMI ID is also exposed as `tee_host_ami_id`.
+The shared host AMI builder is part of this root; the current AMI ID is
+exposed as `tee_host_ami_id` for the TEE release handoff.
 
 The outputs provide bucket names, KMS ARNs, the existing zone ID, ECR URLs,
 the CloudFront distribution ID, and the manifest base URL. They do not make
@@ -178,8 +177,14 @@ Deployment workflows read values from SSM Parameter Store at
 in [`deploy_parameters.tf`](deploy_parameters.tf). [`env.json`](env.json) lists
 only operator inputs and generated credentials for the seeder. It also tells
 the loader which of those inputs are secrets, optional, or have a fallback
-name. The loader can read a requested SSM setting without an `env.json` entry;
-if it is absent, the load fails. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
+name. Entries are grouped under `units` by consumer. The `environment` group
+holds shared inputs; `bridge`, `fleet`, `relayer`, `name-stack`, and `deployment`
+hold inputs used by those units. A group does not make an entry ID-specific:
+only its `stack` field changes where the seeder writes it. See the
+[input ownership review](DEPLOYMENT_INPUTS.md) for each group's values and
+which could move to checked-in config or be derived. The loader can read a
+requested SSM setting without an `env.json` entry; if it is absent, the load
+fails. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
 `AWS_REGION`. The root's `ci_role_arn` output supplies the role ARN. Its OIDC
 trust is limited to `aztec-labs-eng/poc` (including its immutable repository
 ID), the matching GitHub environment, and `main`. The role has

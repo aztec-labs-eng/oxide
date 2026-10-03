@@ -8,18 +8,19 @@ interface Entry {
   kind: string; parameter?: string; parameters?: string[]; secret?: boolean;
   default?: string | string[]; stack?: string; value?: string;
 }
-interface Catalog { stacks: Record<string, string>; entries: Entry[] }
+interface Catalog { stacks: Record<string, string>; units: Record<string, Entry[]> }
 interface StackManifest { secrets: Record<string, { managedBy?: string; fields?: string[] }> }
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const catalog = JSON.parse(read('infra/root/env.json')) as Catalog;
+const entries = Object.values(catalog.units).flat();
 const parametersOf = (entry: Entry) => entry.parameters ?? [entry.parameter ?? ''];
-const parameters = new Set(catalog.entries.flatMap(parametersOf));
+const parameters = new Set(entries.flatMap(parametersOf));
 const terraformParameters = new Set([...read('infra/root/deploy_parameters.tf').matchAll(/^\s+([A-Z][A-Z0-9_]*)\s*=/gm)]
   .map(match => match[1]!));
 const defaultsOf = (entry: Entry) => entry.default === undefined ? [] : [entry.default].flat();
-const byName = new Map(catalog.entries.flatMap(entry => parametersOf(entry).map(name => [name, entry])));
+const byName = new Map(entries.flatMap(entry => parametersOf(entry).map(name => [name, entry])));
 const kinds = new Set(['input', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
   'aztec-initializerless-account', 'aztec-schnorr-account', 'db-credential']);
 
@@ -49,8 +50,9 @@ const loaded = workflows.flatMap(({ file, text }) => commands(text).flatMap(line
       .map(mapping => ({ file, name: mapping.split('=').at(-1) ?? '' })))));
 
 test('catalog entries are well formed', () => {
-  assert.equal(parameters.size, catalog.entries.flatMap(parametersOf).length, 'duplicate parameter names');
-  for (const entry of catalog.entries) {
+  assert.deepEqual(Object.keys(catalog.units), ['environment', 'bridge', 'fleet', 'relayer', 'name-stack', 'deployment']);
+  assert.equal(parameters.size, entries.flatMap(parametersOf).length, 'duplicate parameter names');
+  for (const [unit, unitEntries] of Object.entries(catalog.units)) for (const entry of unitEntries) {
     const label = parametersOf(entry).join(', ');
     assert.ok(kinds.has(entry.kind), `${label}: unknown kind ${entry.kind}`);
     for (const name of parametersOf(entry)) assert.match(name, /^[A-Z][A-Z0-9_]*$/, `${label}: ${name}`);
@@ -63,7 +65,10 @@ test('catalog entries are well formed', () => {
         assert.equal(Boolean(target.secret), Boolean(entry.secret), `${label}: default ${name} differs in secrecy`);
       }
     }
-    if (entry.stack) assert.ok(entry.stack in catalog.stacks, `${label}: unknown stack kind ${entry.stack}`);
+    if (entry.stack) {
+      assert.ok(entry.stack in catalog.stacks, `${label}: unknown stack kind ${entry.stack}`);
+      assert.equal(entry.stack, unit, `${label}: stack kind differs from its unit group`);
+    }
     assert.ok(!Object.hasOwn(entry, 'output'), `${label}: Terraform output mapping belongs in .tf`);
     assert.ok(!(entry.secret && entry.value), `${label}: a secret must not have a committed value`);
   }
@@ -128,9 +133,9 @@ test('workflows read only approved GitHub variables and load known SSM names', (
 test('every catalog name is loaded somewhere or backs a default', () => {
   const used = new Set(loaded.map(({ name }) => name));
   const localCore = read('infra/root/scripts/with_deploy_env.mjs');
-  for (const entry of catalog.entries) {
+  for (const entry of entries) {
     for (const name of parametersOf(entry)) {
-      const isDefault = catalog.entries.some(other => defaultsOf(other).includes(name));
+      const isDefault = entries.some(other => defaultsOf(other).includes(name));
       assert.ok(used.has(name) || isDefault || localCore.includes(`'${name}'`), `${name} is never loaded`);
     }
   }

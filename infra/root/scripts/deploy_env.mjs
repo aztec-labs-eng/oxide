@@ -9,12 +9,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const catalog = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'env.json'), 'utf8'));
+export const entries = Object.values(catalog.units).flat();
 
 export const parametersOf = entry => entry.parameters ?? [entry.parameter];
 // An entry's fallback names, in the same order as its parameters.
 export const defaultsOf = entry => entry.default === undefined ? [] : [entry.default].flat();
 
-const entriesByParameter = new Map(catalog.entries.flatMap(entry =>
+const entriesByParameter = new Map(entries.flatMap(entry =>
   parametersOf(entry).map(name => [name, entry])));
 
 export function entryFor(name) {
