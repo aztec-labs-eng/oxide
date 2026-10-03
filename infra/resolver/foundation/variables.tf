@@ -23,7 +23,8 @@ variable "db_instance_class" {
   default = "db.t4g.micro"
 }
 variable "db_engine_version" {
-  type = string
+  type    = string
+  default = "17.11"
 }
 variable "db_allocated_storage_gb" {
   type    = number
@@ -34,7 +35,8 @@ variable "valkey_node_type" {
   default = "cache.t4g.micro"
 }
 variable "valkey_engine_version" {
-  type = string
+  type    = string
+  default = "8.2"
 }
 variable "bootstrap_enabled" {
   type    = bool

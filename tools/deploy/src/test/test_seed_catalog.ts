@@ -15,13 +15,20 @@ test('bridge deployment identity ignores policy revisions', () => {
 
   const redeployed = parseSeedDocument({ ...source, deployment: { ...source.deployment, rate: '1' } });
   assert.notEqual(deploymentSeedSha256(redeployed), deploymentSeedSha256(original));
+  const renamed = parseSeedDocument({ ...source, token: { ...source.token, symbol: 'NEW' } });
+  assert.equal(deploymentSeedSha256(renamed), deploymentSeedSha256(original));
+
+  assert.throws(() => parseSeedDocument({ ...source,
+    token: { ...source.token, decimals: 256 } }), /bridge token decimals/);
+  assert.throws(() => parseSeedDocument({ ...source,
+    token: { ...source.token, symbol: 'PENDING_L2_TOKEN_SYMBOL' } }), /bridge token symbol must be reviewed/);
 
   assert.throws(() => parseSeedDocument({ ...source, policies: { ...source.policies,
     deposits: { ...source.policies.deposits, max: (2n ** 128n).toString() } } }),
   /deposit policy fields must fit uint128/);
 });
 
-test('every checked-in dev bridge seed has deployment and policies', () => {
+test('every checked-in dev bridge seed has deployment, policies, and token metadata', () => {
   const directory = path.join(root, 'deployments/seeds/dev');
   const files = readdirSync(directory).filter(name => name.endsWith('.json'));
   assert.deepEqual(files, ['brg-v1.json']);

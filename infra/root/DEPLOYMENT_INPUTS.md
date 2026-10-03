@@ -45,8 +45,8 @@ deployment choice is easier to review alongside the code and the unit seed.
 | `CORE_CLAIM_FPC_PASSWORD_HASH` | Keep generated in SSM SecureString under the current contract, because the seeder produces it and core preparation reads it. Review whether the hash itself must be secret before changing its storage type. |
 | `CORE_CLAIM_FPC_CLASS_ID` | Move to reviewed bridge deployment config or a pinned artifact reference. `prepare_core_inputs.mjs` needs this class ID, but it is a public artifact choice, not an operator credential. |
 | `CORE_MAX_SPEND_WEI` | Move to reviewed deployment policy if the limit is part of a release decision; currently Etherplan reads it from SSM. |
-| `CORE_TOKEN_NAME`, `CORE_TOKEN_SYMBOL`, `CORE_TOKEN_DECIMALS` | Move to the checked-in bridge seed or adjacent bridge config. They describe the token deployed for a bridge ID, so an environment-wide mutable SSM value obscures which token a revision intended to deploy. |
-| `CORE_AZTEC_LOCAL` | Remove from the catalog after the core deploy command supplies its live-network value directly. The catalog currently seeds the fixed value `false`; it is a mode switch, not an environment choice. |
+| Token name, symbol, decimals | Read from the checked-in `token` block of `deployments/seeds/<environment>/<bridge-id>.json`; they are no longer seeded or loaded from SSM. The published seed hash still covers only `deployment`, while the core receipt pins the deployed token address. |
+| Local Aztec mode | The core workflow uses the deploy tool's checked-in default `false`, so it no longer seeds or loads `CORE_AZTEC_LOCAL`. A manual local-network run can still set `AZTEC_LOCAL=true`. |
 
 ### Fleet / registrar
 
@@ -62,7 +62,7 @@ deployment choice is easier to review alongside the code and the unit seed.
 | `RELAYER_L1_RPC_URL`, `RELAYER_AZTEC_NODE_URL`, `RELAYER_AZTEC_NODE_API_KEY` | Keep as optional overrides of shared endpoints and credentials. The deploy job copies the resolved values to Secrets Manager; no separate SSM value is needed when the shared input is suitable. |
 | `RELAYER_L1_PRIVATE_KEY` | Keep generated per relayer ID in SSM SecureString and copied to its runtime secret. Each live relayer needs a funded signer. |
 | `RELAYER_AMI_ID` | Keep an explicit image choice, but pin it in a reviewed release/config record if relayer deployments must be reproducible from Git. It is not a secret or a Terraform root output. |
-| `RELAYER_AZTEC_API_KEY_ENABLED` | Candidate for removal of the seeded `false`: `relayer.ts` already defaults to `false`. Retain a way to select `true` if a relayer actually needs it, and update both deploy and activate jobs before removing the required SSM load. |
+| `RELAYER_AZTEC_API_KEY_ENABLED` | Optional override only. The seeder no longer writes a redundant `false`; `relayer.ts` defaults to `false`, while a relayer that needs API-key mode can still set the SSM value to `true`. |
 | `RELAYER_ALLOW_UNPROFITABLE`, `RELAYER_DEPLOYMENT_ENV_MANIFEST_URL` | Keep as optional operational overrides. The former defaults to `false` in code and is restricted to dev; the latter is an optional external HTTPS manifest source. Missing SSM values are allowed. |
 
 ### Name stack / resolver
@@ -71,7 +71,7 @@ deployment choice is easier to review alongside the code and the unit seed.
 | --- | --- |
 | `NAME_STACK_OWNER`, `NAME_STACK_OWNER_KEYSTORE_JSON`, `NAME_STACK_OWNER_KEYSTORE_PASSWORD` | Keep the override mechanism. They default to the shared Portal owner and its keystore, so a separate SSM value is needed only when a name stack uses a different owner. The keystore pair must remain secret. |
 | `NAME_STACK_MAX_SPEND_WEI` | Move to reviewed deployment policy if the limit should be tied to the name stack's deployment. Etherplan currently reads it from SSM. |
-| `RESOLVER_DB_ENGINE_VERSION`, `RESOLVER_VALKEY_ENGINE_VERSION` | Move to checked-in resolver infrastructure pins. Engine versions are versioned deployment choices, and the workflow currently loads them from SSM before preparing Terraform variables. |
+| PostgreSQL and Valkey engine versions | Pinned as checked-in defaults in `infra/resolver/foundation/variables.tf`. They are no longer seeded or loaded from SSM. |
 | `RESOLVER_ZONE_ID` | Derive from `deployments/environments/<environment>.json.hostedZoneId`. The same zone ID is already checked in; a second manually seeded SSM copy can disagree with it. |
 | `RESOLVER_PUBLIC_DOMAIN`, `RESOLVER_ORIGIN_DOMAIN` | Derive from the name stack ID and checked-in environment domain once the hostname convention is made explicit in code. They are currently manual, per-name-stack SSM inputs; Terraform uses them for DNS and CloudFront. |
 | `RESOLVER_SDN_URL` | Keep as an environment service endpoint for now. Move it to checked-in environment config if it is intended to be a reviewed, stable choice. |

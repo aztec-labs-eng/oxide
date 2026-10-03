@@ -45,7 +45,8 @@ export type BridgePolicies = {
   };
 };
 
-export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolicies };
+export type BridgeToken = { name: string; symbol: string; decimals: number };
+export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolicies; token: BridgeToken };
 
 const seedFields: readonly string[] = ['underlyingAddress', 'underlyingCodeHash', 'subsidyOwner', 'rate',
   'globalLimit', 'fpcFundingCut', 'withdrawalSubsidyEnabled', 'withdrawalPriceFeedAddress',
@@ -115,8 +116,19 @@ function policyFields(value: unknown, name: string, fields: readonly string[]): 
 
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
-  requireValue(Object.keys(document).length === 2 && 'deployment' in document && 'policies' in document,
-    'bridge seed document must contain only deployment and policies');
+  requireValue(Object.keys(document).length === 3 && 'deployment' in document && 'policies' in document &&
+    'token' in document, 'bridge seed document must contain deployment, policies, and token');
+  const token = record(document.token, 'bridge token');
+  requireValue(Object.keys(token).length === 3 && ['name', 'symbol', 'decimals'].every(field => field in token),
+    'bridge token must contain name, symbol, and decimals');
+  const name = stringField(token.name, 'bridge token name');
+  const symbol = stringField(token.symbol, 'bridge token symbol');
+  requireValue(!name.startsWith('PENDING_') && Buffer.byteLength(name, 'utf8') <= 31,
+    'bridge token name must be reviewed and fit in 31 bytes');
+  requireValue(!symbol.startsWith('PENDING_') && Buffer.byteLength(symbol, 'utf8') <= 31,
+    'bridge token symbol must be reviewed and fit in 31 bytes');
+  requireValue(Number.isInteger(token.decimals) && (token.decimals as number) >= 0 && (token.decimals as number) <= 255,
+    'bridge token decimals must be an integer from 0 to 255');
   const policies = record(document.policies, 'policies');
   requireValue(Object.keys(policies).length === 2 && 'deposits' in policies && 'pricing' in policies,
     'policies must contain only deposits and pricing');
@@ -130,10 +142,12 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   requireValue(BigInt(deposits.approximateMinProfit!) <= BigInt(deposits.minFee!),
     'deposit minimum profit exceeds minimum fee');
   return { deployment: parseSeed(document.deployment),
-    policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] } };
+    policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] },
+    token: { name, symbol, decimals: token.decimals as number } };
 }
 
-// The published seed and bridge identity contain only deployment inputs. Policies can change without changing them.
+// Published seed bytes contain only deployment inputs. Token metadata and policy stay in the checked-in document;
+// the deployed token address is fixed in the core receipt.
 export function deploymentSeedBytes(document: BridgeSeedDocument): Buffer {
   return Buffer.from(`${JSON.stringify(document.deployment, null, 2)}\n`);
 }

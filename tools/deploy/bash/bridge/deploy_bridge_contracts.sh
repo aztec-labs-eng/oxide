@@ -4,8 +4,7 @@ set -euo pipefail
 for name in WORKSPACE TARGET_ENVIRONMENT BRIDGE_ID CORE_VARS_FILE CORE_OUTPUT_DIR \
   CORE_RELEASE_BUCKET CORE_SEED_SHA256 CORE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
   CORE_FPC_BENEFICIARY CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_SALT ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
-  ETHERPLAN_MAX_SPEND_WEI L2_TOKEN_NAME L2_TOKEN_SYMBOL L2_TOKEN_DECIMALS \
-  L2_DEPLOYMENT_SALT AZTEC_LOCAL; do
+  ETHERPLAN_MAX_SPEND_WEI L2_DEPLOYMENT_SALT; do
   [[ -n ${!name:-} ]] || { echo "Missing required environment variable: $name" >&2; exit 2; }
 done
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
@@ -50,6 +49,12 @@ mkdir -p "$CORE_OUTPUT_DIR"
 for command in aztec aztec-nargo aztec-bb aztec-forge cast jq; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 2; }
 done
+core_inputs="$CORE_OUTPUT_DIR/inputs.json"
+[[ -f $core_inputs ]] || { echo "Missing prepared core inputs: $core_inputs" >&2; exit 2; }
+L2_TOKEN_NAME=$(jq -er '.tokenName | strings' "$core_inputs")
+L2_TOKEN_SYMBOL=$(jq -er '.tokenSymbol | strings' "$core_inputs")
+L2_TOKEN_DECIMALS=$(jq -er '.tokenDecimals | numbers | tostring' "$core_inputs")
+export L2_TOKEN_NAME L2_TOKEN_SYMBOL L2_TOKEN_DECIMALS
 [[ $EXPECTED_L1_GENESIS_HASH =~ ^0x[[:xdigit:]]{64}$ ]] || { echo 'Invalid expected L1 genesis hash' >&2; exit 2; }
 for name in CORE_FPC_BENEFICIARY CORE_CLAIM_FPC_CLASS_ID CORE_CLAIM_FPC_SALT; do
   [[ ${!name} =~ ^0x[[:xdigit:]]{64}$ ]] || { echo "Invalid $name" >&2; exit 2; }

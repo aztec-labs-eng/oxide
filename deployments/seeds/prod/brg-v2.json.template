@@ -52,5 +52,10 @@
       "maxSubsidyPerRefund": "PENDING_PROD_MAX_SUBSIDY_PER_REFUND",
       "subsidyPerProverClaim": "PENDING_PROD_SUBSIDY_PER_PROVER_CLAIM"
     }
+  },
+  "token": {
+    "name": "PENDING_L2_TOKEN_NAME",
+    "symbol": "PENDING_L2_TOKEN_SYMBOL",
+    "decimals": null
   }
 }

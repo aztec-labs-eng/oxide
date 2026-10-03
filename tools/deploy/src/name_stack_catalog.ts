@@ -278,10 +278,6 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
   const foundation = {
     aws_region: region,
-    db_engine_version: stringField(process.env.RESOLVER_DB_ENGINE_VERSION,
-      'RESOLVER_DB_ENGINE_VERSION'),
-    valkey_engine_version: stringField(process.env.RESOLVER_VALKEY_ENGINE_VERSION,
-      'RESOLVER_VALKEY_ENGINE_VERSION'),
   };
   const scanFloor = Number(stringField(process.env.RESOLVER_WATCHER_SCAN_FLOOR_BLOCK,
     'RESOLVER_WATCHER_SCAN_FLOOR_BLOCK', decimal));

@@ -108,7 +108,8 @@ try {
   console.log(JSON.stringify({ environment, bridgeId, mixer, workspace: `${environment}__${bridgeId}`,
     owner, genesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion, seedSha256,
     varFile: destination, fpcBeneficiary,
-    claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt }));
+    claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt,
+    tokenName: document.token.name, tokenSymbol: document.token.symbol, tokenDecimals: document.token.decimals }));
 } catch (error) {
   console.error(`prepare_core_inputs: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 2;

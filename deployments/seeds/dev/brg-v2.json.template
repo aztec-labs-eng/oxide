@@ -52,5 +52,10 @@
       "maxSubsidyPerRefund": "100000000000000000000",
       "subsidyPerProverClaim": "50000000000000000"
     }
+  },
+  "token": {
+    "name": "PENDING_L2_TOKEN_NAME",
+    "symbol": "PENDING_L2_TOKEN_SYMBOL",
+    "decimals": null
   }
 }
