@@ -1,3 +1,8 @@
+locals {
+  # Reviewed public x86_64 Amazon Linux 2023 host image in eu-west-2.
+  relayer_host_ami_id = "ami-0506d85c3cdb18989"
+}
+
 data "aws_subnet" "service" {
   id = local.foundation.service_subnet_ids[var.host_az_index]
 }
@@ -28,7 +33,7 @@ resource "aws_ebs_volume" "state" {
 }
 
 resource "aws_instance" "relayer" {
-  ami                         = var.ami_id
+  ami                         = local.relayer_host_ami_id
   instance_type               = var.instance_type
   subnet_id                   = data.aws_subnet.service.id
   vpc_security_group_ids      = [local.foundation.relayer_security_group_id]

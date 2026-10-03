@@ -45,14 +45,6 @@ function field(value: unknown, name: string, pattern?: RegExp): string {
   return stringField(value, name, pattern);
 }
 
-function relayerAmiId(environment: string): string {
-  const file = path.join(root, 'deployments/relayer', `${field(environment, 'environment', environmentName)}.json`);
-  const config = record(parseJson(readFileSync(file), file), 'relayer host config');
-  requireValue(Object.keys(config).length === 1 && 'amiId' in config,
-    'relayer host config must contain only amiId');
-  return field(config.amiId, 'relayer AMI ID', /^ami-[a-f0-9]+$/);
-}
-
 function configAt(file: string): Config {
   const data = record(parseJson(readFileSync(file), 'relayer deployment config'), 'relayer deployment config');
   const environment = field(data.environment, 'environment', environmentName);
@@ -65,7 +57,6 @@ function configAt(file: string): Config {
   const receipts = parseReceipts(data.receipts, environment);
   const deployment_env_manifest_url = data.deployment_env_manifest_url === undefined ? undefined :
     manifestUrl(data.deployment_env_manifest_url);
-  field(data.ami_id, 'AMI ID', /^ami-[a-f0-9]+$/);
   requireValue(!process.env.TARGET_ENVIRONMENT || process.env.TARGET_ENVIRONMENT === environment,
     'workflow environment differs from config');
   requireValue(!process.env.RELAYER_ID || process.env.RELAYER_ID === relayer_id,
@@ -307,7 +298,7 @@ export function prepareRelayer(args: string[]): void {
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
     catalog_bucket: bucket, catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: core.portal.toLowerCase(), receipts: refs,
-    ami_id: relayerAmiId(environment), aztec_api_key_enabled: apiKey === 'true',
+    aztec_api_key_enabled: apiKey === 'true',
     allow_unprofitable: unprofitable === 'true',
     ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),
     ...(manifest ? { deployment_env_manifest_url: manifestUrl(manifest) } : {}),

@@ -3,7 +3,6 @@ environment                 = "dev"
 relayer_id                  = "rly-example"
 foundation_state_bucket     = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
 foundation_state_key        = "relayer/dev/rly-example/foundation/terraform.tfstate"
-ami_id                      = "ami-REPLACE_WITH_REVIEWED_AL2023_X86_64_AMI"
 image_digest                = "sha256:REPLACE_WITH_64_HEX_CHARACTERS"
 catalog_bucket              = "REPLACE_WITH_RELEASES_BUCKET"
 receipts = {

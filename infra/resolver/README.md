@@ -5,8 +5,7 @@ the environment's [shared network](../root/NETWORK.md) from SSM and owns
 unit security groups, isolated data services, secret containers, logs,
 and the temporary database bootstrap host. `runtime` reads only foundation
 state and owns the proxy, gateway, edge, watcher, and alarms. Neither root
-reads TEE state. The staged [name-stack workflow](../../docs/name-stack-deployment.md)
-selects and applies both roots.
+reads TEE state. The staged name-stack workflow selects and applies both roots.
 The environment root owns one `oxide-resolver-<environment>` ECR repository
 shared by every name stack ID. Apply that root before a resolver foundation.
 An existing foundation forgets its old
