@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// Load requested deployment values from SSM for workflows and local runs.
-// TARGET_ENVIRONMENT selects /oxide/<environment>/deploy; when STACK_ID is set, its values win.
+// Load requested deployment vars from SSM and secrets from Secrets Manager.
 //   --github-env  append to $GITHUB_ENV for the rest of the job
 //   (default)     print `export` lines for tools/deploy/bash/shared/load_deploy_env.sh to evaluate
-// Secrets are masked in GitHub Actions logs. Only names and SSM paths are ever printed.
+// Secrets are masked in GitHub Actions logs. Only names and storage paths are printed.
 import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import { checkAccount, checkStackId, environmentPrefix, resolve } from './deploy_env.mjs';
+import { checkAccount, checkStackId, resolve } from './deploy_env.mjs';
 
 const usage = 'usage: load_env.mjs [--github-env] [TARGET=]NAME...';
 
@@ -32,7 +31,6 @@ try {
     .flatMap(value => value.value.split(/\r?\n/)).map(line => line.trim()).filter(Boolean)
     .map(line => `::add-mask::${escape(line)}`);
   const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
-  const prefix = `${environmentPrefix(environment)}/`;
 
   const script = [];
   if (githubEnv) {
@@ -46,7 +44,7 @@ try {
       console.error(`${target}: not set (optional ${name})`);
       continue;
     }
-    console.error(`${target}: ${loaded.path.slice(prefix.length)}`);
+    console.error(`${target}: ${loaded.path}`);
     if (githubEnv) {
       const delimiter = `EOF_${randomBytes(16).toString('hex')}`;
       appendFileSync(process.env.GITHUB_ENV, `${target}<<${delimiter}\n${loaded.value}\n${delimiter}\n`);

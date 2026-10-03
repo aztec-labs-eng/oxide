@@ -20,6 +20,13 @@ def secret(secret_id, region):
     return value
 
 
+def variable(name, region):
+    value = aws_json("ssm", "get-parameter", "--name", name, "--region", region)["Parameter"]["Value"].strip()
+    if not value:
+        raise ValueError("A required relayer variable is empty")
+    return value
+
+
 def env_line(name, value):
     if not value or any(char in value for char in "\r\n\x00"):
         raise ValueError("An invalid value was supplied for " + name)
@@ -77,7 +84,7 @@ lines = [
     env_line("OXIDE_CHANNEL_RECEIPT", "/receipts/channel.json"),
     env_line("OXIDE_FLEET_RECEIPT", "/receipts/fleet.json"),
     env_line("READ_L1_RPC_URL", secret(secrets["l1-rpc-url"], region)),
-    env_line("AZTEC_NODE_URL", secret(secrets["aztec-node-url"], region)),
+    env_line("AZTEC_NODE_URL", variable("/oxide/" + bootstrap["environment"] + "/deploy/AZTEC_NODE_URL", region)),
     env_line("OXIDE_RELAYER_MODES", modes),
     env_line("DISABLE_EXECUTION", "false" if release["submission_enabled"] else "true"),
     env_line("OXIDE_RELAYER_STATE_PATH", "/data/oxide-relayer-{portal}.sqlite3"),

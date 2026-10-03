@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { root } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { etherplanMixer, maxUnitIdLength, parseUnitId, unitIdPattern, unitKinds, unitPrefix, unitScope } from '../lib/unit_id.js';
@@ -91,11 +92,12 @@ test('the coordinator derives all new IDs from the vN dispatch input', () => {
   }
 });
 
-test('the SSM loader stack prefixes are unit prefixes', () => {
-  const catalog = JSON.parse(readFileSync(path.join(root, 'infra/root/env.json'), 'utf8')) as
-    { stacks: Record<string, string> };
-  const known = unitKinds.map(kind => `${unitPrefix[kind]}-`);
-  for (const [stack, prefix] of Object.entries(catalog.stacks)) {
-    assert.ok(known.includes(prefix), `env.json stack ${stack} uses prefix ${prefix}, which no unit kind has`);
+test('the deployment loader recognizes unit prefixes and requires a kind for custom IDs', async () => {
+  const module = await import(pathToFileURL(path.join(root, 'infra/root/scripts/deploy_env.mjs')).href);
+  for (const kind of ['fleet', 'relayer', 'name-stack'] as const) {
+    const prefix = unitPrefix[kind === 'name-stack' ? 'nameStack' : kind];
+    assert.equal(module.stackKind(`${prefix}-v1`), kind);
   }
+  assert.throws(() => module.stackKind('sky-v2'), /Pass --kind/);
+  assert.equal(module.stackKind('sky-v2', 'name-stack'), 'name-stack');
 });

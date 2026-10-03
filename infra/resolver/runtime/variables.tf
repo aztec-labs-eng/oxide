@@ -42,13 +42,6 @@ variable "deposit_token_addresses" {
     error_message = "At least one Ethereum deposit token address is required."
   }
 }
-variable "sdn_url" {
-  type = string
-  validation {
-    condition     = can(regex("^https://", var.sdn_url))
-    error_message = "The sanctions-list URL must use public HTTPS."
-  }
-}
 variable "aztec_api_key_enabled" {
   type    = bool
   default = false

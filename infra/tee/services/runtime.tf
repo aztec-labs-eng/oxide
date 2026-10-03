@@ -35,7 +35,6 @@ locals {
     hostRelease = release.host_release
     core        = release.core
   }])
-  registrar_secret_keys = jsondecode(file("${path.module}/../env.json")).secrets.TEE_REGISTRAR_FUNDED_KEYS.fields
 }
 
 resource "terraform_data" "timing_gate" {
@@ -199,9 +198,14 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_FLEET_ROUTER_VIEW_MS", value = tostring(var.router_view_ms) },
       { name = "OXIDE_FLEET_VERSION", value = var.registrar_version },
     ]
-    secrets = [for key in local.registrar_secret_keys : {
-      name = key, valueFrom = "${aws_secretsmanager_secret.registrar.arn}:${key}::"
-    }]
+    secrets = [
+      { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },
+      { name = "AZTEC_NODE_URL", valueFrom = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL" },
+      { name = "AZTEC_NODE_API_KEY", valueFrom = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn },
+      { name = "L1_PRIVATE_KEY", valueFrom = aws_secretsmanager_secret.registrar["registrar/l1-private-key"].arn },
+      { name = "AZTEC_OPERATOR_SECRET", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:secret::" },
+      { name = "AZTEC_OPERATOR_SALT", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:salt::" },
+    ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval = 30, timeout = 5, retries = 3, startPeriod = 90

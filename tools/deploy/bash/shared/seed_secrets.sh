@@ -48,7 +48,8 @@ done
 command -v aws >/dev/null
 command -v jq >/dev/null
 jq -e '.secrets | type == "object"' "$manifest" >/dev/null
-jq -e '[.secrets[].secretName] as $names | ($names | length) == ($names | unique | length)' "$manifest" >/dev/null
+jq -e '[.secrets[].secretName | select(type == "string")] as $names |
+  ($names | length) == ($names | unique | length)' "$manifest" >/dev/null
 jq -e '.secret_arns.value | type == "object"' "$outputs" >/dev/null
 if [[ -n $sources ]]; then
   jq -e '.secret_sources // {} | type == "object"' "$sources" >/dev/null
@@ -81,15 +82,15 @@ read_secret() {
 
 while IFS= read -r key; do
   [[ $key =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "Invalid environment key: $key" >&2; exit 1; }
-  name=$(jq -er --arg key "$key" '.secrets[$key].secretName | select(type == "string" and length > 0)' "$manifest")
   manager=$(jq -r --arg key "$key" '.secrets[$key].managedBy // "seed"' "$manifest")
   [[ $manager == seed || $manager == terraform || $manager == proxy-configuration ]] || {
     echo "Unknown secret manager for $key: $manager" >&2
     exit 1
   }
 
-  arn=$(secret_arn "$name")
   [[ $manager == "$managed_by" ]] || continue
+  name=$(jq -er --arg key "$key" '.secrets[$key].secretName | select(type == "string" and length > 0)' "$manifest")
+  arn=$(secret_arn "$name")
   file_variable=${key}_FILE
   value=${!key-}
   source_file=${!file_variable-}

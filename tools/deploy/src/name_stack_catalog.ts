@@ -288,7 +288,6 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     public_domain: stringField(process.env.RESOLVER_PUBLIC_DOMAIN, 'RESOLVER_PUBLIC_DOMAIN'),
     origin_domain: stringField(process.env.RESOLVER_ORIGIN_DOMAIN, 'RESOLVER_ORIGIN_DOMAIN'),
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
-    sdn_url: stringField(process.env.RESOLVER_SDN_URL, 'RESOLVER_SDN_URL'),
     deposit_token_addresses: [resolved.seed.underlyingAddress],
     watcher_scan_floor_block: scanFloor,
     // bootstrap_resolver_db.sh migrates this schema; keep it equal to the runtime root's default.

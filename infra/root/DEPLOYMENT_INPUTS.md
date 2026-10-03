@@ -1,92 +1,47 @@
 # Deployment input ownership
 
-[`env.json`](env.json) describes values that the manual seeder can write to
-`/oxide/<environment>/deploy/...` in SSM. Deployment workflows **read** those
-parameters; they do not run the seeder. An entry's group names the unit that
-uses it. `environment` holds inputs shared by several units. The `stack` field
-has a different meaning: `seed_env.mjs <env> --stack <id>` seeds only entries
-whose `stack` matches that ID's kind. Entries without `stack` are seeded at the
-environment path. The loader can still read a unit override of any input and
-can fall back to an environment value, including for entries marked `stack`.
-Grouping does not change those rules. In particular, marking a signer or
-database credential `stack` does not yet require a separate value for each
-unit ID.
+The four `infra/{root,relayer,resolver,tee}/env.json` files use schema v2:
+`vars` are SSM Strings and `secrets` are Secrets Manager values. An owned entry
+declares its scope and producer; a `ref` entry points to one existing value.
+Terraform-owned and derived entries are declared but skipped by the manual
+seeder. No secret value is stored in either manifest or SSM.
 
-The file is therefore **not** a list of every variable a deployment needs.
-Terraform writes its eight root outputs to SSM from
-[`deploy_parameters.tf`](deploy_parameters.tf); account, Region, zone, domain,
-and chain live in `deployments/environments/<environment>.json`; bridge policy
-lives in `deployments/seeds/<environment>/<bridge-id>.json`; receipts supply
-deployed contract identities. SSM is needed for secrets and for inputs chosen
-outside a code change. Secrets Manager holds runtime copies of some SSM inputs
-for relayer, resolver, and registrar; the deploy jobs copy them there when
-seeding runtime secrets.
+| Owner | SSM vars | Secrets Manager values |
+| --- | --- | --- |
+| Environment root | Public node endpoint, deployment policy inputs, and root Terraform outputs | Shared L1 RPC and verification RPC URLs, API credential, deployer identities, Portal owner keystore, and claim FPC password hash |
+| Relayer ID | Optional API-key, profitability, and manifest switches | Its funded L1 signer |
+| Name-stack ID | Owner override, public/origin domains, watcher scan floor | Resolver circuit key, watcher account, DB app credential, and optional owner keystore |
+| Fleet ID | No separately seeded vars | Registrar L1 signer and Aztec operator account |
 
-## Review by unit
+Relayer, resolver, and registrar manifests reference shared `L1_RPC_URL`,
+`AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` directly. They create no runtime
+copies. A unit-scoped credential requires `STACK_ID` and has no environment
+fallback. The name-stack owner and keystore have explicit defaults to the
+environment's Portal owner entries. Paired keystore and Aztec account fields
+are stored as one JSON secret version and exposed under their existing
+environment variable names by the deployment loader.
 
-“Keep” describes the current reason for SSM. “Move” and “derive” are proposed
-source-of-truth cleanups; the current workflows still load those names from
-SSM. A value's being public does not by itself make SSM wrong, but a fixed
-deployment choice is easier to review alongside the code and the unit seed.
+Root Terraform writes its eight public deployment outputs to SSM and creates
+the shared secret containers. Unit foundation or services Terraform creates
+each unit's secret containers. The seeder writes values only after the
+corresponding containers exist:
 
-### Shared environment
+```sh
+# Supply required inputs such as AZTEC_NODE_URL and L1_VERIFICATION_RPC_URL first.
+node infra/root/scripts/seed_env.mjs dev
+node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --vars-only
+# Apply the name-stack foundation, then:
+node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --secrets-only
+```
 
-| Inputs | Assessment |
-| --- | --- |
-| `L1_RPC_URL`, `AZTEC_NODE_API_KEY` | Keep in SSM. The L1 URL may contain a provider credential; the API key is a secret. These are shared connection credentials that can change without changing a unit's contract identity. |
-| `L1_VERIFICATION_RPC_URL`, `AZTEC_NODE_URL` | Keep as environment endpoints for now. `AZTEC_NODE_URL` already has a literal dev URL in the catalog; move that public default to the checked-in environment facts if the endpoint is meant to be reviewed with each deployment. |
-| `L1_DEPLOYER_PRIVATE_KEY`, `L2_DEPLOYER_SECRET`, `PORTAL_OWNER_KEYSTORE_JSON`, `PORTAL_OWNER_KEYSTORE_PASSWORD` | Keep in SSM SecureString. The seeder generates these signing identities; the owner keystore and password form one logical entry. |
-| `L1_DEPLOYERS`, `PORTAL_OWNER` | Public addresses/policy. They are operator supplied today and used by multiple jobs. Consider checked-in environment deployment policy once their relationship to the generated keys and any external signers is explicit. Do not infer either address from a key without checking that policy. |
+The relayer and fleet workflows seed unit identities after creating their
+containers. The name-stack bootstrap stage seeds its unit credentials before
+database migration. Fund generated signing accounts before starting services
+that use them. `--rotate NAME` is explicit and replaces the entire logical
+entry, including both fields of a paired identity.
 
-### Bridge
-
-| Inputs | Assessment |
-| --- | --- |
-| `CORE_CLAIM_FPC_PASSWORD_HASH` | Keep generated in SSM SecureString under the current contract, because the seeder produces it and core preparation reads it. Review whether the hash itself must be secret before changing its storage type. |
-| `CORE_CLAIM_FPC_CLASS_ID` | Move to reviewed bridge deployment config or a pinned artifact reference. `prepare_core_inputs.mjs` needs this class ID, but it is a public artifact choice, not an operator credential. |
-| `CORE_MAX_SPEND_WEI` | Move to reviewed deployment policy if the limit is part of a release decision; currently Etherplan reads it from SSM. |
-| Token name, symbol, decimals | Read from the checked-in `token` block of `deployments/seeds/<environment>/<bridge-id>.json`; they are no longer seeded or loaded from SSM. The published seed hash still covers only `deployment`, while the core receipt pins the deployed token address. |
-| Local Aztec mode | The core workflow uses the deploy tool's checked-in default `false`, so it no longer seeds or loads `CORE_AZTEC_LOCAL`. A manual local-network run can still set `AZTEC_LOCAL=true`. |
-
-### Fleet / registrar
-
-| Inputs | Assessment |
-| --- | --- |
-| Registrar RPC, node URL, and API key | The fleet workflow loads shared `L1_RPC_URL`, `AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` into the registrar's expected runtime variable names. There are no registrar-specific SSM inputs for these values. |
-| `REGISTRAR_L1_PRIVATE_KEY`, `REGISTRAR_AZTEC_OPERATOR_SECRET`, `REGISTRAR_AZTEC_OPERATOR_SALT` | Keep generated per fleet ID in SSM SecureString. The deploy job then writes them into the registrar's runtime secret. A live fleet needs its own funded identities. |
-
-### Relayer
-
-| Inputs | Assessment |
-| --- | --- |
-| Relayer RPC, node URL, and API key | The relayer jobs load the three shared environment inputs into the relayer's expected runtime variable names, then copy them to its runtime secrets. There are no relayer-specific SSM inputs for these values. |
-| `RELAYER_L1_PRIVATE_KEY` | Keep generated per relayer ID in SSM SecureString and copied to its runtime secret. Each live relayer needs a funded signer. |
-| Relayer host AMI ID | Pinned in `infra/relayer/runtime/host.tf`, where the EC2 host uses it. It is no longer seeded or loaded from SSM. |
-| `RELAYER_AZTEC_API_KEY_ENABLED` | Optional override only. The seeder no longer writes a redundant `false`; `relayer.ts` defaults to `false`, while a relayer that needs API-key mode can still set the SSM value to `true`. |
-| `RELAYER_ALLOW_UNPROFITABLE`, `RELAYER_DEPLOYMENT_ENV_MANIFEST_URL` | Keep as optional operational overrides. The former defaults to `false` in code and is restricted to dev; the latter is an optional external HTTPS manifest source. Missing SSM values are allowed. |
-
-### Name stack / resolver
-
-| Inputs | Assessment |
-| --- | --- |
-| `NAME_STACK_OWNER`, `NAME_STACK_OWNER_KEYSTORE_JSON`, `NAME_STACK_OWNER_KEYSTORE_PASSWORD` | Keep the override mechanism. They default to the shared Portal owner and its keystore, so a separate SSM value is needed only when a name stack uses a different owner. The keystore pair must remain secret. |
-| `NAME_STACK_MAX_SPEND_WEI` | Move to reviewed deployment policy if the limit should be tied to the name stack's deployment. Etherplan currently reads it from SSM. |
-| PostgreSQL and Valkey engine versions | Pinned as checked-in defaults in `infra/resolver/foundation/variables.tf`. They are no longer seeded or loaded from SSM. |
-| `RESOLVER_ZONE_ID` | Derive from `deployments/environments/<environment>.json.hostedZoneId`. The same zone ID is already checked in; a second manually seeded SSM copy can disagree with it. |
-| `RESOLVER_PUBLIC_DOMAIN`, `RESOLVER_ORIGIN_DOMAIN` | Derive from the name stack ID and checked-in environment domain once the hostname convention is made explicit in code. They are currently manual, per-name-stack SSM inputs; Terraform uses them for DNS and CloudFront. |
-| `RESOLVER_SDN_URL` | Keep as an environment service endpoint for now. Move it to checked-in environment config if it is intended to be a reviewed, stable choice. |
-| `RESOLVER_WATCHER_SCAN_FLOOR_BLOCK` | Keep an explicit per-name-stack deployment decision. It sets the initial watcher cursor, so deriving a new value on every run could skip old events. Record the reviewed block with that unit. |
-| Resolver RPC, node URL, and API key | The name-stack workflow loads the three shared environment inputs into the resolver's expected runtime variable names, then copies them to runtime secrets. There are no resolver-specific SSM inputs for these values. |
-| `RESOLVER_PRIVATE_KEY`, `RESOLVER_L2_ACCOUNT_SECRET`, `RESOLVER_L2_ACCOUNT_SALT`, `RESOLVER_DB_APP` | Keep generated per name stack ID in SSM SecureString and copied to runtime secrets. The watcher account must be deployed and funded before use. |
-
-### Deployment composition
-
-| Input | Assessment |
-| --- | --- |
-| `DEPLOYMENT_MIN_RELAYER_BALANCE_WEI` | Keep only as an optional override. `compose_deployment.ts` already has a default; no SSM parameter is needed when that default is right. A checked-in policy would make a nondefault threshold easier to review. |
-
-There is no `channel` group because no channel-specific input is seeded by this
-catalog today. The channel workflow uses the shared environment inputs and
-checked-in chain facts. The next cleanup should change each producer and
-consumer together: deleting a catalog entry alone would leave workflow loads
-and their SSM dependencies in place.
+Environment account, Region, zone, domain, and chain facts live in
+`deployments/environments/<environment>.json`. Bridge seed and policy live
+in `deployments/seeds/<environment>/<bridge-id>.json`; receipts provide
+deployed contract identities. These checked-in or derived facts are not
+independently seeded just because a runtime ultimately uses them.

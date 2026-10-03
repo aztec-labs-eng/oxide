@@ -36,7 +36,6 @@ const instancePattern = /^i-[a-f0-9]+$/;
 const stateScript = path.join(root, 'tools/deploy/bash/relayer/relayer_state.sh');
 const secretEnvironment: Record<string, string> = {
   'l1-rpc-url': 'RELAYER_L1_RPC_URL',
-  'aztec-node-url': 'RELAYER_AZTEC_NODE_URL',
   'aztec-node-api-key': 'RELAYER_AZTEC_NODE_API_KEY',
   'l1-private-key': 'RELAYER_L1_PRIVATE_KEY',
 };
@@ -176,9 +175,14 @@ function secretArns(ctx: Context): Json {
 
 function checkSecrets(ctx: Context, requireSigner: boolean): void {
   const arns = secretArns(ctx);
-  for (const name of ['l1-rpc-url', 'aztec-node-url']) {
+  for (const name of ['l1-rpc-url']) {
     requiredSecret(ctx.config, field(arns[name], name + ' ARN'), name);
   }
+  const node = aws(ctx.config, ['ssm', 'get-parameter',
+    '--name', `/oxide/${ctx.config.environment}/deploy/AZTEC_NODE_URL`]);
+  requireValue(typeof record(node.Parameter, 'Aztec node parameter').Value === 'string' &&
+    String(record(node.Parameter, 'Aztec node parameter').Value).length > 0,
+  'AZTEC_NODE_URL is not seeded');
   if (ctx.config.aztec_api_key_enabled === true) {
     requiredSecret(ctx.config, field(arns['aztec-node-api-key'], 'Aztec key ARN'), 'aztec-node-api-key');
   }

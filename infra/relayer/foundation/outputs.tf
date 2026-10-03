@@ -9,5 +9,11 @@ output "repository_url" { value = data.aws_ecr_repository.relayer.repository_url
 output "repository_arn" { value = data.aws_ecr_repository.relayer.arn }
 output "log_group_name" { value = aws_cloudwatch_log_group.relayer.name }
 output "log_group_arn" { value = aws_cloudwatch_log_group.relayer.arn }
-output "secret_arns" { value = { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn } }
+output "secret_arns" {
+  value = merge(
+    { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn },
+    { for slot, name in local.shared_secret_slots : slot => data.aws_secretsmanager_secret.shared[name].arn }
+  )
+}
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
+output "shared_secrets_kms_key_arn" { value = data.aws_kms_key.shared_secrets.arn }

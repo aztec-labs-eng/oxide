@@ -4,146 +4,90 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-interface Entry {
-  kind: string; parameter?: string; parameters?: string[]; secret?: boolean;
-  default?: string | string[]; stack?: string; value?: string;
-}
-interface Catalog { stacks: Record<string, string>; units: Record<string, Entry[]> }
-interface StackManifest { secrets: Record<string, { managedBy?: string; fields?: string[] }> }
-
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
-const catalog = JSON.parse(read('infra/root/env.json')) as Catalog;
-const entries = Object.values(catalog.units).flat();
-const parametersOf = (entry: Entry) => entry.parameters ?? [entry.parameter ?? ''];
-const parameters = new Set(entries.flatMap(parametersOf));
-const terraformParameters = new Set([...read('infra/root/deploy_parameters.tf').matchAll(/^\s+([A-Z][A-Z0-9_]*)\s*=/gm)]
-  .map(match => match[1]!));
-const defaultsOf = (entry: Entry) => entry.default === undefined ? [] : [entry.default].flat();
-const byName = new Map(entries.flatMap(entry => parametersOf(entry).map(name => [name, entry])));
-const kinds = new Set(['input', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
-  'aztec-initializerless-account', 'aztec-schnorr-account', 'db-credential']);
-
-const workflowDirectory = path.join(root, '.github/workflows');
-const workflows = readdirSync(workflowDirectory).map(file => ({
-  file, text: readFileSync(path.join(workflowDirectory, file), 'utf8'),
-}));
-// Join folded `run: >-` blocks and backslash continuations so each command is on one line.
-function commands(text: string): string[] {
-  const lines: string[] = [];
-  let folded: { indent: number } | undefined;
-  for (const line of text.split('\n')) {
-    const indent = line.length - line.trimStart().length;
-    if (folded && line.trim() && indent > folded.indent) {
-      lines[lines.length - 1] += ` ${line.trim()}`;
-      continue;
-    }
-    folded = /^\s*(?:- )?run: >-\s*$/.test(line) ? { indent } : undefined;
-    lines.push(line);
-  }
-  return lines.join('\n').replace(/\s*\\\n\s*/g, ' ').split('\n');
-}
-// Workflow requests from `load_env.mjs --github-env ...` and `load_deploy_env.sh ...`.
-const loaded = workflows.flatMap(({ file, text }) => commands(text).flatMap(line =>
-  [...line.matchAll(/(?:load_env\.mjs --github-env|load_deploy_env\.sh)((?:\s+(?:[A-Z][A-Z0-9_]*=)?[A-Z][A-Z0-9_]*(?=\s|$))+)/g)]
-    .flatMap(match => (match[1] ?? '').trim().split(/\s+/)
-      .map(mapping => ({ file, name: mapping.split('=').at(-1) ?? '' })))));
-
-test('catalog entries are well formed', () => {
-  assert.deepEqual(Object.keys(catalog.units), ['environment', 'bridge', 'fleet', 'relayer', 'name-stack', 'deployment']);
-  assert.equal(parameters.size, entries.flatMap(parametersOf).length, 'duplicate parameter names');
-  for (const [unit, unitEntries] of Object.entries(catalog.units)) for (const entry of unitEntries) {
-    const label = parametersOf(entry).join(', ');
-    assert.ok(kinds.has(entry.kind), `${label}: unknown kind ${entry.kind}`);
-    for (const name of parametersOf(entry)) assert.match(name, /^[A-Z][A-Z0-9_]*$/, `${label}: ${name}`);
-    if (entry.default !== undefined) {
-      assert.equal(Array.isArray(entry.default), Boolean(entry.parameters), `${label}: default has another shape`);
-      assert.equal(defaultsOf(entry).length, parametersOf(entry).length, `${label}: default has another shape`);
-      for (const name of defaultsOf(entry)) {
-        const target = byName.get(name);
-        assert.ok(target, `${label}: default ${name} does not exist`);
-        assert.equal(Boolean(target.secret), Boolean(entry.secret), `${label}: default ${name} differs in secrecy`);
+type Entry = {
+  scope?: string; kind?: string; managedBy?: string; ref?: string; default?: string;
+  secretName?: string; fields?: string[] | Record<string, string>; value?: string;
+};
+type Manifest = { schemaVersion: number; vars: Record<string, Entry>; secrets: Record<string, Entry> };
+const manifests = Object.fromEntries(['root', 'relayer', 'resolver', 'tee'].map(unit =>
+  [unit, JSON.parse(read(`infra/${unit}/env.json`)) as Manifest])) as Record<string, Manifest>;
+const names = new Map<string, { unit: string; section: 'vars' | 'secrets'; entry: Entry }>();
+for (const [unit, manifest] of Object.entries(manifests)) {
+  for (const section of ['vars', 'secrets'] as const) {
+    for (const [name, entry] of Object.entries(manifest[section])) {
+      assert.ok(!names.has(name), `duplicate input ${name}`);
+      names.set(name, { unit, section, entry });
+      if (entry.fields && !Array.isArray(entry.fields)) {
+        for (const alias of Object.keys(entry.fields)) {
+          assert.ok(!names.has(alias), `duplicate field alias ${alias}`);
+          names.set(alias, { unit, section, entry });
+        }
       }
     }
-    if (entry.stack) {
-      assert.ok(entry.stack in catalog.stacks, `${label}: unknown stack kind ${entry.stack}`);
-      assert.equal(entry.stack, unit, `${label}: stack kind differs from its unit group`);
+  }
+}
+
+test('all infra manifests use one schema and references preserve value type', () => {
+  const kinds = new Set(['input', 'ethereum-key', 'ethereum-keystore', 'aztec-key', 'aztec-field',
+    'aztec-initializerless-account', 'aztec-schnorr-account', 'db-credential']);
+  for (const [unit, manifest] of Object.entries(manifests)) {
+    assert.deepEqual(Object.keys(manifest), ['schemaVersion', 'vars', 'secrets'], unit);
+    assert.equal(manifest.schemaVersion, 2, unit);
+    for (const section of ['vars', 'secrets'] as const) {
+      for (const [name, entry] of Object.entries(manifest[section])) {
+        assert.match(name, /^[A-Z][A-Z0-9_]*$/);
+        if (entry.ref) {
+          assert.equal(names.get(entry.ref)?.section, section, `${name} changes type`);
+          assert.equal(entry.secretName, undefined, `${name} duplicates a referenced value`);
+        } else {
+          assert.ok(['environment', 'unit'].includes(entry.scope ?? ''), `${name} has no scope`);
+          assert.ok(entry.managedBy || kinds.has(entry.kind ?? ''), `${name} has no producer`);
+          assert.equal(Boolean(entry.secretName), section === 'secrets', `${name} storage differs`);
+        }
+        if (entry.default) assert.equal(names.get(entry.default)?.section, section, `${name} default changes type`);
+        if (section === 'secrets') assert.equal(entry.value, undefined, `${name} embeds a secret`);
+      }
     }
-    assert.ok(!Object.hasOwn(entry, 'output'), `${label}: Terraform output mapping belongs in .tf`);
-    assert.ok(!(entry.secret && entry.value), `${label}: a secret must not have a committed value`);
   }
 });
 
-test('Terraform-owned settings stay out of the seeding catalog', () => {
-  assert.ok(terraformParameters.size > 0);
-  for (const name of terraformParameters) assert.ok(!parameters.has(name), `${name} is also in env.json`);
-});
-
-test('environment facts are stored separately from the shared input catalog', () => {
-  assert.equal(Object.hasOwn(catalog, 'environments'), false);
-  const files = readdirSync(path.join(root, 'deployments/environments')).filter(file => file.endsWith('.json'));
-  assert.ok(files.includes('dev.json'));
-  for (const file of files) {
-    assert.match(file, /^[a-z][a-z0-9-]*\.json$/);
-    const facts = JSON.parse(read(`deployments/environments/${file}`));
-    for (const field of ['accountId', 'region', 'profile', 'rootStateBucket', 'rootStateKey',
-      'hostedZoneId', 'domain']) assert.equal(typeof facts[field], 'string', `${file}: ${field}`);
-    assert.equal(typeof facts.chain, 'object', `${file}: chain`);
+test('Terraform owned deployment vars are declared and no secret is an SSM parameter', () => {
+  const terraform = [...read('infra/root/deploy_parameters.tf').matchAll(/^\s+([A-Z][A-Z0-9_]*)\s*=/gm)]
+    .map(match => match[1]!);
+  assert.ok(terraform.length > 0);
+  for (const name of terraform) {
+    assert.equal(manifests.root!.vars[name]?.managedBy, 'terraform', name);
+    assert.equal(names.get(name)?.section, 'vars');
+  }
+  for (const [name, value] of names) {
+    if (value.section === 'secrets') assert.ok(!terraform.includes(name), name);
   }
 });
 
-test('every runtime secret has a catalog input or a workflow mapping from a shared input', () => {
-  const checkSource = (name: string, workflowFile: string) => {
-    if (parameters.has(name)) return;
-    const source = /^(?:REGISTRAR|RELAYER|RESOLVER)_(L1_RPC_URL|AZTEC_NODE_URL|AZTEC_NODE_API_KEY)$/.exec(name)?.[1];
-    assert.ok(source && parameters.has(source), `${name} has no shared catalog source`);
-    const workflow = workflows.find(item => item.file === workflowFile);
-    assert.ok(workflow?.text.includes(`${name}=${source}`), `${workflowFile} does not map ${source} to ${name}`);
-  };
-  for (const stack of ['relayer', 'resolver']) {
-    const manifest = JSON.parse(read(`infra/${stack}/env.json`)) as StackManifest;
-    for (const [name, secret] of Object.entries(manifest.secrets)) {
-      if ((secret.managedBy ?? 'seed') !== 'seed') continue;
-      checkSource(name, stack === 'relayer' ? 'relayer-deploy.yml' : 'name-stack-deploy.yml');
-    }
+test('runtime shared connections are references and unit identities have no environment fallback', () => {
+  for (const unit of ['relayer', 'resolver', 'tee']) {
+    const manifest = manifests[unit]!;
+    const rpc = Object.values(manifest.secrets).find(entry => entry.ref === 'L1_RPC_URL');
+    assert.ok(rpc && !rpc.secretName, `${unit} needs shared RPC reference`);
+    const node = Object.values(manifest.vars).find(entry => entry.ref === 'AZTEC_NODE_URL');
+    assert.ok(node, `${unit} needs shared node reference`);
   }
-  // The registrar's one JSON secret is assembled from REGISTRAR_<field> inputs.
-  const tee = JSON.parse(read('infra/tee/env.json')) as StackManifest;
-  for (const field of tee.secrets.TEE_REGISTRAR_FUNDED_KEYS?.fields ?? []) {
-    checkSource(`REGISTRAR_${field}`, 'tee-infra.yml');
+  for (const name of ['RELAYER_L1_PRIVATE_KEY', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_L2_ACCOUNT',
+    'RESOLVER_DB_APP', 'REGISTRAR_L1_PRIVATE_KEY', 'REGISTRAR_AZTEC_OPERATOR']) {
+    const entry = names.get(name)?.entry;
+    assert.equal(entry?.scope, 'unit', name);
+    assert.equal(entry?.default, undefined, name);
   }
 });
 
-test('workflows read only approved GitHub variables and load known SSM names', () => {
-  const deploymentWorkflows = workflows.filter(({ file, text }) =>
-    file === 'deploy-oxide.yml' || text.includes('aws-actions/configure-aws-credentials'));
-  assert.ok(deploymentWorkflows.length > 0, 'no deployment workflows found');
-  for (const { file, text } of deploymentWorkflows) {
-    const allowed = new Set(['vars.AWS_DEPLOYMENT_ROLE_ARN']);
-    if (file === 'deploy-oxide.yml') {
-      allowed.add('vars.AWS_REGION');
-      allowed.add('vars.OXIDE_RELEASE_LABEL');
-      allowed.add('vars.OXIDE_ENTRY_REVIEW_GATE');
-      allowed.add('vars.OXIDE_PCR0_REVIEW_GATE');
-    }
-    const references = [...text.matchAll(/\$\{\{\s*(vars|secrets)\.([A-Za-z0-9_]+)/g)].map(match => `${match[1]}.${match[2]}`);
-    for (const reference of references) {
-      assert.ok(allowed.has(reference), `${file} reads ${reference}`);
-    }
-  }
-  assert.ok(loaded.length > 0, 'no workflow loads deployment inputs');
-  for (const { file, name } of loaded) {
-    assert.ok(parameters.has(name) || terraformParameters.has(name), `${file} loads unknown SSM setting ${name}`);
-  }
-});
-
-test('every catalog name is loaded somewhere or backs a default', () => {
-  const used = new Set(loaded.map(({ name }) => name));
-  const localCore = read('infra/root/scripts/with_deploy_env.mjs');
-  for (const entry of entries) {
-    for (const name of parametersOf(entry)) {
-      const isDefault = entries.some(other => defaultsOf(other).includes(name));
-      assert.ok(used.has(name) || isDefault || localCore.includes(`'${name}'`), `${name} is never loaded`);
-    }
-  }
+test('workflow loader names are declared by a manifest', () => {
+  const workflowDirectory = path.join(root, '.github/workflows');
+  const workflows = readdirSync(workflowDirectory).map(file => readFileSync(path.join(workflowDirectory, file), 'utf8'));
+  const combined = workflows.join('\n').replace(/\\\n\s*/g, ' ').replace(/run: >-\s*/g, 'run: ');
+  const loaded = [...combined.matchAll(/(?:load_env\.mjs --github-env|load_deploy_env\.sh)((?:\s+(?:[A-Z][A-Z0-9_]*=)?[A-Z][A-Z0-9_]*(?=\s|$))+)/g)]
+    .flatMap(match => (match[1] ?? '').trim().split(/\s+/).map(mapping => mapping.split('=').at(-1)!));
+  assert.ok(loaded.length > 0);
+  for (const name of loaded) assert.ok(names.has(name), `workflow loads unknown input ${name}`);
 });

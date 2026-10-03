@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run a local command with the core deployment inputs from SSM and temporary Portal-owner keystore files.
+// Run a local command with the core deployment inputs and temporary Portal-owner keystore files.
 //   TARGET_ENVIRONMENT=dev [STACK_ID=brg-...] node infra/root/scripts/with_deploy_env.mjs -- COMMAND [ARGS...]
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

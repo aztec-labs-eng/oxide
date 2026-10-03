@@ -47,6 +47,7 @@ repository does not manage the bucket or its access policy.
 | Shared TEE host AMI and SSM parameter | A one-off Image Builder bake of stable host tools, published at `/oxide/<environment>/shared/tee-host/ami`. |
 | Shared TEE ingress certificate and SSM parameter | A DNS-validated regional ACM certificate for the domain wildcard, published at `/oxide/<environment>/shared/tee/ingress-certificate-arn`. |
 | Deployment SSM parameters | Bucket names, KMS ARN, ECR URLs, and alarm topic ARN at `/oxide/<environment>/deploy/<NAME>`. Terraform updates them during root apply. |
+| Shared deployment secrets and KMS key | Secrets Manager containers at `oxide/<environment>/shared/<name>`; the seeder writes values after root apply. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.
@@ -145,21 +146,6 @@ profile, bucket, and key from its `deployments/environments/<environment>.json` 
 infra/root/scripts/root_terraform.sh dev init
 ```
 
-The dev deployment parameters already exist in SSM. Before the first apply
-with Terraform-managed deployment parameters,
-import them into this root's state after `init`:
-
-```sh
-for name in RELEASE_BUCKET RELAYER_STATE_BUCKET RESOLVER_STATE_BUCKET TEE_STATE_BUCKET \
-  RELEASES_KMS_KEY_ARN TEE_REGISTRAR_ECR_REPOSITORY TEE_ROUTER_ECR_REPOSITORY \
-  ALERTS_TOPIC_ARN; do
-  infra/root/scripts/root_terraform.sh dev import \
-    "aws_ssm_parameter.deploy[\"$name\"]" "/oxide/dev/deploy/$name"
-done
-```
-
-New environments have no existing deployment parameters to import.
-
 Then review a plan:
 
 ```sh
@@ -170,86 +156,51 @@ A plan reads the account, hosted zone, and remote state and uses an S3
 `.tflock` object, but does not create managed resources. Save plan files
 outside version control. Review any proposed changes before another apply.
 
-## Deployment inputs in SSM
+## Deployment vars and secrets
 
-Deployment workflows read values from SSM Parameter Store at
-`/oxide/<environment>/deploy/<NAME>`. Terraform writes the root-owned settings
-in [`deploy_parameters.tf`](deploy_parameters.tf). [`env.json`](env.json) lists
-only operator inputs and generated credentials for the seeder. It also tells
-the loader which of those inputs are secrets, optional, or have a fallback
-name. Entries are grouped under `units` by consumer. The `environment` group
-holds shared inputs; `bridge`, `fleet`, `relayer`, `name-stack`, and `deployment`
-hold inputs used by those units. A group does not make an entry ID-specific:
-only its `stack` field changes where the seeder writes it. See the
-[input ownership review](DEPLOYMENT_INPUTS.md) for each group's values and
-which could move to checked-in config or be derived. The loader can read a
-requested SSM setting without an `env.json` entry; if it is absent, the load
-fails. The GitHub environment holds only `AWS_DEPLOYMENT_ROLE_ARN` and
-`AWS_REGION`. The root's `ci_role_arn` output supplies the role ARN. Its OIDC
-trust is limited to `aztec-labs-eng/poc` (including its immutable repository
-ID), the matching GitHub environment, and `main`. The role has
-`AdministratorAccess` because the coordinated deployment provisions IAM,
-network, compute, storage, and DNS resources in the dev account. Workflows assume the role and load everything else, so the role
-needs `ssm:GetParameters` on `/oxide/<environment>/deploy/*` and `kms:Decrypt`
-for the SSM key.
+The four `infra/{root,relayer,resolver,tee}/env.json` manifests share one schema.
+`vars` are SSM Strings; `secrets` are Secrets Manager values. Root Terraform
+writes its public deployment outputs to SSM and creates the shared secret
+containers. Unit foundation or services roots create unit secret containers.
+The manifests declare the producer of each value and explicit references to
+shared values. See [deployment input ownership](DEPLOYMENT_INPUTS.md).
 
-A stack can override any input at `/oxide/<environment>/deploy/<stack-id>/<NAME>`.
-Workflows set `STACK_ID` to their bridge, fleet, channel, relayer, name-stack,
-or deployment ID. Unit IDs use 1-4 lowercase letters followed by `-vN`, such as
-`brg-v1` or `sky-v2`, with a positive `N`, no leading zeroes, and at most 32
-characters. An ID carries no environment: the environment is `TARGET_ENVIRONMENT`,
-and the two together scope the parameter path, the catalog directory, the
-Etherplan workspace, the Terraform state keys and the AWS resource names
-(`oxide-<kind>-<environment>-<id>`, shortened with a hash suffix where an AWS
-limit requires). A name resolves from the stack, then the environment, then the
-same two places for its `default`; for example `NAME_STACK_OWNER` falls back to
-`PORTAL_OWNER`. Fleet, relayer, and resolver jobs load shared `L1_RPC_URL`,
-`AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` and map them to the variable names
-expected by their runtime secret writers. They need no separate SSM inputs for
-those connections. A missing optional name stays unset, and any other missing
-name fails the load.
+Deployment workflows set `TARGET_ENVIRONMENT` and, for unit inputs, `STACK_ID`.
+Unit IDs use 1-4 lowercase letters followed by `-vN`, such as `ns-v1` or
+`sky-v2`. Unit-scoped signing and database credentials have no environment
+fallback. The name-stack owner and owner keystore explicitly default to the
+shared Portal owner entries.
 
-To load inputs, export `TARGET_ENVIRONMENT` (and `STACK_ID` for a stack), then:
+To load inputs, export the environment and optional unit ID, then use either:
 
-- `source tools/deploy/bash/shared/load_deploy_env.sh [TARGET=]NAME...` exports
-  the values into the current shell. Workflow steps use it for secrets, so
-  each secret reaches only the step that needs it.
-- `node infra/root/scripts/load_env.mjs --github-env [TARGET=]NAME...` appends settings
-  to `$GITHUB_ENV` for the rest of a job.
+- `source tools/deploy/bash/shared/load_deploy_env.sh [TARGET=]NAME...` for a
+  command in the current shell.
+- `node infra/root/scripts/load_env.mjs --github-env [TARGET=]NAME...` to append
+  values to `$GITHUB_ENV`.
 
-Both mask secrets in GitHub Actions logs and print only names and SSM paths.
-Locally they work after `aws sso login --profile zkmoney-dev` with `AWS_PROFILE`
-exported. `TARGET_ENVIRONMENT=dev node infra/root/scripts/with_deploy_env.mjs -- COMMAND
-[ARGS...]` runs a command with the core deployment inputs and temporary
-Portal-owner keystore files.
+The loader reads SSM or Secrets Manager according to the manifest and masks
+secret values in GitHub Actions logs. The GitHub environment holds the AWS
+deployment role ARN; the checked-in environment facts select its Region and
+account. `with_deploy_env.mjs` supplies core deployment inputs and temporary
+Portal-owner keystore files for local commands.
 
 ### Seeding
 
-Run the seeder from the repository root after `corepack yarn install --immutable`:
+After applying the root, supply required inputs (including `AZTEC_NODE_URL`
+and `L1_VERIFICATION_RPC_URL`) and run `node infra/root/scripts/seed_env.mjs dev`
+from the repository root. The seeder writes operator inputs and generated values,
+retains existing values, and prints only public addresses. Supply an input
+through its named environment variable or `<NAME>_FILE` for a file. It never
+writes secret values to SSM. Use `--rotate NAME` only when intentionally
+replacing a value; a paired identity rotates as one JSON secret version.
 
-- `node infra/root/scripts/seed_env.mjs dev` creates missing environment-wide
-  parameters. It generates keys, accounts, and credentials, takes inputs from the
-  process environment or their catalog value, and prints only public
-  addresses. An entry with a `default` is stored only when its own value is set
-  in the process environment. Missing inputs are listed at the end.
-- `node infra/root/scripts/seed_env.mjs dev --stack ns-v1` creates that stack's own
-  identities: the entries whose `stack` matches the ID's kind (`rly-` relayer
-  signer; `ns-` resolver circuit key, watcher account, and database
-  credential; `flt-` registrar signer and operator account). Without them, a
-  stack uses the environment's shared copy if one exists. Stacks that are live
-  at the same time must not share a signing account. For a custom ID such as
-  `sky-v2`, pass its kind explicitly, for example `--stack sky-v2 --kind name-stack`.
-- `--rotate NAME` replaces the entry holding that name at the chosen level.
-
-Fund the printed addresses. Deploy and fund the watcher account before
-provisioning a name stack. The Portal owner keystore and its password are one
-entry (`PORTAL_OWNER_KEYSTORE_JSON` and `PORTAL_OWNER_KEYSTORE_PASSWORD`); SSM writes its two parameters sequentially, so
-check both if an owner rotation is interrupted. Rotation changes generated
-addresses and can invalidate a deployment's existing owner or deployer
-assumptions.
-
-Terraform-owned deployment settings are not in `env.json`; applying the root
-writes them to SSM.
+Seed unit vars before planning a unit, for example
+`node infra/root/scripts/seed_env.mjs dev --stack ns-v1 --kind name-stack --vars-only`.
+After the unit's foundation or services root creates its secret containers,
+run the same command with `--secrets-only`. The deployment workflows do this
+at their secret-seeding stages. Fund generated accounts before a service
+starts signing or broadcasting. A custom unit ID such as `sky-v2` needs an
+explicit `--kind`.
 
 ## Setting up a new environment
 
@@ -266,7 +217,5 @@ writes them to SSM.
    and `AWS_REGION` from `deployments/environments/<env>.json`; every workflow
    then runs against it by name.
 
-The stacks' own Secrets Manager secrets, listed in
-`infra/{relayer,resolver,tee}/env.json`, are never seeded by hand. Each deploy
-job loads their inputs from here and writes them with
-`tools/deploy/bash/shared/seed_secrets.sh`.
+Apply each unit foundation or services root before seeding that unit's
+Secrets Manager values. Unit manifests reference shared credentials directly.

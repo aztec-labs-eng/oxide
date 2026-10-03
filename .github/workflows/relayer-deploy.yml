@@ -140,11 +140,8 @@ jobs:
       - name: Seed runtime secrets
         run: |
           set -euo pipefail
-          source tools/deploy/bash/shared/load_deploy_env.sh \
-            RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_URL=AZTEC_NODE_URL \
-            RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY RELAYER_L1_PRIVATE_KEY
-          bash tools/deploy/bash/shared/seed_secrets.sh infra/relayer/env.json \
-            "$RUNNER_TEMP/relayer/foundation-outputs.json"
+          node infra/root/scripts/seed_env.mjs "$TARGET_ENVIRONMENT" \
+            --stack "$RELAYER_ID" --kind relayer --secrets-only
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Publish relayer image
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
