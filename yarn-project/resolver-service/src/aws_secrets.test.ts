@@ -43,7 +43,8 @@ test('a mismatched version cannot replace the gateway RPC and closes the client'
 test('the watcher loads public node and SDN URLs from SSM Strings at startup', async () => {
   process.env.OXIDE_RESOLVER_AZTEC_NODE_URL_SSM_PARAMETER = '/oxide/dev/deploy/AZTEC_NODE_URL';
   process.env.OXIDE_RESOLVER_SDN_URL_SSM_PARAMETER = '/oxide/dev/deploy/RESOLVER_SDN_URL';
-  const send = jest.spyOn(SSMClient.prototype, 'send')
+  const send = jest
+    .spyOn(SSMClient.prototype, 'send')
     .mockResolvedValueOnce({ Parameter: { Type: 'String', Value: 'https://node.invalid' } } as never)
     .mockResolvedValueOnce({ Parameter: { Type: 'String', Value: 'https://sdn.invalid' } } as never);
   await loadAwsSecrets();
@@ -56,7 +57,8 @@ test('the watcher loads public node and SDN URLs from SSM Strings at startup', a
 
 test('the watcher rejects a SecureString in the public variable path', async () => {
   process.env.OXIDE_RESOLVER_AZTEC_NODE_URL_SSM_PARAMETER = '/oxide/dev/deploy/AZTEC_NODE_URL';
-  jest.spyOn(SSMClient.prototype, 'send')
+  jest
+    .spyOn(SSMClient.prototype, 'send')
     .mockResolvedValue({ Parameter: { Type: 'SecureString', Value: 'private' } } as never);
   await expect(loadAwsSecrets()).rejects.toThrow('not a nonempty SSM String');
 });
