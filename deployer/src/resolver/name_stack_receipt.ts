@@ -6,6 +6,7 @@ import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
+import { resolve } from '../lib/aws_param_helpers.js';
 import { cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import {
@@ -303,6 +304,63 @@ function bootstrapRetired(foundation: Record<string, unknown>): boolean {
   return (foundation.bootstrap_instance_id ?? null) === null;
 }
 
+export function nameStackSecretEvidence(
+  environment: string,
+  id: string,
+  arns: Record<string, unknown>,
+): {
+  secretVersions: Record<string, string>;
+  ownerKeystoreSecret: { arn: string; versionId: string };
+} {
+  // The owner keystore can fall back to the shared Portal owner. Its dedicated container then has no version.
+  const owner = resolve(environment, id, ['NAME_STACK_OWNER_KEYSTORE_JSON']).get('NAME_STACK_OWNER_KEYSTORE_JSON');
+  requireValue(owner?.secret, 'name stack owner keystore is missing');
+  const ownerMetadata = record(
+    parseJson(
+      run('aws', [
+        'secretsmanager',
+        'get-secret-value',
+        '--secret-id',
+        owner.path,
+        '--query',
+        '{ARN:ARN,VersionId:VersionId}',
+        '--output',
+        'json',
+        '--no-cli-pager',
+      ]).stdout,
+      'owner keystore secret metadata',
+    ),
+    'owner keystore secret metadata',
+  );
+  const ownerKeystoreSecret = {
+    arn: stringField(ownerMetadata.ARN, 'owner keystore secret ARN'),
+    versionId: stringField(ownerMetadata.VersionId, 'owner keystore secret version'),
+  };
+  requireValue(ownerKeystoreSecret.arn && ownerKeystoreSecret.versionId, 'owner keystore secret has no current version');
+  const secretVersions = Object.fromEntries(
+    Object.entries(arns)
+      .filter(([name]) => name !== 'name-stack-owner-keystore')
+      .map(([name, arn]) => {
+        const current = run('aws', [
+          'secretsmanager',
+          'get-secret-value',
+          '--secret-id',
+          String(arn),
+          '--query',
+          'VersionId',
+          '--output',
+          'text',
+          '--no-cli-pager',
+        ]).stdout.trim();
+        requireValue(current && current !== 'None', `${name} secret has no current version`);
+        return [name, current];
+      }),
+  );
+  // Keep the logical owner slot in the version map; the source ARN identifies which secret supplied it.
+  secretVersions['name-stack-owner-keystore'] = ownerKeystoreSecret.versionId;
+  return { secretVersions, ownerKeystoreSecret };
+}
+
 export async function publishProvisionedNameStack(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -428,23 +486,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   );
   requireValue(BigInt(String(watcherAccount.feeJuiceBalance)) > 0n, 'watcher account funding observation is absent');
   const arns = record(foundation.secret_arns, 'resolver secret ARNs');
-  const secretVersions = Object.fromEntries(
-    Object.entries(arns).map(([name, arn]) => {
-      const current = run('aws', [
-        'secretsmanager',
-        'get-secret-value',
-        '--secret-id',
-        String(arn),
-        '--query',
-        'VersionId',
-        '--output',
-        'text',
-        '--no-cli-pager',
-      ]).stdout.trim();
-      requireValue(current && current !== 'None', `${name} secret has no current version`);
-      return [name, current];
-    }),
-  );
+  const { secretVersions, ownerKeystoreSecret } = nameStackSecretEvidence(environment, id, arns);
   const receipt = {
     stage: 'provisioned',
     requires: resolved.requires,
@@ -463,6 +505,7 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
     ),
     watcherAccount,
     secretVersions,
+    ownerKeystoreSecret,
     plans,
     bootstrap,
     state: {

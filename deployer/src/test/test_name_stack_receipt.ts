@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { planRevision, publishRevision, unitDirectory } from '../lib/unit_record.js';
-import { currentProvisioned, lastActivated, readNameStackCurrent } from '../resolver/name_stack_receipt.js';
+import {
+  currentProvisioned,
+  lastActivated,
+  nameStackSecretEvidence,
+  readNameStackCurrent,
+} from '../resolver/name_stack_receipt.js';
 import { nameStackUnit } from '../resolver/name_stack_record.js';
 import { addBridge, addChannel, dependsOn, hex, memoryStore, portal } from './fixtures.js';
 
@@ -108,4 +116,68 @@ test('re-provisioning an activated name stack publishes a provisioned successor 
   const current = readNameStackCurrent(store, 'ns-v8')!;
   assert.equal(current.record.runtime && (current.record.runtime as Json).watcher_instance_id, 'i-3');
   assert.equal(lastActivated(store, current)?.resolverTxHash, hex('a', 64));
+});
+
+test('the provisioned receipt records the owner keystore actually selected by the deployment fallback', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'name-stack-secrets-'));
+  const secretsFile = path.join(directory, 'secrets.json');
+  const previousPath = process.env.PATH;
+  const previousSecretsFile = process.env.FAKE_SECRETS;
+  try {
+    writeFileSync(
+      path.join(directory, 'aws'),
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] !== 'secretsmanager' || args[1] !== 'get-secret-value') process.exit(2);
+const id = args[args.indexOf('--secret-id') + 1];
+const secret = JSON.parse(fs.readFileSync(process.env.FAKE_SECRETS, 'utf8'))[id];
+if (!secret) {
+  console.error('ResourceNotFoundException');
+  process.exit(254);
+}
+const query = args[args.indexOf('--query') + 1];
+if (query === 'VersionId') console.log(secret.VersionId);
+else if (query === '{ARN:ARN,VersionId:VersionId}')
+  console.log(JSON.stringify({ ARN: secret.ARN, VersionId: secret.VersionId }));
+else console.log(JSON.stringify(secret));
+`,
+    );
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    process.env.PATH = `${directory}:${previousPath}`;
+    process.env.FAKE_SECRETS = secretsFile;
+    const sharedName = 'oxide/dev/shared/portal-owner-keystore';
+    const dedicatedName = 'oxide-resolver-dev-ns-v8/name-stack-owner-keystore';
+    const shared = {
+      ARN: 'arn:aws:secretsmanager:eu-west-2:537528034684:secret:shared-owner',
+      VersionId: 'shared-v1',
+      SecretString: JSON.stringify({ keystore: 'shared-key', password: 'shared-password' }),
+    };
+    const dedicated = {
+      ARN: 'arn:aws:secretsmanager:eu-west-2:537528034684:secret:dedicated-owner',
+      VersionId: 'dedicated-v1',
+      SecretString: JSON.stringify({ keystore: 'dedicated-key', password: 'dedicated-password' }),
+    };
+    const db = { ARN: 'arn:db-app', VersionId: 'db-v1', SecretString: 'db-password' };
+    const arns = { 'name-stack-owner-keystore': dedicated.ARN, 'db-app': db.ARN };
+    const secrets = { [sharedName]: shared, [db.ARN]: db };
+
+    writeFileSync(secretsFile, JSON.stringify(secrets));
+    assert.deepEqual(nameStackSecretEvidence('dev', 'ns-v8', arns), {
+      secretVersions: { 'db-app': 'db-v1', 'name-stack-owner-keystore': 'shared-v1' },
+      ownerKeystoreSecret: { arn: shared.ARN, versionId: 'shared-v1' },
+    });
+
+    writeFileSync(secretsFile, JSON.stringify({ ...secrets, [dedicatedName]: dedicated }));
+    assert.deepEqual(nameStackSecretEvidence('dev', 'ns-v8', arns), {
+      secretVersions: { 'db-app': 'db-v1', 'name-stack-owner-keystore': 'dedicated-v1' },
+      ownerKeystoreSecret: { arn: dedicated.ARN, versionId: 'dedicated-v1' },
+    });
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    if (previousSecretsFile === undefined) delete process.env.FAKE_SECRETS;
+    else process.env.FAKE_SECRETS = previousSecretsFile;
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
