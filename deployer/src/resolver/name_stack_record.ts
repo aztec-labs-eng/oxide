@@ -8,6 +8,7 @@ import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
+import { resolve } from '../lib/aws_param_helpers.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { type ChainIdentity, environmentChain, environmentName } from '../lib/environment.js';
@@ -40,12 +41,10 @@ export type ContractChoices = {
   metadataUpdateFee: string;
 };
 
-// Every choice except the registration fee beneficiary, which comes from the bridge.
-type SeedChoices = Omit<ContractChoices, 'initialBeneficiary'>;
+// The seed holds the fees. The addresses come from the environment and the bridge.
+type SeedChoices = Omit<ContractChoices, 'owner' | 'domainOwner' | 'initialBeneficiary'>;
 
 const contractSeedFields: (keyof SeedChoices)[] = [
-  'owner',
-  'domainOwner',
   'depositFee',
   'registrationMin',
   'registrationFee',
@@ -63,14 +62,22 @@ export function readContractSeed(environment: string, id: string, bridge: { fpcF
   parseUnitId('nameStack', id);
   const file = path.join(root, 'environments/deployments/seeds', environment, 'namestacks', `${id}.json`);
   requireValue(existsSync(file), `missing checked-in name stack seed: ${file}`);
-  return contractSeedFor(parseJson(readFileSync(file), 'name stack seed'), bridge);
+  const owner = resolve(environment, id, ['NAME_STACK_OWNER']).get('NAME_STACK_OWNER')!.value;
+  return contractSeedFor(parseJson(readFileSync(file), 'name stack seed'), { owner, fpcFunder: bridge.fpcFunder });
 }
 
-// Registration fees go to the bridge's FPC funder, which converts them into ClaimFPC funding.
-export function contractSeedFor(document: unknown, bridge: { fpcFunder: string }): ContractSeed {
+// The owner is NAME_STACK_OWNER, which falls back to PORTAL_OWNER. It also approves name claims, because the pipeline
+// signs both roles with the name-stack owner keystore. Registration fees go to the bridge's FPC funder, which converts
+// them into ClaimFPC funding.
+export function contractSeedFor(document: unknown, identities: { owner: string; fpcFunder: string }): ContractSeed {
   const seed = parseContractSeedDocument(document);
   return {
-    choices: parseContractChoices({ ...seed, initialBeneficiary: bridge.fpcFunder }),
+    choices: parseContractChoices({
+      ...seed,
+      owner: identities.owner,
+      domainOwner: identities.owner,
+      initialBeneficiary: identities.fpcFunder,
+    }),
     sha256: sha256(Buffer.from(`${JSON.stringify(seed, null, 2)}\n`)),
   };
 }
@@ -87,7 +94,7 @@ export function parseContractSeedDocument(value: unknown): SeedChoices {
       contractSeedFields.every(field => field in deployment),
     'name stack seed deployment has missing or unexpected fields',
   );
-  return parseSeedChoices(deployment);
+  return parseFees(deployment);
 }
 
 function digestFile(file: string): string {
@@ -184,10 +191,8 @@ function positive(value: unknown, name: string): string {
   return text;
 }
 
-function parseSeedChoices(c: Record<string, unknown>): SeedChoices {
-  const contracts = {
-    owner: stringField(c.owner, 'name owner', address),
-    domainOwner: stringField(c.domainOwner, 'domain owner', address),
+function parseFees(c: Record<string, unknown>): SeedChoices {
+  const fees = {
     depositFee: stringField(c.depositFee, 'deposit fee', decimal),
     registrationMin: positive(c.registrationMin, 'registration minimum'),
     registrationFee: positive(c.registrationFee, 'registration fee'),
@@ -195,22 +200,24 @@ function parseSeedChoices(c: Record<string, unknown>): SeedChoices {
     metadataUpdateFee: stringField(c.metadataUpdateFee, 'metadata update fee', decimal),
   };
   requireValue(
-    [contracts.owner, contracts.domainOwner].every(a => a.toLowerCase() !== zeroAddress),
-    'name stack owner addresses must be nonzero',
-  );
-  requireValue(
-    BigInt(contracts.registrationFee) >= BigInt(contracts.registrationDepositFee),
+    BigInt(fees.registrationFee) >= BigInt(fees.registrationDepositFee),
     'registration fee cannot be below SIPA fee',
   );
-  return contracts;
+  return fees;
 }
 
 export function parseContractChoices(value: unknown): ContractChoices {
   const c = record(value, 'contract choices');
-  const { owner, domainOwner, ...fees } = parseSeedChoices(c);
-  const initialBeneficiary = stringField(c.initialBeneficiary, 'initial beneficiary', address);
-  requireValue(initialBeneficiary.toLowerCase() !== zeroAddress, 'initial beneficiary must be nonzero');
-  return { owner, domainOwner, initialBeneficiary, ...fees };
+  const addresses = {
+    owner: stringField(c.owner, 'name owner', address),
+    domainOwner: stringField(c.domainOwner, 'domain owner', address),
+    initialBeneficiary: stringField(c.initialBeneficiary, 'initial beneficiary', address),
+  };
+  requireValue(
+    Object.values(addresses).every(a => a.toLowerCase() !== zeroAddress),
+    'name stack owner and beneficiary addresses must be nonzero',
+  );
+  return { ...addresses, ...parseFees(c) };
 }
 
 export type ResolvedNameStack = {

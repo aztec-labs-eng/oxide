@@ -15,20 +15,24 @@ For a plain bridge on chain ID 1, provide the pinned ETH/USD feed address and
 code hash in `withdrawalPriceFeedAddress` and `withdrawalPriceFeedCodeHash` even
 when `withdrawalSubsidyEnabled` is false; the DAI FPC funder uses that feed.
 
-Name-stack documents contain one `deployment` object with seven string values:
-`owner`, `domainOwner`, `depositFee`, `registrationMin`, `registrationFee`,
-`registrationDepositFee`, and `metadataUpdateFee`. Registration fees go to the
-bridge's FPC funder, which turns them into ClaimFPC funding; the workflow takes
-its address from the bridge receipt and records it as `initialBeneficiary`. The
-workflow hashes the parsed deployment values, records the hash and choices in
-the provisioned receipt, and generates temporary Etherplan variables for the
-three contract projects. Portal, token, Registry, OperationExecutor, and
-Broadcaster data come from verified receipts. AccountFactory creation-proof
-pins are computed during provision. The choices are part of the name stack's
-anchor, so changing a choice requires a new name-stack ID.
+Name-stack documents contain one `deployment` object with five string values:
+`depositFee`, `registrationMin`, `registrationFee`, `registrationDepositFee`, and
+`metadataUpdateFee`. The addresses come from elsewhere:
 
-`local/namestacks/example.json` mirrors the local rehearsal inputs. The dev example
-uses the dev owner key `0x8fBe…701A` as owner and domain owner, with fees from
-the live staging v12 deployment on Sepolia. The domain owner signs name-claim authorizations, so dev smoke registration needs
-its key. The deployment signer and owner key come from SSM deployment inputs
-and must correspond to the seed's owner address.
+- `owner` is the name stack's `NAME_STACK_OWNER` deployment setting, which falls
+  back to `PORTAL_OWNER`. Its keystore, `NAME_STACK_OWNER_KEYSTORE`, falls back to
+  the Portal owner keystore and must open to the same address.
+- `domainOwner` is the owner. The pipeline signs name-claim approvals with the
+  owner keystore. The owner can move the role later with `updateDomainOwner`.
+- `initialBeneficiary` is the bridge's FPC funder, from the bridge receipt, so
+  registration fees become ClaimFPC funding.
+
+The workflow hashes the seed, records the hash and the resolved choices in the
+provisioned receipt, and generates temporary Etherplan variables for the three
+contract projects. Portal, token, Registry, OperationExecutor, and Broadcaster
+data come from verified receipts. AccountFactory creation-proof pins are
+computed during provision. The choices are part of the name stack's anchor, so
+changing a fee or the owner requires a new name-stack ID.
+
+`local/namestacks/example.json` mirrors the local rehearsal inputs. The dev
+example uses the fees of the live staging v12 deployment on Sepolia.

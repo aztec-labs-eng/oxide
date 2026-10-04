@@ -37,7 +37,7 @@ const choices = {
   registrationDepositFee: '10',
   metadataUpdateFee: '5',
 };
-const { initialBeneficiary: _beneficiary, ...seedChoices } = choices;
+const { owner: _owner, domainOwner: _domainOwner, initialBeneficiary: _beneficiary, ...seedChoices } = choices;
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 
 function fixture() {
@@ -173,12 +173,10 @@ test('checked-in local name stack example supplies choices', () => {
   assert.equal(choices.registrationMin, '750000');
 });
 
-test('checked-in dev name stack example uses the dev owner key and staging economics', () => {
+test('checked-in dev name stack example uses staging economics', () => {
   assert.ok(readdirSync(path.join(root, 'environments/deployments/seeds/dev/namestacks')).includes('example.json'));
   const file = path.join(root, 'environments/deployments/seeds/dev/namestacks/example.json');
   const choices = parseContractSeedDocument(JSON.parse(readFileSync(file, 'utf8')));
-  assert.equal(choices.owner, '0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A');
-  assert.equal(choices.domainOwner, choices.owner);
   assert.equal(choices.registrationMin, '9500000000000000000');
 });
 
@@ -213,12 +211,14 @@ test('name stack seed rejects missing, unexpected and invalid values', () => {
   );
 });
 
-test('name stack seed takes its fee beneficiary from the bridge FPC funder', () => {
+test('name stack seed holds only fees; owner and beneficiary come from the environment and bridge', () => {
   assert.throws(() => parseContractSeedDocument({ deployment: choices }), /missing or unexpected fields/);
   const document = { deployment: seedChoices };
-  const { choices: resolved, sha256 } = contractSeedFor(document, { fpcFunder: hex('f', 40) });
-  assert.deepEqual(resolved, { ...choices, initialBeneficiary: hex('f', 40) });
+  const owner = hex('a', 40);
+  const { choices: resolved, sha256 } = contractSeedFor(document, { owner, fpcFunder: hex('f', 40) });
+  assert.deepEqual(resolved, { ...choices, owner, domainOwner: owner, initialBeneficiary: hex('f', 40) });
   assert.deepEqual(Object.keys(resolved), Object.keys(choices));
-  assert.equal(contractSeedFor(document, { fpcFunder: hex('e', 40) }).sha256, sha256);
-  assert.throws(() => contractSeedFor(document, { fpcFunder: hex('0', 40) }), /must be nonzero/);
+  assert.equal(contractSeedFor(document, { owner: hex('b', 40), fpcFunder: hex('e', 40) }).sha256, sha256);
+  assert.throws(() => contractSeedFor(document, { owner, fpcFunder: hex('0', 40) }), /must be nonzero/);
+  assert.throws(() => contractSeedFor(document, { owner: hex('0', 40), fpcFunder: hex('f', 40) }), /must be nonzero/);
 });

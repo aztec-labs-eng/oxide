@@ -227,6 +227,11 @@ jobs:
             OWNER_KEYSTORE_JSON=NAME_STACK_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_STACK_OWNER_KEYSTORE_PASSWORD
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
           echo "::add-mask::$OWNER_PRIVATE_KEY"
+          signer=$(cast wallet address --private-key "$OWNER_PRIVATE_KEY")
+          [[ ${signer,,} == "${ETHERPLAN_OWNER,,}" ]] || {
+            echo "The name-stack owner keystore opens to $signer, not NAME_STACK_OWNER $ETHERPLAN_OWNER" >&2
+            exit 1
+          }
           export OWNER_PRIVATE_KEY
           corepack yarn deploy apply_name_stack_release stealth-deposit "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/stealth.ethpvars"
           corepack yarn deploy name_stack_inputs registration "$ETHP_WORKSPACE" "$RUNNER_TEMP/name-stack/registration-derived.ethpvars"
