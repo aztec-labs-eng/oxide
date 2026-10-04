@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../cli.js', import.meta.url));
 const fakeAws = `#!/usr/bin/env bash
+if [[ \${FAKE_REQUIRE_NO_PROFILE:-} == 1 && -n \${AWS_PROFILE:-} ]]; then
+  echo 'Unexpected AWS profile with ambient credentials' >&2
+  exit 2
+fi
 case "$1 $2" in
   'sts get-caller-identity') echo '{"Account":"537528034684"}' ;;
   'ssm get-parameter') echo ParameterNotFound >&2; exit 254 ;;
@@ -58,6 +62,9 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       HOME: directory,
       FAKE_LOG: log,
       FAKE_WRITTEN: written,
+      FAKE_REQUIRE_NO_PROFILE: '1',
+      AWS_ACCESS_KEY_ID: 'test-access-key',
+      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
       L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
       AZTEC_NODE_URL: 'https://node.invalid',
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',

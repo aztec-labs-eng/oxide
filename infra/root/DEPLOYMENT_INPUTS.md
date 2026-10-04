@@ -26,6 +26,9 @@ the shared secret containers. Unit foundation or services Terraform creates
 each unit's secret containers. The seeder writes values only after the
 corresponding containers exist:
 
+For local profile credentials, export `AWS_PROFILE=zkmoney-dev` before running
+these commands. CI provides credentials in the environment instead.
+
 ```sh
 # Supply required inputs such as AZTEC_NODE_URL and L1_VERIFICATION_RPC_URL first.
 corepack yarn deploy seed_aws_params dev

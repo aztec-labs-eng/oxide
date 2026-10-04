@@ -24,7 +24,6 @@ import {
   checkUnitId,
   entries,
   entryFor,
-  environmentFacts,
   parameterPath,
   secretName,
   unitKind,
@@ -56,7 +55,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
   }
   if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
   const environment: string = environmentInput;
-  process.env.AWS_PROFILE ||= environmentFacts(environment).profile;
   const unit = unitId ? unitKinds[unitKind(unitId, kindArg)] : undefined;
   checkAccount(environment);
 

@@ -49,3 +49,6 @@ jobs:
             echo "::endgroup::"
           done < <(find infra -type d -name .terraform -prune -o -type f -name versions.tf -print | sort)
           exit "$status"
+
+      - name: Check Terraform lock files stay unchanged
+        run: git diff --exit-code -- infra

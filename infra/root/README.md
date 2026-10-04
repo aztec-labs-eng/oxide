@@ -195,6 +195,9 @@ retains existing values, and prints only public addresses. Supply an input
 through its named environment variable or `<NAME>_FILE` for a file. It never
 writes secret values to SSM. Use `--rotate NAME` only when intentionally
 replacing a value; a paired identity rotates as one JSON secret version.
+The seeder uses the caller's AWS credentials. For a local named profile, set
+`AWS_PROFILE=zkmoney-dev` before running it; CI supplies credentials through
+environment variables.
 
 Seed unit vars before planning a unit, for example
 `corepack yarn deploy seed_aws_params dev --unit ns-v1 --kind name-stack --vars-only`.
