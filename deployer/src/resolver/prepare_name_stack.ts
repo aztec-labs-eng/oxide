@@ -4,6 +4,7 @@ import path from 'node:path';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from '../bridge/parse_bridge_seed.js';
 import { cleanCommit, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { parameterPath } from '../lib/aws_param_helpers.js';
+import { deployEnvironment } from '../lib/environment.js';
 import { fetchCatalogBytes, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, readCurrent, requireAnchor, s3Store } from '../lib/unit_record.js';
 import {
@@ -14,8 +15,6 @@ import {
   resolveNameStack,
   resolverPins,
 } from './name_stack_record.js';
-
-const decimal = /^(0|[1-9][0-9]*)$/;
 
 function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -53,17 +52,18 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   const foundation = {
     aws_region: region,
   };
-  const scanFloor = Number(
-    stringField(process.env.RESOLVER_WATCHER_SCAN_FLOOR_BLOCK, 'RESOLVER_WATCHER_SCAN_FLOOR_BLOCK', decimal),
-  );
+  const profile = deployEnvironment(environment);
+  // The name stack's deposit addresses can only be funded after its bridge's Portal exists, so the watcher starts
+  // there. The block comes from the bridge receipt, so every stage and re-provision gets the same floor.
+  const scanFloor = Number(resolved.bridge.portalDeployment.blockNumber);
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
   const runtime = {
     aws_region: region,
     aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
     sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
-    zone_id: stringField(process.env.RESOLVER_ZONE_ID, 'RESOLVER_ZONE_ID'),
-    public_domain: stringField(process.env.RESOLVER_PUBLIC_DOMAIN, 'RESOLVER_PUBLIC_DOMAIN'),
-    origin_domain: stringField(process.env.RESOLVER_ORIGIN_DOMAIN, 'RESOLVER_ORIGIN_DOMAIN'),
+    zone_id: profile.hostedZoneId,
+    public_domain: `${id}.${profile.domain}`,
+    origin_domain: `origin-${id}.${profile.domain}`,
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: [resolved.seed.underlyingAddress],
     watcher_scan_floor_block: scanFloor,

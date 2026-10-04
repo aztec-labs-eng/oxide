@@ -72,7 +72,6 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
       BRIDGE_MAX_SPEND_WEI: '100',
       NAME_STACK_MAX_SPEND_WEI: '200',
-      RESOLVER_ZONE_ID: 'ZTEST',
       RESOLVER_SDN_URL: 'https://sdn.invalid',
     };
     const vars = spawnSync('node', [script, 'seed_aws_params', 'dev', '--vars-only'], { encoding: 'utf8', env });
