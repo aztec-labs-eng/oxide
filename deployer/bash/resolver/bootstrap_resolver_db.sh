@@ -93,6 +93,22 @@ script = ("set -euo pipefail\n"
     "rm -f /tmp/oxide-resolver-migrate.py")
 print(json.dumps({'commands': [script]}))
 PY
+# A host launched right after its instance profile is created can boot before the role propagates; its SSM agent
+# then backs off for a long time. Wait for it to register, and reboot it once if it hasn't after five minutes.
+registered() {
+  [[ $(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
+    --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null) == Online ]]
+}
+wait_registered() {
+  local attempt
+  for ((attempt = 0; attempt < 30; attempt++)); do registered && return 0; sleep 10; done
+  return 1
+}
+if ! wait_registered; then
+  echo "Bootstrap host $instance has not registered with SSM; rebooting it once" >&2
+  aws ec2 reboot-instances --instance-ids "$instance"
+  wait_registered || { echo "Bootstrap host $instance did not register with SSM" >&2; exit 1; }
+fi
 command_id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
   --parameters "file://$scratch/ssm.json" --query 'Command.CommandId' --output text)
 aws ssm wait command-executed --command-id "$command_id" --instance-id "$instance"
