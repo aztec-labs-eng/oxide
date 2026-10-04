@@ -41,22 +41,30 @@ resource "check" "nitroValidatorState" {
 
 resource "contract" "fpcFunder" {
   enabled = var.executorKind == "plain"
-  artifact = "../../dist/l1_contracts/artifacts/FPCFunderTestnet.sol/FPCFunderTestnet.json"
-  source = "src/periphery/fpc_funder/FPCFunderTestnet.sol"
-  name = "FPCFunderTestnet"
+  artifact = var.chainId == 1 ? "../../dist/l1_contracts/artifacts/FPCFunderDAI.sol/FPCFunderDAI.json" : "../../dist/l1_contracts/artifacts/FPCFunderTestnet.sol/FPCFunderTestnet.json"
+  source = var.chainId == 1 ? "src/periphery/fpc_funder/FPCFunderDAI.sol" : "src/periphery/fpc_funder/FPCFunderTestnet.sol"
+  name = var.chainId == 1 ? "FPCFunderDAI" : "FPCFunderTestnet"
   salt = derive
   args = [
     externals.registry.address,
     var.rollupVersion,
     var.fpcBeneficiary,
-    externals.underlying.address,
+    var.chainId == 1 ? externals.withdrawalPriceFeed.address : externals.underlying.address,
   ]
 }
 
 resource "check" "fpcFunderState" {
+  enabled = var.executorKind == "plain" && var.chainId != 1
   target = contracts.fpcFunder
   L2_BENEFICIARY = var.fpcBeneficiary
   TESTNET_TOKEN = externals.underlying.address
+}
+
+resource "check" "fpcFunderDaiState" {
+  enabled = var.executorKind == "plain" && var.chainId == 1
+  target = contracts.fpcFunder
+  L2_BENEFICIARY = var.fpcBeneficiary
+  ETH_USD_FEED = externals.withdrawalPriceFeed.address
 }
 
 resource "contract" "oxidePortal" {

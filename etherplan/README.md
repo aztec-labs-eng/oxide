@@ -54,7 +54,9 @@ The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for i
 `WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the bridge
 `PlainWithdrawalExecutor` and a verified ETH/USD feed. New workspaces default
 to enabled. The local overlay leaves withdrawal disabled because that
-rehearsal has no feed. `SIPAFactory` stays in the stealth-deposit project;
+rehearsal has no feed. A plain bridge on chain ID 1 deploys `FPCFunderDAI` and
+uses the same pinned feed, even if the withdrawal subsidy is disabled. Other
+chains deploy `FPCFunderTestnet`. `SIPAFactory` stays in the stealth-deposit project;
 that project deploys `DepositSubsidy` when its feed and policy inputs are
 enabled. The name-registration project deploys and blesses `UpdateMetadataSIPA`.
 Subsidy rates come from the checked-in seed's `policies` object, while only

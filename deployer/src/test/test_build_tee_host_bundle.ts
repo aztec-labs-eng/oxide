@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildHostBundle } from '../tee/build_tee_host_bundle.js';
+
 import { root } from '../lib/commands.js';
+import { buildHostBundle } from '../tee/build_tee_host_bundle.js';
 
 const expectedFiles = [
   { name: 'bin/boot-tee', mode: 0o755 },
@@ -27,7 +28,10 @@ test('host bundle is repeatable and extracts to the five expected files', async 
   assert.deepEqual(readFileSync(first), readFileSync(second));
 
   const listed = execFileSync('tar', ['-tzf', first], { encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual(listed, expectedFiles.map(({ name }) => name));
+  assert.deepEqual(
+    listed,
+    expectedFiles.map(({ name }) => name),
+  );
 
   mkdirSync(extracted);
   execFileSync('tar', ['-xzf', first, '-C', extracted]);

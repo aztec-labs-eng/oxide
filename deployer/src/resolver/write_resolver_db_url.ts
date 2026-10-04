@@ -7,17 +7,23 @@ function terraformValue(outputs: Record<string, unknown>, name: string): unknown
 }
 
 function secretValue(secretId: string): string {
-  const response = record(parseJson(run('aws', [
-    'secretsmanager', 'get-secret-value', '--secret-id', secretId,
-    '--output', 'json', '--no-cli-pager',
-  ]).stdout, `secret ${secretId}`), `secret ${secretId}`);
+  const response = record(
+    parseJson(
+      run('aws', ['secretsmanager', 'get-secret-value', '--secret-id', secretId, '--output', 'json', '--no-cli-pager'])
+        .stdout,
+      `secret ${secretId}`,
+    ),
+    `secret ${secretId}`,
+  );
   return stringField(response.SecretString, `secret ${secretId} value`);
 }
 
 export function writeResolverDbUrl(args: string[]): void {
   const [foundationFile, runtimeFile, outputFile, ...extra] = args;
-  requireValue(foundationFile && runtimeFile && outputFile && extra.length === 0,
-    'usage: write_resolver_db_url FOUNDATION_OUTPUT_JSON RUNTIME_OUTPUT_JSON OUTPUT_FILE');
+  requireValue(
+    foundationFile && runtimeFile && outputFile && extra.length === 0,
+    'usage: write_resolver_db_url FOUNDATION_OUTPUT_JSON RUNTIME_OUTPUT_JSON OUTPUT_FILE',
+  );
 
   const foundation = record(parseJson(readFileSync(foundationFile), 'foundation outputs'), 'foundation outputs');
   const runtime = record(parseJson(readFileSync(runtimeFile), 'runtime outputs'), 'runtime outputs');

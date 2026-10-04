@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entryUnit, type DeploymentType, type Entry } from './compose_deployment.js';
+
 import { parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
+import { type DeploymentType, type Entry, entryUnit } from './compose_deployment.js';
 
 export type PublicRelease = Entry & { label: string };
 type PublicObject = { value: unknown; etag: string };
@@ -47,8 +48,24 @@ export function upsertRelease(value: unknown, release: PublicRelease): PublicRel
 }
 
 function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
-  const result = run('aws', ['s3api', 'get-object', '--bucket', bucket, '--key', key,
-    '--region', region, '--output', 'json', '--no-cli-pager', file], { allowFailure: true });
+  const result = run(
+    'aws',
+    [
+      's3api',
+      'get-object',
+      '--bucket',
+      bucket,
+      '--key',
+      key,
+      '--region',
+      region,
+      '--output',
+      'json',
+      '--no-cli-pager',
+      file,
+    ],
+    { allowFailure: true },
+  );
   if (result.error) throw result.error;
   if (result.status !== 0) {
     requireValue(/NoSuchKey|Not Found|404/.test(result.stderr), `cannot read ${key}: ${result.stderr}`);
@@ -58,22 +75,45 @@ function readPublic(bucket: string, key: string, region: string, file: string): 
   return { value: parseJson(readFileSync(file), key), etag: stringField(response.ETag, `${key} ETag`) };
 }
 
-function writePublic(bucket: string, key: string, region: string, value: unknown,
-  previous: PublicObject | undefined, file: string): void {
+function writePublic(
+  bucket: string,
+  key: string,
+  region: string,
+  value: unknown,
+  previous: PublicObject | undefined,
+  file: string,
+): void {
   const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
   writeFileSync(file, bytes, { mode: 0o600 });
   const checksum = createHash('sha256').update(bytes).digest('base64');
-  run('aws', ['s3api', 'put-object', '--bucket', bucket, '--key', key, '--body', file,
-    '--content-type', 'application/json', '--cache-control', 'no-cache, max-age=0',
-    '--checksum-sha256', checksum,
+  run('aws', [
+    's3api',
+    'put-object',
+    '--bucket',
+    bucket,
+    '--key',
+    key,
+    '--body',
+    file,
+    '--content-type',
+    'application/json',
+    '--cache-control',
+    'no-cache, max-age=0',
+    '--checksum-sha256',
+    checksum,
     ...(previous ? ['--if-match', previous.etag] : ['--if-none-match', '*']),
-    '--region', region, '--no-cli-pager']);
+    '--region',
+    region,
+    '--no-cli-pager',
+  ]);
 }
 
 export function publishDeploymentManifest(args: string[]): void {
   const [deploymentId, label, bucket, environment, ...extra] = args;
-  requireValue(deploymentId && label && bucket && environment && extra.length === 0,
-    'usage: publish_deployment_manifest DEPLOYMENT_ID LABEL BUCKET ENVIRONMENT');
+  requireValue(
+    deploymentId && label && bucket && environment && extra.length === 0,
+    'usage: publish_deployment_manifest DEPLOYMENT_ID LABEL BUCKET ENVIRONMENT',
+  );
   parseUnitId('entry', deploymentId);
   const site = deployEnvironment();
   requireValue(environment === site.name, 'release environment differs from TARGET_ENVIRONMENT');
@@ -91,15 +131,19 @@ export function publishDeploymentManifest(args: string[]): void {
     let changed = false;
     if (!same(releasesBefore?.value, releases)) {
       writePublic(bucket, releasesKey, site.region, releases, releasesBefore, path.join(temporary, 'releases-next'));
-      requireValue(same(readPublic(bucket, releasesKey, site.region, path.join(temporary, 'releases-check'))?.value,
-        releases), 'public releases readback differs');
+      requireValue(
+        same(readPublic(bucket, releasesKey, site.region, path.join(temporary, 'releases-check'))?.value, releases),
+        'public releases readback differs',
+      );
       changed = true;
     }
     // Current is the selection marker. S3 replaces each object atomically, but the two keys are not a transaction.
     if (!same(currentBefore?.value, release)) {
       writePublic(bucket, currentKey, site.region, release, currentBefore, path.join(temporary, 'current-next'));
-      requireValue(same(readPublic(bucket, currentKey, site.region, path.join(temporary, 'current-check'))?.value,
-        release), 'public current readback differs');
+      requireValue(
+        same(readPublic(bucket, currentKey, site.region, path.join(temporary, 'current-check'))?.value, release),
+        'public current readback differs',
+      );
       changed = true;
     }
     const publicPath = prefix.slice('manifest/'.length);

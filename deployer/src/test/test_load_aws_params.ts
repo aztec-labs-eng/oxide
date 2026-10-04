@@ -41,43 +41,75 @@ chmodSync(path.join(directory, 'aws'), 0o755);
 const ssm = path.join(directory, 'ssm.json');
 const secrets = path.join(directory, 'secrets.json');
 const keystore = '{\n  "address": "abc",\n  "crypto": "secret"\n}';
-writeFileSync(ssm, JSON.stringify({
-  [`${prefix}/AZTEC_NODE_URL`]: { Value: 'https://node.invalid', Type: 'String' },
-  [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
-  [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
-  [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
-  [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
-}));
-writeFileSync(secrets, JSON.stringify({
-  'oxide/dev/shared/l1-rpc-url': 'https://l1.invalid/key',
-  'oxide/dev/shared/l1-verification-rpc-url': 'https://verification.invalid/key',
-  'oxide/dev/shared/aztec-node-api-key': 'api%key',
-  'oxide/dev/shared/portal-owner-keystore': JSON.stringify({ keystore, password: 'password' }),
-  'oxide-resolver-dev-ns-v9/circuit-key': 'unit-key',
-  'oxide-resolver-dev-ns-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
-}));
+writeFileSync(
+  ssm,
+  JSON.stringify({
+    [`${prefix}/AZTEC_NODE_URL`]: { Value: 'https://node.invalid', Type: 'String' },
+    [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
+    [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
+    [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
+    [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
+  }),
+);
+writeFileSync(
+  secrets,
+  JSON.stringify({
+    'oxide/dev/shared/l1-rpc-url': 'https://l1.invalid/key',
+    'oxide/dev/shared/l1-verification-rpc-url': 'https://verification.invalid/key',
+    'oxide/dev/shared/aztec-node-api-key': 'api%key',
+    'oxide/dev/shared/portal-owner-keystore': JSON.stringify({ keystore, password: 'password' }),
+    'oxide-resolver-dev-ns-v9/circuit-key': 'unit-key',
+    'oxide-resolver-dev-ns-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
+  }),
+);
 const baseEnv = {
-  PATH: `${directory}:${process.env.PATH}`, HOME: directory, FAKE_SSM: ssm, FAKE_SECRETS: secrets,
-  FAKE_ACCOUNT: '537528034684', TARGET_ENVIRONMENT: 'dev',
+  PATH: `${directory}:${process.env.PATH}`,
+  HOME: directory,
+  FAKE_SSM: ssm,
+  FAKE_SECRETS: secrets,
+  FAKE_ACCOUNT: '537528034684',
+  TARGET_ENVIRONMENT: 'dev',
 };
 const load = (args: string[], env: Record<string, string> = {}) =>
   spawnSync('node', [loader, 'load_aws_params', ...args], { encoding: 'utf8', env: { ...baseEnv, ...env } });
 const source = (args: string[], names: string[], env: Record<string, string> = {}) =>
-  spawnSync('bash', ['-c', `
+  spawnSync(
+    'bash',
+    [
+      '-c',
+      `
     set -euo pipefail
     source "$0" "$@"
     jq -n '$ENV | {${names.map(name => `${name}: .${name}`).join(', ')}}'
-  `, wrapper, ...args], { encoding: 'utf8', env: { ...baseEnv, ...env } });
+  `,
+      wrapper,
+      ...args,
+    ],
+    { encoding: 'utf8', env: { ...baseEnv, ...env } },
+  );
 
 test('the loader resolves shared references, unit identities, and JSON fields', () => {
   const result = source(
-    ['RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
-      'RESOLVER_L2_ACCOUNT_SECRET', 'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_STACK_OWNER', 'NAME_STACK_OWNER_KEYSTORE_JSON'],
-    ['RESOLVER_L1_RPC_URL', 'RESOLVER_PRIVATE_KEY', 'RESOLVER_AZTEC_NODE_URL',
-      'RESOLVER_L2_ACCOUNT_SECRET', 'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_STACK_OWNER', 'NAME_STACK_OWNER_KEYSTORE_JSON'],
-    { UNIT_ID: 'ns-v9' });
+    [
+      'RESOLVER_L1_RPC_URL',
+      'RESOLVER_PRIVATE_KEY',
+      'RESOLVER_AZTEC_NODE_URL',
+      'RESOLVER_L2_ACCOUNT_SECRET',
+      'RESOLVER_L2_ACCOUNT_SALT',
+      'NAME_STACK_OWNER',
+      'NAME_STACK_OWNER_KEYSTORE_JSON',
+    ],
+    [
+      'RESOLVER_L1_RPC_URL',
+      'RESOLVER_PRIVATE_KEY',
+      'RESOLVER_AZTEC_NODE_URL',
+      'RESOLVER_L2_ACCOUNT_SECRET',
+      'RESOLVER_L2_ACCOUNT_SALT',
+      'NAME_STACK_OWNER',
+      'NAME_STACK_OWNER_KEYSTORE_JSON',
+    ],
+    { UNIT_ID: 'ns-v9' },
+  );
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     RESOLVER_L1_RPC_URL: 'https://l1.invalid/key',
@@ -104,9 +136,16 @@ test('unit credentials require their own ID and never use an environment fallbac
 test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitHub mode', () => {
   const githubEnv = path.join(directory, 'github-env');
   writeFileSync(githubEnv, '');
-  const result = load(['--github-env', 'RELEASE_BUCKET', 'AZTEC_NODE_API_KEY',
-    'ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL',
-    'OWNER=PORTAL_OWNER_KEYSTORE_JSON'], { GITHUB_ENV: githubEnv });
+  const result = load(
+    [
+      '--github-env',
+      'RELEASE_BUCKET',
+      'AZTEC_NODE_API_KEY',
+      'ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL',
+      'OWNER=PORTAL_OWNER_KEYSTORE_JSON',
+    ],
+    { GITHUB_ENV: githubEnv },
+  );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /::add-mask::api%25key/);
   assert.match(result.stdout, /::add-mask::https:\/\/verification.invalid\/key/);

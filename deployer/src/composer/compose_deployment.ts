@@ -1,32 +1,57 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { createPublicClient, http, type Address } from 'viem';
-import { type CatalogRef } from '../lib/s3_catalog_store.js';
-import { channelUnit, type ChannelReceipt } from '../channel/channel_record.js';
+import { type Address, createPublicClient, http } from 'viem';
+
+import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { bridgeUnit, readBridge, type BridgeReceipt, type DeploymentProof } from '../bridge/bridge_receipt.js';
-import { fleetUnit, type FleetReceipt } from '../tee/fleet_record.js';
-import { parseHostRelease, requireHostBridge, type HostRelease } from '../tee/host_release.js';
+import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { address, bytes32, cleanCommit, output, parseJson, record, requireValue, root, run,
-  stringField } from '../lib/commands.js';
-import { deployEnvironment, environmentChain, type ChainIdentity } from '../lib/environment.js';
+import {
+  address,
+  bytes32,
+  cleanCommit,
+  output,
+  parseJson,
+  record,
+  requireValue,
+  root,
+  run,
+  stringField,
+} from '../lib/commands.js';
+import { type ChainIdentity, deployEnvironment, environmentChain } from '../lib/environment.js';
+import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
-import { nameStackUnit, type NameStackReceipt } from '../resolver/name_stack_record.js';
+import {
+  type Candidate,
+  type Current,
+  type Requires,
+  type Store,
+  type UnitSpec,
+  dependency,
+  parseRevisionRef,
+  planRevision,
+  publishRevision,
+  readCurrent,
+  readRecord,
+  requireCurrentRevision,
+  requireSatisfied,
+  s3Store,
+} from '../lib/unit_record.js';
+import { type RelayerReceipt, relayerUnit, requireRelayerRunning } from '../relayer/relayer.js';
 import { requireCurrentNameStack } from '../resolver/name_stack_receipt.js';
-import { relayerUnit, requireRelayerRunning, type RelayerReceipt } from '../relayer/relayer.js';
-import { parseSeed, type BridgeSeed } from '../bridge/parse_bridge_seed.js';
-import { dependency, parseRevisionRef, planRevision, publishRevision, readCurrent, readRecord,
-  requireCurrentRevision, requireSatisfied, s3Store, type Candidate, type Current, type Requires, type Store,
-  type UnitSpec } from '../lib/unit_record.js';
+import { type NameStackReceipt, nameStackUnit } from '../resolver/name_stack_record.js';
+import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
+import { type HostRelease, parseHostRelease, requireHostBridge } from '../tee/host_release.js';
 
 type Json = Record<string, unknown>;
 
 export const deploymentTypes = ['oxide-bridge', 'oxide-relayed', 'oxide-full'] as const;
-export type DeploymentType = typeof deploymentTypes[number];
+export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
 // keccak256 of the all-zero PCR0 that Nitro reports in debug mode.
@@ -131,8 +156,7 @@ function rank(type: DeploymentType): number {
   return deploymentTypes.indexOf(type);
 }
 
-export function parseRequest(deploymentId: string, type: string, refs: unknown[],
-  environment: string): ComposeRequest {
+export function parseRequest(deploymentId: string, type: string, refs: unknown[], environment: string): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue((deploymentTypes as readonly string[]).includes(type), `unknown deployment type: ${type}`);
   const deploymentType = type as DeploymentType;
@@ -160,22 +184,35 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   const bridge = readBridge(store, request.bridge);
   const chain = environmentChain(environment);
   const seed = parseSeed(store.fetch(bridge.seed));
-  requireCurrentRevision(store, bridgeUnit, bridge.id, request.bridge,
-    'bridge reference is not the bridge\'s current revision');
+  requireCurrentRevision(
+    store,
+    bridgeUnit,
+    bridge.id,
+    request.bridge,
+    "bridge reference is not the bridge's current revision",
+  );
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
   const fleetId = fleet.id;
   // The fleet and its host depend on the bridge by identity: any revision of this bridge serves.
   requireSatisfied(fleet.requires.bridge, request.bridge, bridge, 'fleet serves another bridge');
-  requireCurrentRevision(store, fleetUnit, fleetId, request.fleet, 'fleet reference is not the fleet\'s current revision');
+  requireCurrentRevision(
+    store,
+    fleetUnit,
+    fleetId,
+    request.fleet,
+    "fleet reference is not the fleet's current revision",
+  );
   const host = parseHostRelease(store.fetch(fleet.host), environment);
   requireHostBridge(host, bridge, request.bridge);
   const services = fleet.outputs.services;
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   for (const name of ['registrar', 'router'] as const) {
     const image = record(store.fetch(fleet.services[name]), `${name} record`);
-    requireValue(image.service === name && image.image === services[`${name}_image`],
-      `${name} record differs from the image the fleet applied`);
+    requireValue(
+      image.service === name && image.image === services[`${name}_image`],
+      `${name} record differs from the image the fleet applied`,
+    );
   }
   const records: Records = { request, environment, bridge, chain, seed, fleetId, fleet, host };
   if (!request.relayer) return records;
@@ -185,34 +222,61 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   requireValue(relayer.stage === 'verified', 'relayer receipt is not a verified submitting relayer');
   // The relayer uses the periphery addresses, so its bridge dependency is exact: this very revision.
   requireSatisfied(relayer.requires.bridge, request.bridge, bridge, 'relayer serves another bridge revision');
-  requireValue(equalHex(record(relayer.runtime, 'relayer runtime').portal_address, bridge.portal),
-    'relayer serves another Portal');
-  requireCurrentRevision(store, relayerUnit, relayerId, request.relayer,
-    'relayer reference is not the relayer\'s current revision');
+  requireValue(
+    equalHex(record(relayer.runtime, 'relayer runtime').portal_address, bridge.portal),
+    'relayer serves another Portal',
+  );
+  requireCurrentRevision(
+    store,
+    relayerUnit,
+    relayerId,
+    request.relayer,
+    "relayer reference is not the relayer's current revision",
+  );
   const channel = readRecord(store, channelUnit, relayer.requires.channel!.ref);
   // The relayer's router URL is fixed for its fleet ID, and must be the one this entry's fleet serves.
   requireSatisfied(relayer.requires.fleet, request.fleet, fleet, 'relayer takes its enclave URL from another fleet');
   const relayerFleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
-  requireValue(relayerFleet.outputs.services.router_url === services.router_url,
-    'relayer takes its enclave URL from another router');
+  requireValue(
+    relayerFleet.outputs.services.router_url === services.router_url,
+    'relayer takes its enclave URL from another router',
+  );
   Object.assign(records, { relayer, channel });
   if (!request.nameStack) return records;
 
   const nameStack = readRecord(store, nameStackUnit, request.nameStack);
   const nameStackId = nameStack.id;
   requireValue(nameStack.stage === 'activated', 'name stack receipt is not an activated name stack');
-  requireCurrentRevision(store, nameStackUnit, nameStackId, request.nameStack,
-    'name stack reference is not the name stack\'s current revision');
+  requireCurrentRevision(
+    store,
+    nameStackUnit,
+    nameStackId,
+    request.nameStack,
+    "name stack reference is not the name stack's current revision",
+  );
   const provisioned = readRecord(store, nameStackUnit, nameStack.provisioned);
-  requireValue(provisioned.stage === 'provisioned' && provisioned.id === nameStackId,
-    'activation names another provisioned receipt');
-  requireValue(equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, bridge.portal),
-    'name stack contracts reference another Portal');
+  requireValue(
+    provisioned.stage === 'provisioned' && provisioned.id === nameStackId,
+    'activation names another provisioned receipt',
+  );
+  requireValue(
+    equalHex(record(provisioned.contracts, 'name stack contracts').portalAddress, bridge.portal),
+    'name stack contracts reference another Portal',
+  );
   // The activated revision shares the provisioned revision's anchor, so its dependencies speak for both.
   requireSatisfied(nameStack.requires.bridge, request.bridge, bridge, 'name stack serves another bridge');
-  requireSatisfied(nameStack.requires.channel, relayer.requires.channel!.ref, channel,
-    'name stack anchors differ from the entry');
-  requireSatisfied(nameStack.requires.relayer, request.relayer, relayer, 'name stack was activated with another relayer');
+  requireSatisfied(
+    nameStack.requires.channel,
+    relayer.requires.channel!.ref,
+    channel,
+    'name stack anchors differ from the entry',
+  );
+  requireSatisfied(
+    nameStack.requires.relayer,
+    request.relayer,
+    relayer,
+    'name stack was activated with another relayer',
+  );
   return Object.assign(records, { nameStackId, nameStack, provisioned });
 }
 
@@ -268,8 +332,11 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   if (!records.provisioned) return relayed;
   const contracts = record(records.provisioned.contracts, 'name stack contracts');
   const contract = (name: string) => stringField(contracts[name], `name stack ${name}`, address);
-  const publicUrl = stringField(record(records.provisioned.runtime, 'name stack runtime').public_url,
-    'resolver public URL', /^https:\/\/[^@]+$/);
+  const publicUrl = stringField(
+    record(records.provisioned.runtime, 'name stack runtime').public_url,
+    'resolver public URL',
+    /^https:\/\/[^@]+$/,
+  );
   return {
     ...relayed,
     nameRegistry: contract('nameRegistryAddress'),
@@ -284,8 +351,11 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     sipaResolver: contract('resolverAddress'),
     resolverProofVerifier: contract('resolverVerifierAddress'),
     zkTranscriptLib: contract('resolverTranscriptAddress'),
-    accountFactory: stringField(record(records.provisioned.accountFactoryPins, 'account factory pins').factory,
-      'account factory', address),
+    accountFactory: stringField(
+      record(records.provisioned.accountFactoryPins, 'account factory pins').factory,
+      'account factory',
+      address,
+    ),
     entryPoint: contract('entryPointAddress'),
     paymaster: zeroAddress,
     resolverGatewayUrl: `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`,
@@ -299,10 +369,14 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
 // The fields the composer relies on; the rest of a stored entry is compared as written.
 function parseStoredEntry(value: unknown, id: string): Entry {
   const entry = record(value, 'entry');
-  requireValue((deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
-    entry.deploymentId === id && typeof entry.bridgeId === 'string' &&
-    typeof entry.deployedAt === 'string' && Array.isArray(entry.warnings),
-  'entry is not a composed deployment entry');
+  requireValue(
+    (deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
+      entry.deploymentId === id &&
+      typeof entry.bridgeId === 'string' &&
+      typeof entry.deployedAt === 'string' &&
+      Array.isArray(entry.warnings),
+    'entry is not a composed deployment entry',
+  );
   stringField(entry.portal, 'entry Portal', address);
   return entry as Entry;
 }
@@ -327,10 +401,10 @@ function entryRequires(records: Records): Requires {
   return {
     bridge: dependency('exact', request.bridge, records.bridge),
     fleet: dependency('exact', request.fleet, records.fleet),
-    ...(request.relayer && records.relayer ?
-      { relayer: dependency('exact', request.relayer, records.relayer) } : {}),
-    ...(request.nameStack && records.nameStack ?
-      { nameStack: dependency('exact', request.nameStack, records.nameStack) } : {}),
+    ...(request.relayer && records.relayer ? { relayer: dependency('exact', request.relayer, records.relayer) } : {}),
+    ...(request.nameStack && records.nameStack
+      ? { nameStack: dependency('exact', request.nameStack, records.nameStack) }
+      : {}),
   };
 }
 
@@ -343,11 +417,15 @@ export function planEntry(store: Store, records: Records, entry: Entry): EntryPl
   const current = readCurrent(store, entryUnit, id);
   if (current) {
     const stored = current.record.entry;
-    requireValue(rank(entry.deploymentType) >= rank(stored.deploymentType),
-      `lowering ${stored.deploymentType} to ${entry.deploymentType} would strand names and SIPA addresses`);
+    requireValue(
+      rank(entry.deploymentType) >= rank(stored.deploymentType),
+      `lowering ${stored.deploymentType} to ${entry.deploymentType} would strand names and SIPA addresses`,
+    );
   } else {
-    requireValue(!entry.warnings.includes('portal-frozen'),
-      'the Portal is frozen; a new deployment that can only refund is not published');
+    requireValue(
+      !entry.warnings.includes('portal-frozen'),
+      'the Portal is frozen; a new deployment that can only refund is not published',
+    );
   }
   const candidate: Candidate<EntryBody> = { stage: 'composed', requires: entryRequires(records), entry };
   const { value } = planRevision(store, entryUnit, id, candidate, entryOptions(current));
@@ -358,13 +436,21 @@ export function planEntry(store: Store, records: Records, entry: Entry): EntryPl
 function entryOptions(current: Current<EntryBody> | undefined) {
   return {
     expected: current?.ref ?? null,
-    carry: (stored: Current<EntryBody>, next: Candidate<EntryBody>) =>
-      ({ ...next, entry: { ...next.entry, deployedAt: stored.record.entry.deployedAt } }),
+    carry: (stored: Current<EntryBody>, next: Candidate<EntryBody>) => ({
+      ...next,
+      entry: { ...next.entry, deployedAt: stored.record.entry.deployedAt },
+    }),
   };
 }
 
 export function publishEntry(store: Store, plan: EntryPlan) {
-  return publishRevision(store, entryUnit, plan.candidate.entry.deploymentId, plan.candidate, entryOptions(plan.current));
+  return publishRevision(
+    store,
+    entryUnit,
+    plan.candidate.entry.deploymentId,
+    plan.candidate,
+    entryOptions(plan.current),
+  );
 }
 
 function cast(rpc: string, args: string[]): string {
@@ -384,8 +470,12 @@ function terraformOutputs(values: Json): Json {
 }
 
 // Checks 7 to 9, the periphery and the bridge warnings.
-async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>,
-  warnings: string[]): Promise<string> {
+async function liveBridge(
+  records: Records,
+  rpc: string,
+  node: ReturnType<typeof deploymentAztecNode>,
+  warnings: string[],
+): Promise<string> {
   const { bridge, chain, seed, host, fleet } = records;
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge receipt');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
@@ -403,16 +493,35 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
     ['TEE_NITRO_VALIDATOR()(address)', bridge.nitroValidator, 'Portal NitroValidator'],
     ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'frozen-notes verifier'],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER()(address)', bridge.frozenDepositRefundVerifier, 'frozen-deposit verifier'],
-    ['UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)', bridge.unprocessedDepositRefundVerifier,
-      'unprocessed-deposit verifier'],
-  ] as [string, unknown, string][]) requireEqual(call(rpc, portal, signature), expected, name);
+    [
+      'UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)',
+      bridge.unprocessedDepositRefundVerifier,
+      'unprocessed-deposit verifier',
+    ],
+  ] as [string, unknown, string][])
+    requireEqual(call(rpc, portal, signature), expected, name);
   // The periphery this bridge revision names runs the code it recorded and points at this Portal.
   const periphery = bridge.peripheryDeployment;
   for (const [name, contract, proof, getter, expected] of [
-    ['PlainWithdrawalExecutor', bridge.plainWithdrawalExecutor, periphery.plainWithdrawalExecutor, 'PORTAL()(address)', portal],
+    [
+      'PlainWithdrawalExecutor',
+      bridge.plainWithdrawalExecutor,
+      periphery.plainWithdrawalExecutor,
+      'PORTAL()(address)',
+      portal,
+    ],
     ['ProverSubsidy', bridge.proverSubsidy, periphery.proverSubsidy, 'PORTAL()(address)', portal],
-    ...(bridge.withdrawalSubsidy === null ? [] : [['WithdrawalSubsidy', bridge.withdrawalSubsidy,
-      periphery.withdrawalSubsidy, 'EXECUTOR()(address)', bridge.plainWithdrawalExecutor]]),
+    ...(bridge.withdrawalSubsidy === null
+      ? []
+      : [
+          [
+            'WithdrawalSubsidy',
+            bridge.withdrawalSubsidy,
+            periphery.withdrawalSubsidy,
+            'EXECUTOR()(address)',
+            bridge.plainWithdrawalExecutor,
+          ],
+        ]),
   ] as [string, string, DeploymentProof, string, string][]) {
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
@@ -421,22 +530,31 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
 
   const pcr0Hash = run('cast', ['keccak', `0x${host.measurements.PCR0}`]).stdout.trim();
   requireValue(bytes32.test(pcr0Hash) && !equalHex(pcr0Hash, debugPcr0Hash), 'host PCR0 is the debug PCR0');
-  requireValue(call(rpc, portal, '$approvedTeePcr0(bytes32)(bool)', [pcr0Hash]) === 'true',
-    'host PCR0 is not approved on the Portal');
+  requireValue(
+    call(rpc, portal, '$approvedTeePcr0(bytes32)(bool)', [pcr0Hash]) === 'true',
+    'host PCR0 is not approved on the Portal',
+  );
 
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-compose-fleet-'));
   try {
     const outputs = record(fleet.outputs, 'fleet outputs');
     for (const stage of ['services', 'releases'] as const) {
-      writeFileSync(path.join(directory, `${stage}-outputs.json`),
-        JSON.stringify(terraformOutputs(record(outputs[stage], `fleet ${stage} outputs`))));
+      writeFileSync(
+        path.join(directory, `${stage}-outputs.json`),
+        JSON.stringify(terraformOutputs(record(outputs[stage], `fleet ${stage} outputs`))),
+      );
     }
-    run('bash', [path.join(root, 'deployer/bash/tee/verify_tee_fleet.sh'), records.fleetId, directory],
-      { inherit: true });
-    const readiness = record(parseJson(readFileSync(path.join(directory, 'readiness.json')), 'fleet readiness'),
-      'fleet readiness');
-    requireValue(readiness.ready === true && readiness.hostReleaseId === host.hostReleaseId,
-      'no READY host from this host release');
+    run('bash', [path.join(root, 'deployer/bash/tee/verify_tee_fleet.sh'), records.fleetId, directory], {
+      inherit: true,
+    });
+    const readiness = record(
+      parseJson(readFileSync(path.join(directory, 'readiness.json')), 'fleet readiness'),
+      'fleet readiness',
+    );
+    requireValue(
+      readiness.ready === true && readiness.hostReleaseId === host.hostReleaseId,
+      'no READY host from this host release',
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -448,25 +566,37 @@ async function liveBridge(records: Records, rpc: string, node: ReturnType<typeof
 }
 
 // Checks 14 and 15 and the relayer warning.
-async function liveRelayed(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>,
-  warnings: string[]): Promise<void> {
+async function liveRelayed(
+  records: Records,
+  rpc: string,
+  node: ReturnType<typeof deploymentAztecNode>,
+  warnings: string[],
+): Promise<void> {
   const channel = records.channel!;
   const relayer = records.relayer!;
   const { executor, broadcaster } = channel;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
-  requireValue(instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),
-    'Broadcaster is not visible at the checkpointed tip');
+  requireValue(
+    instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),
+    'Broadcaster is not visible at the checkpointed tip',
+  );
   const foundation = record(relayer.foundation, 'relayer foundation outputs');
-  await requireRelayerRunning({
-    aws_region: stringField(foundation.aws_region, 'relayer AWS region'),
-    environment: records.environment,
-    relayer_id: relayer.id,
-    portal_address: records.bridge.portal.toLowerCase(),
-  }, foundation, record(relayer.runtime, 'relayer runtime outputs'), 'submission');
+  await requireRelayerRunning(
+    {
+      aws_region: stringField(foundation.aws_region, 'relayer AWS region'),
+      environment: records.environment,
+      relayer_id: relayer.id,
+      portal_address: records.bridge.portal.toLowerCase(),
+    },
+    foundation,
+    record(relayer.runtime, 'relayer runtime outputs'),
+    'submission',
+  );
   const minimum = BigInt(process.env.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI ?? defaultMinRelayerBalanceWei);
-  const balance = await createPublicClient({ transport: http(rpc) })
-    .getBalance({ address: String(relayer.signerAddress).toLowerCase() as Address });
+  const balance = await createPublicClient({ transport: http(rpc) }).getBalance({
+    address: String(relayer.signerAddress).toLowerCase() as Address,
+  });
   if (balance < minimum) warnings.push('relayer-signer-low-balance');
 }
 
@@ -475,14 +605,23 @@ async function liveFull(records: Records, store: Store, rpc: string): Promise<vo
   const current = await requireCurrentNameStack(store, records.nameStackId!);
   requireValue(current.ref.path === records.request.nameStack!.path, 'name stack moved during composition');
   const contracts = record(records.provisioned!.contracts, 'name stack contracts');
-  requireEqual(call(rpc, String(contracts.nameRegistryAddress), 'resolver()(address)'), contracts.resolverAddress,
-    'NameRegistry resolver');
+  requireEqual(
+    call(rpc, String(contracts.nameRegistryAddress), 'resolver()(address)'),
+    contracts.resolverAddress,
+    'NameRegistry resolver',
+  );
   const ccip = record(record(records.nameStack!.smoke, 'activation smoke').ccip, 'activation CCIP request');
   const response = await fetch(stringField(ccip.url, 'CCIP URL'), { signal: AbortSignal.timeout(30_000) });
   requireValue(response.ok, `resolver gateway returned HTTP ${response.status}`);
-  const proof = stringField(record(await response.json(), 'gateway response').data, 'gateway proof', /^0x[a-fA-F0-9]+$/);
-  const resolved = call(rpc, String(contracts.resolverAddress), 'resolveWithProof(bytes,bytes)(bytes)',
-    [proof, stringField(ccip.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/)]);
+  const proof = stringField(
+    record(await response.json(), 'gateway response').data,
+    'gateway proof',
+    /^0x[a-fA-F0-9]+$/,
+  );
+  const resolved = call(rpc, String(contracts.resolverAddress), 'resolveWithProof(bytes,bytes)(bytes)', [
+    proof,
+    stringField(ccip.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/),
+  ]);
   requireValue(/^0x0{24}[a-fA-F0-9]{40}$/.test(resolved), 'the Resolver rejected the gateway proof');
 }
 
@@ -507,12 +646,18 @@ export function entryPlanSha256(entry: Entry): string {
 
 export async function composeDeployment(args: string[]): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...refFiles] = args;
-  requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket,
+  requireValue(
+    (mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket,
     'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET BRIDGE_REF FLEET_REF ' +
-    '[RELAYER_REF [NAME_STACK_REF]]');
+      '[RELAYER_REF [NAME_STACK_REF]]',
+  );
   const environment = deployEnvironment().name;
-  const request = parseRequest(deploymentId, type, refFiles.map(file => parseJson(readFileSync(file), file)),
-    environment);
+  const request = parseRequest(
+    deploymentId,
+    type,
+    refFiles.map(file => parseJson(readFileSync(file), file)),
+    environment,
+  );
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = s3Store(bucket, environment);
   const records = resolveRecords(request, store);
@@ -525,8 +670,10 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const planSha256 = entryPlanSha256(entry);
   writeFileSync(path.join(directory, 'entry-plan.sha256'), `${planSha256}\n`, { mode: 0o600 });
   if (mode === 'publish' && process.env.EXPECTED_ENTRY_PLAN_SHA256) {
-    requireValue(planSha256 === process.env.EXPECTED_ENTRY_PLAN_SHA256,
-      'entry facts changed after the composition plan; review the new plan before publishing');
+    requireValue(
+      planSha256 === process.env.EXPECTED_ENTRY_PLAN_SHA256,
+      'entry facts changed after the composition plan; review the new plan before publishing',
+    );
   }
   if (!plan.changed) {
     writeJson(path.join(directory, 'entry.json'), plan.current!.record.entry);
@@ -535,10 +682,14 @@ export async function composeDeployment(args: string[]): Promise<void> {
     return;
   }
   if (mode === 'plan') {
-    writeJson(path.join(directory, 'entry.json'), plan.current ?
-      { ...entry, deployedAt: plan.current.record.entry.deployedAt } : entry);
-    console.log(`Deployment ${deploymentId} would publish a ${plan.current ? 'new revision' : 'first entry'}` +
-      ` (${entry.deploymentType}, warnings: ${entry.warnings.join(', ') || 'none'})`);
+    writeJson(
+      path.join(directory, 'entry.json'),
+      plan.current ? { ...entry, deployedAt: plan.current.record.entry.deployedAt } : entry,
+    );
+    console.log(
+      `Deployment ${deploymentId} would publish a ${plan.current ? 'new revision' : 'first entry'}` +
+        ` (${entry.deploymentType}, warnings: ${entry.warnings.join(', ') || 'none'})`,
+    );
     return;
   }
   // The composer is the only writer of these paths; the pointer write fails if another run moved it meanwhile.

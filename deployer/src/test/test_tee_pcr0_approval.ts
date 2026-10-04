@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../bash/tee/tee_pcr0_approval.sh', import.meta.url));
@@ -90,42 +90,80 @@ function fixture(t: TestContext) {
 
   const commit = 'a'.repeat(40);
   const anchor = 'c'.repeat(64);
-  const bridge = Buffer.from(JSON.stringify({ kind: 'bridge', id: 'brg-v1', stage: 'verified', anchorSha256: anchor,
-    portal, token: `0x${'7'.repeat(64)}`, l1ChainId: 1, rollupVersion: '0' }));
+  const bridge = Buffer.from(
+    JSON.stringify({
+      kind: 'bridge',
+      id: 'brg-v1',
+      stage: 'verified',
+      anchorSha256: anchor,
+      portal,
+      token: `0x${'7'.repeat(64)}`,
+      l1ChainId: 1,
+      rollupVersion: '0',
+    }),
+  );
   const bridgeSha = createHash('sha256').update(bridge).digest('hex');
   const bridgeRef = { path: `oxide-poc/dev/deployments/bridge/brg-v1/${bridgeSha}.json`, sha256: bridgeSha };
   const eifSha = 'b'.repeat(64);
-  const host = Buffer.from(JSON.stringify({ environment: 'dev',
-    hostReleaseId: 'enc-001-001', sourceCommit: commit,
-    requires: { bridge: { kind: 'bridge', id: 'brg-v1', pin: 'identity', ref: bridgeRef, anchorSha256: anchor } },
-    eif: { path: `oxide-poc/dev/artifacts/host/eif/${eifSha}/oxide.eif`, sha256: eifSha },
-    bridgeContext: { PORTAL_ADDRESS: portal, L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
-      L1_CHAIN_ID: '1', ROLLUP_VERSION: '0' },
-    measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) } }));
+  const host = Buffer.from(
+    JSON.stringify({
+      environment: 'dev',
+      hostReleaseId: 'enc-001-001',
+      sourceCommit: commit,
+      requires: { bridge: { kind: 'bridge', id: 'brg-v1', pin: 'identity', ref: bridgeRef, anchorSha256: anchor } },
+      eif: { path: `oxide-poc/dev/artifacts/host/eif/${eifSha}/oxide.eif`, sha256: eifSha },
+      bridgeContext: {
+        PORTAL_ADDRESS: portal,
+        L2_TOKEN_ADDRESS: `0x${'7'.repeat(64)}`,
+        L1_CHAIN_ID: '1',
+        ROLLUP_VERSION: '0',
+      },
+      measurements: { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
+    }),
+  );
   const hostSha = createHash('sha256').update(host).digest('hex');
   const reference = path.join(directory, 'reference.json');
   const state = path.join(directory, 'approved');
   const sendLog = path.join(directory, 'sends');
   const checkpointedLog = path.join(directory, 'checkpointed-checks');
   const hashFile = path.join(directory, 'transaction-hash.txt');
-  writeFileSync(reference, JSON.stringify({ path: `oxide-poc/dev/deployments/host/enc-001-001/${hostSha}.json`, sha256: hostSha }));
+  writeFileSync(
+    reference,
+    JSON.stringify({ path: `oxide-poc/dev/deployments/host/enc-001-001/${hostSha}.json`, sha256: hostSha }),
+  );
   writeFileSync(state, 'false');
 
   const invoke = (mode: string, extra: string[] = [], overrides: Record<string, string> = {}) =>
-    spawnSync('bash', [script, mode, reference, ...extra], { encoding: 'utf8', env: {
-      ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-      AWS_REGION: 'eu-west-2', TARGET_ENVIRONMENT: 'dev', ENCLAVE_RELEASE_BUCKET: 'test-bucket', L1_RPC_URL: 'http://fake.invalid',
-      AZTEC_NODE_URL: 'http://fake-aztec.invalid',
-      OWNER_KEYSTORE: path.join(directory, 'owner.json'),
-      OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
-      APPROVAL_TX_HASH_FILE: hashFile,
-      FAKE_HOST: host.toString('base64'), FAKE_BRIDGE: bridge.toString('base64'), FAKE_STATE: state,
-      FAKE_SEND_LOG: sendLog, FAKE_PORTAL: portal, FAKE_OWNER: owner,
-      FAKE_ROLLUP: rollup, FAKE_CHECKPOINTED_LOG: checkpointedLog,
-      FAKE_SIGNER: owner, FAKE_PCR_HASH: pcrHash, FAKE_CODE_HASH: codeHash,
-      FAKE_L2_PORTAL: `0x${'7'.repeat(64)}`,
-      FAKE_EVENT_TOPIC: eventTopic, FAKE_TX_HASH: txHash, ...overrides,
-    } });
+    spawnSync('bash', [script, mode, reference, ...extra], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+        AWS_REGION: 'eu-west-2',
+        TARGET_ENVIRONMENT: 'dev',
+        ENCLAVE_RELEASE_BUCKET: 'test-bucket',
+        L1_RPC_URL: 'http://fake.invalid',
+        AZTEC_NODE_URL: 'http://fake-aztec.invalid',
+        OWNER_KEYSTORE: path.join(directory, 'owner.json'),
+        OWNER_KEYSTORE_PASSWORD_FILE: path.join(directory, 'password'),
+        APPROVAL_TX_HASH_FILE: hashFile,
+        FAKE_HOST: host.toString('base64'),
+        FAKE_BRIDGE: bridge.toString('base64'),
+        FAKE_STATE: state,
+        FAKE_SEND_LOG: sendLog,
+        FAKE_PORTAL: portal,
+        FAKE_OWNER: owner,
+        FAKE_ROLLUP: rollup,
+        FAKE_CHECKPOINTED_LOG: checkpointedLog,
+        FAKE_SIGNER: owner,
+        FAKE_PCR_HASH: pcrHash,
+        FAKE_CODE_HASH: codeHash,
+        FAKE_L2_PORTAL: `0x${'7'.repeat(64)}`,
+        FAKE_EVENT_TOPIC: eventTopic,
+        FAKE_TX_HASH: txHash,
+        ...overrides,
+      },
+    });
   return { reference, sendLog, checkpointedLog, hashFile, invoke };
 }
 

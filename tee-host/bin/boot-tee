@@ -39,7 +39,8 @@ function loadDescriptor() {
   matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
   const bridge = host.requires?.bridge;
   if (bridge?.kind !== 'bridge' || bridge.pin !== 'identity') fail('invalid bridge dependency');
-  matches(bridge.id, /^brg-[a-z0-9-]+$/, 'bridge id');
+  matches(bridge.id, /^[a-z]{1,4}-v[1-9][0-9]*$/, 'bridge id');
+  if (bridge.id.length > 32) fail('invalid bridge id');
   matches(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor SHA256');
   checkRef(prefix, bridge.ref, 'deployments/bridge/');
   if (!bridge.ref.path.startsWith(`${prefix}deployments/bridge/${bridge.id}/`)) {

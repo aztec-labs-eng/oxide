@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { Contract, getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
@@ -9,11 +7,15 @@ import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
-import { broadcasterSalt } from './derive_broadcaster_salt.js';
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { bytes32, requireValue, root } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
+import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -37,8 +39,9 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
   const local = localNetwork();
 
-  const artifactFile = path.resolve(process.env.L2_BROADCASTER_ARTIFACT ??
-    path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json'));
+  const artifactFile = path.resolve(
+    process.env.L2_BROADCASTER_ARTIFACT ?? path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json'),
+  );
   let compiled: NoirCompiledContract;
   try {
     compiled = JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract;
@@ -48,11 +51,15 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifact.name}`);
 
-  const wallet = await EmbeddedWallet.create(deploymentAztecNode(nodeUrl),
-    { ephemeral: true, pxe: { proverEnabled: !local } });
+  const wallet = await EmbeddedWallet.create(deploymentAztecNode(nodeUrl), {
+    ephemeral: true,
+    pxe: { proverEnabled: !local },
+  });
   try {
-    const deploy = Contract.deploy(wallet, artifact, [], undefined,
-      { salt: Fr.fromString(salt), universalDeploy: true });
+    const deploy = Contract.deploy(wallet, artifact, [], undefined, {
+      salt: Fr.fromString(salt),
+      universalDeploy: true,
+    });
     const instance = await deploy.getInstance();
     await deploy.register();
     const existing = await wallet.getContractMetadata(instance.address);
@@ -67,23 +74,39 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
     requireValue(bytes32.test(secretText), 'AZTEC_DEPLOYER_SECRET must be a 32-byte hex value');
     const secret = Fr.fromString(secretText);
     const account = await wallet.createSchnorrInitializerlessAccount(
-      secret, Fr.ZERO, deriveMasterMessageSigningSecretKey(secret));
+      secret,
+      Fr.ZERO,
+      deriveMasterMessageSigningSecretKey(secret),
+    );
 
     let fee;
     if (local) {
-      const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact,
-        { salt: new Fr(SPONSORED_FPC_SALT) });
+      const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
+        salt: new Fr(SPONSORED_FPC_SALT),
+      });
       await wallet.registerContract(fpc, SponsoredFPCContract.artifact);
       fee = { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) };
     }
 
-    const { receipt } = await deploy.send({ from: account.address, fee,
-      wait: { waitForStatus: TxStatus.CHECKPOINTED } });
+    const { receipt } = await deploy.send({
+      from: account.address,
+      fee,
+      wait: { waitForStatus: TxStatus.CHECKPOINTED },
+    });
     const published = await wallet.getContractMetadata(instance.address);
-    requireValue(published.isContractPublished && !published.isContractUpdated,
-      `Deployment ${receipt.txHash} has not confirmed the expected contract at ${instance.address}`);
-    console.log(JSON.stringify({ action: 'deployed', address: instance.address.toString(), salt,
-      txHash: receipt.txHash.toString(), txStatus: receipt.status }));
+    requireValue(
+      published.isContractPublished && !published.isContractUpdated,
+      `Deployment ${receipt.txHash} has not confirmed the expected contract at ${instance.address}`,
+    );
+    console.log(
+      JSON.stringify({
+        action: 'deployed',
+        address: instance.address.toString(),
+        salt,
+        txHash: receipt.txHash.toString(),
+        txStatus: receipt.status,
+      }),
+    );
   } finally {
     await wallet.stop();
   }

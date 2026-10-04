@@ -3,6 +3,7 @@ import type { FunctionAbi } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
 import { PublicKeys } from '@aztec/stdlib/keys';
+
 import { deployEnvironment } from '../lib/environment.js';
 import { unitSalt } from '../lib/unit_salt.js';
 

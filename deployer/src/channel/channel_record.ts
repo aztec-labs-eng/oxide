@@ -1,6 +1,6 @@
-import { parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
 import { environmentChain, requireChain } from '../lib/environment.js';
+import { parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { type UnitRecord, type UnitSpec } from '../lib/unit_record.js';
 
 type Json = Record<string, unknown>;
@@ -16,8 +16,10 @@ export const channelUnit: UnitSpec<ChannelBody> = {
   kind: 'channel',
   stages: ['verified'],
   anchoredBy: [],
-  fixed: body => ({ executor: { address: body.executor.address, codeHash: body.executor.codeHash },
-    broadcaster: { address: body.broadcaster.address, classId: body.broadcaster.classId } }),
+  fixed: body => ({
+    executor: { address: body.executor.address, codeHash: body.executor.codeHash },
+    broadcaster: { address: body.broadcaster.address, classId: body.broadcaster.classId },
+  }),
   // A rerun that reuses both contracts publishes nothing.
   facts: body => channelUnit.fixed(body),
   parseBody: (r, { environment }) => {
@@ -28,10 +30,16 @@ export const channelUnit: UnitSpec<ChannelBody> = {
     parseCatalogRef(broadcaster.artifact, environment, 'artifacts/contracts/l2-broadcaster/');
     return {
       ...r,
-      executor: { ...executor, address: stringField(executor.address, 'executor address', address),
-        codeHash: stringField(executor.codeHash, 'executor code hash', bytes32) },
-      broadcaster: { ...broadcaster, address: stringField(broadcaster.address, 'Broadcaster address', bytes32),
-        classId: stringField(broadcaster.classId, 'Broadcaster class ID', bytes32) },
+      executor: {
+        ...executor,
+        address: stringField(executor.address, 'executor address', address),
+        codeHash: stringField(executor.codeHash, 'executor code hash', bytes32),
+      },
+      broadcaster: {
+        ...broadcaster,
+        address: stringField(broadcaster.address, 'Broadcaster address', bytes32),
+        classId: stringField(broadcaster.classId, 'Broadcaster class ID', bytes32),
+      },
     };
   },
 };

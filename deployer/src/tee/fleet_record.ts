@@ -1,11 +1,25 @@
-import { catalogPath, fetchCatalogBytes, fetchCatalogJson, parseCatalogRef, type CatalogRef } from '../lib/s3_catalog_store.js';
-import { readBridge, type BridgeReceipt } from '../bridge/bridge_receipt.js';
-import { parseHostRelease, requireHostBridge, type HostRelease } from './host_release.js';
+import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import { parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import {
+  type CatalogRef,
+  catalogPath,
+  fetchCatalogBytes,
+  fetchCatalogJson,
+  parseCatalogRef,
+} from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
+import {
+  type Current,
+  type Requires,
+  type Store,
+  type UnitRecord,
+  type UnitSpec,
+  dependency,
+  requireAnchor,
+  requireDependency,
+} from '../lib/unit_record.js';
+import { type HostRelease, parseHostRelease, requireHostBridge } from './host_release.js';
 import { resolveTeeHostAmi } from './resolve_tee_host_ami.js';
-import { dependency, requireAnchor, requireDependency, type Current, type Requires, type Store,
-  type UnitRecord, type UnitSpec } from '../lib/unit_record.js';
 
 type Json = Record<string, unknown>;
 
@@ -57,9 +71,11 @@ export const fleetUnit: UnitSpec<FleetBody> = {
         router: parseCatalogRef(services.router, environment, 'deployments/service/router/'),
       },
       amiId: stringField(r.amiId, 'fleet AMI', amiPattern),
-      outputs: { platform: record(outputs.platform, 'fleet platform outputs'),
+      outputs: {
+        platform: record(outputs.platform, 'fleet platform outputs'),
         services: record(outputs.services, 'fleet service outputs'),
-        releases: record(outputs.releases, 'fleet release outputs') },
+        releases: record(outputs.releases, 'fleet release outputs'),
+      },
       readiness,
     };
   },
@@ -84,30 +100,62 @@ export function selected(environment: string, id: string, current: Current<Fleet
     requireValue(value !== undefined, `a first rollout of ${id} needs ${name}`);
     return value;
   };
-  const bridge = parseCatalogRef(chosen('TEE_BRIDGE_REFERENCE', prior?.requires.bridge?.ref), environment,
-    'deployments/bridge/');
+  const bridge = parseCatalogRef(
+    chosen('TEE_BRIDGE_REFERENCE', prior?.requires.bridge?.ref),
+    environment,
+    'deployments/bridge/',
+  );
   const host = parseCatalogRef(chosen('TEE_HOST_REFERENCE', prior?.host), environment, 'deployments/host/');
-  const registrar = parseCatalogRef(chosen('TEE_REGISTRAR_REFERENCE', previousServices?.registrar),
-    environment, 'deployments/service/registrar/');
-  const router = parseCatalogRef(chosen('TEE_ROUTER_REFERENCE', previousServices?.router),
-    environment, 'deployments/service/router/');
+  const registrar = parseCatalogRef(
+    chosen('TEE_REGISTRAR_REFERENCE', previousServices?.registrar),
+    environment,
+    'deployments/service/registrar/',
+  );
+  const router = parseCatalogRef(
+    chosen('TEE_ROUTER_REFERENCE', previousServices?.router),
+    environment,
+    'deployments/service/router/',
+  );
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const hostChanged = differs(host, prior?.host);
   const amiId = prior && !hostChanged ? prior.amiId : null;
-  const previousHost = prior && hostChanged ? {
-    id: stringField(prior.outputs.releases.host_id, 'previous host ID', /^enc-[a-z0-9-]{1,27}$/),
-    ref: prior.host, amiId: prior.amiId,
-  } : null;
-  return { environment, fleetId: id, bridge, host,
-    services: { registrar, router }, amiId, previous: current?.ref ?? null, previousHost,
-    changes: { first: !prior, bridge: differs(bridge, prior?.requires.bridge?.ref), host: hostChanged,
-      services: differs(registrar, previousServices?.registrar) || differs(router, previousServices?.router) } };
+  const previousHost =
+    prior && hostChanged
+      ? {
+          id: stringField(prior.outputs.releases.host_id, 'previous host ID', /^enc-[a-z0-9-]{1,27}$/),
+          ref: prior.host,
+          amiId: prior.amiId,
+        }
+      : null;
+  return {
+    environment,
+    fleetId: id,
+    bridge,
+    host,
+    services: { registrar, router },
+    amiId,
+    previous: current?.ref ?? null,
+    previousHost,
+    changes: {
+      first: !prior,
+      bridge: differs(bridge, prior?.requires.bridge?.ref),
+      host: hostChanged,
+      services: differs(registrar, previousServices?.registrar) || differs(router, previousServices?.router),
+    },
+  };
 }
 
-export function validateSelection(store: Store, bucket: string, selection: Selection,
-  current?: Current<FleetBody>): {
-  bridge: BridgeReceipt; host: HostRelease; previousHost: HostRelease | null;
-  services: Record<'registrar' | 'router', Record<string, unknown>>; requires: Requires;
+export function validateSelection(
+  store: Store,
+  bucket: string,
+  selection: Selection,
+  current?: Current<FleetBody>,
+): {
+  bridge: BridgeReceipt;
+  host: HostRelease;
+  previousHost: HostRelease | null;
+  services: Record<'registrar' | 'router', Record<string, unknown>>;
+  requires: Requires;
 } {
   const { environment, bridge: bridgeRef, host: hostRef } = selection;
   // Any bridge serves a first rollout. Afterwards the fleet's anchor keeps it on that bridge, checked before the
@@ -117,31 +165,38 @@ export function validateSelection(store: Store, bucket: string, selection: Selec
   requireAnchor(fleetUnit, current, {} as FleetBody, requires);
   fetchCatalogBytes(bucket, bridge.l2Artifact);
   const host = parseHostRelease(fetchCatalogJson(bucket, hostRef), environment);
-  requireValue(hostRef.path === catalogPath(environment,
-    `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`), 'invalid host release path');
+  requireValue(
+    hostRef.path === catalogPath(environment, `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`),
+    'invalid host release path',
+  );
   // Both hosts were built for this bridge; each keeps the bridge revision it was built with.
   requireHostBridge(host, bridge, bridgeRef);
   let previousHost: HostRelease | null = null;
   if (selection.previousHost) {
     previousHost = parseHostRelease(fetchCatalogJson(bucket, selection.previousHost.ref), environment);
-    requireValue(previousHost.hostReleaseId === selection.previousHost.id,
-      'previous host identity differs from verified fleet');
+    requireValue(
+      previousHost.hostReleaseId === selection.previousHost.id,
+      'previous host identity differs from verified fleet',
+    );
     requireHostBridge(previousHost, bridge, bridgeRef);
   }
   const services = {} as Record<'registrar' | 'router', Record<string, unknown>>;
   for (const name of ['registrar', 'router'] as const) {
     const ref = selection.services[name];
     const image = record(fetchCatalogJson(bucket, ref), `${name} image record`);
-    requireValue(ref.path === catalogPath(environment, `deployments/service/${name}/${ref.sha256}.json`) &&
-      image.environment === environment && image.service === name &&
-      /^[a-f0-9]{40}$/.test(String(image.sourceCommit)) &&
-      /@sha256:[a-f0-9]{64}$/.test(String(image.image)), `invalid ${name} image record`);
+    requireValue(
+      ref.path === catalogPath(environment, `deployments/service/${name}/${ref.sha256}.json`) &&
+        image.environment === environment &&
+        image.service === name &&
+        /^[a-f0-9]{40}$/.test(String(image.sourceCommit)) &&
+        /@sha256:[a-f0-9]{64}$/.test(String(image.image)),
+      `invalid ${name} image record`,
+    );
     services[name] = image;
   }
   return { bridge, host, previousHost, services, requires };
 }
 
 export function resolveAmi(selection: Selection): string {
-  return selection.amiId ?? stringField(resolveTeeHostAmi([]),
-    'resolved AMI', /^ami-[a-f0-9]{8,17}$/);
+  return selection.amiId ?? stringField(resolveTeeHostAmi([]), 'resolved AMI', /^ami-[a-f0-9]{8,17}$/);
 }

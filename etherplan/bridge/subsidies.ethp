@@ -1,5 +1,6 @@
 resource "external" "withdrawalPriceFeed" {
-  enabled = var.withdrawalSubsidyEnabled
+  # Mainnet's DAI funder needs the same pinned ETH/USD feed even without a withdrawal subsidy.
+  enabled = var.withdrawalSubsidyEnabled || (var.chainId == 1 && var.executorKind == "plain")
   address = var.withdrawalPriceFeedAddress
   code_hash = var.withdrawalPriceFeedCodeHash
 }

@@ -11,6 +11,9 @@ deployment workflows validate the selected document before applying anything.
 Bridge documents contain `deployment`, `policies`, and `token`. Only the
 canonical `deployment` object is published to the catalog and hashed as the
 bridge seed. Policy and token metadata can change without changing that hash.
+For a plain bridge on chain ID 1, provide the pinned ETH/USD feed address and
+code hash in `withdrawalPriceFeedAddress` and `withdrawalPriceFeedCodeHash` even
+when `withdrawalSubsidyEnabled` is false; the DAI FPC funder uses that feed.
 
 Name-stack documents contain one `deployment` object with eight string values:
 `owner`, `domainOwner`, `initialBeneficiary`, `depositFee`, `registrationMin`,

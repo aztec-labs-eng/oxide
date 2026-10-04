@@ -1,4 +1,4 @@
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +14,11 @@ export function requireValue(condition: unknown, message: string): asserts condi
 }
 
 // `toStderr` shows the child's output without mixing it into this command's stdout, which callers may capture.
-export function run(command: string, args: string[], options: { cwd?: string; inherit?: boolean; toStderr?: boolean; allowFailure?: boolean; maxBuffer?: number } = {}): SpawnSyncReturns<string> {
+export function run(
+  command: string,
+  args: string[],
+  options: { cwd?: string; inherit?: boolean; toStderr?: boolean; allowFailure?: boolean; maxBuffer?: number } = {},
+): SpawnSyncReturns<string> {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
     encoding: 'utf8',
@@ -22,7 +26,9 @@ export function run(command: string, args: string[], options: { cwd?: string; in
     maxBuffer: options.maxBuffer ?? 1024 * 1024,
   });
   if (!options.allowFailure && (result.error || result.status !== 0)) {
-    throw new Error(`${command} ${args[0] ?? ''} failed: ${result.error?.message ?? result.stderr?.trim() ?? result.status}`);
+    throw new Error(
+      `${command} ${args[0] ?? ''} failed: ${result.error?.message ?? result.stderr?.trim() ?? result.status}`,
+    );
   }
   return result;
 }
@@ -41,7 +47,10 @@ export function output(command: string, args: string[], cwd = root): string {
 }
 
 export function cleanCommit(): string {
-  requireValue(!output('git', ['status', '--porcelain', '--untracked-files=all']), 'publish from a clean, committed source tree');
+  requireValue(
+    !output('git', ['status', '--porcelain', '--untracked-files=all']),
+    'publish from a clean, committed source tree',
+  );
   const commit = output('git', ['rev-parse', 'HEAD']);
   requireValue(hex40.test(commit), 'cannot read source commit');
   return commit;

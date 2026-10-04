@@ -2,19 +2,28 @@
 //   TARGET_ENVIRONMENT=dev [UNIT_ID=brg-...] corepack yarn deploy run_cmd_with_bridge_params -- COMMAND [ARGS...]
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { checkAccount, checkUnitId, resolve } from '../lib/aws_param_helpers.js';
 
 export function runCmdWithBridgeParams(argv: string[]): void {
   const [separator, command, ...args] = argv;
   if (separator !== '--' || !command) {
-    throw new Error('Usage: TARGET_ENVIRONMENT=ENV corepack yarn deploy run_cmd_with_bridge_params -- COMMAND [ARGS...]');
+    throw new Error(
+      'Usage: TARGET_ENVIRONMENT=ENV corepack yarn deploy run_cmd_with_bridge_params -- COMMAND [ARGS...]',
+    );
   }
 
   const names = [
-    'L1_RPC_URL', 'AZTEC_NODE_URL', 'AZTEC_NODE_API_KEY', 'L1_DEPLOYER_PRIVATE_KEY', 'L2_DEPLOYER_SECRET',
-    'BRIDGE_CLAIM_FPC_PASSWORD_HASH', 'PORTAL_OWNER_KEYSTORE_JSON', 'PORTAL_OWNER_KEYSTORE_PASSWORD',
+    'L1_RPC_URL',
+    'AZTEC_NODE_URL',
+    'AZTEC_NODE_API_KEY',
+    'L1_DEPLOYER_PRIVATE_KEY',
+    'L2_DEPLOYER_SECRET',
+    'BRIDGE_CLAIM_FPC_PASSWORD_HASH',
+    'PORTAL_OWNER_KEYSTORE_JSON',
+    'PORTAL_OWNER_KEYSTORE_PASSWORD',
   ];
   const environment = process.env.TARGET_ENVIRONMENT ?? '';
   checkAccount(environment);

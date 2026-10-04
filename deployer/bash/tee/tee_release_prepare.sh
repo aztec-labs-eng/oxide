@@ -46,7 +46,7 @@ corepack yarn deploy fetch_bridge_receipt \
   "$output_dir/bridge-ref.json" "$output_dir/bridge.json" "$ENCLAVE_RELEASE_BUCKET"
 
 bridge_id=$(jq -er .id "$output_dir/bridge.json")
-[[ $bridge_id == brg-* ]] || fail 'Bridge bridge ID must start with brg-'
+corepack yarn deploy unit_id bridge "$bridge_id" >/dev/null
 
 portal=$(jq -er .portal "$output_dir/bridge.json")
 token=$(jq -er .token "$output_dir/bridge.json")

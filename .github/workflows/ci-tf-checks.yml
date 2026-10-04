@@ -1,0 +1,51 @@
+name: CI - TF Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - 'infra/**'
+      - '!infra/**/*.md'
+      - '.github/workflows/ci-tf-checks.yml'
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: ci-tf-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tf-checks:
+    name: terraform fmt + validate (infra)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.15.6'
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+
+      - name: terraform validate
+        run: |
+          set -uo pipefail
+          status=0
+          # Each directory with versions.tf is a root, including nested modules.
+          while IFS= read -r versions; do
+            root="$(dirname "$versions")"
+            echo "::group::$root"
+            { terraform -chdir="$root" init -backend=false -input=false -no-color &&
+              terraform -chdir="$root" validate -no-color; } || status=1
+            echo "::endgroup::"
+          done < <(find infra -type d -name .terraform -prune -o -type f -name versions.tf -print | sort)
+          exit "$status"

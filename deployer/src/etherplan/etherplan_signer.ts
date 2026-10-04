@@ -7,8 +7,9 @@ if (keys.some(value => !/^0x[0-9a-fA-F]{64}$/.test(value))) {
   throw new Error('An Etherplan deployer private key is invalid.');
 }
 type Account = ReturnType<typeof privateKeyToAccount>;
-const accounts = new Map<string, Account>(keys.map((key, index) =>
-  [`deployer-${index}`, privateKeyToAccount(key as `0x${string}`)]));
+const accounts = new Map<string, Account>(
+  keys.map((key, index) => [`deployer-${index}`, privateKeyToAccount(key as `0x${string}`)]),
+);
 const ownerKey = process.env.OWNER_PRIVATE_KEY;
 if (ownerKey) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(ownerKey)) throw new Error('ETHERPLAN owner private key is invalid.');
@@ -27,7 +28,9 @@ function account(role: string): Account {
 }
 
 export const signerProvider = {
-  async address(role: string) { return account(role).address; },
+  async address(role: string) {
+    return account(role).address;
+  },
   async signTransaction(role: string, transaction: Parameters<Account['signTransaction']>[0]) {
     return account(role).signTransaction(transaction);
   },

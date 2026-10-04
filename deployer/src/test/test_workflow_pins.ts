@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const workflowDirectory = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
 const workflows = readdirSync(workflowDirectory).map(file => ({
-  file, text: readFileSync(path.join(workflowDirectory, file), 'utf8'),
+  file,
+  text: readFileSync(path.join(workflowDirectory, file), 'utf8'),
 }));
 
 // The deploy tooling and scripts run `cast`, whose output differs between Foundry releases, so every job that

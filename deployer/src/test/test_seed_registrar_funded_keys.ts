@@ -22,14 +22,27 @@ test('registrar seeding selects only this fleet’s unit secrets', () => {
     writeFileSync(path.join(directory, 'aws'), fakeAws);
     chmodSync(path.join(directory, 'aws'), 0o755);
     const outputs = path.join(directory, 'outputs.json');
-    writeFileSync(outputs, JSON.stringify({ secret_arns: { value: {
-      'registrar/l1-private-key': 'arn:test:key', 'registrar/operator': 'arn:test:operator',
-    } } }));
-    const run = (file: string) => spawnSync('bash', [script, file], {
-      encoding: 'utf8',
-      env: { PATH: `${directory}:${process.env.PATH}`, HOME: directory,
-        TARGET_ENVIRONMENT: 'dev', TEE_FLEET_ID: 'flt-v1' },
-    });
+    writeFileSync(
+      outputs,
+      JSON.stringify({
+        secret_arns: {
+          value: {
+            'registrar/l1-private-key': 'arn:test:key',
+            'registrar/operator': 'arn:test:operator',
+          },
+        },
+      }),
+    );
+    const run = (file: string) =>
+      spawnSync('bash', [script, file], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${directory}:${process.env.PATH}`,
+          HOME: directory,
+          TARGET_ENVIRONMENT: 'dev',
+          TEE_FLEET_ID: 'flt-v1',
+        },
+      });
     const seeded = run(outputs);
     assert.equal(seeded.status, 0, seeded.stderr);
     assert.match(seeded.stdout, /skip REGISTRAR_L1_PRIVATE_KEY/);

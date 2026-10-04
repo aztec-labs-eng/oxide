@@ -1,12 +1,21 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CatalogRef } from '../lib/s3_catalog_store.js';
+
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { root } from '../lib/commands.js';
-import { buildRecord, dependency, unitDirectory, type Candidate, type Requires, type Store, type UnitIdentity,
-  type UnitSpec } from '../lib/unit_record.js';
+import type { CatalogRef } from '../lib/s3_catalog_store.js';
+import {
+  type Candidate,
+  type Requires,
+  type Store,
+  type UnitIdentity,
+  type UnitSpec,
+  buildRecord,
+  dependency,
+  unitDirectory,
+} from '../lib/unit_record.js';
 
 // Shared test fixtures: a catalog in memory or behind a fake `aws`, and unit records to fill it with.
 
@@ -16,8 +25,12 @@ export type TestCandidate = Json & { stage: string; requires: Requires };
 
 export const dev = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8'));
 export const chain = dev.chain;
-export const onChain = { l1ChainId: chain.chainId, l1GenesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion,
-  rollup: chain.rollup };
+export const onChain = {
+  l1ChainId: chain.chainId,
+  l1GenesisHash: chain.genesisHash,
+  rollupVersion: chain.rollupVersion,
+  rollup: chain.rollup,
+};
 export const hex = (digit: string, length: number) => `0x${digit.repeat(length)}`;
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -34,14 +47,21 @@ export type TestCatalog = Store & {
   // Points `directory/current.json` at `ref`.
   setCurrent(directory: string, ref: CatalogRef): void;
   // Stores the record a candidate becomes, as the unit's current revision unless `current` is false.
-  addRecord<B>(spec: UnitSpec<B>, id: string, candidate: TestCandidate,
-    options?: { previous?: CatalogRef | null; current?: boolean }): CatalogRef;
+  addRecord<B>(
+    spec: UnitSpec<B>,
+    id: string,
+    candidate: TestCandidate,
+    options?: { previous?: CatalogRef | null; current?: boolean },
+  ): CatalogRef;
   read(key: string): Json;
   keys(): string[];
 };
 
-function testCatalog(environment: string, load: () => Map<string, Buffer>,
-  save: (objects: Map<string, Buffer>) => void): TestCatalog {
+function testCatalog(
+  environment: string,
+  load: () => Map<string, Buffer>,
+  save: (objects: Map<string, Buffer>) => void,
+): TestCatalog {
   const key = (suffix: string) => `oxide-poc/${environment}/${suffix}`;
   const put = (name: string, bytes: Buffer) => {
     const objects = load();
@@ -95,7 +115,13 @@ function testCatalog(environment: string, load: () => Map<string, Buffer>,
 
 export function memoryStore(environment = 'dev'): TestCatalog {
   let objects = new Map<string, Buffer>();
-  return testCatalog(environment, () => new Map(objects), next => { objects = next; });
+  return testCatalog(
+    environment,
+    () => new Map(objects),
+    next => {
+      objects = next;
+    },
+  );
 }
 
 // An S3 bucket held in one JSON file of base64 objects, with the ETag preconditions that pointer writes use.
@@ -142,20 +168,42 @@ export function fakeAws(directory: string, environment = 'dev'): TestCatalog & {
   writeFileSync(path.join(bin, 'aws'), fakeAwsScript, { mode: 0o755 });
   const mapFile = path.join(directory, 's3-objects.json');
   writeFileSync(mapFile, '{}');
-  const load = () => new Map(Object.entries(JSON.parse(readFileSync(mapFile, 'utf8')) as Record<string, string>)
-    .map(([name, value]) => [name, Buffer.from(value, 'base64')]));
-  const save = (objects: Map<string, Buffer>) => writeFileSync(mapFile,
-    JSON.stringify(Object.fromEntries([...objects].map(([name, value]) => [name, value.toString('base64')]))));
-  return { ...testCatalog(environment, load, save),
-    env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_S3_MAP: mapFile } };
+  const load = () =>
+    new Map(
+      Object.entries(JSON.parse(readFileSync(mapFile, 'utf8')) as Record<string, string>).map(([name, value]) => [
+        name,
+        Buffer.from(value, 'base64'),
+      ]),
+    );
+  const save = (objects: Map<string, Buffer>) =>
+    writeFileSync(
+      mapFile,
+      JSON.stringify(Object.fromEntries([...objects].map(([name, value]) => [name, value.toString('base64')]))),
+    );
+  return {
+    ...testCatalog(environment, load, save),
+    env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_S3_MAP: mapFile },
+  };
 }
 
-export const seed = { underlyingAddress: hex('5', 40), underlyingCodeHash: hex('6', 64), subsidyOwner: hex('7', 40),
-  rate: '1', globalLimit: '1000', fpcFundingCut: '1', withdrawalSubsidyEnabled: false,
-  withdrawalPriceFeedAddress: null, withdrawalPriceFeedCodeHash: null };
+export const seed = {
+  underlyingAddress: hex('5', 40),
+  underlyingCodeHash: hex('6', 64),
+  subsidyOwner: hex('7', 40),
+  rate: '1',
+  globalLimit: '1000',
+  fpcFundingCut: '1',
+  withdrawalSubsidyEnabled: false,
+  withdrawalPriceFeedAddress: null,
+  withdrawalPriceFeedCodeHash: null,
+};
 
-export const proof = (digit: string) => ({ blockNumber: '1', transactionHash: hex(digit, 64),
-  blockHash: hex('9', 64), codeHash: hex(digit, 64) });
+export const proof = (digit: string) => ({
+  blockNumber: '1',
+  transactionHash: hex(digit, 64),
+  blockHash: hex('9', 64),
+  codeHash: hex(digit, 64),
+});
 
 export const portal = hex('1', 40);
 export const token = hex('2', 64);
@@ -163,22 +211,44 @@ export const token = hex('2', 64);
 // A bridge's bridge run, on a seed already in the catalog.
 export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
   const value = {
-    stage: 'verified', requires: {}, retiredExecutors: [],
-    workspace: `dev__${id}`, sourceCommit: 'a'.repeat(40), seed: seedRef, ...onChain, portal, token,
-    proverSubsidy: hex('9', 40), withdrawalSubsidy: null, withdrawalPriceFeed: null,
-    plainWithdrawalExecutor: hex('a', 40), firstProverProofSubmitter: hex('8', 40),
-    fpcFunder: hex('b', 40), certManager: hex('c', 40),
-    nitroValidator: hex('d', 40), frozenNotesRefundVerifier: hex('e', 40), frozenDepositRefundVerifier: hex('f', 40),
-    unprocessedDepositRefundVerifier: hex('A', 40), frozenNotesRefundVkSha256: '1'.repeat(64),
-    frozenDepositRefundVkSha256: '2'.repeat(64), unprocessedDepositRefundVkSha256: '3'.repeat(64),
+    stage: 'verified',
+    requires: {},
+    retiredExecutors: [],
+    workspace: `dev__${id}`,
+    sourceCommit: 'a'.repeat(40),
+    seed: seedRef,
+    ...onChain,
+    portal,
+    token,
+    proverSubsidy: hex('9', 40),
+    withdrawalSubsidy: null,
+    withdrawalPriceFeed: null,
+    plainWithdrawalExecutor: hex('a', 40),
+    firstProverProofSubmitter: hex('8', 40),
+    fpcFunder: hex('b', 40),
+    certManager: hex('c', 40),
+    nitroValidator: hex('d', 40),
+    frozenNotesRefundVerifier: hex('e', 40),
+    frozenDepositRefundVerifier: hex('f', 40),
+    unprocessedDepositRefundVerifier: hex('A', 40),
+    frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositRefundVkSha256: '2'.repeat(64),
+    unprocessedDepositRefundVkSha256: '3'.repeat(64),
     claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64) },
     l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: hex('7', 64) },
     initialization: { action: 'initialized' },
     portalDeployment: proof('a'),
-    peripheryDeployment: { plainWithdrawalExecutor: proof('b'), firstProverProofSubmitter: proof('8'),
-      proverSubsidy: proof('c'), withdrawalSubsidy: null },
-    l2Artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
-      sha256: 'e'.repeat(64), classId: hex('7', 64) },
+    peripheryDeployment: {
+      plainWithdrawalExecutor: proof('b'),
+      firstProverProofSubmitter: proof('8'),
+      proverSubsidy: proof('c'),
+      withdrawalSubsidy: null,
+    },
+    l2Artifact: {
+      path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
+      sha256: 'e'.repeat(64),
+      classId: hex('7', 64),
+    },
     ...overrides,
   };
   return value;
@@ -192,12 +262,23 @@ export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}
 }
 
 export function channelCandidate(overrides: Json = {}): TestCandidate {
-  return { stage: 'verified', requires: {}, ...onChain, sourceCommit: 'a'.repeat(40),
+  return {
+    stage: 'verified',
+    requires: {},
+    ...onChain,
+    sourceCommit: 'a'.repeat(40),
     executor: { address: hex('B', 40), codeHash: hex('b', 64) },
-    broadcaster: { address: hex('c', 64), classId: hex('d', 64), verifiedAt: 'checkpointed',
-      artifact: { path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${'f'.repeat(64)}/Broadcaster.json`,
-        sha256: 'f'.repeat(64) } },
-    ...overrides };
+    broadcaster: {
+      address: hex('c', 64),
+      classId: hex('d', 64),
+      verifiedAt: 'checkpointed',
+      artifact: {
+        path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${'f'.repeat(64)}/Broadcaster.json`,
+        sha256: 'f'.repeat(64),
+      },
+    },
+    ...overrides,
+  };
 }
 
 export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {}) {
@@ -205,18 +286,33 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
 }
 
 // A host release built against `bridgeRef` in `catalog`, for the Portal and token `bridgeCandidate` uses.
-export function hostRelease(catalog: TestCatalog, id: string, bridgeRef: CatalogRef,
-  values: { portal?: string; token?: string } = {}) {
+export function hostRelease(
+  catalog: TestCatalog,
+  id: string,
+  bridgeRef: CatalogRef,
+  values: { portal?: string; token?: string } = {},
+) {
   const artifact = (kind: string, file: string) => ({
-    path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`, sha256: 'f'.repeat(64) });
+    path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`,
+    sha256: 'f'.repeat(64),
+  });
   return {
-    environment: 'dev', hostReleaseId: id, requires: { bridge: dependsOn(catalog, 'identity', bridgeRef) },
-    sourceCommit: 'a'.repeat(40), builder: {}, dockerImageId: `sha256:${'f'.repeat(64)}`,
-    eif: artifact('eif', 'oxide.eif'), hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
+    environment: 'dev',
+    hostReleaseId: id,
+    requires: { bridge: dependsOn(catalog, 'identity', bridgeRef) },
+    sourceCommit: 'a'.repeat(40),
+    builder: {},
+    dockerImageId: `sha256:${'f'.repeat(64)}`,
+    eif: artifact('eif', 'oxide.eif'),
+    hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
     measurements: { PCR0: 'AB'.repeat(48), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: { PORTAL_ADDRESS: values.portal ?? portal, L1_CHAIN_ID: String(chain.chainId),
-      L2_TOKEN_ADDRESS: values.token ?? token, ROLLUP_VERSION: chain.rollupVersion },
+    bridgeContext: {
+      PORTAL_ADDRESS: values.portal ?? portal,
+      L1_CHAIN_ID: String(chain.chainId),
+      L2_TOKEN_ADDRESS: values.token ?? token,
+      ROLLUP_VERSION: chain.rollupVersion,
+    },
   };
 }
 

@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import { create as createTar } from 'tar';
+
 import { requireValue, root } from '../lib/commands.js';
 
 // These are the paths Terraform extracts from the archive on the parent host.
@@ -34,20 +35,25 @@ export async function buildHostBundle(args: string[]): Promise<void> {
     }
 
     await mkdir(path.dirname(outputFile), { recursive: true });
-    await createTar({
-      cwd: stagingDir,
-      file: outputFile,
-      gzip: true,
-      mtime: new Date(0),
-      noPax: true,
-      portable: true,
-      strict: true,
-    }, hostFiles.map(({ name }) => name));
+    await createTar(
+      {
+        cwd: stagingDir,
+        file: outputFile,
+        gzip: true,
+        mtime: new Date(0),
+        noPax: true,
+        portable: true,
+        strict: true,
+      },
+      hostFiles.map(({ name }) => name),
+    );
   } finally {
     await rm(stagingDir, { recursive: true, force: true });
   }
 
-  const sha256 = createHash('sha256').update(await readFile(outputFile)).digest('hex');
+  const sha256 = createHash('sha256')
+    .update(await readFile(outputFile))
+    .digest('hex');
   console.error(`host runtime bundle: ${outputFile}`);
   console.error(`sha256: ${sha256}`);
 }

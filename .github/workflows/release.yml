@@ -1,0 +1,169 @@
+name: release
+
+# Publish this repository's public oxide-relayer image to GHCR on relayer/vX.Y.Z tag pushes. The relayer has its own
+# version, separate from the protocol labels (staging/vN, prod/vN). Replace IMAGE with this repository's GHCR path
+# before pushing a release tag. The "release" environment restricts deployments to relayer/v* tags.
+# GHCR packages are private at first; make the package public after
+# its first push and rerun that workflow to finish the GitHub release.
+# Protect creation of relayer/v* tags with a repository ruleset so a tag cannot point to an unreviewed workflow.
+# The build job can write packages but only read contents; the release job runs no repository code and can write
+# GitHub releases.
+
+on:
+  push:
+    tags: ["relayer/v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, so two releases cannot move the floating tags in the wrong order. GitHub keeps only one
+# pending run in a group, so push one relayer tag at a time; re-run a release that shows as cancelled.
+concurrency:
+  group: release-relayer
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/REPLACE_ME/oxide-relayer
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      previous: ${{ steps.version.outputs.previous }}
+      tags: ${{ steps.version.outputs.tags }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0 # all branches and tags: the main guard and the version step read them
+          persist-credentials: false
+
+      - name: Require the tagged commit to be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Require a configured GHCR image
+        run: |
+          if [[ "$IMAGE" == 'ghcr.io/REPLACE_ME/oxide-relayer' ]]; then
+            echo 'Replace the IMAGE placeholder in release.yml before pushing a relayer tag.' >&2
+            exit 1
+          fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          if [[ "$IMAGE" != "ghcr.io/$owner/"* ]]; then
+            echo "IMAGE must be a GHCR package owned by $owner for this repository's token to publish it." >&2
+            exit 1
+          fi
+
+      - name: Resolve version and image tags
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#relayer/v}"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "Tag $GITHUB_REF_NAME is not relayer/vX.Y.Z or relayer/vX.Y.Z-rc.N." >&2
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          tags="$version"
+          prerelease=true
+          if [[ "$version" != *-* ]]; then
+            prerelease=false
+            # A floating tag moves only when this release is the highest stable release in its line, so a patch
+            # to an older line does not move :latest or a newer line's tag back.
+            stable="$(git tag -l 'relayer/v*' | sed 's|^relayer/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+            highest() { printf '%s\n' "$stable" | grep -E "$1" | sort -V | tail -n 1; }
+            [[ "$(highest "^${major}\.${minor}\.")" == "$version" ]] && tags="$tags ${major}.${minor}"
+            [[ "$(highest "^${major}\.")" == "$version" ]] && tags="$tags ${major}"
+            [[ "$(highest '.')" == "$version" ]] && tags="$tags latest"
+          fi
+          previous="$(git tag -l 'relayer/v*' | sort -V | grep -B 1 -xF "$GITHUB_REF_NAME" | grep -vxF "$GITHUB_REF_NAME" || true)"
+          {
+            echo "version=$version"
+            echo "tags=$tags"
+            echo "prerelease=$prerelease"
+            echo "previous=$previous"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, image tags: $tags"
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Restore Node modules
+        uses: ./.github/actions/restore-node-modules
+
+      - name: Prepare relayer image inputs
+        run: bash deployer/bash/relayer/prepare-relayer-image.sh
+
+      - name: Build image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Match the documented operator image build and the private deployment's x86_64 runtime.
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+            --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+            --build-arg "OXIDE_RELAYER_VERSION=$VERSION" \
+            --build-arg "GIT_SHA=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$VERSION" .
+          reported="$(docker run --rm "$IMAGE:$VERSION" --version)"
+          [[ "$reported" == "$VERSION" ]] || { echo "Image reports version '$reported', expected '$VERSION'." >&2; exit 1; }
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        id: push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAGS: ${{ steps.version.outputs.tags }}
+        run: |
+          docker push "$IMAGE:$VERSION"
+
+          # A public release must be anonymously pullable. A new GHCR package starts private;
+          # set it public in package settings, then rerun this workflow before floating tags move.
+          anonymous_config="$RUNNER_TEMP/anonymous-docker-config"
+          mkdir -p "$anonymous_config"
+          if ! docker --config "$anonymous_config" manifest inspect "$IMAGE:$VERSION" >/dev/null; then
+            echo "Make $IMAGE public in GitHub Packages and rerun this workflow." >&2
+            exit 1
+          fi
+
+          for tag in $TAGS; do
+            [[ "$tag" == "$VERSION" ]] && continue
+            docker tag "$IMAGE:$VERSION" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+
+  github-release:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create
+    steps:
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.image.outputs.version }}
+          TAGS: ${{ needs.image.outputs.tags }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          PRERELEASE: ${{ needs.image.outputs.prerelease }}
+          PREVIOUS: ${{ needs.image.outputs.previous }}
+        run: |
+          args=(--verify-tag --title "oxide-relayer $VERSION" --generate-notes)
+          [[ -n "$PREVIOUS" ]] && args+=(--notes-start-tag "$PREVIOUS")
+          [[ "$PRERELEASE" == true ]] && args+=(--prerelease --latest=false)
+          [[ "$PRERELEASE" == false ]] && [[ " $TAGS " != *" latest "* ]] && args+=(--latest=false)
+          notes="$(printf 'Image: %s\n\nTags: %s\n' "\`$IMAGE@$DIGEST\`" "\`$TAGS\`")"
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes "$notes"

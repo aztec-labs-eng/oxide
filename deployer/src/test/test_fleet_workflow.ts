@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import { addBridge, bridgeCandidate, dev, fakeAws, hex, hostRelease } from './fixtures.js';
@@ -22,18 +23,27 @@ test('first fleet uses exact records and only advances current after readiness',
   const l2Artifact = { ...artifact, classId: hex('7', 64) };
   const { ref: bridge, seedRef } = addBridge(catalog, 'brg-v1', { l2Artifact });
   const host = catalog.add(`deployments/host/${hostId}`, hostRelease(catalog, hostId, bridge));
-  const image = (name: 'registrar' | 'router', digest: string) => catalog.add(`deployments/service/${name}`, {
-    environment: 'dev', service: name, sourceCommit: 'f'.repeat(40),
-    image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
-  });
+  const image = (name: 'registrar' | 'router', digest: string) =>
+    catalog.add(`deployments/service/${name}`, {
+      environment: 'dev',
+      service: name,
+      sourceCommit: 'f'.repeat(40),
+      image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
+    });
   const registrar = image('registrar', '1'.repeat(64));
   const router = image('router', '2'.repeat(64));
   const output = path.join(directory, 'output');
-  const env: NodeJS.ProcessEnv = { ...process.env, ...catalog.env,
-    TEE_BRIDGE_REFERENCE: JSON.stringify(bridge), TEE_HOST_REFERENCE: JSON.stringify(host),
-    TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar), TEE_ROUTER_REFERENCE: JSON.stringify(router),
-    TEE_STATE_BUCKET: 'test-state-bucket', ALERTS_TOPIC_ARN: 'arn:aws:sns:eu-west-2:000000000000:alerts',
-    RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test' };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...catalog.env,
+    TEE_BRIDGE_REFERENCE: JSON.stringify(bridge),
+    TEE_HOST_REFERENCE: JSON.stringify(host),
+    TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar),
+    TEE_ROUTER_REFERENCE: JSON.stringify(router),
+    TEE_STATE_BUCKET: 'test-state-bucket',
+    ALERTS_TOPIC_ARN: 'arn:aws:sns:eu-west-2:000000000000:alerts',
+    RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test',
+  };
   const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
   const prepared = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(prepared.status, 0, prepared.stderr);
@@ -48,31 +58,50 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_HOST_REFERENCE = JSON.stringify({ ...host, sha256: '0'.repeat(64) });
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /content addressed/);
   env.TEE_HOST_REFERENCE = JSON.stringify(host);
-  const changedBridge = catalog.addRecord(bridgeUnit, 'brg-v1', bridgeCandidate('brg-v1', seedRef, { l2Artifact,
-    portal: hex('9', 40), l2Deployment: { address: hex('2', 64), portal: hex('9', 40), verifiedAt: 'checkpointed',
-      classId: hex('7', 64) } }), { current: false });
+  const changedBridge = catalog.addRecord(
+    bridgeUnit,
+    'brg-v1',
+    bridgeCandidate('brg-v1', seedRef, {
+      l2Artifact,
+      portal: hex('9', 40),
+      l2Deployment: { address: hex('2', 64), portal: hex('9', 40), verifiedAt: 'checkpointed', classId: hex('7', 64) },
+    }),
+    { current: false },
+  );
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(changedBridge);
-  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /host release was built for another bridge/);
+  assert.match(
+    invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /host release was built for another bridge/,
+  );
   // Any revision of the fleet's bridge serves; the services root still gets the bridge the host was built with.
-  const periphery = catalog.addRecord(bridgeUnit, 'brg-v1', bridgeCandidate('brg-v1', seedRef, { l2Artifact,
-    proverSubsidy: hex('8', 40) }), { current: false });
+  const periphery = catalog.addRecord(
+    bridgeUnit,
+    'brg-v1',
+    bridgeCandidate('brg-v1', seedRef, { l2Artifact, proverSubsidy: hex('8', 40) }),
+    { current: false },
+  );
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(periphery);
   const revised = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(revised.status, 0, revised.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8')).releases[0].bridge, bridge);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8')).releases[0].bridge,
+    bridge,
+  );
   assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).bridge, periphery);
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
   assert.equal(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').status, 0);
-  const otherChain = catalog.add('deployments/bridge/brg-v1', { ...catalog.read(bridge.path),
-    rollup: hex('4', 40) });
+  const otherChain = catalog.add('deployments/bridge/brg-v1', { ...catalog.read(bridge.path), rollup: hex('4', 40) });
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherChain);
-  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /bridge receipt was deployed on another chain/);
+  assert.match(
+    invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /bridge receipt was deployed on another chain/,
+  );
   const otherBridge = addBridge(catalog, 'brg-v2', { l2Artifact }).ref;
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherBridge);
-  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /host release was built for another bridge/);
+  assert.match(
+    invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
+    /host release was built for another bridge/,
+  );
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
   const hostBytes = Buffer.from(JSON.stringify(catalog.read(host.path)));
   catalog.overwrite(host.path, Buffer.from('{}'));
@@ -83,22 +112,38 @@ test('first fleet uses exact records and only advances current after readiness',
   const registrarTask = 'registrar-task-1';
   const routerTask = 'router-task-1';
   writeFileSync(path.join(output, 'platform-outputs.json'), JSON.stringify({ fleet_id: tfOutput(id) }));
-  writeFileSync(path.join(output, 'services-outputs.json'), JSON.stringify({
-    fleet_id: tfOutput(id), bridge_ref: tfOutput(bridge), host_ref: tfOutput(host),
-    registrar_image: tfOutput(vars.registrar_image), router_image: tfOutput(vars.router_image),
-    registrar_task_definition_arn: tfOutput(registrarTask), router_task_definition_arn: tfOutput(routerTask),
-  }));
-  writeFileSync(path.join(output, 'releases-outputs.json'), JSON.stringify({
-    fleet_id: tfOutput(id), host_id: tfOutput(hostId), host_ref: tfOutput(host),
-    host_ami_id: tfOutput('ami-1234abcd'),
-  }));
+  writeFileSync(
+    path.join(output, 'services-outputs.json'),
+    JSON.stringify({
+      fleet_id: tfOutput(id),
+      bridge_ref: tfOutput(bridge),
+      host_ref: tfOutput(host),
+      registrar_image: tfOutput(vars.registrar_image),
+      router_image: tfOutput(vars.router_image),
+      registrar_task_definition_arn: tfOutput(registrarTask),
+      router_task_definition_arn: tfOutput(routerTask),
+    }),
+  );
+  writeFileSync(
+    path.join(output, 'releases-outputs.json'),
+    JSON.stringify({
+      fleet_id: tfOutput(id),
+      host_id: tfOutput(hostId),
+      host_ref: tfOutput(host),
+      host_ami_id: tfOutput('ami-1234abcd'),
+    }),
+  );
   const failed = invoke('publish_fleet', id, output, 'test-bucket');
   assert.notEqual(failed.status, 0);
   const pointer = `oxide-poc/dev/deployments/fleet/${id}/current.json`;
   assert.equal(catalog.keys().includes(pointer), false);
 
-  const readiness = { ready: true, hostReleaseId: hostId,
-    runningTaskDefinitions: { registrar: registrarTask, router: routerTask }, verifiedAt: '2026-10-01T00:00:00Z' };
+  const readiness = {
+    ready: true,
+    hostReleaseId: hostId,
+    runningTaskDefinitions: { registrar: registrarTask, router: routerTask },
+    verifiedAt: '2026-10-01T00:00:00Z',
+  };
   writeFileSync(path.join(output, 'readiness.json'), JSON.stringify(readiness));
   const published = invoke('publish_fleet', id, output, 'test-bucket');
   assert.equal(published.status, 0, published.stderr);
@@ -109,19 +154,30 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(record.stage, 'ready');
   assert.equal(record.previous, null);
   assert.equal('bridge' in record, false);
-  assert.deepEqual(record.requires, { bridge: { kind: 'bridge', id: 'brg-v1',
-    anchorSha256: catalog.read(bridge.path).anchorSha256, pin: 'identity', ref: bridge } });
+  assert.deepEqual(record.requires, {
+    bridge: {
+      kind: 'bridge',
+      id: 'brg-v1',
+      anchorSha256: catalog.read(bridge.path).anchorSha256,
+      pin: 'identity',
+      ref: bridge,
+    },
+  });
 
   // Fleet IDs are free names: a second fleet runs the same release of the same bridge.
   const sibling = invoke('prepare_fleet', 'services', 'flt-v2', path.join(directory, 'sibling'), 'test-bucket', '1');
   assert.equal(sibling.status, 0, sibling.stderr);
   // The first revision fixed this fleet's bridge; moving it needs a new fleet ID.
-  const otherBridgeHost = catalog.add('deployments/host/enc-fedcba987654',
-    hostRelease(catalog, 'enc-fedcba987654', otherBridge));
+  const otherBridgeHost = catalog.add(
+    'deployments/host/enc-fedcba987654',
+    hostRelease(catalog, 'enc-fedcba987654', otherBridge),
+  );
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherBridge);
   env.TEE_HOST_REFERENCE = JSON.stringify(otherBridgeHost);
-  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').stderr,
-    /bridge is fixed for flt-v1; a new value needs a new fleet ID/);
+  assert.match(
+    invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').stderr,
+    /bridge is fixed for flt-v1; a new value needs a new fleet ID/,
+  );
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
   env.TEE_HOST_REFERENCE = JSON.stringify(host);
 
@@ -155,7 +211,10 @@ test('first fleet uses exact records and only advances current after readiness',
   // A rollout that applies nothing new publishes nothing, whatever its readiness evidence says.
   const again = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(again.status, 0, again.stderr);
-  writeFileSync(path.join(output, 'readiness.json'), JSON.stringify({ ...readiness, verifiedAt: '2026-10-02T00:00:00Z' }));
+  writeFileSync(
+    path.join(output, 'readiness.json'),
+    JSON.stringify({ ...readiness, verifiedAt: '2026-10-02T00:00:00Z' }),
+  );
   const count = catalog.keys().length;
   const unchanged = invoke('publish_fleet', id, output, 'test-bucket');
   assert.equal(unchanged.status, 0, unchanged.stderr);
@@ -163,7 +222,10 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(catalog.keys().length, count);
 
   const newHostId = 'enc-ba9876543210';
-  const newHost = catalog.add(`deployments/host/${newHostId}`, { ...catalog.read(host.path), hostReleaseId: newHostId });
+  const newHost = catalog.add(`deployments/host/${newHostId}`, {
+    ...catalog.read(host.path),
+    hostReleaseId: newHostId,
+  });
   env.TEE_ROUTER_REFERENCE = '';
   env.TEE_HOST_REFERENCE = JSON.stringify(newHost);
   const hostUpdate = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
@@ -172,7 +234,10 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(hostSelection.services, { registrar, router: nextRouter });
   assert.deepEqual(hostSelection.changes, { first: false, bridge: false, host: true, services: false });
   const overlapServices = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
-  assert.deepEqual(overlapServices.releases.map((release: { id: string }) => release.id), [newHostId, hostId]);
+  assert.deepEqual(
+    overlapServices.releases.map((release: { id: string }) => release.id),
+    [newHostId, hostId],
+  );
   assert.deepEqual(overlapServices.releases[1].host_release, host);
   assert.deepEqual(overlapServices.releases[1].bridge, bridge);
   env.TEE_OUTPUTS_ONLY = '1';
@@ -184,8 +249,12 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_RETAIN_PREVIOUS_HOST = '0';
   const retiredServices = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(retiredServices.status, 0, retiredServices.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'))
-    .releases.map((release: { id: string }) => release.id), [newHostId]);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8')).releases.map(
+      (release: { id: string }) => release.id,
+    ),
+    [newHostId],
+  );
   const retired = invoke('prepare_fleet', 'releases', id, output, 'test-bucket');
   assert.equal(retired.status, 0, retired.stderr);
   const retiredVars = JSON.parse(readFileSync(path.join(output, 'releases.tfvars.json'), 'utf8'));
@@ -197,13 +266,22 @@ test('first fleet uses exact records and only advances current after readiness',
   const hostServices = JSON.parse(readFileSync(path.join(output, 'services-outputs.json'), 'utf8'));
   hostServices.host_ref = tfOutput(newHost);
   writeFileSync(path.join(output, 'services-outputs.json'), JSON.stringify(hostServices));
-  writeFileSync(path.join(output, 'releases-outputs.json'), JSON.stringify({
-    fleet_id: tfOutput(id), host_id: tfOutput(newHostId), host_ref: tfOutput(newHost),
-    host_ami_id: tfOutput('ami-5678abcd'),
-  }));
+  writeFileSync(
+    path.join(output, 'releases-outputs.json'),
+    JSON.stringify({
+      fleet_id: tfOutput(id),
+      host_id: tfOutput(newHostId),
+      host_ref: tfOutput(newHost),
+      host_ami_id: tfOutput('ami-5678abcd'),
+    }),
+  );
   writeFileSync(path.join(output, 'readiness.json'), JSON.stringify({ ...readiness, hostReleaseId: newHostId }));
   const current = catalog.read(second.path);
-  catalog.addRecord(fleetUnit, id, { ...current, stage: 'ready', requires: current.requires as never,
-    amiId: 'ami-9999abcd' }, { previous: second });
+  catalog.addRecord(
+    fleetUnit,
+    id,
+    { ...current, stage: 'ready', requires: current.requires as never, amiId: 'ami-9999abcd' },
+    { previous: second },
+  );
   assert.match(invoke('publish_fleet', id, output, 'test-bucket').stderr, /flt-v1 moved since preparation/);
 });

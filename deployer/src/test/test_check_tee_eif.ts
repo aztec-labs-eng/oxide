@@ -16,8 +16,11 @@ test('standalone EIF check reads the combined host release', t => {
   mkdirSync(bin);
   writeFileSync(path.join(bin, 'sha256sum'), '#!/usr/bin/env bash\nshasum -a 256 "$1"\n', { mode: 0o755 });
   const measurements = { PCR0: 'A'.repeat(96), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) };
-  writeFileSync(path.join(bin, 'nitro-cli'), `#!/usr/bin/env bash\necho '${JSON.stringify({ Measurements: measurements })}'\n`,
-    { mode: 0o755 });
+  writeFileSync(
+    path.join(bin, 'nitro-cli'),
+    `#!/usr/bin/env bash\necho '${JSON.stringify({ Measurements: measurements })}'\n`,
+    { mode: 0o755 },
+  );
   const eif = path.join(directory, 'oxide.eif');
   const bytes = Buffer.from('known EIF bytes');
   writeFileSync(eif, bytes);

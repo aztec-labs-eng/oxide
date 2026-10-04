@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+
 import { buildRun, noArgs, root } from '../lib/commands.js';
 
 export function buildL2Token(args: string[]): void {

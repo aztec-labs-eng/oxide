@@ -8,7 +8,12 @@ export type UnitKind = 'bridge' | 'channel' | 'fleet' | 'relayer' | 'nameStack' 
 
 // Default prefixes for the coordinated deployment workflow; callers may choose any valid ID.
 export const unitPrefix: Record<UnitKind, string> = {
-  bridge: 'brg', channel: 'chn', fleet: 'flt', relayer: 'rly', nameStack: 'ns', entry: 'dep',
+  bridge: 'brg',
+  channel: 'chn',
+  fleet: 'flt',
+  relayer: 'rly',
+  nameStack: 'ns',
+  entry: 'dep',
 };
 
 export const unitKinds = Object.keys(unitPrefix) as UnitKind[];
@@ -17,8 +22,10 @@ export const unitIdPattern = /^[a-z]{1,4}-v[1-9][0-9]*$/;
 
 export function parseUnitId(kind: UnitKind, value: unknown, what = `${kind} ID`): string {
   const id = stringField(value, what);
-  requireValue(unitIdPattern.test(id) && id.length <= maxUnitIdLength,
-    `${what} must be 1-4 lowercase letters followed by -vN, at most ${maxUnitIdLength} characters: ${id}`);
+  requireValue(
+    unitIdPattern.test(id) && id.length <= maxUnitIdLength,
+    `${what} must be 1-4 lowercase letters followed by -vN, at most ${maxUnitIdLength} characters: ${id}`,
+  );
   return id;
 }
 
@@ -35,8 +42,10 @@ export function etherplanMixer(environment: unknown, kind: UnitKind, id: unknown
 // unit_id KIND ID [--mixer]: checks an ID, and prints it or its Etherplan mixer in the target environment.
 export function unitIdCommand(args: string[]): void {
   const [kind, id, flag, ...extra] = args;
-  requireValue(kind && id && extra.length === 0 && (flag === undefined || flag === '--mixer'),
-    `usage: unit_id {${unitKinds.join('|')}} ID [--mixer]`);
+  requireValue(
+    kind && id && extra.length === 0 && (flag === undefined || flag === '--mixer'),
+    `usage: unit_id {${unitKinds.join('|')}} ID [--mixer]`,
+  );
   requireValue((unitKinds as string[]).includes(kind), `unknown unit kind: ${kind}`);
   const unitKind = kind as UnitKind;
   console.log(flag === '--mixer' ? etherplanMixer(deployEnvironment().name, unitKind, id) : parseUnitId(unitKind, id));

@@ -3,15 +3,17 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const resolver = fileURLToPath(new URL('../cli.js', import.meta.url));
 const fakeAmi = 'ami-0123456789abcdef0';
 
 function run(args: string[] = [], overrides: Record<string, string> = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'oxide-ami-test-'));
-  writeFileSync(path.join(dir, 'aws'), `#!/usr/bin/env node
+  writeFileSync(
+    path.join(dir, 'aws'),
+    `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args[0] === 'sts') {
   console.log(JSON.stringify({Account: process.env.FAKE_ACCOUNT || '537528034684'}));
@@ -25,7 +27,9 @@ if (args[0] === 'sts') {
 } else {
   process.exit(2);
 }
-`, { mode: 0o755 });
+`,
+    { mode: 0o755 },
+  );
   try {
     return spawnSync(process.execPath, [resolver, 'resolve_tee_host_ami', ...args], {
       encoding: 'utf8',

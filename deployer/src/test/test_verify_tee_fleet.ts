@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -35,13 +35,16 @@ test('fleet readiness requires completed deployments and running selected task r
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
   mkdirSync(bin);
-  const executable = (name: string, contents: string) =>
-    writeFileSync(path.join(bin, name), contents, { mode: 0o755 });
+  const executable = (name: string, contents: string) => writeFileSync(path.join(bin, name), contents, { mode: 0o755 });
   executable('aws', fakeAws);
   executable('curl', '#!/usr/bin/env bash\nexit 0\n');
   // `node -p 'Date.now()'` is the script's clock; any other call is the public probe.
-  executable('node', `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`);
-  const write = (name: string, value: unknown) => writeFileSync(path.join(directory, `${name}.json`), JSON.stringify(value));
+  executable(
+    'node',
+    `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`,
+  );
+  const write = (name: string, value: unknown) =>
+    writeFileSync(path.join(directory, `${name}.json`), JSON.stringify(value));
   const output = (value: unknown) => ({ value });
   // Every resource name the script touches comes from these outputs, never from the fleet ID.
   write('services-outputs', {
@@ -57,8 +60,12 @@ test('fleet readiness requires completed deployments and running selected task r
     router_url: output('https://fleet.example'),
   });
   write('releases-outputs', { host_id: output(host), autoscaling_group_names: output({ [host]: 'pool-x' }) });
-  const service = (name: string) => ({ serviceName: `svc-${name}`,
-    status: 'ACTIVE', desiredCount: 1, runningCount: 1, pendingCount: 0,
+  const service = (name: string) => ({
+    serviceName: `svc-${name}`,
+    status: 'ACTIVE',
+    desiredCount: 1,
+    runningCount: 1,
+    pendingCount: 0,
     taskDefinition: `td-${name}-new`,
     deployments: [{ status: 'PRIMARY', rolloutState: 'COMPLETED', taskDefinition: `td-${name}-new` }],
   });
@@ -67,13 +74,24 @@ test('fleet readiness requires completed deployments and running selected task r
   for (const name of ['registrar', 'router']) {
     write(`${name}-definition`, { taskDefinition: { containerDefinitions: [{ image: image(name) }] } });
     write(`${name}-list`, { taskArns: [`task-${name}`] });
-    write(`${name}-tasks`, { failures: [], tasks: [{ taskDefinitionArn: `td-${name}-new`,
-      lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }] });
+    write(`${name}-tasks`, {
+      failures: [],
+      tasks: [{ taskDefinitionArn: `td-${name}-new`, lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }],
+    });
   }
-  write('pool', { AutoScalingGroups: [{ DesiredCapacity: 1, Instances: [
-    { LifecycleState: 'InService', HealthStatus: 'Healthy' }] }] });
-  write('leases', { Items: [{ Status: { S: 'READY' }, ReleaseId: { S: host },
-    TeeAddress: { S: address }, LeaseExpiresAt: { N: '9999999999999' } }] });
+  write('pool', {
+    AutoScalingGroups: [{ DesiredCapacity: 1, Instances: [{ LifecycleState: 'InService', HealthStatus: 'Healthy' }] }],
+  });
+  write('leases', {
+    Items: [
+      {
+        Status: { S: 'READY' },
+        ReleaseId: { S: host },
+        TeeAddress: { S: address },
+        LeaseExpiresAt: { N: '9999999999999' },
+      },
+    ],
+  });
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_AWS_DIR: directory };
   const verify = () => spawnSync('bash', [script, fleet, directory], { env, encoding: 'utf8' });
   const readiness = path.join(directory, 'readiness.json');
@@ -86,20 +104,29 @@ test('fleet readiness requires completed deployments and running selected task r
 
   services.services[1]!.deployments[0]!.rolloutState = 'COMPLETED';
   write('services', services);
-  write('router-tasks', { failures: [], tasks: [{ taskDefinitionArn: 'td-router-old',
-    lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }] });
+  write('router-tasks', {
+    failures: [],
+    tasks: [{ taskDefinitionArn: 'td-router-old', lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }],
+  });
   assert.match(verify().stderr, /different revision/);
   assert.equal(existsSync(readiness), false);
 
-  write('router-tasks', { failures: [], tasks: [{ taskDefinitionArn: 'td-router-new',
-    lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }] });
+  write('router-tasks', {
+    failures: [],
+    tasks: [{ taskDefinitionArn: 'td-router-new', lastStatus: 'RUNNING', desiredStatus: 'RUNNING' }],
+  });
   const passed = verify();
   assert.equal(passed.status, 0, passed.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(readiness, 'utf8')).runningTaskDefinitions,
-    { registrar: 'td-registrar-new', router: 'td-router-new' });
+  assert.deepEqual(JSON.parse(readFileSync(readiness, 'utf8')).runningTaskDefinitions, {
+    registrar: 'td-registrar-new',
+    router: 'td-router-new',
+  });
 
-  write('leases', { Items: [{ Status: { S: 'READY' }, ReleaseId: { S: host },
-    TeeAddress: { S: address }, LeaseExpiresAt: { N: '999' } }] });
+  write('leases', {
+    Items: [
+      { Status: { S: 'READY' }, ReleaseId: { S: host }, TeeAddress: { S: address }, LeaseExpiresAt: { N: '999' } },
+    ],
+  });
   assert.match(verify().stderr, /No live READY host lease/);
   assert.equal(existsSync(readiness), false);
 });

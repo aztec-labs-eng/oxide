@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
+
 import { buildRun, noArgs, requireValue, root } from '../lib/commands.js';
 
 export function buildL1OperationExecutorContract(args: string[]): void {
@@ -12,8 +13,9 @@ export function buildL1OperationExecutorContract(args: string[]): void {
 
   const artifacts = path.join(root, 'dist/l1_operation_executor/artifacts');
   rmSync(artifacts, { recursive: true, force: true });
-  buildRun('aztec-forge', [
-    'build', '--force', '--sizes', '--out', artifacts,
-    'src/periphery/OperationExecutor.sol',
-  ], l1);
+  buildRun(
+    'aztec-forge',
+    ['build', '--force', '--sizes', '--out', artifacts, 'src/periphery/OperationExecutor.sol'],
+    l1,
+  );
 }

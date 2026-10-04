@@ -1,16 +1,28 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+
 import { parseJson, record, requireValue, root, stringField } from './commands.js';
 
 // The chain an environment deploys to: one L1 and one Aztec rollup on it. Receipts record the identity they were
 // deployed against, and every stage checks it with requireChain.
 export type ChainIdentity = {
-  chainId: number; genesisHash: string; registryAddress: string; registryCodeHash: string;
-  rollupVersion: string; rollup: string; inbox: string; outbox: string;
+  chainId: number;
+  genesisHash: string;
+  registryAddress: string;
+  registryCodeHash: string;
+  rollupVersion: string;
+  rollup: string;
+  inbox: string;
+  outbox: string;
 };
 
 export type DeployEnvironment = {
-  name: string; accountId: string; region: string; hostedZoneId: string; domain: string; chain: ChainIdentity;
+  name: string;
+  accountId: string;
+  region: string;
+  hostedZoneId: string;
+  domain: string;
+  chain: ChainIdentity;
 };
 
 // A 2-16 character lowercase DNS label. Terraform and shell carry literal copies, kept in step by test_unit_id.
@@ -42,13 +54,18 @@ export function environmentChain(name: unknown): ChainIdentity {
 }
 
 // Fails unless a receipt's recorded chain (l1ChainId, l1GenesisHash, rollupVersion, rollup) is the environment's.
-export function requireChain(chain: ChainIdentity,
+export function requireChain(
+  chain: ChainIdentity,
   receipt: { l1ChainId?: unknown; l1GenesisHash?: unknown; rollupVersion?: unknown; rollup?: unknown },
-  message: string): void {
-  requireValue(receipt.l1ChainId === chain.chainId &&
-    String(receipt.l1GenesisHash).toLowerCase() === chain.genesisHash.toLowerCase() &&
-    receipt.rollupVersion === chain.rollupVersion &&
-    String(receipt.rollup).toLowerCase() === chain.rollup.toLowerCase(), message);
+  message: string,
+): void {
+  requireValue(
+    receipt.l1ChainId === chain.chainId &&
+      String(receipt.l1GenesisHash).toLowerCase() === chain.genesisHash.toLowerCase() &&
+      receipt.rollupVersion === chain.rollupVersion &&
+      String(receipt.rollup).toLowerCase() === chain.rollup.toLowerCase(),
+    message,
+  );
 }
 
 // The one way deployment commands learn their environment: TARGET_ENVIRONMENT, resolved against
@@ -57,8 +74,10 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
   const environment = stringField(name, 'TARGET_ENVIRONMENT', environmentName);
   const facts = environmentFacts(environment);
   const region = stringField(facts.region, `${environment} region`, /^[a-z]{2}-[a-z]+-[0-9]$/);
-  requireValue(!process.env.AWS_REGION || process.env.AWS_REGION === region,
-    `AWS_REGION differs from the ${environment} region ${region}`);
+  requireValue(
+    !process.env.AWS_REGION || process.env.AWS_REGION === region,
+    `AWS_REGION differs from the ${environment} region ${region}`,
+  );
   return {
     name: environment,
     region,

@@ -18,21 +18,38 @@ export function resolveTeeHostAmi(args: string[]): string {
   const { accountId, region } = environmentFacts(environment);
   checkAccount(environment);
 
-  const amiId = override ?? aws<{ Parameter?: { Value?: string } }>(environment, [
-    'ssm', 'get-parameter', '--name', `/oxide/${environment}/shared/tee-host/ami`,
-  ]).Parameter?.Value;
+  const amiId =
+    override ??
+    aws<{ Parameter?: { Value?: string } }>(environment, [
+      'ssm',
+      'get-parameter',
+      '--name',
+      `/oxide/${environment}/shared/tee-host/ami`,
+    ]).Parameter?.Value;
   if (typeof amiId !== 'string' || !amiPattern.test(amiId)) {
     throw new Error('Shared TEE host SSM parameter does not contain a valid AMI ID');
   }
 
-  const images = aws<{ Images?: Record<string, unknown>[] }>(environment,
-    ['ec2', 'describe-images', '--image-ids', amiId]).Images;
+  const images = aws<{ Images?: Record<string, unknown>[] }>(environment, [
+    'ec2',
+    'describe-images',
+    '--image-ids',
+    amiId,
+  ]).Images;
   const image = Array.isArray(images) && images.length === 1 ? images[0] : undefined;
-  if (image?.ImageId !== amiId || image.OwnerId !== accountId ||
-      image.State !== 'available' || image.Architecture !== 'x86_64' ||
-      image.VirtualizationType !== 'hvm' || image.ImageType !== 'machine' ||
-      image.RootDeviceType !== 'ebs' || image.Public !== false) {
-    throw new Error(`AMI ${amiId} is not an available private x86_64 host image owned by account ${accountId} in ${region}`);
+  if (
+    image?.ImageId !== amiId ||
+    image.OwnerId !== accountId ||
+    image.State !== 'available' ||
+    image.Architecture !== 'x86_64' ||
+    image.VirtualizationType !== 'hvm' ||
+    image.ImageType !== 'machine' ||
+    image.RootDeviceType !== 'ebs' ||
+    image.Public !== false
+  ) {
+    throw new Error(
+      `AMI ${amiId} is not an available private x86_64 host image owned by account ${accountId} in ${region}`,
+    );
   }
   return amiId;
 }

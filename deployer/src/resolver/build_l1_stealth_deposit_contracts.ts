@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
+
 import { buildRun, noArgs, requireValue, root } from '../lib/commands.js';
 
 export function buildL1StealthDepositContracts(args: string[]): void {
@@ -16,10 +17,18 @@ export function buildL1StealthDepositContracts(args: string[]): void {
 
   const artifacts = path.join(root, 'dist/l1_stealth_deposit/artifacts');
   rmSync(artifacts, { recursive: true, force: true });
-  buildRun('aztec-forge', [
-    'build', '--force', '--sizes', '--out', artifacts,
-    'src/periphery/SIPAFactory.sol',
-    'src/periphery/DepositSIPA.sol',
-    'src/periphery/DepositSubsidy.sol',
-  ], l1);
+  buildRun(
+    'aztec-forge',
+    [
+      'build',
+      '--force',
+      '--sizes',
+      '--out',
+      artifacts,
+      'src/periphery/SIPAFactory.sol',
+      'src/periphery/DepositSIPA.sol',
+      'src/periphery/DepositSubsidy.sol',
+    ],
+    l1,
+  );
 }

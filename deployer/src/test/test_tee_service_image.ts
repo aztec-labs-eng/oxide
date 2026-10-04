@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -68,14 +68,24 @@ test('builds and publishes a source-labelled service image by immutable digest',
   }
   const saveDir = path.join(directory, 'image-save');
   mkdirSync(saveDir);
-  writeFileSync(path.join(saveDir, 'manifest.json'),
-    JSON.stringify([{ Config: `${configDigest.slice('sha256:'.length)}.json` }]));
+  writeFileSync(
+    path.join(saveDir, 'manifest.json'),
+    JSON.stringify([{ Config: `${configDigest.slice('sha256:'.length)}.json` }]),
+  );
   const receiptPath = path.join(directory, 'build.json');
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-    FAKE_COMMIT: commit, FAKE_IMAGE_ID: imageId, FAKE_CONFIG_DIGEST: configDigest,
-    FAKE_MANIFEST_DIGEST: digest, FAKE_LOCAL_ID: localId, FAKE_SAVE_DIR: saveDir,
+  const env = {
+    ...process.env,
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+    FAKE_COMMIT: commit,
+    FAKE_IMAGE_ID: imageId,
+    FAKE_CONFIG_DIGEST: configDigest,
+    FAKE_MANIFEST_DIGEST: digest,
+    FAKE_LOCAL_ID: localId,
+    FAKE_SAVE_DIR: saveDir,
     FAKE_DIGEST: digest,
-    FAKE_REPOSITORY: repository, FAKE_PUSH_STATE: path.join(directory, 'pushed') };
+    FAKE_REPOSITORY: repository,
+    FAKE_PUSH_STATE: path.join(directory, 'pushed'),
+  };
   const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
 
   const build = invoke('build_tee_service_image', 'registrar', receiptPath);
@@ -91,30 +101,45 @@ test('builds and publishes a source-labelled service image by immutable digest',
   const published = JSON.parse(publish.stdout);
   assert.equal(published.sourceCommit, commit);
   assert.equal(published.image, `${repository}@${digest}`);
-  assert.equal(invoke('publish_tee_service_image', receiptPath, repository, 'release-one').status, 0,
-    'an existing immutable tag with the same image should be reusable');
-  const wrongConfig = spawnSync(process.execPath,
-    [cli, 'publish_tee_service_image', receiptPath, repository, 'release-one'], {
-      env: { ...env, FAKE_REMOTE_CONFIG_DIGEST: digest }, encoding: 'utf8',
-    });
+  assert.equal(
+    invoke('publish_tee_service_image', receiptPath, repository, 'release-one').status,
+    0,
+    'an existing immutable tag with the same image should be reusable',
+  );
+  const wrongConfig = spawnSync(
+    process.execPath,
+    [cli, 'publish_tee_service_image', receiptPath, repository, 'release-one'],
+    {
+      env: { ...env, FAKE_REMOTE_CONFIG_DIGEST: digest },
+      encoding: 'utf8',
+    },
+  );
   assert.notEqual(wrongConfig.status, 0, 'a different ECR config must be rejected');
 
   const fallbackEnv = { ...env, FAKE_IMAGE_ID: digest, FAKE_OMIT_CONFIG_DIGEST: '1' };
   const fallbackReceiptPath = path.join(directory, 'fallback-build.json');
-  const fallbackBuild = spawnSync(process.execPath,
+  const fallbackBuild = spawnSync(
+    process.execPath,
     [cli, 'build_tee_service_image', 'registrar', fallbackReceiptPath],
-    { env: fallbackEnv, encoding: 'utf8' });
+    { env: fallbackEnv, encoding: 'utf8' },
+  );
   assert.equal(fallbackBuild.status, 0, fallbackBuild.stderr);
   const fallbackReceipt = JSON.parse(readFileSync(fallbackReceiptPath, 'utf8'));
   assert.equal(fallbackReceipt.imageId, configDigest);
   assert.equal(fallbackReceipt.configDigest, configDigest);
-  assert.equal(spawnSync(process.execPath,
-    [cli, 'publish_tee_service_image', fallbackReceiptPath, repository, 'release-one'],
-    { env: fallbackEnv, encoding: 'utf8' }).status, 0,
-  'a build without config metadata must still match the image in ECR');
+  assert.equal(
+    spawnSync(process.execPath, [cli, 'publish_tee_service_image', fallbackReceiptPath, repository, 'release-one'], {
+      env: fallbackEnv,
+      encoding: 'utf8',
+    }).status,
+    0,
+    'a build without config metadata must still match the image in ECR',
+  );
 
-  const badBuild = spawnSync(process.execPath,
+  const badBuild = spawnSync(
+    process.execPath,
     [cli, 'build_tee_service_image', 'registrar', path.join(directory, 'bad-build.json')],
-    { env: { ...fallbackEnv, FAKE_IMAGE_ID: imageId }, encoding: 'utf8' });
+    { env: { ...fallbackEnv, FAKE_IMAGE_ID: imageId }, encoding: 'utf8' },
+  );
   assert.notEqual(badBuild.status, 0, 'a build ID differing from its manifest must be rejected');
 });

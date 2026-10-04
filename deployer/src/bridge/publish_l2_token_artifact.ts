@@ -1,15 +1,19 @@
-import { readFileSync } from 'node:fs';
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
-import { catalogPath, publishCatalogBytes } from '../lib/s3_catalog_store.js';
+
+import { readFileSync } from 'node:fs';
+
 import { requireValue, run } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
+import { catalogPath, publishCatalogBytes } from '../lib/s3_catalog_store.js';
 
 export async function publishL2TokenArtifact(args: string[]): Promise<void> {
   const [file, bucket, expectedClassId, ...extra] = args;
-  requireValue(file && bucket && expectedClassId && extra.length === 0,
-    'usage: publish_l2_token_artifact ARTIFACT_FILE RELEASES_BUCKET EXPECTED_CLASS_ID');
+  requireValue(
+    file && bucket && expectedClassId && extra.length === 0,
+    'usage: publish_l2_token_artifact ARTIFACT_FILE RELEASES_BUCKET EXPECTED_CLASS_ID',
+  );
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   requireValue(/^0x[0-9a-f]{64}$/.test(expectedClassId), 'invalid expected L2 token class ID');
 
@@ -23,7 +27,11 @@ export async function publishL2TokenArtifact(args: string[]): Promise<void> {
   const classId = (await getContractClassFromArtifact(artifact)).id.toString();
   requireValue(classId === expectedClassId, `artifact class ID ${classId} differs from ${expectedClassId}`);
 
-  const ref = publishCatalogBytes(bucket, catalogPath(environment, 'artifacts/contracts/l2-token'),
-    bytes, digest => `${digest}/OxideToken.json`);
+  const ref = publishCatalogBytes(
+    bucket,
+    catalogPath(environment, 'artifacts/contracts/l2-token'),
+    bytes,
+    digest => `${digest}/OxideToken.json`,
+  );
   console.log(JSON.stringify({ ...ref, classId }, null, 2));
 }

@@ -32,6 +32,11 @@ jobs:
             const PATH_FILTERED = [
               { file: 'ci-noir.yml', prefixes: ['noir-projects/', '.github/workflows/ci-noir.yml'] },
               { file: 'lint-workflows.yml', prefixes: ['.github/workflows/', '.github/actionlint.yaml'] },
+              {
+                file: 'ci-tf-checks.yml',
+                prefixes: ['infra/', '.github/workflows/ci-tf-checks.yml'],
+                excludeMarkdown: true,
+              },
             ];
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
 
@@ -55,9 +60,11 @@ jobs:
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner, repo, pull_number: pr.number, per_page: 100,
             });
-            const touched = (prefixes) =>
-              files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
-            const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
+            const touched = (workflow) =>
+              files.some((f) =>
+                (!workflow.excludeMarkdown || !f.filename.endsWith('.md')) &&
+                workflow.prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
+            const selected = [...ALWAYS, ...PATH_FILTERED.filter(touched).map((w) => w.file)];
             for (const workflow_id of selected) {
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });

@@ -4,9 +4,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
 import { root } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
-import { etherplanMixer, maxUnitIdLength, parseUnitId, unitIdPattern, unitKinds, unitPrefix, unitScope } from '../lib/unit_id.js';
+import {
+  etherplanMixer,
+  maxUnitIdLength,
+  parseUnitId,
+  unitIdPattern,
+  unitKinds,
+  unitPrefix,
+  unitScope,
+} from '../lib/unit_id.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 
@@ -18,9 +27,25 @@ test('unit IDs use 1-4 freehand lowercase letters and vN without leading zeroes'
   }
   assert.equal(parseUnitId('entry', `dep-v${'1'.repeat(maxUnitIdLength - 5)}`).length, maxUnitIdLength);
   assert.equal(parseUnitId('fleet', `abcd-v${'1'.repeat(maxUnitIdLength - 6)}`).length, maxUnitIdLength);
-  for (const bad of ['brg-', 'brg-v', 'brg-v0', 'brg-v01', 'brg-008', 'brg-00a', 'BRG-v8',
-    'brg-v8 ', 'brg-dev-v8', 'brg_v8', 'abcde-v1', 'a1-v1', '-v1',
-    `brg-v${'1'.repeat(maxUnitIdLength - 4)}`, `abcd-v${'1'.repeat(maxUnitIdLength - 5)}`, 8, undefined]) {
+  for (const bad of [
+    'brg-',
+    'brg-v',
+    'brg-v0',
+    'brg-v01',
+    'brg-008',
+    'brg-00a',
+    'BRG-v8',
+    'brg-v8 ',
+    'brg-dev-v8',
+    'brg_v8',
+    'abcde-v1',
+    'a1-v1',
+    '-v1',
+    `brg-v${'1'.repeat(maxUnitIdLength - 4)}`,
+    `abcd-v${'1'.repeat(maxUnitIdLength - 5)}`,
+    8,
+    undefined,
+  ]) {
     assert.throws(() => parseUnitId('bridge', bad), /bridge ID/, String(bad));
   }
   assert.throws(() => parseUnitId('fleet', 'abcde-v8', 'FLEET_ID'), /FLEET_ID must be 1-4 lowercase letters/);
@@ -35,8 +60,11 @@ test('the scope and the Etherplan mixer combine the environment and the ID', () 
 });
 
 test('unit_id checks an ID and prints it or its mixer in the target environment', () => {
-  const run = (...args: string[]) => spawnSync(process.execPath, [cli, 'unit_id', ...args],
-    { encoding: 'utf8', env: { ...process.env, TARGET_ENVIRONMENT: 'dev', AWS_REGION: '' } });
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, 'unit_id', ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, TARGET_ENVIRONMENT: 'dev', AWS_REGION: '' },
+    });
   assert.equal(run('bridge', 'brg-v8').stdout.trim(), 'brg-v8');
   assert.equal(run('bridge', 'sky-v8').stdout.trim(), 'sky-v8');
   assert.equal(run('channel', 'chn-v8', '--mixer').stdout.trim(), 'oxide/dev/chn-v8');
@@ -63,14 +91,19 @@ test('every literal copy of the ID and environment grammars matches the module',
     'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
+    'tee-host/bin/boot-tee': { grammars: [anyUnit], length: true },
     'yarn-project/tee-registrar/src/verification.ts': { grammars: [bridgePath] },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');
     for (const grammar of expected.grammars) assert.ok(text.includes(grammar), `${file} lacks ${grammar}`);
     if (expected.length) {
-      assert.ok(text.includes(`<= ${maxUnitIdLength}`) || text.includes(`-le ${maxUnitIdLength}`) ||
-        text.includes(`> ${maxUnitIdLength}`), `${file} does not enforce the ${maxUnitIdLength}-character limit`);
+      assert.ok(
+        text.includes(`<= ${maxUnitIdLength}`) ||
+          text.includes(`-le ${maxUnitIdLength}`) ||
+          text.includes(`> ${maxUnitIdLength}`),
+        `${file} does not enforce the ${maxUnitIdLength}-character limit`,
+      );
     }
   }
 });

@@ -1,26 +1,45 @@
-import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { getPublicEvents } from '@aztec/aztec.js/events';
 import { BlockNumber } from '@aztec/foundation/branded-types';
-import { EventSelector, FunctionSelector, type EventMetadataDefinition } from '@aztec/stdlib/abi';
-import { TxExecutionResult, TxHash, TxStatus, type Tx } from '@aztec/stdlib/tx';
+import { type EventMetadataDefinition, EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
+import { type Tx, TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
+
+import { generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import {
-  concatHex, createPublicClient, createWalletClient, decodeAbiParameters, decodeErrorResult, defineChain,
-  encodeAbiParameters, encodeFunctionData, http, keccak256, padHex, parseAbi, parseAbiParameters, parseEther,
-  stringToHex, toHex, type Abi, type Account, type Address, type Hex,
+  type Abi,
+  type Account,
+  type Address,
+  type Hex,
+  concatHex,
+  createPublicClient,
+  createWalletClient,
+  decodeAbiParameters,
+  decodeErrorResult,
+  defineChain,
+  encodeAbiParameters,
+  encodeFunctionData,
+  http,
+  keccak256,
+  padHex,
+  parseAbi,
+  parseAbiParameters,
+  parseEther,
+  stringToHex,
+  toHex,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
-import { channelUnit } from '../channel/channel_record.js';
+
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { parseSeed } from '../bridge/parse_bridge_seed.js';
+import { channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
-import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
-import { relayerUnit } from '../relayer/relayer.js';
-import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity } from '../lib/unit_record.js';
+import { relayerUnit } from '../relayer/relayer.js';
+import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
 
 // The activation smoke flow for a provisioned name stack. It produces the evidence that activate_name_stack checks:
 // a resolver operator record, a registered test name, a CCIP proof through the public gateway, and a funded deposit
@@ -37,8 +56,16 @@ type State = {
   registrationSweepTx?: Hex;
   ccip?: { url: string; extraData: Hex; response: Hex; expectedResult: Hex; sipa: Address };
   usedSipas?: Address[];
-  deposit?: { sipa: Address; amount: string; fundingTx: Hex; fundingBlock: string; l2FromBlock: number;
-    relayerTx?: Hex; sweepBlock?: string; l2TxHash?: Hex };
+  deposit?: {
+    sipa: Address;
+    amount: string;
+    fundingTx: Hex;
+    fundingBlock: string;
+    l2FromBlock: number;
+    relayerTx?: Hex;
+    sweepBlock?: string;
+    l2TxHash?: Hex;
+  };
 };
 
 const depositAmount = parseEther('1');
@@ -52,8 +79,11 @@ function env(name: string): string {
 }
 
 function log(message: string, fields: Json = {}): void {
-  console.error(JSON.stringify({ at: new Date().toISOString(), message, ...fields },
-    (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value));
+  console.error(
+    JSON.stringify({ at: new Date().toISOString(), message, ...fields }, (_key, value: unknown) =>
+      typeof value === 'bigint' ? value.toString() : value,
+    ),
+  );
 }
 
 function artifactAbi(directory: string, file: string): Abi {
@@ -75,15 +105,19 @@ function unpackBytes(bytesLen: number, fields: { toBuffer(): Buffer }[]): Buffer
 
 // Whether a tx enqueued, on this Broadcaster, an L1 operation that names the SIPA: as the operation target (a direct
 // sweep), the balance condition recipient (a subsidised sweep), or inside its calldata (a deploy-and-sweep multicall).
-export function broadcastsSipa(tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>, broadcaster: AztecAddress,
-  selector: FunctionSelector, sipa: string): boolean {
+export function broadcastsSipa(
+  tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>,
+  broadcaster: AztecAddress,
+  selector: FunctionSelector,
+  sipa: string,
+): boolean {
   const wanted = sipa.toLowerCase().slice(2);
   for (const { request, calldata } of tx.getPublicCallRequestsWithCalldata()) {
-    if (!request.contractAddress.equals(broadcaster) || calldata.length < 7 ||
-      !calldata[0]!.equals(selector.toField())) continue;
+    if (!request.contractAddress.equals(broadcaster) || calldata.length < 7 || !calldata[0]!.equals(selector.toField()))
+      continue;
     if (calldata[1]!.toString().toLowerCase().endsWith(wanted)) return true;
-    if (calldata[4]!.toBigInt() === balanceConditionKind &&
-      calldata[6]!.toString().toLowerCase().endsWith(wanted)) return true;
+    if (calldata[4]!.toBigInt() === balanceConditionKind && calldata[6]!.toString().toLowerCase().endsWith(wanted))
+      return true;
     const bytesLen = Number(calldata[3]!.toBigInt());
     try {
       if (unpackBytes(bytesLen, calldata.slice(7)).toString('hex').includes(wanted)) return true;
@@ -98,17 +132,28 @@ type Node = ReturnType<typeof deploymentAztecNode>;
 
 // Finds the watcher's L2 broadcast for a SIPA the way the relayer finds operations: the Broadcaster's field-less
 // L1Operation events name the txs, and each tx's public call to l1_operation_event() carries the operation.
-export async function findSipaBroadcast(node: Node, broadcaster: AztecAddress, sipa: string,
-  fromBlock: number): Promise<Hex | undefined> {
+export async function findSipaBroadcast(
+  node: Node,
+  broadcaster: AztecAddress,
+  sipa: string,
+  fromBlock: number,
+): Promise<Hex | undefined> {
   const selector = await FunctionSelector.fromSignature('l1_operation_event()');
-  const event: EventMetadataDefinition = { eventSelector: await EventSelector.fromSignature('L1Operation()'),
-    abiType: { kind: 'struct', path: 'broadcaster::L1Operation', fields: [] }, fieldNames: [] };
+  const event: EventMetadataDefinition = {
+    eventSelector: await EventSelector.fromSignature('L1Operation()'),
+    abiType: { kind: 'struct', path: 'broadcaster::L1Operation', fields: [] },
+    fieldNames: [],
+  };
   const toBlock = BlockNumber(Number(await node.getBlockNumber()) + 1);
   const seen = new Set<string>();
   let cursor: Parameters<typeof getPublicEvents>[2]['afterEvent'];
   do {
-    const page = await getPublicEvents(node, event, { contractAddress: broadcaster, fromBlock: BlockNumber(fromBlock),
-      toBlock, ...(cursor ? { afterEvent: cursor } : {}) });
+    const page = await getPublicEvents(node, event, {
+      contractAddress: broadcaster,
+      fromBlock: BlockNumber(fromBlock),
+      toBlock,
+      ...(cursor ? { afterEvent: cursor } : {}),
+    });
     for (const { metadata } of page.events) {
       const hash = metadata.txHash.toString();
       if (seen.has(hash)) continue;
@@ -127,18 +172,25 @@ function write(file: string, value: unknown): void {
 
 // Reserve before sending tokens so an interrupted transfer cannot silently be repeated. A finalized watcher
 // broadcast retires its resolution, even when the underlying SIPA contract is resweepable.
-export function reserveSmokeSipa(state: { usedSipas?: Address[]; deposit?: { sipa: Address } }, sipa: Address): Address[] {
+export function reserveSmokeSipa(
+  state: { usedSipas?: Address[]; deposit?: { sipa: Address } },
+  sipa: Address,
+): Address[] {
   const used = [...(state.usedSipas ?? []), ...(state.deposit ? [state.deposit.sipa] : [])];
-  requireValue(!used.some(previous => previous.toLowerCase() === sipa.toLowerCase()),
+  requireValue(
+    !used.some(previous => previous.toLowerCase() === sipa.toLowerCase()),
     `SIPA ${sipa} was already funded or reserved by this smoke; inspect its previous transfer and broadcast, ` +
-    'then obtain a fresh CCIP resolution and SIPA before another deposit');
+      'then obtain a fresh CCIP resolution and SIPA before another deposit',
+  );
   return [...used, sipa];
 }
 
 export async function nameStackSmoke(args: string[]): Promise<void> {
   const [bucket, environment, id, relayerFile, out, ...extra] = args;
-  requireValue(bucket && environment && id && relayerFile && out && extra.length === 0,
-    'usage: name_stack_smoke BUCKET ENVIRONMENT NAMESTACK_ID RELAYER_REF OUT_DIR');
+  requireValue(
+    bucket && environment && id && relayerFile && out && extra.length === 0,
+    'usage: name_stack_smoke BUCKET ENVIRONMENT NAMESTACK_ID RELAYER_REF OUT_DIR',
+  );
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const stateFile = path.join(out, 'smoke-state.json');
   const state = (existsSync(stateFile) ? parseJson(readFileSync(stateFile), stateFile) : {}) as State;
@@ -147,7 +199,10 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   // Everything the smoke touches comes from the provisioned receipt and the receipts it names.
   const store = s3Store(bucket, environment);
   const current = readNameStackCurrent(store, id);
-  requireValue(current?.record.stage === 'provisioned', 'the smoke runs against a provisioned, not yet activated, name stack');
+  requireValue(
+    current?.record.stage === 'provisioned',
+    'the smoke runs against a provisioned, not yet activated, name stack',
+  );
   const provisioned = current.record;
   const contracts = record(provisioned.contracts, 'name stack contracts');
   const contract = (name: string) => stringField(contracts[name], name, address) as Address;
@@ -157,39 +212,60 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const channel = readRequired(store, channelUnit, provisioned.requires, 'channel');
   const relayerRef = parseRevisionRef(parseJson(readFileSync(relayerFile), relayerFile), environment, 'relayer').ref;
   const relayer = readRecord(store, relayerUnit, relayerRef);
-  requireValue(relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
-    'relayer is not verified for the name stack channel');
-  requireValue(sameIdentity(relayer.requires.bridge, provisioned.requires.bridge),
-    'relayer serves another bridge than the name stack');
+  requireValue(
+    relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
+    'relayer is not verified for the name stack channel',
+  );
+  requireValue(
+    sameIdentity(relayer.requires.bridge, provisioned.requires.bridge),
+    'relayer serves another bridge than the name stack',
+  );
   const a = {
     token: seed.underlyingAddress as Address,
-    portal: contract('portalAddress'), factory: contract('sipaFactoryAddress'),
-    nameRegistry: contract('nameRegistryAddress'), metadata: contract('accountMetadataRegistryAddress'),
-    registrationSipa: contract('registrationSIPAAddress'), resolver: contract('resolverAddress'),
+    portal: contract('portalAddress'),
+    factory: contract('sipaFactoryAddress'),
+    nameRegistry: contract('nameRegistryAddress'),
+    metadata: contract('accountMetadataRegistryAddress'),
+    registrationSipa: contract('registrationSIPAAddress'),
+    resolver: contract('resolverAddress'),
     entryPoint: contract('entryPointAddress'),
-    accountFactory: stringField(record(provisioned.accountFactoryPins, 'pins').factory, 'account factory',
-      address) as Address,
+    accountFactory: stringField(
+      record(provisioned.accountFactoryPins, 'pins').factory,
+      'account factory',
+      address,
+    ) as Address,
     executor: channel.executor.address as Address,
   };
   const broadcaster = AztecAddress.fromStringUnsafe(channel.broadcaster.address);
   // The watcher's L2 account is both the operator record's L2 address and the test name's L2 recipient.
-  const watcherL2 = stringField(record(provisioned.watcherAccount, 'watcher account').account, 'watcher L2 account',
-    bytes32) as Hex;
+  const watcherL2 = stringField(
+    record(provisioned.watcherAccount, 'watcher account').account,
+    'watcher L2 account',
+    bytes32,
+  ) as Hex;
   const gatewayUrl = operatorGatewayUrl(stringField(record(provisioned.runtime, 'runtime').public_url, 'public URL'));
   const rollupVersion = BigInt(bridge.rollupVersion);
-  const registrationFunding = BigInt(choices.registrationMin) + BigInt(choices.registrationFee) +
-    BigInt(choices.registrationDepositFee);
-  requireValue(depositAmount > BigInt(choices.depositFee) + BigInt(seed.fpcFundingCut),
-    'the smoke deposit does not cover the deposit fee and FPC cut');
+  const registrationFunding =
+    BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(choices.registrationDepositFee);
+  requireValue(
+    depositAmount > BigInt(choices.depositFee) + BigInt(seed.fpcFundingCut),
+    'the smoke deposit does not cover the deposit fee and FPC cut',
+  );
 
   const rpc = env('ETH_RPC_URL');
-  const chain = defineChain({ id: bridge.l1ChainId, name: `chain-${bridge.l1ChainId}`,
-    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+  const chain = defineChain({
+    id: bridge.l1ChainId,
+    name: `chain-${bridge.l1ChainId}`,
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: { default: { http: [rpc] } },
+  });
   const transport = http(rpc);
   const publicClient = createPublicClient({ chain, transport });
   const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
-  requireValue(owner.address.toLowerCase() === choices.domainOwner.toLowerCase(),
-    'OWNER_PRIVATE_KEY is not the name stack domain owner');
+  requireValue(
+    owner.address.toLowerCase() === choices.domainOwner.toLowerCase(),
+    'OWNER_PRIVATE_KEY is not the name stack domain owner',
+  );
   const ownerWallet = createWalletClient({ account: owner, chain, transport });
   const node = deploymentAztecNode(env('AZTEC_NODE_URL'));
   const abis = {
@@ -199,29 +275,43 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     sipa: artifactAbi('l1_name_registration', 'RegistrationSIPA'),
     factory: artifactAbi('l1_stealth_deposit', 'SIPAFactory'),
     resolver: artifactAbi('l1_resolver', 'Resolver'),
-    token: parseAbi(['function transfer(address,uint256) returns (bool)',
-      'function balanceOf(address) view returns (uint256)']),
+    token: parseAbi([
+      'function transfer(address,uint256) returns (bool)',
+      'function balanceOf(address) view returns (uint256)',
+    ]),
     sweep: parseAbi(['event Sweep(uint256 index, uint256 amount)']),
     entry: parseAbi([
       'function getNonce(address sender, uint192 key) view returns (uint256)',
       'struct PackedUserOperation { address sender; uint256 nonce; bytes initCode; bytes callData; bytes32 accountGasLimits; uint256 preVerificationGas; bytes32 gasFees; bytes paymasterAndData; bytes signature; }',
       'function getUserOpHash(PackedUserOperation userOp) view returns (bytes32)',
     ]),
-    account: parseAbi(['struct AuthKey { bytes32 qx; bytes32 qy; }',
-      'function addAuthKey(AuthKey key, bytes metadata)']),
+    account: parseAbi([
+      'struct AuthKey { bytes32 qx; bytes32 qy; }',
+      'function addAuthKey(AuthKey key, bytes metadata)',
+    ]),
   };
   const read = <T>(at: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
     publicClient.readContract({ address: at, abi, functionName, args }) as Promise<T>;
   const send = async (account: Account, at: Address, abi: Abi, functionName: string, args: unknown[], gas?: bigint) => {
     const wallet = createWalletClient({ account, chain, transport });
-    const hash = await wallet.writeContract({ address: at, abi, functionName, args, chain, account,
-      ...(gas ? { gas } : {}) });
+    const hash = await wallet.writeContract({
+      address: at,
+      abi,
+      functionName,
+      args,
+      chain,
+      account,
+      ...(gas ? { gas } : {}),
+    });
     const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 600_000 });
     requireValue(receipt.status === 'success', `${functionName} failed: ${hash}`);
     return receipt;
   };
   const encode = (types: string[], values: unknown[]) =>
-    encodeAbiParameters(types.map(type => ({ type })), values);
+    encodeAbiParameters(
+      types.map(type => ({ type })),
+      values,
+    );
   const point = (key: Hex) => {
     const raw = privateKeyToAccount(key).publicKey.slice(4);
     return { x: BigInt(`0x${raw.slice(0, 64)}`), y: BigInt(`0x${raw.slice(64)}`) };
@@ -229,10 +319,13 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
 
   if (!state.keys) {
     const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
-    const scalar = (value: string | undefined) => padHex(toHex(Buffer.from(stringField(value, 'P-256 key part'),
-      'base64url')), { size: 32 });
-    state.keys = { bootstrap: generatePrivateKey(), user: generatePrivateKey(),
-      r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) } };
+    const scalar = (value: string | undefined) =>
+      padHex(toHex(Buffer.from(stringField(value, 'P-256 key part'), 'base64url')), { size: 32 });
+    state.keys = {
+      bootstrap: generatePrivateKey(),
+      user: generatePrivateKey(),
+      r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) },
+    };
     state.label = `smoke-${id}-${Math.floor(Date.now() / 1000)}`;
     save();
   }
@@ -241,14 +334,22 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const operatorAccount = owner;
 
   if (!state.operator) {
-    const entry = { publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex), l2Address: watcherL2,
-      url: gatewayUrl, oxidePortal: a.portal };
+    const entry = {
+      publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex),
+      l2Address: watcherL2,
+      url: gatewayUrl,
+      oxidePortal: a.portal,
+    };
     const receipt = await send(operatorAccount, a.metadata, abis.metadata, 'setResolverOperator', [entry]);
-    const stored = await read<{ url: string; oxidePortal: Address }>(a.metadata, abis.metadata,
-      'getResolverOperator', [operatorAccount.address]);
-    requireValue(stored.url === gatewayUrl && stored.oxidePortal.toLowerCase() === a.portal.toLowerCase(),
-      'operator record differs from the name stack gateway and Portal');
-    state.operator = { address: operatorAccount.address, txHash: receipt.transactionHash }; save();
+    const stored = await read<{ url: string; oxidePortal: Address }>(a.metadata, abis.metadata, 'getResolverOperator', [
+      operatorAccount.address,
+    ]);
+    requireValue(
+      stored.url === gatewayUrl && stored.oxidePortal.toLowerCase() === a.portal.toLowerCase(),
+      'operator record differs from the name stack gateway and Portal',
+    );
+    state.operator = { address: operatorAccount.address, txHash: receipt.transactionHash };
+    save();
     log('operator record set', state.operator);
   }
 
@@ -256,17 +357,42 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     const bootstrap = privateKeyToAccount(keys.bootstrap);
     const name = `${state.label}.oxide.eth`;
     const nameHash = namehash(name);
-    const accountAddress = await read<Address>(a.accountFactory, abis.accountFactory, 'predictAccountAddress',
-      [bootstrap.address]);
-    const userRecord = { l2Address: watcherL2, rollupVersion, publicKey: point(keys.user),
-      resolverOperator: state.operator.address };
-    const recordData = encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }, { type: 'tuple', components: [
-      { name: 'l2Address', type: 'bytes32' }, { name: 'rollupVersion', type: 'uint256' },
-      { name: 'publicKey', type: 'tuple', components: [{ name: 'x', type: 'uint256' }, { name: 'y', type: 'uint256' }] },
-      { name: 'resolverOperator', type: 'address' },
-    ] }], [accountAddress, nameHash, userRecord]);
-    const registrationData = encode(['bytes', 'uint256', 'address', 'bytes32', 'bytes32'],
-      [recordData, BigInt(choices.registrationFee), owner.address, recoveryCommitment, watcherL2]);
+    const accountAddress = await read<Address>(a.accountFactory, abis.accountFactory, 'predictAccountAddress', [
+      bootstrap.address,
+    ]);
+    const userRecord = {
+      l2Address: watcherL2,
+      rollupVersion,
+      publicKey: point(keys.user),
+      resolverOperator: state.operator.address,
+    };
+    const recordData = encodeAbiParameters(
+      [
+        { type: 'address' },
+        { type: 'bytes32' },
+        {
+          type: 'tuple',
+          components: [
+            { name: 'l2Address', type: 'bytes32' },
+            { name: 'rollupVersion', type: 'uint256' },
+            {
+              name: 'publicKey',
+              type: 'tuple',
+              components: [
+                { name: 'x', type: 'uint256' },
+                { name: 'y', type: 'uint256' },
+              ],
+            },
+            { name: 'resolverOperator', type: 'address' },
+          ],
+        },
+      ],
+      [accountAddress, nameHash, userRecord],
+    );
+    const registrationData = encode(
+      ['bytes', 'uint256', 'address', 'bytes32', 'bytes32'],
+      [recordData, BigInt(choices.registrationFee), owner.address, recoveryCommitment, watcherL2],
+    );
     const intentHash = keccak256(registrationData);
     const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true];
     const sipa = await read<Address>(a.factory, abis.factory, 'predictSIPA', sipaArgs);
@@ -280,52 +406,130 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     let nonce = BigInt(Date.now());
     while (await read<boolean>(a.nameRegistry, abis.name, 'usedDomainOwnerNonces', [nonce])) nonce += 1n;
     const domainSignature = await owner.signTypedData({
-      domain: { name: 'Oxide NameRegistry', version: '1', chainId: bridge.l1ChainId, verifyingContract: a.nameRegistry },
-      types: { NameClaim: [{ name: 'nameHash', type: 'bytes32' }, { name: 'userAddress', type: 'address' },
-        { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' }] },
-      primaryType: 'NameClaim', message: { nameHash, userAddress: accountAddress, nonce, deadline } });
-    const consentHash = keccak256(encode(['bytes', 'uint256', 'address', 'address'],
-      [recordData, BigInt(bridge.l1ChainId), a.metadata, sipa]));
-    const personal = keccak256(encode(['bytes32', 'bytes32'],
-      [keccak256(stringToHex('PersonalSign(bytes prefixed)')), consentHash]));
-    const accountDomain = keccak256(encode(['bytes32', 'bytes32', 'bytes32', 'uint256', 'address'], [
-      keccak256(stringToHex('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)')),
-      keccak256(stringToHex('OxideAccount')), keccak256(stringToHex('1')), BigInt(bridge.l1ChainId), accountAddress]));
+      domain: {
+        name: 'Oxide NameRegistry',
+        version: '1',
+        chainId: bridge.l1ChainId,
+        verifyingContract: a.nameRegistry,
+      },
+      types: {
+        NameClaim: [
+          { name: 'nameHash', type: 'bytes32' },
+          { name: 'userAddress', type: 'address' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ],
+      },
+      primaryType: 'NameClaim',
+      message: { nameHash, userAddress: accountAddress, nonce, deadline },
+    });
+    const consentHash = keccak256(
+      encode(['bytes', 'uint256', 'address', 'address'], [recordData, BigInt(bridge.l1ChainId), a.metadata, sipa]),
+    );
+    const personal = keccak256(
+      encode(['bytes32', 'bytes32'], [keccak256(stringToHex('PersonalSign(bytes prefixed)')), consentHash]),
+    );
+    const accountDomain = keccak256(
+      encode(
+        ['bytes32', 'bytes32', 'bytes32', 'uint256', 'address'],
+        [
+          keccak256(stringToHex('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)')),
+          keccak256(stringToHex('OxideAccount')),
+          keccak256(stringToHex('1')),
+          BigInt(bridge.l1ChainId),
+          accountAddress,
+        ],
+      ),
+    );
     const consentSignature = await bootstrap.sign({ hash: keccak256(concatHex(['0x1901', accountDomain, personal])) });
-    const op = { sender: accountAddress, nonce: await read<bigint>(a.entryPoint, abis.entry, 'getNonce',
-      [accountAddress, 0n]), initCode: '0x' as Hex,
-    callData: encodeFunctionData({ abi: abis.account, functionName: 'addAuthKey',
-      args: [{ qx: keys.r1.qx, qy: keys.r1.qy }, '0x'] }),
-    accountGasLimits: padHex(toHex((50_000n << 128n) | 85_000n), { size: 32 }),
-    preVerificationGas: 0n, gasFees: padHex('0x00', { size: 32 }), paymasterAndData: '0x' as Hex,
-    signature: '0x' as Hex };
-    const r1Signature = await bootstrap.sign({ hash: await read<Hex>(a.entryPoint, abis.entry, 'getUserOpHash', [op]) });
-    const proofs = encodeAbiParameters([
-      { type: 'bytes' }, { type: 'address' },
-      { type: 'tuple', components: [{ name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' },
-        { name: 'signature', type: 'bytes' }] },
-      { type: 'tuple', components: [{ name: 'fee', type: 'uint256' }, { name: 'minDeposit', type: 'uint256' },
-        { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' }, { name: 'signature', type: 'bytes' }] },
-      { type: 'tuple', components: [{ name: 'qx', type: 'bytes32' }, { name: 'qy', type: 'bytes32' },
-        { name: 'metadata', type: 'bytes' }, { name: 'signature', type: 'bytes' }] },
-    ], [consentSignature, bootstrap.address, { nonce, deadline, signature: domainSignature },
-      { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
-      { qx: keys.r1.qx, qy: keys.r1.qy, metadata: '0x', signature: r1Signature }]);
+    const op = {
+      sender: accountAddress,
+      nonce: await read<bigint>(a.entryPoint, abis.entry, 'getNonce', [accountAddress, 0n]),
+      initCode: '0x' as Hex,
+      callData: encodeFunctionData({
+        abi: abis.account,
+        functionName: 'addAuthKey',
+        args: [{ qx: keys.r1.qx, qy: keys.r1.qy }, '0x'],
+      }),
+      accountGasLimits: padHex(toHex((50_000n << 128n) | 85_000n), { size: 32 }),
+      preVerificationGas: 0n,
+      gasFees: padHex('0x00', { size: 32 }),
+      paymasterAndData: '0x' as Hex,
+      signature: '0x' as Hex,
+    };
+    const r1Signature = await bootstrap.sign({
+      hash: await read<Hex>(a.entryPoint, abis.entry, 'getUserOpHash', [op]),
+    });
+    const proofs = encodeAbiParameters(
+      [
+        { type: 'bytes' },
+        { type: 'address' },
+        {
+          type: 'tuple',
+          components: [
+            { name: 'nonce', type: 'uint256' },
+            { name: 'deadline', type: 'uint256' },
+            { name: 'signature', type: 'bytes' },
+          ],
+        },
+        {
+          type: 'tuple',
+          components: [
+            { name: 'fee', type: 'uint256' },
+            { name: 'minDeposit', type: 'uint256' },
+            { name: 'nonce', type: 'uint256' },
+            { name: 'deadline', type: 'uint256' },
+            { name: 'signature', type: 'bytes' },
+          ],
+        },
+        {
+          type: 'tuple',
+          components: [
+            { name: 'qx', type: 'bytes32' },
+            { name: 'qy', type: 'bytes32' },
+            { name: 'metadata', type: 'bytes' },
+            { name: 'signature', type: 'bytes' },
+          ],
+        },
+      ],
+      [
+        consentSignature,
+        bootstrap.address,
+        { nonce, deadline, signature: domainSignature },
+        { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
+        { qx: keys.r1.qx, qy: keys.r1.qy, metadata: '0x', signature: r1Signature },
+      ],
+    );
     const sweepArgs = [a.token, owner.address, registrationData, proofs];
-    await publicClient.simulateContract({ account: owner, address: sipa, abi: abis.sipa, functionName: 'sweep',
-      args: sweepArgs });
+    await publicClient.simulateContract({
+      account: owner,
+      address: sipa,
+      abi: abis.sipa,
+      functionName: 'sweep',
+      args: sweepArgs,
+    });
     const sweep = await send(owner, sipa, abis.sipa, 'sweep', sweepArgs, 8_000_000n);
-    requireValue((await read<Address>(a.nameRegistry, abis.name, 'ownerOf', [nameHash])).toLowerCase() ===
-      accountAddress.toLowerCase(), 'test name is owned by another account');
-    Object.assign(state, { name, nameHash, registrationSweepTx: sweep.transactionHash }); save();
+    requireValue(
+      (await read<Address>(a.nameRegistry, abis.name, 'ownerOf', [nameHash])).toLowerCase() ===
+        accountAddress.toLowerCase(),
+      'test name is owned by another account',
+    );
+    Object.assign(state, { name, nameHash, registrationSweepTx: sweep.transactionHash });
+    save();
     log('test name registered', { name, account: accountAddress, sweep: sweep.transactionHash });
   }
 
   if (!state.ccip) {
-    const inner = encodeFunctionData({ abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
-      functionName: 'addr', args: [state.nameHash!] });
-    const lookup = encodeFunctionData({ abi: abis.resolver, functionName: 'resolve',
-      args: [toHex(packetToBytes(state.name!)), inner] });
+    const inner = encodeFunctionData({
+      abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
+      functionName: 'addr',
+      args: [state.nameHash!],
+    });
+    const lookup = encodeFunctionData({
+      abi: abis.resolver,
+      functionName: 'resolve',
+      args: [toHex(packetToBytes(state.name!)), inner],
+    });
     let revert: Hex | undefined;
     try {
       await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
@@ -339,16 +543,22 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     requireValue(revert, 'resolve did not request an OffchainLookup');
     const decoded = decodeErrorResult({ abi: abis.resolver, data: revert });
     const [sender, urls, callData, , extraData] = decoded.args as [Address, string[], Hex, Hex, Hex];
-    requireValue(decoded.errorName === 'OffchainLookup' && sender.toLowerCase() === a.resolver.toLowerCase(),
-      'the Resolver requested an unexpected OffchainLookup');
+    requireValue(
+      decoded.errorName === 'OffchainLookup' && sender.toLowerCase() === a.resolver.toLowerCase(),
+      'the Resolver requested an unexpected OffchainLookup',
+    );
     const url = urls[0]!.replace('{sender}', a.resolver.toLowerCase()).replace('{data}', callData.toLowerCase());
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     requireValue(response.ok, `gateway returned HTTP ${response.status}`);
-    const proof = stringField(record(await response.json(), 'gateway response').data, 'gateway proof',
-      /^0x[a-fA-F0-9]+$/) as Hex;
+    const proof = stringField(
+      record(await response.json(), 'gateway response').data,
+      'gateway proof',
+      /^0x[a-fA-F0-9]+$/,
+    ) as Hex;
     const expectedResult = await read<Hex>(a.resolver, abis.resolver, 'resolveWithProof', [proof, extraData]);
     const [sipa] = decodeAbiParameters(parseAbiParameters('address'), expectedResult);
-    state.ccip = { url, extraData, response: proof, expectedResult, sipa }; save();
+    state.ccip = { url, extraData, response: proof, expectedResult, sipa };
+    save();
     log('CCIP lookup resolved', { sipa });
   }
 
@@ -364,8 +574,13 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     save();
     const l2FromBlock = Number(await node.getBlockNumber());
     const receipt = await send(owner, a.token, abis.token, 'transfer', [state.ccip.sipa, depositAmount]);
-    state.deposit = { sipa: state.ccip.sipa, amount: depositAmount.toString(), fundingTx: receipt.transactionHash,
-      fundingBlock: receipt.blockNumber.toString(), l2FromBlock };
+    state.deposit = {
+      sipa: state.ccip.sipa,
+      amount: depositAmount.toString(),
+      fundingTx: receipt.transactionHash,
+      fundingBlock: receipt.blockNumber.toString(),
+      l2FromBlock,
+    };
     save();
     log('deposit SIPA funded', state.deposit);
   }
@@ -377,33 +592,47 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     if (deposit.l2TxHash) return;
     const found = await findSipaBroadcast(node, broadcaster, deposit.sipa, deposit.l2FromBlock);
     if (!found) return;
-    deposit.l2TxHash = found; save();
+    deposit.l2TxHash = found;
+    save();
     log('watcher broadcast found', { l2TxHash: found });
   };
   for (let waited = 0; !deposit.relayerTx; waited += pollMs) {
     requireValue(waited < 45 * 60_000, 'the relayer did not sweep the funded SIPA within 45 minutes');
     await findBroadcast();
     // The relayer's OperationExecutor transaction is the sweep.
-    const logs = await publicClient.getLogs({ address: deposit.sipa, event: abis.sweep[0],
-      fromBlock: BigInt(deposit.fundingBlock) });
+    const logs = await publicClient.getLogs({
+      address: deposit.sipa,
+      event: abis.sweep[0],
+      fromBlock: BigInt(deposit.fundingBlock),
+    });
     if (logs[0]) {
       const receipt = await publicClient.getTransactionReceipt({ hash: logs[0].transactionHash });
-      requireValue(receipt.to?.toLowerCase() === a.executor.toLowerCase(),
-        `sweep ${receipt.transactionHash} did not go through the OperationExecutor`);
-      deposit.relayerTx = receipt.transactionHash; deposit.sweepBlock = receipt.blockNumber.toString(); save();
+      requireValue(
+        receipt.to?.toLowerCase() === a.executor.toLowerCase(),
+        `sweep ${receipt.transactionHash} did not go through the OperationExecutor`,
+      );
+      deposit.relayerTx = receipt.transactionHash;
+      deposit.sweepBlock = receipt.blockNumber.toString();
+      save();
       log('relayer swept the SIPA', { tx: receipt.transactionHash });
       break;
     }
-    log('waiting for the watcher broadcast and the relayer sweep'); await sleep(pollMs);
+    log('waiting for the watcher broadcast and the relayer sweep');
+    await sleep(pollMs);
   }
   // The relayer swept an operation it read from L2, so the broadcast is in a block by now.
   await findBroadcast();
-  requireValue(deposit.l2TxHash, `no Broadcaster transaction since L2 block ${deposit.l2FromBlock} names the SIPA;` +
-    ' inspect the watcher and relayer evidence; do not re-fund this SIPA after its broadcast finalizes');
+  requireValue(
+    deposit.l2TxHash,
+    `no Broadcaster transaction since L2 block ${deposit.l2FromBlock} names the SIPA;` +
+      ' inspect the watcher and relayer evidence; do not re-fund this SIPA after its broadcast finalizes',
+  );
   for (let waited = 0; ; waited += pollMs) {
     const receipt = await node.getTxReceipt(TxHash.fromString(deposit.l2TxHash!));
-    requireValue(receipt.executionResult !== TxExecutionResult.REVERTED &&
-      receipt.status !== TxStatus.DROPPED, `the watcher broadcast ${deposit.l2TxHash} failed on L2`);
+    requireValue(
+      receipt.executionResult !== TxExecutionResult.REVERTED && receipt.status !== TxStatus.DROPPED,
+      `the watcher broadcast ${deposit.l2TxHash} failed on L2`,
+    );
     if ([TxStatus.CHECKPOINTED, TxStatus.PROVEN, TxStatus.FINALIZED].includes(receipt.status as TxStatus)) break;
     requireValue(waited < 15 * 60_000, 'the watcher broadcast was not checkpointed within 15 minutes');
     await sleep(pollMs);
@@ -411,18 +640,41 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
 
   const sweepBlock = BigInt(deposit.sweepBlock!);
   const balance = async (holder: Address) => {
-    const at = (blockNumber: bigint) => publicClient.readContract({ address: a.token, abi: abis.token,
-      functionName: 'balanceOf', args: [holder], blockNumber });
-    return { address: holder, beforeBlock: (sweepBlock - 1n).toString(), before: (await at(sweepBlock - 1n)).toString(),
-      afterBlock: sweepBlock.toString(), after: (await at(sweepBlock)).toString() };
+    const at = (blockNumber: bigint) =>
+      publicClient.readContract({
+        address: a.token,
+        abi: abis.token,
+        functionName: 'balanceOf',
+        args: [holder],
+        blockNumber,
+      });
+    return {
+      address: holder,
+      beforeBlock: (sweepBlock - 1n).toString(),
+      before: (await at(sweepBlock - 1n)).toString(),
+      afterBlock: sweepBlock.toString(),
+      after: (await at(sweepBlock)).toString(),
+    };
   };
   const evidence = {
-    provisioned: current.ref, relayer: relayerRef, operator: state.operator,
-    ccip: { url: state.ccip.url, extraData: state.ccip.extraData, response: state.ccip.response,
-      expectedResult: state.ccip.expectedResult },
-    fundedDeposit: { sipa: deposit.sipa, token: a.token, amount: deposit.amount, sipaSweepTxHash: deposit.relayerTx,
-      l2TxHash: deposit.l2TxHash, relayerTxHash: deposit.relayerTx,
-      balances: [await balance(deposit.sipa), await balance(a.portal)] },
+    provisioned: current.ref,
+    relayer: relayerRef,
+    operator: state.operator,
+    ccip: {
+      url: state.ccip.url,
+      extraData: state.ccip.extraData,
+      response: state.ccip.response,
+      expectedResult: state.ccip.expectedResult,
+    },
+    fundedDeposit: {
+      sipa: deposit.sipa,
+      token: a.token,
+      amount: deposit.amount,
+      sipaSweepTxHash: deposit.relayerTx,
+      l2TxHash: deposit.l2TxHash,
+      relayerTxHash: deposit.relayerTx,
+      balances: [await balance(deposit.sipa), await balance(a.portal)],
+    },
   };
   write(path.join(out, 'smoke-evidence.json'), evidence);
   console.log(JSON.stringify(evidence, null, 2));

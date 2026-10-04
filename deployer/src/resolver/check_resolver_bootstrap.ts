@@ -12,18 +12,24 @@ export function checkResolverBootstrap(args: string[]): void {
 
   const foundation = record(parseJson(readFileSync(foundationFile), 'foundation outputs'), 'foundation outputs');
   // `terraform output -json` omits null outputs, so a retired bootstrap host has no entry at all.
-  const bootstrapHost = foundation.bootstrap_instance_id === undefined
-    ? null : terraformValue(foundation, 'bootstrap_instance_id');
+  const bootstrapHost =
+    foundation.bootstrap_instance_id === undefined ? null : terraformValue(foundation, 'bootstrap_instance_id');
   requireValue(bootstrapHost === null, 'the temporary database bootstrap host is still enabled');
 
   const secrets = record(terraformValue(foundation, 'secret_arns'), 'foundation secret ARNs');
   const appSecret = stringField(secrets['db-app'], 'db-app secret ARN');
-  const response = record(parseJson(run('aws', [
-    'secretsmanager', 'get-secret-value', '--secret-id', appSecret,
-    '--output', 'json', '--no-cli-pager',
-  ]).stdout, 'db-app secret'), 'db-app secret');
-  const value = record(parseJson(stringField(response.SecretString, 'db-app secret value'), 'db-app secret value'),
-    'db-app secret value');
+  const response = record(
+    parseJson(
+      run('aws', ['secretsmanager', 'get-secret-value', '--secret-id', appSecret, '--output', 'json', '--no-cli-pager'])
+        .stdout,
+      'db-app secret',
+    ),
+    'db-app secret',
+  );
+  const value = record(
+    parseJson(stringField(response.SecretString, 'db-app secret value'), 'db-app secret value'),
+    'db-app secret value',
+  );
 
   stringField(value.username, 'db-app username');
   stringField(value.password, 'db-app password');

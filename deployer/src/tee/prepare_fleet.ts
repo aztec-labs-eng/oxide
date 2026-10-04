@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { sha256, type CatalogRef } from '../lib/s3_catalog_store.js';
+
 import { requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
+import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { fleetId, fleetUnit, resolveAmi, selected, validateSelection } from './fleet_record.js';
 
@@ -13,9 +14,16 @@ function writeJson(file: string, value: unknown): void {
 
 export function prepareFleet(args: string[]): void {
   const [stage, idArg, output, bucket, countArg = '0', ...extra] = args;
-  requireValue(stage && idArg && output && bucket && extra.length === 0 &&
-    ['platform', 'services', 'releases'].includes(stage) && ['0', '1'].includes(countArg),
-  'usage: prepare_fleet platform|services|releases FLEET_ID OUT_DIR BUCKET [REGISTRAR_COUNT]');
+  requireValue(
+    stage &&
+      idArg &&
+      output &&
+      bucket &&
+      extra.length === 0 &&
+      ['platform', 'services', 'releases'].includes(stage) &&
+      ['0', '1'].includes(countArg),
+    'usage: prepare_fleet platform|services|releases FLEET_ID OUT_DIR BUCKET [REGISTRAR_COUNT]',
+  );
   const id = fleetId(idArg);
   const { name: environment, region, accountId, hostedZoneId, domain } = deployEnvironment();
   const store = s3Store(bucket, environment);
@@ -37,15 +45,22 @@ export function prepareFleet(args: string[]): void {
     vars = common;
   } else if (stage === 'services') {
     // Each host pool runs on the bridge revision its release was built with; the registrar reads that revision.
-    const releases = [{ id: records.host.hostReleaseId, host_release: selection.host,
-      bridge: records.host.requires.bridge.ref }];
+    const releases = [
+      { id: records.host.hostReleaseId, host_release: selection.host, bridge: records.host.requires.bridge.ref },
+    ];
     if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
-      releases.push({ id: selection.previousHost.id,
-        host_release: selection.previousHost.ref, bridge: records.previousHost.requires.bridge.ref });
+      releases.push({
+        id: selection.previousHost.id,
+        host_release: selection.previousHost.ref,
+        bridge: records.previousHost.requires.bridge.ref,
+      });
     }
     vars = {
-      ...common, catalog_bucket: bucket, platform_state_bucket: stateBucket(),
-      public_zone_id: hostedZoneId, domain,
+      ...common,
+      catalog_bucket: bucket,
+      platform_state_bucket: stateBucket(),
+      public_zone_id: hostedZoneId,
+      domain,
       alarm_topic_arn: stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/),
       release_artifact_kms_key_arns: [kmsKeyArn()],
       registrar_image: records.services.registrar.image,
@@ -61,11 +76,18 @@ export function prepareFleet(args: string[]): void {
     };
     if (selection.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
       hosts[selection.previousHost.id] = {
-        ref: selection.previousHost.ref, ami_id: selection.previousHost.amiId,
+        ref: selection.previousHost.ref,
+        ami_id: selection.previousHost.amiId,
       };
     }
-    vars = { ...common, catalog_bucket: bucket, platform_state_bucket: stateBucket(),
-      artifact_kms_key_arn: kmsKeyArn(), host_id: records.host.hostReleaseId, hosts };
+    vars = {
+      ...common,
+      catalog_bucket: bucket,
+      platform_state_bucket: stateBucket(),
+      artifact_kms_key_arn: kmsKeyArn(),
+      host_id: records.host.hostReleaseId,
+      hosts,
+    };
   }
   writeJson(path.join(output, `${name}.tfvars.json`), vars);
   writeFileSync(path.join(output, `${name}.identity`), `${id}\n${sha256(Buffer.from(JSON.stringify(selection)))}\n`);

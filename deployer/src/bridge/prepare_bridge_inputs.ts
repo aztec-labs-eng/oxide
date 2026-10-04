@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deriveL2TokenSalt } from './derive_l2_token_salt.js';
+
+import { root } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
+import { claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
+import { deriveL2TokenSalt } from './derive_l2_token_salt.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
-import { root } from '../lib/commands.js';
 
 // Bridge Etherplan inputs: the environment's chain from environments/profiles/<environment>.json and the bridge's seed.
 export async function prepareBridgeInputs(args: string[]): Promise<void> {
@@ -28,7 +29,9 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
   const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
   try {
-    if (execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim()) {
+    if (
+      execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim()
+    ) {
       fail('Bridge deployment requires a clean, committed source tree');
     }
     const destination = path.resolve(outputFile);
@@ -52,11 +55,17 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       fail('Subsidy policy calls require the bridge subsidy owner to be the Portal owner signer');
     }
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
-    const passwordHash = required(process.env.BRIDGE_CLAIM_FPC_PASSWORD_HASH, 'BRIDGE_CLAIM_FPC_PASSWORD_HASH', bytes32);
+    const passwordHash = required(
+      process.env.BRIDGE_CLAIM_FPC_PASSWORD_HASH,
+      'BRIDGE_CLAIM_FPC_PASSWORD_HASH',
+      bytes32,
+    );
     const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
     const l2TokenSalt = deriveL2TokenSalt(environment, bridgeId);
     const fpcBeneficiary = await deriveClaimFpcAddress({
-      classId: claimFpcClassId, passwordHash, salt: claimFpcSaltValue,
+      classId: claimFpcClassId,
+      passwordHash,
+      salt: claimFpcSaltValue,
     });
 
     const fields: [string, unknown][] = [
@@ -85,7 +94,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       ['maxSubsidyPerRefund', document.policies.pricing.maxSubsidyPerRefund],
       ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
     ];
-    if (seed.withdrawalSubsidyEnabled) {
+    if (seed.withdrawalPriceFeedAddress !== null) {
       fields.push(
         ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
         ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
@@ -99,15 +108,29 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       }
     }
 
-    const contents = fields.map(([name, value]) =>
-      `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
+    const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, contents, { mode: 0o600 });
-    console.log(JSON.stringify({ environment, bridgeId, mixer, workspace: `${environment}__${bridgeId}`,
-      owner, genesisHash: chain.genesisHash, rollupVersion: chain.rollupVersion, seedSha256,
-      varFile: destination, fpcBeneficiary,
-      claimFpcClassId, claimFpcSalt: claimFpcSaltValue, l2TokenSalt,
-      tokenName: document.token.name, tokenSymbol: document.token.symbol, tokenDecimals: document.token.decimals }));
+    console.log(
+      JSON.stringify({
+        environment,
+        bridgeId,
+        mixer,
+        workspace: `${environment}__${bridgeId}`,
+        owner,
+        genesisHash: chain.genesisHash,
+        rollupVersion: chain.rollupVersion,
+        seedSha256,
+        varFile: destination,
+        fpcBeneficiary,
+        claimFpcClassId,
+        claimFpcSalt: claimFpcSaltValue,
+        l2TokenSalt,
+        tokenName: document.token.name,
+        tokenSymbol: document.token.symbol,
+        tokenDecimals: document.token.decimals,
+      }),
+    );
   } catch (error) {
     throw error;
   }

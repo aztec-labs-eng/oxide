@@ -104,6 +104,7 @@ plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor
 first_prover_proof_submitter=$(jq -er '.addresses["contract:firstProverProofSubmitter"]' "$etherplan_output_file")
 fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_subsidy=$(jq -r '.addresses["contract:withdrawalSubsidy"] // ""' "$etherplan_output_file")
+# On mainnet the DAI funder can use this feed without a withdrawal subsidy.
 withdrawal_price_feed=$(jq -r '.addresses["external:withdrawalPriceFeed"] // ""' "$etherplan_output_file")
 cert_manager=$(jq -er '.addresses["contract:certManager"]' "$etherplan_output_file")
 nitro_validator=$(jq -er '.addresses["contract:nitroValidator"]' "$etherplan_output_file")
@@ -119,8 +120,7 @@ chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
    $unprocessed_deposit_verifier =~ ^0x[[:xdigit:]]{40}$ &&
    ( -z $withdrawal_subsidy || $withdrawal_subsidy =~ ^0x[[:xdigit:]]{40}$ ) &&
    ( -z $withdrawal_price_feed || $withdrawal_price_feed =~ ^0x[[:xdigit:]]{40}$ ) &&
-   ( ( -z $withdrawal_subsidy && -z $withdrawal_price_feed ) ||
-     ( -n $withdrawal_subsidy && -n $withdrawal_price_feed ) ) &&
+   ( -z $withdrawal_subsidy || -n $withdrawal_price_feed ) &&
    $chain_id =~ ^[0-9]+$ ]] || {
   echo 'Etherplan output has an invalid bridge address or chain ID' >&2
   exit 1
@@ -216,7 +216,7 @@ jq -cn --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal
   '{workspace: $workspace, bridgeId: (if $bridgeId == "" then null else $bridgeId end), l1ChainId: $chainId, rollup: $rollup, portal: $portal,
     token: $token, proverSubsidy: $proverSubsidy,
     withdrawalSubsidy: (if $withdrawalSubsidy == "" then null else $withdrawalSubsidy end),
-    withdrawalPriceFeed: (if $withdrawalPriceFeed == "" then null else $withdrawalPriceFeed end),
+    withdrawalPriceFeed: (if $withdrawalSubsidy == "" then null else $withdrawalPriceFeed end),
     plainWithdrawalExecutor: $plainWithdrawalExecutor, firstProverProofSubmitter: $firstProverProofSubmitter,
     fpcFunder: $fpcFunder,
     certManager: $certManager, nitroValidator: $nitroValidator,
