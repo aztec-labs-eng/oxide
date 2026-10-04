@@ -40,10 +40,12 @@ export type ContractChoices = {
   metadataUpdateFee: string;
 };
 
-const contractSeedFields: (keyof ContractChoices)[] = [
+// Every choice except the registration fee beneficiary, which comes from the bridge.
+type SeedChoices = Omit<ContractChoices, 'initialBeneficiary'>;
+
+const contractSeedFields: (keyof SeedChoices)[] = [
   'owner',
   'domainOwner',
-  'initialBeneficiary',
   'depositFee',
   'registrationMin',
   'registrationFee',
@@ -56,16 +58,24 @@ export type ContractSeed = {
   sha256: string;
 };
 
-export function readContractSeed(environment: string, id: string): ContractSeed {
+export function readContractSeed(environment: string, id: string, bridge: { fpcFunder: string }): ContractSeed {
   stringField(environment, 'environment', environmentName);
   parseUnitId('nameStack', id);
   const file = path.join(root, 'environments/deployments/seeds', environment, 'namestacks', `${id}.json`);
   requireValue(existsSync(file), `missing checked-in name stack seed: ${file}`);
-  const choices = parseContractSeedDocument(parseJson(readFileSync(file), 'name stack seed'));
-  return { choices, sha256: sha256(Buffer.from(`${JSON.stringify(choices, null, 2)}\n`)) };
+  return contractSeedFor(parseJson(readFileSync(file), 'name stack seed'), bridge);
 }
 
-export function parseContractSeedDocument(value: unknown): ContractChoices {
+// Registration fees go to the bridge's FPC funder, which converts them into ClaimFPC funding.
+export function contractSeedFor(document: unknown, bridge: { fpcFunder: string }): ContractSeed {
+  const seed = parseContractSeedDocument(document);
+  return {
+    choices: parseContractChoices({ ...seed, initialBeneficiary: bridge.fpcFunder }),
+    sha256: sha256(Buffer.from(`${JSON.stringify(seed, null, 2)}\n`)),
+  };
+}
+
+export function parseContractSeedDocument(value: unknown): SeedChoices {
   const document = record(value, 'name stack seed');
   requireValue(
     Object.keys(document).length === 1 && 'deployment' in document,
@@ -77,7 +87,7 @@ export function parseContractSeedDocument(value: unknown): ContractChoices {
       contractSeedFields.every(field => field in deployment),
     'name stack seed deployment has missing or unexpected fields',
   );
-  return parseContractChoices(deployment);
+  return parseSeedChoices(deployment);
 }
 
 function digestFile(file: string): string {
@@ -174,12 +184,10 @@ function positive(value: unknown, name: string): string {
   return text;
 }
 
-export function parseContractChoices(value: unknown): ContractChoices {
-  const c = record(value, 'contract choices');
+function parseSeedChoices(c: Record<string, unknown>): SeedChoices {
   const contracts = {
     owner: stringField(c.owner, 'name owner', address),
     domainOwner: stringField(c.domainOwner, 'domain owner', address),
-    initialBeneficiary: stringField(c.initialBeneficiary, 'initial beneficiary', address),
     depositFee: stringField(c.depositFee, 'deposit fee', decimal),
     registrationMin: positive(c.registrationMin, 'registration minimum'),
     registrationFee: positive(c.registrationFee, 'registration fee'),
@@ -187,7 +195,7 @@ export function parseContractChoices(value: unknown): ContractChoices {
     metadataUpdateFee: stringField(c.metadataUpdateFee, 'metadata update fee', decimal),
   };
   requireValue(
-    [contracts.owner, contracts.domainOwner, contracts.initialBeneficiary].every(a => a.toLowerCase() !== zeroAddress),
+    [contracts.owner, contracts.domainOwner].every(a => a.toLowerCase() !== zeroAddress),
     'name stack owner addresses must be nonzero',
   );
   requireValue(
@@ -195,6 +203,14 @@ export function parseContractChoices(value: unknown): ContractChoices {
     'registration fee cannot be below SIPA fee',
   );
   return contracts;
+}
+
+export function parseContractChoices(value: unknown): ContractChoices {
+  const c = record(value, 'contract choices');
+  const { owner, domainOwner, ...fees } = parseSeedChoices(c);
+  const initialBeneficiary = stringField(c.initialBeneficiary, 'initial beneficiary', address);
+  requireValue(initialBeneficiary.toLowerCase() !== zeroAddress, 'initial beneficiary must be nonzero');
+  return { owner, domainOwner, initialBeneficiary, ...fees };
 }
 
 export type ResolvedNameStack = {
@@ -287,6 +303,9 @@ export async function liveNamePreflight(
   equalNumber(await portalNumber('ROLLUP_VERSION'), bridge.rollupVersion, 'Portal rollup version');
   equalNumber(await portalNumber('FPC_FUNDING_CUT'), seed.fpcFundingCut, 'Portal funding cut');
   requireValue(cast(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
+  // Registration fees are paid in the underlying; a funder that converts another token would strand them.
+  equalHex(cast(rpc, portal, 'FPC_FUNDER()(address)'), fees.initialBeneficiary, 'registration fee beneficiary');
+  equalHex(cast(rpc, fees.initialBeneficiary, 'inputToken()(address)'), seed.underlyingAddress, 'FPC funder input');
   equalHex(
     run('cast', ['codehash', seed.underlyingAddress, '--rpc-url', rpc]).stdout.trim(),
     seed.underlyingCodeHash,

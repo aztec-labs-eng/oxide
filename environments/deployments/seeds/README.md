@@ -15,9 +15,11 @@ For a plain bridge on chain ID 1, provide the pinned ETH/USD feed address and
 code hash in `withdrawalPriceFeedAddress` and `withdrawalPriceFeedCodeHash` even
 when `withdrawalSubsidyEnabled` is false; the DAI FPC funder uses that feed.
 
-Name-stack documents contain one `deployment` object with eight string values:
-`owner`, `domainOwner`, `initialBeneficiary`, `depositFee`, `registrationMin`,
-`registrationFee`, `registrationDepositFee`, and `metadataUpdateFee`. The
+Name-stack documents contain one `deployment` object with seven string values:
+`owner`, `domainOwner`, `depositFee`, `registrationMin`, `registrationFee`,
+`registrationDepositFee`, and `metadataUpdateFee`. Registration fees go to the
+bridge's FPC funder, which turns them into ClaimFPC funding; the workflow takes
+its address from the bridge receipt and records it as `initialBeneficiary`. The
 workflow hashes the parsed deployment values, records the hash and choices in
 the provisioned receipt, and generates temporary Etherplan variables for the
 three contract projects. Portal, token, Registry, OperationExecutor, and
@@ -26,8 +28,7 @@ pins are computed during provision. The choices are part of the name stack's
 anchor, so changing a choice requires a new name-stack ID.
 
 `local/namestacks/example.json` mirrors the local rehearsal inputs. The dev example
-uses the dev owner key `0x8fBe…701A` as owner, domain owner, and initial
-beneficiary, with fees from the live staging v12 deployment on Sepolia. The
-domain owner signs name-claim authorizations, so dev smoke registration needs
+uses the dev owner key `0x8fBe…701A` as owner and domain owner, with fees from
+the live staging v12 deployment on Sepolia. The domain owner signs name-claim authorizations, so dev smoke registration needs
 its key. The deployment signer and owner key come from SSM deployment inputs
 and must correspond to the seed's owner address.

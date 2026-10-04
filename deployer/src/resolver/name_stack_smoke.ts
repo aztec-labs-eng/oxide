@@ -391,7 +391,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     );
     const registrationData = encode(
       ['bytes', 'uint256', 'address', 'bytes32', 'bytes32'],
-      [recordData, BigInt(choices.registrationFee), owner.address, recoveryCommitment, watcherL2],
+      [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary, recoveryCommitment, watcherL2],
     );
     const intentHash = keccak256(registrationData);
     const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true];

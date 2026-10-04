@@ -375,9 +375,9 @@ export async function publishProvisionedNameStack(args: string[]): Promise<void>
   const bridgeRef = parseRevisionRef(selection.bridge, environment, 'bridge').ref;
   const channelRef = parseRevisionRef(selection.channel, environment, 'channel').ref;
   const choices = parseContractChoices(selection.contractChoices);
-  const contractSeed = readContractSeed(environment, id);
   const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
   const resolved = resolveNameStack(store, bridgeRef, channelRef, id);
+  const contractSeed = readContractSeed(environment, id, resolved.bridge);
   requireValue(cleanCommit() === sourceCommit, 'provisioned source revision differs from prepared checkout');
   requireValue(
     selection.seedSha256 === contractSeed.sha256 &&
@@ -536,7 +536,6 @@ export async function requireCurrentNameStack(store: Store, id: string): Promise
   requireValue(current, 'name stack has no verified current receipt');
   const receipt = currentProvisioned(store, current);
   const choices = receipt.contractChoices;
-  const contractSeed = readContractSeed(store.environment, id);
   const resolved = resolveNameStack(
     store,
     receipt.requires.bridge!.ref,
@@ -544,6 +543,7 @@ export async function requireCurrentNameStack(store: Store, id: string): Promise
     id,
     receipt.requires,
   );
+  const contractSeed = readContractSeed(store.environment, id, resolved.bridge);
   requireValue(
     receipt.seedSha256 === contractSeed.sha256 &&
       JSON.stringify(choices) === JSON.stringify(contractSeed.choices) &&
@@ -623,8 +623,8 @@ export async function activateNameStack(args: string[]): Promise<void> {
   const provisioned = current.record;
   const bridgeRef = provisioned.requires.bridge!.ref;
   const choices = provisioned.contractChoices;
-  const contractSeed = readContractSeed(environment, id);
   const resolved = resolveNameStack(store, bridgeRef, provisioned.requires.channel!.ref, id, provisioned.requires);
+  const contractSeed = readContractSeed(environment, id, resolved.bridge);
   requireValue(
     provisioned.seedSha256 === contractSeed.sha256 && JSON.stringify(choices) === JSON.stringify(contractSeed.choices),
     'provisioned anchors differ from selected inputs',

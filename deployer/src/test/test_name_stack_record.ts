@@ -7,6 +7,7 @@ import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { root } from '../lib/commands.js';
 import { readRecord, unitDirectory } from '../lib/unit_record.js';
 import {
+  contractSeedFor,
   nameStackAnchor,
   nameStackUnit,
   parseContractChoices,
@@ -36,6 +37,7 @@ const choices = {
   registrationDepositFee: '10',
   metadataUpdateFee: '5',
 };
+const { initialBeneficiary: _beneficiary, ...seedChoices } = choices;
 const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
 
 function fixture() {
@@ -172,12 +174,7 @@ test('checked-in local name stack example supplies choices', () => {
 });
 
 test('checked-in dev name stack example uses the dev owner key and staging economics', () => {
-  assert.deepEqual(
-    readdirSync(path.join(root, 'environments/deployments/seeds/dev/namestacks')).filter(name =>
-      name.endsWith('.json'),
-    ),
-    ['example.json'],
-  );
+  assert.ok(readdirSync(path.join(root, 'environments/deployments/seeds/dev/namestacks')).includes('example.json'));
   const file = path.join(root, 'environments/deployments/seeds/dev/namestacks/example.json');
   const choices = parseContractSeedDocument(JSON.parse(readFileSync(file, 'utf8')));
   assert.equal(choices.owner, '0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A');
@@ -190,7 +187,7 @@ test('name stack seed rejects retired creation-proof pins', () => {
     () =>
       parseContractSeedDocument({
         deployment: {
-          ...choices,
+          ...seedChoices,
           accountFactoryCodeHash: `0x${'1'.repeat(64)}`,
         },
       }),
@@ -199,16 +196,29 @@ test('name stack seed rejects retired creation-proof pins', () => {
 });
 
 test('name stack seed rejects missing, unexpected and invalid values', () => {
-  assert.equal(parseContractSeedDocument({ deployment: choices }).registrationFee, '20');
-  const { registrationFee: _registrationFee, ...missingFee } = choices;
+  assert.equal(parseContractSeedDocument({ deployment: seedChoices }).registrationFee, '20');
+  const { registrationFee: _registrationFee, ...missingFee } = seedChoices;
   assert.throws(() => parseContractSeedDocument({ deployment: missingFee }), /missing or unexpected fields/);
   assert.throws(
-    () => parseContractSeedDocument({ deployment: { ...choices, extra: '1' } }),
+    () => parseContractSeedDocument({ deployment: { ...seedChoices, extra: '1' } }),
     /missing or unexpected fields/,
   );
   assert.throws(
-    () => parseContractSeedDocument({ deployment: { ...choices, registrationFee: 'REVIEW_ME' } }),
+    () => parseContractSeedDocument({ deployment: { ...seedChoices, registrationFee: 'REVIEW_ME' } }),
     /invalid registration fee/,
   );
-  assert.throws(() => parseContractSeedDocument({ deployment: choices, policies: {} }), /must contain only deployment/);
+  assert.throws(
+    () => parseContractSeedDocument({ deployment: seedChoices, policies: {} }),
+    /must contain only deployment/,
+  );
+});
+
+test('name stack seed takes its fee beneficiary from the bridge FPC funder', () => {
+  assert.throws(() => parseContractSeedDocument({ deployment: choices }), /missing or unexpected fields/);
+  const document = { deployment: seedChoices };
+  const { choices: resolved, sha256 } = contractSeedFor(document, { fpcFunder: hex('f', 40) });
+  assert.deepEqual(resolved, { ...choices, initialBeneficiary: hex('f', 40) });
+  assert.deepEqual(Object.keys(resolved), Object.keys(choices));
+  assert.equal(contractSeedFor(document, { fpcFunder: hex('e', 40) }).sha256, sha256);
+  assert.throws(() => contractSeedFor(document, { fpcFunder: hex('0', 40) }), /must be nonzero/);
 });

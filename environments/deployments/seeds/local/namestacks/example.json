@@ -2,7 +2,6 @@
   "deployment": {
     "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
     "domainOwner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
-    "initialBeneficiary": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
     "depositFee": "250000",
     "registrationMin": "750000",
     "registrationFee": "500000",

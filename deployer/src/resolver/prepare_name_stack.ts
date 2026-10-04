@@ -35,7 +35,6 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     bridgeFile && channelFile && bucket && environment && id && directory && extra.length === 0,
     'usage: prepare_name_stack BRIDGE_REF CHANNEL_REF BUCKET ENVIRONMENT NAMESTACK_ID OUTPUT_DIR',
   );
-  const contractSeed = readContractSeed(environment, id);
   const bridgeRef = parseRevisionRef(
     parseJson(readFileSync(bridgeFile), 'bridge reference'),
     environment,
@@ -48,6 +47,7 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   ).ref;
   const store = s3Store(bucket, environment);
   const resolved = resolveNameStack(store, bridgeRef, channelRef, id);
+  const contractSeed = readContractSeed(environment, id, resolved.bridge);
   const choices = contractSeed.choices;
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
   const foundation = {
