@@ -96,8 +96,7 @@ if manifest_url is not None:
     lines.append(env_line("OXIDE_DEPLOYMENT_ENV_MANIFEST_URL", manifest_url))
 if release.get("allow_unprofitable", False):
     lines.append(env_line("OXIDE_RELAYER_ALLOW_UNPROFITABLE", "true"))
-if release["aztec_api_key_enabled"]:
-    lines.append(env_line("AZTEC_NODE_API_KEY", secret(secrets["aztec-node-api-key"], region)))
+lines.append(env_line("AZTEC_NODE_API_KEY", secret(secrets["aztec-node-api-key"], region)))
 if release["submission_enabled"]:
     lines.append(env_line("OXIDE_RELAYER_SIGNER", "env"))
     lines.append(env_line("L1_PRIVATE_KEY", secret(secrets["l1-private-key"], region)))

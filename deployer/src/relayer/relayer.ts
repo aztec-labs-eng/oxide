@@ -246,9 +246,7 @@ function checkSecrets(ctx: Context, requireSigner: boolean): void {
       String(record(node.Parameter, 'Aztec node parameter').Value).length > 0,
     'AZTEC_NODE_URL is not seeded',
   );
-  if (ctx.config.aztec_api_key_enabled === true) {
-    requiredSecret(ctx.config, field(arns['aztec-node-api-key'], 'Aztec key ARN'), 'aztec-node-api-key');
-  }
+  requiredSecret(ctx.config, field(arns['aztec-node-api-key'], 'Aztec key ARN'), 'aztec-node-api-key');
   if (requireSigner) {
     requiredSecret(ctx.config, field(arns['l1-private-key'], 'signer ARN'), 'l1-private-key');
   }
@@ -412,8 +410,6 @@ export function prepareRelayer(args: string[]): void {
   const store = s3Store(bucket, environment);
   const { bridge, requires } = resolveReceipts(store, refs);
   requireRelayerAnchor(readRelayerCurrent(store, relayerId), requires);
-  const apiKey = process.env.RELAYER_AZTEC_API_KEY_ENABLED || 'false';
-  requireValue(apiKey === 'true' || apiKey === 'false', 'RELAYER_AZTEC_API_KEY_ENABLED must be true or false');
   // Lets dev relayers execute operations whose fixed payout is below Sepolia gas cost.
   const unprofitable = process.env.RELAYER_ALLOW_UNPROFITABLE || 'false';
   requireValue(unprofitable === 'true' || unprofitable === 'false', 'RELAYER_ALLOW_UNPROFITABLE must be true or false');
@@ -434,7 +430,6 @@ export function prepareRelayer(args: string[]): void {
     catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: bridge.portal.toLowerCase(),
     receipts: refs,
-    aztec_api_key_enabled: apiKey === 'true',
     allow_unprofitable: unprofitable === 'true',
     ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),
     ...(manifest ? { deployment_env_manifest_url: manifestUrl(manifest) } : {}),

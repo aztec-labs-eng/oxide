@@ -87,7 +87,6 @@ jobs:
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-          RELAYER_AZTEC_API_KEY_ENABLED
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Resolve receipts from the deployed relayer
         env:

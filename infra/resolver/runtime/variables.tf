@@ -56,10 +56,6 @@ variable "deposit_token_addresses" {
     error_message = "At least one Ethereum deposit token address is required."
   }
 }
-variable "aztec_api_key_enabled" {
-  type    = bool
-  default = false
-}
 variable "db_schema" {
   type    = string
   default = "resolver"

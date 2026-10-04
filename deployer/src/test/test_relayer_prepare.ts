@@ -58,7 +58,6 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
           AWS_REGION: 'eu-west-2',
           RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
           RELEASES_KMS_KEY_ARN: 'arn:aws:kms:eu-west-2:000000000000:key/test',
-          RELAYER_AZTEC_API_KEY_ENABLED: 'true',
           RELAYER_DEPLOYMENT_ENV_MANIFEST_URL: '',
           ...extra,
         },
@@ -75,7 +74,7 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   assert.deepEqual(config.receipts, { bridge: bridgeRef, channel: channelRef, fleet: fleetRef });
   assert.equal('ami_id' in config, false);
   assert.equal('vpc_cidr' in config, false);
-  assert.equal(config.aztec_api_key_enabled, true);
+  assert.equal('aztec_api_key_enabled' in config, false);
   assert.equal(config.allow_unprofitable, false);
   assert.equal('alarm_topic_arn' in config, false);
   assert.equal('deployment_env_manifest_url' in config, false);

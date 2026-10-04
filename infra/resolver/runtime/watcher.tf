@@ -57,7 +57,7 @@ resource "aws_instance" "watcher" {
     watcher_env = merge(
       local.watcher_env,
       var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address },
-      var.aztec_api_key_enabled ? { OXIDE_RESOLVER_AZTEC_NODE_API_KEY_SECRET_ID = local.foundation.secret_arns["aztec-node-api-key"] } : {}
+      { OXIDE_RESOLVER_AZTEC_NODE_API_KEY_SECRET_ID = local.foundation.secret_arns["aztec-node-api-key"] }
     )
     probe_source = file("${path.module}/templates/watcher-probe.py")
     probe_config = jsonencode({ region = var.aws_region, environment = var.environment, db_url_secret = local.foundation.secret_arns["db-url"], l1_url_secret = local.foundation.secret_arns["l1-rpc-url"], db_schema = var.db_schema })

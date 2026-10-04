@@ -109,10 +109,6 @@ variable "root_volume_size_gb" {
     error_message = "root_volume_size_gb must be an integer of at least 30."
   }
 }
-variable "aztec_api_key_enabled" {
-  type    = bool
-  default = false
-}
 variable "allow_unprofitable" {
   description = "Dev only: execute L1 operations whose payout is below gas cost."
   type        = bool
