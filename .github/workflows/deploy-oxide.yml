@@ -342,7 +342,7 @@ jobs:
       name_stack_reference: ${{ needs.name_activate.outputs.ref }}
 
   entry_review:
-    if: inputs.publication != 'plan'
+    if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' }}
     needs: compose_plan
     runs-on: ubuntu-24.04
     environment: ${{ format('{0}-entry-review', inputs.environment) }}
@@ -375,7 +375,7 @@ jobs:
       expected_plan_sha256: ${{ needs.compose_plan.outputs.plan_sha256 }}
 
   manifest_publish:
-    if: inputs.publication == 'manifest'
+    if: ${{ !cancelled() && inputs.publication == 'manifest' && needs.compose_publish.result == 'success' }}
     needs: compose_publish
     uses: ./.github/workflows/deployment-manifest-publish.yml
     with:

@@ -8,7 +8,7 @@ seeder. No secret value is stored in either manifest or SSM.
 
 | Owner | SSM vars | Secrets Manager values |
 | --- | --- | --- |
-| Environment root | Public node endpoint, deployment policy inputs, and root Terraform outputs | Shared L1 RPC and verification RPC URLs, API credential, deployer identities, Portal owner keystore, and claim FPC password hash |
+| Environment root | Public node endpoint, deployment policy inputs, and root Terraform outputs | Shared L1 RPC and verification RPC URLs, API credential, deployer identities, Portal owner keystore, and claim FPC password |
 | Relayer ID | Optional API-key, profitability, and manifest switches | Its funded L1 signer |
 | Name-stack ID | Owner override, public/origin domains, watcher scan floor | Resolver circuit key, watcher account, DB app credential, and optional owner keystore |
 | Fleet ID | No separately seeded vars | Registrar L1 signer and Aztec operator account |

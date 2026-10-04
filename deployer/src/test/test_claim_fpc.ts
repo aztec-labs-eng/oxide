@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
 
 // Published wallet-team counterfactuals from the upstream Oxide address-calculator test.
 const classId = '0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69';
@@ -23,4 +23,20 @@ test('ClaimFPC salt is stable for a bridge and changes with its environment or I
   assert.equal(salt, claimFpcSalt('dev', 'brg-v1'));
   assert.notEqual(salt, claimFpcSalt('dev', 'brg-v2'));
   assert.notEqual(salt, claimFpcSalt('staging', 'brg-v1'));
+});
+
+test('ClaimFPC password hash matches the wallet team pin', async () => {
+  // zkmoney web-wallet claim-fpc.test.ts pins this pair against a deployed contract's stored hash.
+  assert.equal(
+    await claimFpcPasswordHash('spike-password-do-not-ship'),
+    '0x175f163047d921f09550e454fb6c604b232bab71fd827240e5962292ed6f624a',
+  );
+  assert.notEqual(await claimFpcPasswordHash('a'), await claimFpcPasswordHash('ab'));
+});
+
+test('ClaimFPC password must fit a str<31> of printable ASCII', async () => {
+  await claimFpcPasswordHash('x'.repeat(31));
+  for (const password of ['', 'x'.repeat(32), 'pässword', 'line\nbreak']) {
+    await assert.rejects(claimFpcPasswordHash(password), /1 to 31 printable ASCII/);
+  }
 });

@@ -42,7 +42,7 @@ test('all infra manifests use one schema and references preserve value type', ()
     'ethereum-key',
     'ethereum-keystore',
     'aztec-key',
-    'aztec-field',
+    'claim-fpc-password',
     'aztec-initializerless-account',
     'aztec-schnorr-account',
     'db-credential',

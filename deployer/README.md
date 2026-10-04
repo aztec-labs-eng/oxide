@@ -102,17 +102,21 @@ bridge inputs from SSM with `corepack yarn deploy run_cmd_with_bridge_params -- 
 
 The bridge dispatch derives its ClaimFPC beneficiary before planning L1 contracts.
 Set environment variable `BRIDGE_CLAIM_FPC_CLASS_ID` to the wallet team's compiled
-class ID and secret `BRIDGE_CLAIM_FPC_PASSWORD_HASH` to its private constructor
-input. `derive_claim_fpc_address BRIDGE_ID` computes a stable, public salt from
+class ID. The secret `BRIDGE_CLAIM_FPC_PASSWORD` is the password that authorizes
+ClaimFPC `configure`; the seeder generates a random 31-character one unless a
+value is supplied. The dispatch hashes it the way ClaimFPC's `password_hash_of`
+does (the password zero-filled to 31 bytes, read big-endian as one field, then
+poseidon2) and passes the hash as the private constructor input.
+`derive_claim_fpc_address BRIDGE_ID` computes a stable, public salt from
 `TARGET_ENVIRONMENT` and the bridge ID (`oxide:claim-fpc:salt:v2:<environment>/<bridge ID>`,
 reduced into the field) and prints the beneficiary, class ID, and salt
-without printing the password hash. The workflow writes the beneficiary to
+without printing the password or its hash. The workflow writes the beneficiary to
 `main.ethpvars` and puts the three public values in `bridge.json`. It
 separately derives the L2 token's public salt from the same environment and
 ID with the `l2-token` purpose and records it under `l2Deployment.salt`;
 `BRIDGE_TOKEN_SALT` is not needed for the target-file workflow.
 The wallet team's ClaimFPC deployment must use its published salt and the same
-class ID and password hash.
+class ID and password.
 
 The bridge entrypoint requires a clean Git tree before building or deploying. It
 writes generated inputs, logs, `bridge.json`, and `bridge-ref.json` under ignored

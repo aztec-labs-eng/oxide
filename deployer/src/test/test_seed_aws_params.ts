@@ -31,7 +31,8 @@ case "$1 $2" in
   'secretsmanager describe-secret') echo '{"Name":"container"}' ;;
   'secretsmanager get-secret-value')
     case "$*" in
-      *'/db-app '*|*'/name-stack-owner-keystore '*) echo ResourceNotFoundException >&2; exit 254 ;;
+      *'/db-app '*|*'/name-stack-owner-keystore '*|*'/bridge-claim-fpc-password '*)
+        echo ResourceNotFoundException >&2; exit 254 ;;
       *) echo '{"SecretString":"existing"}' ;;
     esac ;;
   'secretsmanager put-secret-value')
@@ -97,6 +98,39 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
     assert.equal(credential.username, 'resolver_app');
     assert.ok(credential.password.length >= 32);
     assert.ok(!secrets.stdout.includes(credential.password));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('environment seeder generates a ClaimFPC password, not a hash', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-claim-fpc-'));
+  try {
+    writeFileSync(path.join(directory, 'aws'), fakeAws);
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    const log = path.join(directory, 'writes');
+    const written = path.join(directory, 'secret');
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`,
+      HOME: directory,
+      FAKE_LOG: log,
+      FAKE_WRITTEN: written,
+      AWS_ACCESS_KEY_ID: 'test-access-key',
+      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
+    };
+    const run = spawnSync('node', [script, 'seed_aws_params', 'dev', '--secrets-only'], { encoding: 'utf8', env });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(log, 'utf8'), 'oxide/dev/shared/bridge-claim-fpc-password\n');
+    const password = readFileSync(written, 'utf8');
+    assert.match(password, /^[A-Za-z0-9_-]{31}$/);
+    assert.ok(!run.stdout.includes(password));
+
+    const supplied = spawnSync('node', [script, 'seed_aws_params', 'dev', '--secrets-only'], {
+      encoding: 'utf8',
+      env: { ...env, BRIDGE_CLAIM_FPC_PASSWORD: 'x'.repeat(32) },
+    });
+    assert.notEqual(supplied.status, 0);
+    assert.match(supplied.stderr, /1 to 31 printable ASCII/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

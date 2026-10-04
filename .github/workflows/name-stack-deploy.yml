@@ -215,10 +215,11 @@ jobs:
           corepack yarn deploy build_resolver_image "$RUNNER_TEMP/name-stack/resolver-image-build.json"
       - name: Apply resolver foundation
         if: ${{ inputs.stage == 'provision' }}
-        run: corepack yarn deploy apply_resolver_foundation \
-          "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
-          "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
-          "$RUNNER_TEMP/name-stack/resolver-foundation.json"
+        run: |
+          corepack yarn deploy apply_resolver_foundation \
+            "$RUNNER_TEMP/name-stack/foundation.tfvars.json" \
+            "$RUNNER_TEMP/name-stack/resolver-backend.hcl" \
+            "$RUNNER_TEMP/name-stack/resolver-foundation.json"
       - name: Deploy and verify name contracts
         if: ${{ inputs.stage == 'provision' }}
         run: |
@@ -273,8 +274,9 @@ jobs:
             > "$RUNNER_TEMP/name-stack/provisioned-ref.json"
       - name: Verify current name stack
         if: ${{ inputs.stage == 'verify' }}
-        run: corepack yarn deploy verify_name_stack_current \
-          "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID"
+        run: |
+          corepack yarn deploy verify_name_stack_current \
+            "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID"
       - name: Smoke test and activate
         if: ${{ inputs.stage == 'activate' }}
         env:

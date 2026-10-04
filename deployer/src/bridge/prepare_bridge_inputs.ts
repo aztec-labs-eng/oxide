@@ -5,7 +5,7 @@ import path from 'node:path';
 import { root } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
+import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deriveL2TokenSalt } from './derive_l2_token_salt.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 
@@ -52,11 +52,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     const chain = environmentChain(environment);
     const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
-    const passwordHash = required(
-      process.env.BRIDGE_CLAIM_FPC_PASSWORD_HASH,
-      'BRIDGE_CLAIM_FPC_PASSWORD_HASH',
-      bytes32,
-    );
+    const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
     const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
     const l2TokenSalt = deriveL2TokenSalt(environment, bridgeId);
     const fpcBeneficiary = await deriveClaimFpcAddress({

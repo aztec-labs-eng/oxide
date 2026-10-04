@@ -1,4 +1,5 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import type { FunctionAbi } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
@@ -13,6 +14,22 @@ const CLAIM_FPC_CONSTRUCTOR = {
   name: 'constructor',
   parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
 } as unknown as FunctionAbi;
+
+// ClaimFPC's `password_hash_of`: the password as a str<31>, zero-filled to 31 bytes and read
+// big-endian as one field (FieldCompressedString), then poseidon2-hashed.
+export function claimFpcPasswordBytes(password: string): Buffer {
+  const bytes = Buffer.from(password, 'utf8');
+  if (!/^[\x20-\x7e]+$/.test(password) || bytes.length > 31) {
+    throw new Error('ClaimFPC password must be 1 to 31 printable ASCII characters');
+  }
+  return bytes;
+}
+
+export async function claimFpcPasswordHash(password: string): Promise<string> {
+  const packed = Buffer.alloc(32);
+  claimFpcPasswordBytes(password).copy(packed, 1);
+  return (await poseidon2Hash([Fr.fromBuffer(packed)])).toString();
+}
 
 export function claimFpcSalt(environment: string, bridgeId: string): string {
   return unitSalt('claim-fpc', environment, 'bridge', bridgeId);
@@ -55,7 +72,7 @@ export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void
   if (args.length !== 1) throw new Error('usage: derive_claim_fpc_address BRIDGE_ID');
   const bridgeId = args[0]!;
   const classId = process.env.BRIDGE_CLAIM_FPC_CLASS_ID ?? '';
-  const passwordHash = process.env.BRIDGE_CLAIM_FPC_PASSWORD_HASH ?? '';
+  const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
   const salt = claimFpcSalt(deployEnvironment().name, bridgeId);
   const beneficiary = await deriveClaimFpcAddress({ classId, passwordHash, salt });
   console.log(JSON.stringify({ bridgeId, beneficiary, classId, salt }));

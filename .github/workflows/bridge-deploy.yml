@@ -72,7 +72,7 @@ jobs:
       - name: Prepare bridge inputs
         run: |
           source deployer/bash/shared/load_deploy_env.sh \
-            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD_HASH
+            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD
           bash deployer/bash/bridge/prepare_bridge_deployment.sh
 
       - name: Check Etherplan backend
