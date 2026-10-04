@@ -5,7 +5,9 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import {
+  type LegacyPublishedWithdrawal,
   type PublishedWithdrawal,
+  computeLegacyWithdrawalMessageHash,
   computeSiloedWithdrawalTag,
   computeWithdrawalId,
   computeWithdrawalMessageHash,
@@ -77,6 +79,22 @@ describe('readUnclaimedWithdrawals', () => {
     expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([['v1', 'execution reverted']]);
   });
 
+  it('reads the withdrawal logs of a token deployed before #873, for example label v4', async () => {
+    const claimed = await legacyBurn({ amount: 5n, age: 10_000 });
+    const stuck = await legacyBurn({ amount: 11n, age: 9_000 });
+    const node = fakeNode([claimed.log, stuck.log]);
+
+    const { value: result } = await readUnclaimedWithdrawals({
+      client: fakeClient({ spent: [claimed.withdrawalId] }) as unknown as PublicClient,
+      manifest: manifestOf([entry()]),
+      nodes: new Map([['v1', node]]),
+      config: CONFIG,
+      nowSeconds: NOW,
+    });
+
+    expect([...result]).toEqual([['v1', { count: 1, volume: 11n, oldestAgeSeconds: 9_000 }]]);
+  });
+
   it('scans a frozen portal only up to the last block of its freeze checkpoint', async () => {
     const node = fakeNode([], { number: 7, startBlock: 41, blockCount: 20 });
 
@@ -126,6 +144,42 @@ async function burn(args: { amount: bigint; age: number }) {
     w.randomness,
     w.recipient.toField(),
     new Fr(w.relayerTip),
+    w.signature.sLo,
+    w.signature.sHi,
+    w.signature.rLo,
+    w.signature.rHi,
+  ];
+  return {
+    withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+    log: { logData, blockTimestamp: BigInt(NOW - args.age), txHash },
+  };
+}
+
+async function legacyBurn(args: { amount: bigint; age: number }) {
+  const withdrawal: LegacyPublishedWithdrawal = {
+    l1Recipient: EthAddress.random(),
+    amount: args.amount,
+    processorTip: 1n,
+    proverTip: 0n,
+    randomness: Fr.random(),
+    signature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
+  };
+  const txHash = TxHash.random();
+  const messageHash = computeLegacyWithdrawalMessageHash({
+    withdrawal,
+    l2Token,
+    portal: EthAddress.fromString(PORTAL),
+    rollupVersion: 3n,
+    chainId: 11155111n,
+  });
+  const w = withdrawal;
+  const logData = [
+    await tagOf(l2Token),
+    w.l1Recipient.toField(),
+    new Fr(w.amount),
+    new Fr(w.processorTip),
+    new Fr(w.proverTip),
+    w.randomness,
     w.signature.sLo,
     w.signature.sHi,
     w.signature.rLo,

@@ -13,7 +13,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
+import { getLegacyWithdrawContentHash, getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
 import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
 
@@ -101,5 +101,19 @@ describe('content_hash TS ↔ Noir parity', () => {
     expect(() => hash(1n << 128n, 0n)).toThrow(/amount must fit in u128/);
     expect(() => hash(0n, -1n)).toThrow(/proverTip must fit in u128/);
     expect(() => hash(0n, 1n << 128n)).toThrow(/proverTip must fit in u128/);
+  });
+});
+
+describe('getLegacyWithdrawContentHash', () => {
+  it('matches the withdraw content hash that the Noir test at git sha 47049bfce9f7 (label v4) pins', () => {
+    const contentHash = getLegacyWithdrawContentHash(
+      EthAddress.fromString('0xaabbccddeeff00112233445566778899aabbccdd'),
+      FIXTURE_AMOUNT,
+      225588n,
+      FIXTURE_PROVER_TIP,
+      FIXTURE_RANDOMNESS,
+    );
+
+    expect(contentHash.toString()).toBe('0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1');
   });
 });

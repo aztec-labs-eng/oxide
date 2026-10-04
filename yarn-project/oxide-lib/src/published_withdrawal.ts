@@ -8,7 +8,7 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { SiloedTag, Tag } from '@aztec/stdlib/logs';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from './content_hash.js';
+import { getLegacyWithdrawContentHash, getWithdrawContentHash } from './content_hash.js';
 import { WITHDRAWAL_PUBLISHING_TAG } from './oxide_constants.gen.js';
 import type { K1NoteSignature } from './types.js';
 
@@ -70,6 +70,68 @@ export function computeWithdrawalMessageHash(args: {
       withdrawal.executor,
       withdrawal.userPayloadHash,
       withdrawal.amount,
+      withdrawal.proverTip,
+      withdrawal.randomness,
+    ),
+    rollupVersion: new Fr(args.rollupVersion),
+    chainId: new Fr(args.chainId),
+  });
+}
+
+/**
+ * The number of fields in a `withdrawalPublishing` log of a token deployed before #873, for example label v4: the
+ * siloed tag, l1_recipient, amount, processor_tip, prover_tip, randomness, and 4 signature fields. A current log has 12.
+ */
+export const LEGACY_WITHDRAWAL_LOG_LENGTH = 10;
+
+/** The per-withdrawal data that `publish_withdrawal` emits on a token deployed before #873. */
+export interface LegacyPublishedWithdrawal {
+  l1Recipient: EthAddress;
+  amount: bigint;
+  processorTip: bigint;
+  proverTip: bigint;
+  randomness: Fr;
+  signature: K1NoteSignature;
+}
+
+/** Decode one legacy `withdrawalPublishing` log, given its fields with the siloed tag first. Throws on a malformed log. */
+export function decodeLegacyPublishedWithdrawal(fields: Fr[]): LegacyPublishedWithdrawal {
+  if (fields.length !== LEGACY_WITHDRAWAL_LOG_LENGTH) {
+    throw new Error(`A legacy withdrawal log has ${LEGACY_WITHDRAWAL_LOG_LENGTH} fields, got ${fields.length}.`);
+  }
+  const reader = new FieldReader(fields);
+  reader.skip(WITHDRAWAL_LOG_TAG_INDEX + 1);
+  return {
+    l1Recipient: reader.readObject(EthAddress),
+    amount: reader.readField().toBigInt(),
+    processorTip: reader.readField().toBigInt(),
+    proverTip: reader.readField().toBigInt(),
+    randomness: reader.readField(),
+    signature: {
+      sLo: reader.readField(),
+      sHi: reader.readField(),
+      rLo: reader.readField(),
+      rHi: reader.readField(),
+    },
+  };
+}
+
+/** The outbox leaf that a portal deployed before #873 consumes for a legacy published withdrawal. */
+export function computeLegacyWithdrawalMessageHash(args: {
+  withdrawal: LegacyPublishedWithdrawal;
+  l2Token: AztecAddress;
+  portal: EthAddress;
+  rollupVersion: bigint;
+  chainId: bigint;
+}): Fr {
+  const { withdrawal } = args;
+  return computeL2ToL1MessageHash({
+    l2Sender: args.l2Token,
+    l1Recipient: args.portal,
+    content: getLegacyWithdrawContentHash(
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
       withdrawal.proverTip,
       withdrawal.randomness,
     ),

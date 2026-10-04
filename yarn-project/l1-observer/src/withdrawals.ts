@@ -6,9 +6,12 @@ import { type LogResult, SiloedTag, queryAllPrivateLogsByTags } from '@aztec/std
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import {
+  LEGACY_WITHDRAWAL_LOG_LENGTH,
+  computeLegacyWithdrawalMessageHash,
   computeSiloedWithdrawalTag,
   computeWithdrawalId,
   computeWithdrawalMessageHash,
+  decodeLegacyPublishedWithdrawal,
   decodePublishedWithdrawal,
 } from '@oxide/oxide-lib/published_withdrawal.js';
 
@@ -142,13 +145,21 @@ async function readBurnLogs(
 }
 
 function toBurn(entry: LogResult, context: MessageContext, nowSeconds: number): Burn {
-  const withdrawal = decodePublishedWithdrawal(entry.logData);
-  const messageHash = computeWithdrawalMessageHash({ withdrawal, ...context });
+  const { amount, messageHash } = decodeBurn(entry, context);
   return {
     withdrawalId: computeWithdrawalId(entry.txHash, messageHash).toString() as Hex,
-    amount: withdrawal.amount,
+    amount,
     ageSeconds: Math.max(nowSeconds - Number(entry.blockTimestamp), 0),
   };
+}
+
+function decodeBurn(entry: LogResult, context: MessageContext) {
+  if (entry.logData.length === LEGACY_WITHDRAWAL_LOG_LENGTH) {
+    const withdrawal = decodeLegacyPublishedWithdrawal(entry.logData);
+    return { amount: withdrawal.amount, messageHash: computeLegacyWithdrawalMessageHash({ withdrawal, ...context }) };
+  }
+  const withdrawal = decodePublishedWithdrawal(entry.logData);
+  return { amount: withdrawal.amount, messageHash: computeWithdrawalMessageHash({ withdrawal, ...context }) };
 }
 
 function readFrozen(client: PublicClient, deployment: Deployment): Promise<boolean> {

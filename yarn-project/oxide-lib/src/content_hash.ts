@@ -31,6 +31,29 @@ export function getWithdrawContentHash(
   return sha256ToField([bytes]);
 }
 
+/**
+ * The withdraw content hash of tokens deployed before #873, for example label v4. Mirrors
+ * `OxidePortal._withdrawalContentHash` at git sha 47049bfce9f7.
+ */
+export function getLegacyWithdrawContentHash(
+  l1Recipient: EthAddress,
+  amount: bigint,
+  processorTip: bigint,
+  proverTip: bigint,
+  randomness: Fr,
+): Fr {
+  const selector = keccak256(Buffer.from('tippedWithdraw(address,uint256,uint256,uint256,uint256)')).subarray(0, 4);
+  const bytes = Buffer.concat([
+    selector,
+    l1Recipient.toField().toBuffer(),
+    new Fr(amount).toBuffer(),
+    new Fr(processorTip).toBuffer(),
+    new Fr(proverTip).toBuffer(),
+    randomness.toBuffer(),
+  ]);
+  return sha256ToField([bytes]);
+}
+
 function assertU128(name: string, value: bigint): void {
   if (value < 0n || value > MAX_U128) {
     throw new Error(`${name} must fit in u128, got ${value}.`);
