@@ -133,3 +133,9 @@ variable "deployment_env_name" {
     error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
+
+variable "watcher_log_group" {
+  description = "Log group of the resolver watcher. A runtime generation's watcher logs to its substrate env's group, not to one named after the generation. Null: /oxide/<deployment_env_name>/resolver-watcher."
+  type        = string
+  default     = null
+}
