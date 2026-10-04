@@ -87,12 +87,6 @@ export async function prepareNameStack(args: string[]): Promise<void> {
     deploymentSeedSha256(document) === bridge.seed.sha256,
     'checked-in deployment seed differs from the bridge receipt',
   );
-  if (seed.withdrawalSubsidyEnabled) {
-    requireValue(
-      c.owner.toLowerCase() === seed.subsidyOwner.toLowerCase(),
-      'name-stack owner must sign deposit subsidy configuration as the bridge subsidy owner',
-    );
-  }
   const common = {
     chainId: bridge.l1ChainId,
     underlyingAddress: seed.underlyingAddress,

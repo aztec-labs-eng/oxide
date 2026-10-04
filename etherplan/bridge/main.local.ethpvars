@@ -9,7 +9,6 @@ underlyingCodeHash = "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146
 withdrawalSubsidyEnabled = false
 
 owner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
-subsidyOwner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
 rollupVersion = "3685977955"
 rollup = "0x4ed7c70f96b99c776995fb64377f0d4ab3b0e1c1"
 inbox = "0x0665fbb86a3aceca91df68388ec4bbe11556ddce"

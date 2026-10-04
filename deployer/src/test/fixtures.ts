@@ -189,7 +189,6 @@ export function fakeAws(directory: string, environment = 'dev'): TestCatalog & {
 export const seed = {
   underlyingAddress: hex('5', 40),
   underlyingCodeHash: hex('6', 64),
-  subsidyOwner: hex('7', 40),
   rate: '1',
   globalLimit: '1000',
   fpcFundingCut: '1',

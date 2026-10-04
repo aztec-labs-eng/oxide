@@ -50,14 +50,15 @@ receipt outside Etherplan.
 | Resolver | [resolver](resolver/main.ethp) |
 | Channel L1 executor | [channel](channel/main.ethp) |
 
-The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. It also deploys
+The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. The Portal owner
+owns the bridge's subsidy contracts and signs their policy calls. The project also deploys
 `WithdrawalSubsidy` when `withdrawalSubsidyEnabled = true`, using the bridge
 `PlainWithdrawalExecutor` and a verified ETH/USD feed. New workspaces default
 to enabled. The local overlay leaves withdrawal disabled because that
 rehearsal has no feed. A plain bridge on chain ID 1 deploys `FPCFunderDAI` and
 uses the same pinned feed, even if the withdrawal subsidy is disabled. Other
 chains deploy `FPCFunderTestnet`. `SIPAFactory` stays in the stealth-deposit project;
-that project deploys `DepositSubsidy` when its feed and policy inputs are
+that project deploys `DepositSubsidy` with the name-stack owner when its feed and policy inputs are
 enabled. The name-registration project deploys and blesses `UpdateMetadataSIPA`.
 Subsidy rates come from the checked-in seed's `policies` object, while only
 the serialized `deployment` object is published and hashed as the bridge seed.

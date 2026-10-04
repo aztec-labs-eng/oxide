@@ -51,9 +51,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     const seed = document.deployment;
     const chain = environmentChain(environment);
     const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
-    if (seed.subsidyOwner.toLowerCase() !== owner.toLowerCase()) {
-      fail('Subsidy policy calls require the bridge subsidy owner to be the Portal owner signer');
-    }
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
     const passwordHash = required(
       process.env.BRIDGE_CLAIM_FPC_PASSWORD_HASH,
@@ -76,7 +73,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       ['underlyingAddress', seed.underlyingAddress],
       ['underlyingCodeHash', seed.underlyingCodeHash],
       ['owner', owner],
-      ['subsidyOwner', seed.subsidyOwner],
       ['rollupVersion', chain.rollupVersion],
       ['rollup', chain.rollup],
       ['inbox', chain.inbox],

@@ -22,6 +22,15 @@ test('bridge deployment identity ignores policy revisions', () => {
   assert.equal(deploymentSeedSha256(renamed), deploymentSeedSha256(original));
 
   assert.throws(
+    () =>
+      parseSeedDocument({
+        ...source,
+        deployment: { ...source.deployment, subsidyOwner: source.deployment.underlyingAddress },
+      }),
+    /bridge seed has fields it must not carry: subsidyOwner/,
+  );
+
+  assert.throws(
     () => parseSeedDocument({ ...source, token: { ...source.token, decimals: 256 } }),
     /bridge token decimals/,
   );

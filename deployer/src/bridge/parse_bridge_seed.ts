@@ -12,7 +12,6 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
-  subsidyOwner: string;
   rate: string;
   globalLimit: string;
   fpcFundingCut: string;
@@ -57,7 +56,6 @@ export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolic
 const seedFields: readonly string[] = [
   'underlyingAddress',
   'underlyingCodeHash',
-  'subsidyOwner',
   'rate',
   'globalLimit',
   'fpcFundingCut',
@@ -125,7 +123,6 @@ export function parseSeed(value: unknown): BridgeSeed {
   return {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
-    subsidyOwner: stringField(seed.subsidyOwner, 'subsidyOwner', address),
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
     fpcFundingCut: stringField(seed.fpcFundingCut, 'fpcFundingCut', decimal),

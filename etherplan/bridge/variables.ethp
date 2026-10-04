@@ -47,10 +47,6 @@ variable "portalOwnerRenounced" {
   default = false
 }
 
-variable "subsidyOwner" {
-  type = address
-}
-
 variable "rollupVersion" {
   type = string
 }
