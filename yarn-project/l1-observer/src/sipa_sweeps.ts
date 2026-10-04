@@ -10,7 +10,6 @@ import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
 import { MAINNET_USDC, MAINNET_USDT, depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
-  MULTICALL3_ADDRESS,
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
@@ -24,23 +23,15 @@ import {
   l1OperationLogTag,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import {
-  type Address,
-  type ContractFunctionParameters,
-  type PublicClient,
-  erc20Abi,
-  getAddress,
-  zeroAddress,
-} from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress, zeroAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
 import type { DeploymentManifest } from './deployment_manifest.js';
+import { type ReadResult, multicallInChunks } from './multicall.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
 
 const log = createLogger('oxide:l1-observer:sipa-sweeps');
-
-const MULTICALL_CHUNK_CALLS = 500;
 
 export interface SipaSweepCheckConfig {
   stuckAfterSeconds: number;
@@ -88,8 +79,6 @@ interface Broadcast {
   l2TxHash: string;
   firstSeen: number;
 }
-
-type ReadResult<T> = { status: 'success'; result: T } | { status: 'failure'; error: Error };
 
 interface SettleContext {
   config: SipaSweepCheckConfig;
@@ -399,23 +388,6 @@ async function settleRows(args: {
   };
   state.rows = state.rows.filter((row, index) => keepRow(row, balances[index], context));
   return context.failures;
-}
-
-async function multicallInChunks<T>(
-  client: PublicClient,
-  contracts: ContractFunctionParameters[],
-): Promise<ReadResult<T>[]> {
-  const results: ReadResult<T>[] = [];
-  for (let start = 0; start < contracts.length; start += MULTICALL_CHUNK_CALLS) {
-    const chunk = await client.multicall({
-      contracts: contracts.slice(start, start + MULTICALL_CHUNK_CALLS),
-      allowFailure: true,
-      batchSize: 0,
-      multicallAddress: MULTICALL3_ADDRESS,
-    });
-    results.push(...(chunk as ReadResult<T>[]));
-  }
-  return results;
 }
 
 function aboveFee(row: SipaSweepRow, balance: ReadResult<bigint>): boolean {

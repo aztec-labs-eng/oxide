@@ -3,6 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import {
   type PublishedWithdrawal,
   computeSiloedWithdrawalTag,
@@ -11,7 +12,7 @@ import {
 } from '@oxide/oxide-lib/published_withdrawal.js';
 
 import { describe, expect, it } from '@jest/globals';
-import type { Hex, PublicClient } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import { L2_TOKEN, PORTAL, blockData, entry, manifestOf } from './test_helpers.js';
@@ -40,6 +41,40 @@ describe('readUnclaimedWithdrawals', () => {
 
     expect([...result]).toEqual([['v1', { count: 2, volume: 24n, oldestAgeSeconds: 12_000 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: PROVEN_TIP + 1, tag: await tagOf(l2Token) }]);
+  });
+
+  it('reads the spent flags of all burns in one multicall to the portal', async () => {
+    const spent = await burn({ amount: 5n, age: 10_000 });
+    const unspent = await burn({ amount: 7n, age: 9_000 });
+    const client = fakeClient({ spent: [spent.withdrawalId] });
+
+    const { value: result, failures } = await readUnclaimedWithdrawals({
+      client: client as unknown as PublicClient,
+      manifest: manifestOf([entry()]),
+      nodes: new Map([['v1', fakeNode([spent.log, unspent.log])]]),
+      config: CONFIG,
+      nowSeconds: NOW,
+    });
+
+    expect(failures).toEqual([]);
+    expect([...result]).toEqual([['v1', { count: 1, volume: 7n, oldestAgeSeconds: 9_000 }]]);
+    expect(client.multicalls).toEqual([[PORTAL, PORTAL]]);
+  });
+
+  it('fails the label when the spent read of one burn fails', async () => {
+    const ok = await burn({ amount: 5n, age: 10_000 });
+    const broken = await burn({ amount: 7n, age: 9_000 });
+
+    const { value: result, failures } = await readUnclaimedWithdrawals({
+      client: fakeClient({ spent: [], failing: [broken.withdrawalId] }) as unknown as PublicClient,
+      manifest: manifestOf([entry()]),
+      nodes: new Map([['v1', fakeNode([ok.log, broken.log])]]),
+      config: CONFIG,
+      nowSeconds: NOW,
+    });
+
+    expect([...result]).toEqual([]);
+    expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([['v1', 'execution reverted']]);
   });
 
   it('scans a frozen portal only up to the last block of its freeze checkpoint', async () => {
@@ -127,17 +162,34 @@ function fakeNode(logs: FakeLog[], checkpoint?: FakeCheckpoint) {
   return node as typeof node & ObserverNode;
 }
 
-function fakeClient(args: { spent: Hex[]; frozenAtCheckpoint?: number }) {
+type ContractCall = { address: Address; functionName: string; args?: unknown[] };
+
+function fakeClient(args: { spent: Hex[]; failing?: Hex[]; frozenAtCheckpoint?: number }) {
+  const multicalls: Address[][] = [];
   return {
-    readContract: (call: { functionName: string; args?: unknown[] }) => {
+    multicalls,
+    readContract: (call: ContractCall) => {
       if (call.functionName === '$frozen') {
         return Promise.resolve(args.frozenAtCheckpoint !== undefined);
       }
       if (call.functionName === '$freezeCheckpointNumber') {
         return Promise.resolve(BigInt(args.frozenAtCheckpoint!));
       }
-      const [withdrawalId] = call.args as [Hex];
-      return Promise.resolve(args.spent.includes(withdrawalId));
+      throw new Error(`unexpected readContract of ${call.functionName}`);
+    },
+    multicall: (call: { contracts: ContractCall[]; multicallAddress: Address; allowFailure: boolean }) => {
+      expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
+      expect(call.allowFailure).toBe(true);
+      multicalls.push(call.contracts.map(contract => contract.address));
+      return Promise.resolve(
+        call.contracts.map(contract => {
+          expect(contract.functionName).toBe('$isWithdrawalSpent');
+          const [withdrawalId] = contract.args as [Hex];
+          return args.failing?.includes(withdrawalId)
+            ? { status: 'failure', error: new Error('execution reverted') }
+            : { status: 'success', result: args.spent.includes(withdrawalId) };
+        }),
+      );
     },
   };
 }

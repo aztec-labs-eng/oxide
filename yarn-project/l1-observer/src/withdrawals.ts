@@ -17,6 +17,7 @@ import type { Hex, PublicClient } from 'viem';
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { multicallInChunks } from './multicall.js';
 
 const log = createLogger('oxide:l1-observer:withdrawals');
 
@@ -154,15 +155,20 @@ function readFrozen(client: PublicClient, deployment: Deployment): Promise<boole
   return client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: '$frozen' });
 }
 
-function readSpent(client: PublicClient, deployment: Deployment, burns: Burn[]): Promise<boolean[]> {
-  return Promise.all(
-    burns.map(burn =>
-      client.readContract({
-        address: deployment.portal,
-        abi: OxidePortalAbi,
-        functionName: '$isWithdrawalSpent',
-        args: [burn.withdrawalId],
-      }),
-    ),
+async function readSpent(client: PublicClient, deployment: Deployment, burns: Burn[]): Promise<boolean[]> {
+  const reads = await multicallInChunks<boolean>(
+    client,
+    burns.map(burn => ({
+      address: deployment.portal,
+      abi: OxidePortalAbi,
+      functionName: '$isWithdrawalSpent',
+      args: [burn.withdrawalId],
+    })),
   );
+  return reads.map(read => {
+    if (read.status === 'failure') {
+      throw read.error;
+    }
+    return read.result;
+  });
 }

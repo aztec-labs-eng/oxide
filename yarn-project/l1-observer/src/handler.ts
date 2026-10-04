@@ -23,6 +23,9 @@ import {
 const SERVICE_NAME = 'oxide-l1-observer';
 const NODES_TIMEOUT_MS = 30_000;
 const CHECK_TIMEOUT_MS = 60_000;
+const RPC_BATCH_SIZE = 20;
+const RPC_RETRY_COUNT = 3;
+const RPC_RETRY_DELAY_MS = 1_500;
 const secretsManager = new SecretsManagerClient({});
 const ssm = new SSMClient({});
 const s3 = new S3Client({});
@@ -30,7 +33,13 @@ const s3 = new S3Client({});
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
   const [rpcUrl, published] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
-  const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
+  const client = createPublicClient({
+    transport: redactedHttp(rpcUrl, {
+      batch: { batchSize: RPC_BATCH_SIZE },
+      retryCount: RPC_RETRY_COUNT,
+      retryDelay: RPC_RETRY_DELAY_MS,
+    }),
+  });
   const manifest = await environmentTokenDeployments(client, published);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),
