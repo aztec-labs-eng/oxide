@@ -1,4 +1,18 @@
 variable "aws_region" { type = string }
+variable "aztec_node_url_parameter" {
+  type = string
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..")
+    error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
+  }
+}
+variable "sdn_url_parameter" {
+  type = string
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.sdn_url_parameter)) && !strcontains(var.sdn_url_parameter, "..")
+    error_message = "sdn_url_parameter must be an absolute SSM parameter name."
+  }
+}
 variable "environment" {
   type = string
   validation {

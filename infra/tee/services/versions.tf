@@ -18,8 +18,12 @@ provider "aws" {
   }
 }
 
+locals {
+  ssm_prefix = "${jsondecode(file("${path.module}/../../../environments/profiles/${var.environment}.json")).ssmRoot}/${var.environment}"
+}
+
 data "aws_ssm_parameter" "tee_ingress_certificate_arn" {
-  name = "/oxide/${var.environment}/shared/tee/ingress-certificate-arn"
+  name = "${local.ssm_prefix}/shared/tee/ingress-certificate-arn"
 }
 
 data "terraform_remote_state" "platform" {

@@ -23,6 +23,13 @@ variable "fleet_id" {
 }
 variable "platform_state_bucket" { type = string }
 variable "catalog_bucket" { type = string }
+variable "catalog_prefix" {
+  type = string
+  validation {
+    condition     = can(regex("^[A-Za-z0-9/._-]+/$", var.catalog_prefix)) && !strcontains(var.catalog_prefix, "..")
+    error_message = "catalog_prefix must be a safe S3 key prefix ending in /."
+  }
+}
 variable "host_id" { type = string }
 variable "hosts" {
   type = map(object({
@@ -32,7 +39,7 @@ variable "hosts" {
   validation {
     condition = contains(keys(var.hosts), var.host_id) && alltrue([for id, host in var.hosts :
       can(regex("^enc-[a-z0-9-]{1,27}$", id)) &&
-      host.ref.path == "oxide-poc/${var.environment}/deployments/host/${id}/${host.ref.sha256}.json" &&
+      host.ref.path == "${var.catalog_prefix}deployments/host/${id}/${host.ref.sha256}.json" &&
       can(regex("^[a-f0-9]{64}$", host.ref.sha256)) &&
       can(regex("^ami-[a-f0-9]{8,17}$", host.ami_id))
     ])

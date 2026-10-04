@@ -5,8 +5,8 @@
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
 fleet by ID (`flt-vN`, such as `flt-v1`). For a first rollout, pass
 the four catalog references from the bridge, host, registrar, and router
-publishers. Each reference is `{path,sha256}` under
-`oxide-poc/<environment>/`; the private bucket is the `RELEASE_BUCKET` input
+publishers. Each reference is `{path,sha256}` under the environment profile's
+`catalogPrefix`; the private bucket is the `RELEASE_BUCKET` input
 that `infra/root` exports to SSM. The helper downloads and checks the
 records, requires the host release to have been built for the selected
 bridge (any revision of it), and writes temporary Terraform inputs. There is

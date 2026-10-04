@@ -77,7 +77,7 @@ test('unit_id checks an ID and prints it or its mixer in the target environment'
 // the grammar it enforces. This test is what keeps those copies honest.
 test('every literal copy of the ID and environment grammars matches the module', () => {
   const anyUnit = unitIdPattern.source;
-  const bridgePath = `deployments/bridge/${anyUnit.slice(1, -1)}/`;
+  const bridgeSuffix = `${anyUnit.slice(1, -1)}/[a-f0-9]{64}`;
   const environment = environmentName.source;
   const copies: Record<string, { grammars: string[]; length?: boolean }> = {
     '.github/workflows/deploy-oxide.yml': { grammars: [anyUnit], length: true },
@@ -85,14 +85,17 @@ test('every literal copy of the ID and environment grammars matches the module',
     'deployer/bash/lib/resolver_common.sh': { grammars: [anyUnit, environment], length: true },
     'deployer/bash/bridge/prepare_bridge_deployment.sh': { grammars: [environment] },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'infra/tee/services/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`, bridgePath], length: true },
+    'infra/tee/services/variables.tf': {
+      grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge/', bridgeSuffix],
+      length: true,
+    },
     'infra/tee/releases/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/relayer/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'tee-host/bin/boot-tee': { grammars: [anyUnit], length: true },
-    'yarn-project/tee-registrar/src/verification.ts': { grammars: [bridgePath] },
+    'yarn-project/tee-registrar/src/verification.ts': { grammars: ['deployments/bridge/', bridgeSuffix.replace('/', '\\/')] },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');

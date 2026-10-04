@@ -104,6 +104,20 @@ variable "registrar_desired_count" {
 }
 
 variable "catalog_bucket" { type = string }
+variable "catalog_prefix" {
+  type = string
+  validation {
+    condition     = can(regex("^[A-Za-z0-9/._-]+/$", var.catalog_prefix)) && !strcontains(var.catalog_prefix, "..")
+    error_message = "catalog_prefix must be a safe S3 key prefix ending in /."
+  }
+}
+variable "aztec_node_url_parameter" {
+  type = string
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..")
+    error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
+  }
+}
 
 variable "releases" {
   type = list(object({
@@ -117,8 +131,9 @@ variable "releases" {
       length(distinct([for release in var.releases : release.id])) == length(var.releases) &&
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
-        release.host_release.path == "oxide-poc/${var.environment}/deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        can(regex("^oxide-poc/${var.environment}/deployments/bridge/[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$", release.bridge.path)) &&
+        release.host_release.path == "${var.catalog_prefix}deployments/host/${release.id}/${release.host_release.sha256}.json" &&
+        startswith(release.bridge.path, "${var.catalog_prefix}deployments/bridge/") &&
+        can(regex("^[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))) &&
         endswith(release.bridge.path, "/${release.bridge.sha256}.json")
       ])
     )

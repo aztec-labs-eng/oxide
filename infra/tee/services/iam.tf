@@ -71,7 +71,7 @@ data "aws_iam_policy_document" "registrar_secret" {
   statement {
     actions = ["ssm:GetParameters"]
     resources = [
-      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL"
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}"
     ]
   }
   statement {

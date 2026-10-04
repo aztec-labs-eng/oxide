@@ -33,9 +33,9 @@ def env_line(name, value):
     return name + "=" + value + "\n"
 
 
-def receipt(bucket, ref, region):
+def receipt(bucket, prefix, ref, region):
     path, digest = ref["path"], ref["sha256"]
-    if not re.fullmatch(r"oxide-poc/[a-z][a-z0-9-]*/deployments/[A-Za-z0-9/._-]+", path) or ".." in path:
+    if not path.startswith(prefix + "deployments/") or not re.fullmatch(r"[A-Za-z0-9/._-]+", path) or ".." in path:
         raise ValueError("Invalid receipt path")
     if not re.fullmatch(r"[0-9a-f]{64}", digest) or not path.endswith("/" + digest + ".json"):
         raise ValueError("Receipt path is not content addressed")
@@ -64,7 +64,10 @@ if not re.fullmatch(r"0x[0-9a-fA-F]{40}", release["portal_address"]):
     raise ValueError("Invalid Portal address")
 if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{2,62}", release["catalog_bucket"]):
     raise ValueError("Invalid catalog bucket")
-receipts = {name: receipt(release["catalog_bucket"], release["receipts"][name], region)
+prefix = release["catalog_prefix"]
+if not re.fullmatch(r"[A-Za-z0-9/._-]+/", prefix) or ".." in prefix:
+    raise ValueError("Invalid catalog prefix")
+receipts = {name: receipt(release["catalog_bucket"], prefix, release["receipts"][name], region)
             for name in ("bridge", "channel", "fleet")}
 if json.loads(receipts["bridge"])["portal"].lower() != release["portal_address"].lower():
     raise ValueError("Bridge receipt Portal differs from the release Portal")
@@ -84,7 +87,7 @@ lines = [
     env_line("OXIDE_CHANNEL_RECEIPT", "/receipts/channel.json"),
     env_line("OXIDE_FLEET_RECEIPT", "/receipts/fleet.json"),
     env_line("READ_L1_RPC_URL", secret(secrets["l1-rpc-url"], region)),
-    env_line("AZTEC_NODE_URL", variable("/oxide/" + bootstrap["environment"] + "/deploy/AZTEC_NODE_URL", region)),
+    env_line("AZTEC_NODE_URL", variable(bootstrap["aztec_node_url_parameter"], region)),
     env_line("OXIDE_RELAYER_MODES", modes),
     env_line("DISABLE_EXECUTION", "false" if release["submission_enabled"] else "true"),
     env_line("OXIDE_RELAYER_STATE_PATH", "/data/oxide-relayer-{portal}.sqlite3"),

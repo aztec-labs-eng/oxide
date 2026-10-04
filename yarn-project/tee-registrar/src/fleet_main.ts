@@ -43,8 +43,8 @@ function int(name: string, fallback: number, min: number, max: number): number {
   return value;
 }
 
-async function pinnedObject(s3: S3Client, bucket: string, environment: string, object: PinnedObject): Promise<Buffer> {
-  if (!object.path?.startsWith(`oxide-poc/${environment}/`) || !/^[a-f0-9]{64}$/.test(object.sha256)) {
+async function pinnedObject(s3: S3Client, bucket: string, prefix: string, object: PinnedObject): Promise<Buffer> {
+  if (!object.path?.startsWith(prefix) || !/^[a-f0-9]{64}$/.test(object.sha256)) {
     throw new Error('release object must have a catalog path and SHA256');
   }
   const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: object.path }));
@@ -69,6 +69,8 @@ async function main(): Promise<void> {
   const s3 = new S3Client({});
   const environment = deploymentEnvironment();
   const bucket = required('OXIDE_CATALOG_BUCKET');
+  const prefix = required('OXIDE_CATALOG_PREFIX');
+  if (!/^[A-Za-z0-9/._-]+\/$/.test(prefix) || prefix.includes('..')) throw new Error('invalid catalog prefix');
   const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../certs/aws-nitro-root-g1.pem');
   const trustedRoot = checkedNitroRoot(readFileSync(rootPath));
   const sources = JSON.parse(required('OXIDE_FLEET_RELEASES_JSON')) as ReleaseSource[];
@@ -81,9 +83,9 @@ async function main(): Promise<void> {
         releases.has(source.id) || groups.has(source.asgName)) {
       throw new Error('invalid or duplicate reviewed fleet release');
     }
-    const bridge = JSON.parse((await pinnedObject(s3, bucket, environment, source.bridge)).toString('utf8'));
-    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, environment, source.hostRelease),
-      source.hostRelease.sha256, environment);
+    const bridge = JSON.parse((await pinnedObject(s3, bucket, prefix, source.bridge)).toString('utf8'));
+    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, prefix, source.hostRelease),
+      source.hostRelease.sha256, environment, prefix);
     // The fleet hands each host pool the bridge revision its release was built with.
     const hostBridge = hostRelease.requires.bridge;
     if (hostRelease.hostReleaseId !== source.id || hostBridge.ref.path !== source.bridge.path ||
@@ -97,10 +99,10 @@ async function main(): Promise<void> {
       throw new Error('host release and bridge receipt disagree');
     }
     if (bridge.l2Artifact?.path !==
-        `oxide-poc/${environment}/artifacts/contracts/l2-token/${bridge.l2Artifact?.sha256}/OxideToken.json`) {
+        `${prefix}artifacts/contracts/l2-token/${bridge.l2Artifact?.sha256}/OxideToken.json`) {
       throw new Error('bridge receipt has an invalid L2 artifact path');
     }
-    const artifact = await pinnedObject(s3, bucket, environment, bridge.l2Artifact);
+    const artifact = await pinnedObject(s3, bucket, prefix, bridge.l2Artifact);
     const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
     await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
     releases.set(source.id, {

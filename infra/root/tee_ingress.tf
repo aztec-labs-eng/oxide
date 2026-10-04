@@ -27,7 +27,7 @@ resource "aws_acm_certificate_validation" "tee_ingress" {
 }
 
 resource "aws_ssm_parameter" "tee_ingress_certificate_arn" {
-  name  = "/oxide/${var.environment}/shared/tee/ingress-certificate-arn"
+  name  = "${local.ssm_prefix}/shared/tee/ingress-certificate-arn"
   type  = "String"
   value = aws_acm_certificate_validation.tee_ingress.certificate_arn
 }

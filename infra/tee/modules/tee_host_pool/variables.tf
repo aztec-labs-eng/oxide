@@ -24,18 +24,19 @@ variable "security_group_id" {
 
 variable "release" {
   type = object({
-    id       = string
-    bucket   = string
-    host_ref = object({ path = string, sha256 = string })
-    host     = any
-    ami_id   = string
+    id             = string
+    bucket         = string
+    catalog_prefix = string
+    host_ref       = object({ path = string, sha256 = string })
+    host           = any
+    ami_id         = string
   })
   validation {
     condition = (
       can(regex("^enc-[a-z0-9-]{1,27}$", var.release.id)) &&
       can(regex("^[a-z0-9][a-z0-9.-]+$", var.release.bucket)) &&
       can(regex("^ami-[a-f0-9]{8,17}$", var.release.ami_id)) &&
-      var.release.host_ref.path == "oxide-poc/${var.environment}/deployments/host/${var.release.id}/${var.release.host_ref.sha256}.json"
+      var.release.host_ref.path == "${var.release.catalog_prefix}deployments/host/${var.release.id}/${var.release.host_ref.sha256}.json"
     )
     error_message = "Invalid host release selection."
   }

@@ -13,6 +13,7 @@ resource "aws_ssm_parameter" "release" {
   value = jsonencode({
     image_uri             = local.image_uri
     catalog_bucket        = var.catalog_bucket
+    catalog_prefix        = var.catalog_prefix
     receipts              = var.receipts
     manifest_url          = var.deployment_env_manifest_url
     portal_address        = var.portal_address
@@ -44,7 +45,7 @@ resource "aws_instance" "relayer" {
     volume_id = replace(aws_ebs_volume.state.id, "-", "")
     region    = var.aws_region
     log_group = local.foundation.log_group_name
-    bootstrap = jsonencode({ region = var.aws_region, environment = var.environment, release_parameter = aws_ssm_parameter.release.name, secret_arns = local.foundation.secret_arns })
+    bootstrap = jsonencode({ region = var.aws_region, environment = var.environment, release_parameter = aws_ssm_parameter.release.name, aztec_node_url_parameter = var.aztec_node_url_parameter, secret_arns = local.foundation.secret_arns })
     prepare   = file("${path.module}/templates/relayer-prepare.py")
     probe     = file("${path.module}/templates/relayer-probe.py")
   })

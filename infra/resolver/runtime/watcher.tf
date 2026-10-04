@@ -28,10 +28,10 @@ locals {
     OXIDE_RESOLVER_LOG_SCAN_WINDOW                     = tostring(var.watcher_log_scan_window)
     OXIDE_RESOLVER_SCAN_FLOOR_BLOCK                    = tostring(var.watcher_scan_floor_block)
     OXIDE_RESOLVER_POLL_INTERVAL_MS                    = tostring(var.watcher_poll_interval_ms)
-    OXIDE_RESOLVER_SDN_URL_SSM_PARAMETER               = "/oxide/${var.environment}/deploy/RESOLVER_SDN_URL"
+    OXIDE_RESOLVER_SDN_URL_SSM_PARAMETER               = var.sdn_url_parameter
     OXIDE_RESOLVER_DB_URL_SECRET_ID                    = local.foundation.secret_arns["db-url"]
     OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID                = local.foundation.secret_arns["l1-rpc-url"]
-    OXIDE_RESOLVER_AZTEC_NODE_URL_SSM_PARAMETER        = "/oxide/${var.environment}/deploy/AZTEC_NODE_URL"
+    OXIDE_RESOLVER_AZTEC_NODE_URL_SSM_PARAMETER        = var.aztec_node_url_parameter
     OXIDE_RESOLVER_AZTEC_NODE_API_KEY_SECRET_ID        = local.foundation.secret_arns["aztec-node-api-key"]
     OXIDE_RESOLVER_L2_ACCOUNT_SECRET_SECRET_ID         = local.foundation.secret_arns["l2-account-secret"]
     OXIDE_RESOLVER_L2_ACCOUNT_SECRET_SECRET_JSON_FIELD = "secret"

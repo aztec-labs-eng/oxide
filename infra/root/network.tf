@@ -213,7 +213,7 @@ locals {
 }
 
 resource "aws_ssm_parameter" "environment" {
-  name  = "/oxide/${var.environment}/shared/network"
+  name  = "${local.ssm_prefix}/shared/network"
   type  = "String"
   value = jsonencode(local.network)
   tags  = { Environment = var.environment }

@@ -16,8 +16,9 @@ for name in db-url circuit-key l1-rpc-url l2-account; do
   aws secretsmanager get-secret-value --secret-id "$secret" \
     --query VersionId --output text --no-cli-pager >/dev/null
 done
-for name in AZTEC_NODE_URL RESOLVER_SDN_URL; do
-  aws ssm get-parameter --name "/oxide/$TARGET_ENVIRONMENT/deploy/$name" \
+for name in aztec_node_url_parameter sdn_url_parameter; do
+  parameter=$(jq -er --arg name "$name" '.[$name].value' "$runtime_file")
+  aws ssm get-parameter --name "$parameter" \
     --query Parameter.Value --output text --no-cli-pager >/dev/null
 done
 

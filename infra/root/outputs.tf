@@ -79,7 +79,7 @@ output "network_vpc_id" {
 }
 
 output "network_ssm_parameter" {
-  value       = "/oxide/${var.environment}/shared/network"
+  value       = aws_ssm_parameter.environment.name
   description = "Environment network handoff published by the owner root."
 }
 

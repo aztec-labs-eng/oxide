@@ -6,6 +6,7 @@ locals {
   aws_region          = local.env.region
   expected_account_id = local.env.accountId
   manifest_hostname   = local.env.domain
+  ssm_prefix          = "${local.env.ssmRoot}/${var.environment}"
 }
 
 data "aws_route53_zone" "parent" {
@@ -26,6 +27,10 @@ resource "terraform_data" "target_guard" {
     precondition {
       condition     = endswith(local.manifest_hostname, ".${trimsuffix(data.aws_route53_zone.parent.name, ".")}")
       error_message = "The environment's domain is not inside its hosted zone."
+    }
+    precondition {
+      condition     = can(regex("^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$", local.env.ssmRoot))
+      error_message = "The environment's SSM root must be an absolute path without a trailing slash."
     }
   }
 }

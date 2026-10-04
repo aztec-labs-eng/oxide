@@ -1,6 +1,6 @@
 // Print the shared TEE host AMI for TARGET_ENVIRONMENT after checking its owner and platform.
 //   TARGET_ENVIRONMENT=dev corepack yarn deploy resolve_tee_host_ami [--ami-id ami-REVIEWED_ID]
-import { aws, checkAccount, environmentFacts } from '../lib/aws_param_helpers.js';
+import { aws, checkAccount, environmentFacts, environmentSsmRoot } from '../lib/aws_param_helpers.js';
 
 const amiPattern = /^ami-[a-f0-9]{8,17}$/;
 
@@ -24,7 +24,7 @@ export function resolveTeeHostAmi(args: string[]): string {
       'ssm',
       'get-parameter',
       '--name',
-      `/oxide/${environment}/shared/tee-host/ami`,
+      `${environmentSsmRoot(environment)}/shared/tee-host/ami`,
     ]).Parameter?.Value;
   if (typeof amiId !== 'string' || !amiPattern.test(amiId)) {
     throw new Error('Shared TEE host SSM parameter does not contain a valid AMI ID');

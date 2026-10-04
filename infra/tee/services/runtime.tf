@@ -188,6 +188,7 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_ENVIRONMENT", value = var.environment },
       { name = "OXIDE_FLEET_RELEASES_JSON", value = local.releases_json },
       { name = "OXIDE_CATALOG_BUCKET", value = var.catalog_bucket },
+      { name = "OXIDE_CATALOG_PREFIX", value = var.catalog_prefix },
       { name = "OXIDE_FLEET_CLAIM_TABLE", value = aws_dynamodb_table.claims.name },
       { name = "OXIDE_FLEET_JOB_TABLE", value = aws_dynamodb_table.jobs.name },
       { name = "OXIDE_FLEET_REGISTRY_TABLE", value = local.platform.identity_registry_table },
@@ -200,7 +201,7 @@ resource "aws_ecs_task_definition" "registrar" {
     ]
     secrets = [
       { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },
-      { name = "AZTEC_NODE_URL", valueFrom = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL" },
+      { name = "AZTEC_NODE_URL", valueFrom = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}" },
       { name = "AZTEC_NODE_API_KEY", valueFrom = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn },
       { name = "L1_PRIVATE_KEY", valueFrom = aws_secretsmanager_secret.registrar["registrar/l1-private-key"].arn },
       { name = "AZTEC_OPERATOR_SECRET", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:secret::" },

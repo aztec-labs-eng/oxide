@@ -46,7 +46,7 @@ resource "aws_dynamodb_table" "ip_budget" {
 }
 
 resource "aws_ssm_parameter" "ip_budget_mb" {
-  name  = "/oxide/${var.environment}/tee/${var.fleet_id}/router/ip-budget-mb"
+  name  = "${local.ssm_prefix}/tee/${var.fleet_id}/router/ip-budget-mb"
   type  = "String"
   value = tostring(var.router_ip_budget_mb)
 }

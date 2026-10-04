@@ -28,7 +28,7 @@ type Manifest = {
   vars: Record<string, Omit<Entry, 'name' | 'unit' | 'section'>>;
   secrets: Record<string, Omit<Entry, 'name' | 'unit' | 'section'>>;
 };
-type Profile = { accountId: string; region: string; profile?: string };
+type Profile = { accountId: string; region: string; profile?: string; ssmRoot: string };
 export type LoadedValue = { value: string; secret: boolean; path: string };
 
 export const unitKinds: Record<string, string> = { fleet: 'tee', relayer: 'relayer', 'name-stack': 'resolver' };
@@ -96,9 +96,16 @@ export function environmentFacts(environment: string | undefined): Profile {
   }
 }
 
+export function environmentSsmRoot(environment: string): string {
+  const root = environmentFacts(environment).ssmRoot;
+  if (typeof root !== 'string' || !/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(root)) {
+    throw new Error(`Invalid SSM root for ${environment}`);
+  }
+  return `${root}/${environment}`;
+}
+
 export function environmentPrefix(environment: string): string {
-  environmentFacts(environment);
-  return `/oxide/${environment}/deploy`;
+  return `${environmentSsmRoot(environment)}/deploy`;
 }
 
 export function checkUnitId(unitId: string | undefined): string | undefined {

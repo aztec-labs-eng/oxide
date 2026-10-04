@@ -6,6 +6,7 @@ locals {
     awsRegion        = data.aws_region.current.region
     releaseId        = var.release.id
     catalogBucket    = var.release.bucket
+    catalogPrefix    = var.release.catalog_prefix
     hostRelease      = var.release.host_ref
     hostProxyPort    = var.host_proxy_port
     enclaveCpuCount  = var.enclave_cpu_count

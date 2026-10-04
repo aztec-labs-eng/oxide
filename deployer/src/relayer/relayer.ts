@@ -19,7 +19,8 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { deployEnvironment, environmentName } from '../lib/environment.js';
-import { type CatalogRef } from '../lib/s3_catalog_store.js';
+import { parameterPath } from '../lib/aws_param_helpers.js';
+import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Current,
@@ -49,6 +50,8 @@ type Config = Json & {
   aws_region: string;
   state_bucket: string;
   catalog_bucket: string;
+  catalog_prefix: string;
+  aztec_node_url_parameter: string;
   catalog_kms_key_arn: string;
   portal_address: string;
   receipts: Receipts;
@@ -76,6 +79,8 @@ function configAt(file: string): Config {
   const aws_region = field(data.aws_region, 'AWS region', /^[a-z]{2}-[a-z]+-[0-9]$/);
   const state_bucket = field(data.state_bucket, 'state bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
   const catalog_bucket = field(data.catalog_bucket, 'catalog bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
+  const catalog_prefix = field(data.catalog_prefix, 'catalog prefix', /^[A-Za-z0-9/._-]+\/$/);
+  const aztec_node_url_parameter = field(data.aztec_node_url_parameter, 'Aztec node URL parameter', /^\/[A-Za-z0-9/._-]+$/);
   const catalog_kms_key_arn = field(data.catalog_kms_key_arn, 'catalog KMS key', /^arn:aws:kms:/);
   const portal_address = field(data.portal_address, 'Portal', address).toLowerCase();
   const receipts = parseReceipts(data.receipts, environment);
@@ -97,6 +102,8 @@ function configAt(file: string): Config {
     aws_region,
     state_bucket,
     catalog_bucket,
+    catalog_prefix,
+    aztec_node_url_parameter,
     catalog_kms_key_arn,
     portal_address,
     receipts,
@@ -232,7 +239,7 @@ function checkSecrets(ctx: Context, requireSigner: boolean): void {
     'ssm',
     'get-parameter',
     '--name',
-    `/oxide/${ctx.config.environment}/deploy/AZTEC_NODE_URL`,
+    ctx.config.aztec_node_url_parameter,
   ]);
   requireValue(
     typeof record(node.Parameter, 'Aztec node parameter').Value === 'string' &&
@@ -422,6 +429,8 @@ export function prepareRelayer(args: string[]): void {
     aws_region: field(process.env.AWS_REGION, 'AWS_REGION'),
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
     catalog_bucket: bucket,
+    catalog_prefix: catalogPrefix(environment),
+    aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
     catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: bridge.portal.toLowerCase(),
     receipts: refs,

@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from '../bridge/parse_bridge_seed.js';
 import { cleanCommit, parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import { parameterPath } from '../lib/aws_param_helpers.js';
 import { fetchCatalogBytes, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, readCurrent, requireAnchor, s3Store } from '../lib/unit_record.js';
 import {
@@ -58,6 +59,8 @@ export async function prepareNameStack(args: string[]): Promise<void> {
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
   const runtime = {
     aws_region: region,
+    aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
+    sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
     zone_id: stringField(process.env.RESOLVER_ZONE_ID, 'RESOLVER_ZONE_ID'),
     public_domain: stringField(process.env.RESOLVER_PUBLIC_DOMAIN, 'RESOLVER_PUBLIC_DOMAIN'),
     origin_domain: stringField(process.env.RESOLVER_ORIGIN_DOMAIN, 'RESOLVER_ORIGIN_DOMAIN'),

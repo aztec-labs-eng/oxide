@@ -169,12 +169,12 @@ test('records and references are checked against their kind, environment, path a
   assert.throws(() => readRecord(store, testUnit, tampered), /anchorSha256 differs from its fixed values/);
   const elsewhere = store.add('deployments/relayer/rly-v2', value);
   assert.throws(() => readRecord(store, testUnit, elsewhere), /revision path disagrees with its content/);
-  const staging = memoryStore('staging');
-  assert.throws(() => parseRevisionRef(ref, 'staging', 'relayer'), /wrong environment/);
+  const empty = memoryStore('dev');
   assert.throws(
-    () => readRecord(staging, testUnit, { ...ref, path: ref.path.replace('/dev/', '/staging/') }),
-    /missing/,
+    () => parseRevisionRef({ ...ref, path: ref.path.replace('/dev/', '/staging/') }, 'dev', 'relayer'),
+    /wrong environment/,
   );
+  assert.throws(() => readRecord(empty, testUnit, ref), /missing/);
   const wrongKind = store.add('deployments/relayer/rly-v1', { ...value, kind: 'fleet' });
   assert.throws(() => readRecord(store, testUnit, wrongKind), /not a relayer record/);
 });

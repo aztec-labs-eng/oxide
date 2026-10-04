@@ -155,7 +155,7 @@ resource "aws_imagebuilder_image" "tee_host" {
 }
 
 resource "aws_ssm_parameter" "tee_host_ami" {
-  name      = "/oxide/${var.environment}/shared/tee-host/ami"
+  name      = "${local.ssm_prefix}/shared/tee-host/ami"
   type      = "String"
   data_type = "aws:ec2:image"
   value     = local.tee_host_ami_id

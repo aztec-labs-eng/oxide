@@ -36,7 +36,12 @@ async function main(): Promise<void> {
     return value;
   };
   const hostReleaseSha256 = required('host-release-sha256');
-  const hostRelease = parseHostRelease(readFileSync(required('host-release')), hostReleaseSha256, deploymentEnvironment());
+  const hostRelease = parseHostRelease(
+    readFileSync(required('host-release')),
+    hostReleaseSha256,
+    deploymentEnvironment(),
+    requiredEnv('OXIDE_CATALOG_PREFIX'),
+  );
   const releaseId = required('release-id');
   if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId)) throw new Error('invalid release ID');
   const instanceId = required('instance-id');

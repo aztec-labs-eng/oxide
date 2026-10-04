@@ -1,7 +1,11 @@
 data "aws_caller_identity" "current" {}
 
+locals {
+  ssm_prefix = "${jsondecode(file("${path.module}/../../../environments/profiles/${var.environment}.json")).ssmRoot}/${var.environment}"
+}
+
 data "aws_ssm_parameter" "network" {
-  name = "/oxide/${var.environment}/shared/network"
+  name = "${local.ssm_prefix}/shared/network"
 }
 
 locals {

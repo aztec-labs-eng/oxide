@@ -30,6 +30,20 @@ variable "catalog_bucket" {
     error_message = "catalog_bucket must be an S3 bucket name."
   }
 }
+variable "catalog_prefix" {
+  type = string
+  validation {
+    condition     = can(regex("^[A-Za-z0-9/._-]+/$", var.catalog_prefix)) && !strcontains(var.catalog_prefix, "..")
+    error_message = "catalog_prefix must be a safe S3 key prefix ending in /."
+  }
+}
+variable "aztec_node_url_parameter" {
+  type = string
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..")
+    error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
+  }
+}
 variable "catalog_kms_key_arn" {
   type = string
   validation {
@@ -46,7 +60,7 @@ variable "receipts" {
   })
   validation {
     condition = alltrue([for ref in values(var.receipts) :
-      can(regex("^oxide-poc/[a-z][a-z0-9-]*/deployments/[A-Za-z0-9/._-]+$", ref.path)) &&
+      startswith(ref.path, "${var.catalog_prefix}deployments/") &&
     can(regex("^[a-f0-9]{64}$", ref.sha256)) && endswith(ref.path, "/${ref.sha256}.json")])
     error_message = "Each receipt must be a content-addressed catalog reference."
   }

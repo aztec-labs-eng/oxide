@@ -22,6 +22,8 @@ export type DeployEnvironment = {
   region: string;
   hostedZoneId: string;
   domain: string;
+  ssmRoot: string;
+  catalogPrefix: string;
   chain: ChainIdentity;
 };
 
@@ -84,6 +86,8 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
     accountId: stringField(facts.accountId, `${environment} accountId`, /^[0-9]{12}$/),
     hostedZoneId: stringField(facts.hostedZoneId, `${environment} hostedZoneId`, /^Z[A-Z0-9]+$/),
     domain: stringField(facts.domain, `${environment} domain`, /^[a-z0-9][a-z0-9.-]+$/),
+    ssmRoot: stringField(facts.ssmRoot, `${environment} SSM root`, /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/),
+    catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
     chain: environmentChain(environment),
   };
 }

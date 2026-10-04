@@ -15,7 +15,7 @@ locals {
 resource "aws_ssm_parameter" "deploy" {
   for_each = local.deploy_parameters
 
-  name  = "/oxide/${var.environment}/deploy/${each.key}"
+  name  = "${local.ssm_prefix}/deploy/${each.key}"
   type  = "String"
   value = each.value
 }

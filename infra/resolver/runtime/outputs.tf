@@ -26,3 +26,5 @@ output "alarm_names" {
     aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name
   ]
 }
+output "aztec_node_url_parameter" { value = var.aztec_node_url_parameter }
+output "sdn_url_parameter" { value = var.sdn_url_parameter }

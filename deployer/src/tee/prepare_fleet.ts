@@ -2,9 +2,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { requireValue, stringField } from '../lib/commands.js';
+import { parameterPath } from '../lib/aws_param_helpers.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
-import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { fleetId, fleetUnit, resolveAmi, selected, validateSelection } from './fleet_record.js';
 
@@ -58,6 +59,8 @@ export function prepareFleet(args: string[]): void {
     vars = {
       ...common,
       catalog_bucket: bucket,
+      catalog_prefix: catalogPrefix(environment),
+      aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
       platform_state_bucket: stateBucket(),
       public_zone_id: hostedZoneId,
       domain,
@@ -83,6 +86,7 @@ export function prepareFleet(args: string[]): void {
     vars = {
       ...common,
       catalog_bucket: bucket,
+      catalog_prefix: catalogPrefix(environment),
       platform_state_bucket: stateBucket(),
       artifact_kms_key_arn: kmsKeyArn(),
       host_id: records.host.hostReleaseId,

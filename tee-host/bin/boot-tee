@@ -24,7 +24,9 @@ function loadDescriptor() {
   const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'));
   if (descriptor.schemaVersion !== 3) fail('unsupported release descriptor schema');
   matches(descriptor.environment, /^[a-z][a-z0-9-]*$/, 'environment');
-  const prefix = `oxide-poc/${descriptor.environment}/`;
+  const prefix = descriptor.catalogPrefix;
+  matches(prefix, /^[A-Za-z0-9/._-]+\/$/, 'catalogPrefix');
+  if (prefix.includes('..')) fail('invalid catalogPrefix');
   matches(descriptor.awsRegion, /^[a-z]{2}-[a-z]+-[0-9]$/, 'awsRegion');
   matches(descriptor.catalogBucket, /^[a-z0-9][a-z0-9.-]+$/, 'catalogBucket');
   matches(descriptor.releaseId, /^enc-[a-z0-9-]{1,27}$/, 'releaseId');

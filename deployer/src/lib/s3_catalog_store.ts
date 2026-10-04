@@ -20,19 +20,24 @@ function runS3ApiJson(region: string, args: string[]): Record<string, unknown> {
   );
 }
 
-const catalogPathPattern = /^oxide-poc\/([a-z][a-z0-9-]*)\/[A-Za-z0-9/._-]+$/;
+const catalogPathPattern = /^[A-Za-z0-9/._-]+$/;
+
+export function catalogPrefix(environment: string): string {
+  const prefix = deployEnvironment(environment).catalogPrefix;
+  requireValue(!prefix.includes('..'), 'invalid catalog prefix');
+  return prefix;
+}
 
 export function catalogPath(environment: string, suffix: string): string {
-  requireValue(/^[a-z][a-z0-9-]*$/.test(environment), 'invalid catalog environment');
   requireValue(/^[a-z0-9][A-Za-z0-9/._-]*$/.test(suffix) && !suffix.includes('..'), 'invalid catalog suffix');
-  return `oxide-poc/${environment}/${suffix}`;
+  return `${catalogPrefix(environment)}${suffix}`;
 }
 
 export function parseCatalogRef(value: unknown, environment: string, prefix?: string): CatalogRef {
   const item = record(value, 'catalog reference');
   const objectPath = stringField(item.path, 'catalog path', catalogPathPattern);
   const sha256 = stringField(item.sha256, 'catalog SHA256', hex64);
-  requireValue(objectPath.startsWith(`oxide-poc/${environment}/`), 'catalog path has wrong environment');
+  requireValue(objectPath.startsWith(catalogPrefix(environment)), 'catalog path has wrong environment');
   requireValue(
     !objectPath.includes('..') && (objectPath.split('/').includes(sha256) || objectPath.endsWith(`/${sha256}.json`)),
     'catalog path is not content addressed',
@@ -104,7 +109,7 @@ export function publishCatalogFile(
 ): CatalogRef {
   const digest = fileDigest(file);
   const ref = { path: `${keyPrefix}/${filename(digest.hex)}`, sha256: digest.hex };
-  parseCatalogRef(ref, keyPrefix.split('/')[1]!);
+  parseCatalogRef(ref, deployEnvironment().name);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-catalog-'));
   try {
     const contentType = ref.path.endsWith('.json') ? ['--content-type', 'application/json'] : [];

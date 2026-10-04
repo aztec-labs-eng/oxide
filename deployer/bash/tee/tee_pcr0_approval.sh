@@ -27,6 +27,10 @@ fleet_reference_file=
 fail() { echo "TEE PCR0 approval: $*" >&2; exit 1; }
 same_hex() { [[ ${1,,} == "${2,,}" ]]; }
 
+root=$(cd "$(dirname "$0")/../../.." && pwd -P)
+catalog_prefix=$(jq -er .catalogPrefix "$root/environments/profiles/$TARGET_ENVIRONMENT.json")
+[[ $catalog_prefix =~ ^[A-Za-z0-9/._-]+/$ && $catalog_prefix != *..* ]] || fail 'invalid catalog prefix'
+
 [[ -z $transaction_hash || $transaction_hash =~ ^0x[[:xdigit:]]{64}$ ]] || fail 'invalid transaction hash'
 
 stage=$(mktemp -d)
@@ -36,11 +40,11 @@ load_host() {
   cp "$reference_file" "$stage/reference.json"
   corepack yarn deploy fetch_catalog_object "$stage/reference.json" \
     "$stage/host-release.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"
-  jq -e --arg env "$TARGET_ENVIRONMENT" '.environment == $env and
+  jq -e --arg env "$TARGET_ENVIRONMENT" --arg prefix "$catalog_prefix" '.environment == $env and
     (.hostReleaseId | test("^enc-[a-z0-9-]{1,27}$")) and
-    (.eif.path == ("oxide-poc/" + $env + "/artifacts/host/eif/" + .eif.sha256 + "/oxide.eif")) and
+    (.eif.path == ($prefix + "artifacts/host/eif/" + .eif.sha256 + "/oxide.eif")) and
     .requires.bridge.kind == "bridge" and .requires.bridge.pin == "identity" and
-    (.requires.bridge.ref.path == ("oxide-poc/" + $env + "/deployments/bridge/" + .requires.bridge.id + "/" +
+    (.requires.bridge.ref.path == ($prefix + "deployments/bridge/" + .requires.bridge.id + "/" +
       .requires.bridge.ref.sha256 + ".json"))' \
     "$stage/host-release.json" >/dev/null || fail 'invalid host release'
   # The bridge revision the host was built with, which must be one of the bridge's.
@@ -70,7 +74,7 @@ load_host() {
 # A verified fleet receipt proves a host from this release registered and answered a sealed request.
 load_fleet() {
   cp "$fleet_reference_file" "$stage/fleet-ref.json"
-  jq -e --arg env "$TARGET_ENVIRONMENT" '.path | startswith("oxide-poc/" + $env + "/deployments/fleet/")' \
+  jq -e --arg prefix "$catalog_prefix" '.path | startswith($prefix + "deployments/fleet/")' \
     "$stage/fleet-ref.json" >/dev/null || fail 'fleet reference is not a fleet receipt'
   corepack yarn deploy fetch_catalog_object "$stage/fleet-ref.json" \
     "$stage/fleet.json" "$ENCLAVE_RELEASE_BUCKET" "$TARGET_ENVIRONMENT"

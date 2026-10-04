@@ -5,6 +5,8 @@ foundation_state_bucket     = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
 foundation_state_key        = "relayer/dev/rly-example/foundation/terraform.tfstate"
 image_digest                = "sha256:REPLACE_WITH_64_HEX_CHARACTERS"
 catalog_bucket              = "REPLACE_WITH_RELEASES_BUCKET"
+catalog_prefix              = "oxide-poc/dev/"
+aztec_node_url_parameter    = "/oxide/dev/deploy/AZTEC_NODE_URL"
 receipts = {
   bridge       = { path = "oxide-poc/dev/deployments/bridge/REPLACE/REPLACE_SHA256.json", sha256 = "REPLACE_SHA256" }
   channel = { path = "oxide-poc/dev/deployments/channel/REPLACE/REPLACE_SHA256.json", sha256 = "REPLACE_SHA256" }

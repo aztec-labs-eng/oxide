@@ -70,6 +70,8 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   const config = JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8'));
   assert.equal(config.portal_address, portal.toLowerCase());
   assert.equal(config.catalog_bucket, 'oxidepoc-releases-dev-test');
+  assert.equal(config.catalog_prefix, 'oxide-poc/dev/');
+  assert.equal(config.aztec_node_url_parameter, '/oxide/dev/deploy/AZTEC_NODE_URL');
   assert.deepEqual(config.receipts, { bridge: bridgeRef, channel: channelRef, fleet: fleetRef });
   assert.equal('ami_id' in config, false);
   assert.equal('vpc_cidr' in config, false);

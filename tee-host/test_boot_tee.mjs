@@ -12,7 +12,7 @@ const boot = path.join(root, 'tee-host/bin/boot-tee');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const pcr = letter => letter.repeat(96);
 
-function fixture(bridgeId = 'brg-v1') {
+function fixture(bridgeId = 'brg-v1', catalogPrefix = 'oxide-poc/dev/') {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'oxide-host-test-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
@@ -42,19 +42,19 @@ function fixture(bridgeId = 'brg-v1') {
     environment: 'dev', hostReleaseId: releaseId, sourceCommit,
     requires: { bridge: {
       kind: 'bridge', id: bridgeId, anchorSha256: 'd'.repeat(64), pin: 'identity',
-      ref: { path: `oxide-poc/dev/deployments/bridge/${bridgeId}/${bridgeSha}.json`, sha256: bridgeSha },
+      ref: { path: `${catalogPrefix}deployments/bridge/${bridgeId}/${bridgeSha}.json`, sha256: bridgeSha },
     } },
-    eif: { path: `oxide-poc/dev/artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
-    hostRuntimeBundle: { path: `oxide-poc/dev/artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },
-    proxyBundle: { path: `oxide-poc/dev/artifacts/host/proxy/${hash(bundle)}/proxy.bundle`, sha256: hash(bundle) },
+    eif: { path: `${catalogPrefix}artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
+    hostRuntimeBundle: { path: `${catalogPrefix}artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },
+    proxyBundle: { path: `${catalogPrefix}artifacts/host/proxy/${hash(bundle)}/proxy.bundle`, sha256: hash(bundle) },
     measurements, bridgeContext,
   };
   writeFileSync(hostPath, JSON.stringify(host));
   const hostSha = hash(readFileSync(hostPath));
   const descriptor = {
     schemaVersion: 3, environment: 'dev', awsRegion: 'eu-west-2', releaseId,
-    catalogBucket: 'test-bucket',
-    hostRelease: { path: `oxide-poc/dev/deployments/host/${releaseId}/${hostSha}.json`, sha256: hostSha },
+    catalogBucket: 'test-bucket', catalogPrefix,
+    hostRelease: { path: `${catalogPrefix}deployments/host/${releaseId}/${hostSha}.json`, sha256: hostSha },
     hostProxyPort: 3000, enclaveCpuCount: 2, enclaveMemoryMiB: 2048,
   };
   const descriptorPath = path.join(dir, 'descriptor.json');
@@ -109,6 +109,12 @@ test('bridge ID with a custom prefix reaches the launch gate', () => {
   const result = f.execute();
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(path.join(f.dir, 'run/verified.json')));
+});
+
+test('catalog keys can use the configured prefix', () => {
+  const f = fixture('brg-v1', 'releases/dev/');
+  const result = f.execute();
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('invalid bridge IDs stop before launch', () => {

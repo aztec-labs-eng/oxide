@@ -82,8 +82,8 @@ resource "aws_iam_role_policy" "watcher" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "l1-rpc-url", "aztec-node-api-key", "l2-account-secret", "l2-account-salt"] : local.foundation.secret_arns[k]] },
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [
-      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL",
-      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/RESOLVER_SDN_URL"
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}",
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.sdn_url_parameter}"
     ] },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [local.foundation.secrets_kms_key_arn, local.foundation.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },

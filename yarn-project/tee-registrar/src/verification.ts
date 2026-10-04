@@ -60,7 +60,9 @@ export function deploymentEnvironment(value = process.env.OXIDE_ENVIRONMENT): st
   return value;
 }
 
-export function parseHostRelease(raw: Buffer, expectedSha256: string, environment: string): HostRelease {
+export function parseHostRelease(raw: Buffer, expectedSha256: string, environment: string, catalogPrefix: string): HostRelease {
+  requireMatch(catalogPrefix, /^[A-Za-z0-9/._-]+\/$/, 'catalog prefix');
+  if (catalogPrefix.includes('..')) throw new Error('invalid catalog prefix');
   requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed host release SHA256');
   if (createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
     throw new Error('host release differs from the reviewed SHA256');
@@ -72,16 +74,18 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
   requireMatch(hostRelease.hostReleaseId, /^enc-[a-z0-9-]{1,27}$/, 'host release ID');
   requireMatch(hostRelease.sourceCommit, /^[a-f0-9]{40}$/, 'source commit');
   requireMatch(hostRelease.eif?.sha256, /^[a-f0-9]{64}$/, 'EIF SHA256');
-  if (hostRelease.eif.path !== `oxide-poc/${environment}/artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
+  if (hostRelease.eif.path !== `${catalogPrefix}artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
     throw new Error('host EIF path is not content addressed');
   }
   const bridge = hostRelease.requires?.bridge;
   requireMatch(bridge?.ref?.sha256, /^[a-f0-9]{64}$/, 'bridge SHA256');
   requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
   // The bridge ID grammar of deployer/src/lib/unit_id.ts.
+  const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
   if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
-      !new RegExp(`^oxide-poc/${environment}/deployments/bridge/[a-z]{1,4}-v[1-9][0-9]*/[a-f0-9]{64}\\.json$`).test(bridge.ref.path) ||
-      bridge.ref.path !== `oxide-poc/${environment}/deployments/bridge/${bridge.id}/${bridge.ref.sha256}.json`) {
+      !bridge.ref.path.startsWith(bridgePrefix) ||
+      !/^[a-z]{1,4}-v[1-9][0-9]*\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
+      bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`) {
     throw new Error('invalid host bridge reference');
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {

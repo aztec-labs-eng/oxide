@@ -24,7 +24,7 @@ resource "aws_iam_role_policy" "relayer" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [
       aws_ssm_parameter.release.arn,
-      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.environment}/deploy/AZTEC_NODE_URL"
+      "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}"
     ] },
     { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(local.foundation.secret_arns) },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [local.foundation.secrets_kms_key_arn, local.foundation.shared_secrets_kms_key_arn] },

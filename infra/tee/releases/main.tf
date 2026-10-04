@@ -37,9 +37,9 @@ resource "terraform_data" "release_gate" {
       condition = try(
         local.hosts[each.key].environment == var.environment &&
         local.hosts[each.key].hostReleaseId == each.key &&
-        local.hosts[each.key].eif.path == "oxide-poc/${var.environment}/artifacts/host/eif/${local.hosts[each.key].eif.sha256}/oxide.eif" &&
-        local.hosts[each.key].hostRuntimeBundle.path == "oxide-poc/${var.environment}/artifacts/host/runtime/${local.hosts[each.key].hostRuntimeBundle.sha256}/host-runtime.tar.gz" &&
-        local.hosts[each.key].proxyBundle.path == "oxide-poc/${var.environment}/artifacts/host/proxy/${local.hosts[each.key].proxyBundle.sha256}/proxy.bundle" &&
+        local.hosts[each.key].eif.path == "${var.catalog_prefix}artifacts/host/eif/${local.hosts[each.key].eif.sha256}/oxide.eif" &&
+        local.hosts[each.key].hostRuntimeBundle.path == "${var.catalog_prefix}artifacts/host/runtime/${local.hosts[each.key].hostRuntimeBundle.sha256}/host-runtime.tar.gz" &&
+        local.hosts[each.key].proxyBundle.path == "${var.catalog_prefix}artifacts/host/proxy/${local.hosts[each.key].proxyBundle.sha256}/proxy.bundle" &&
         can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR0)) &&
         can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR1)) &&
       can(regex("^[a-fA-F0-9]{96}$", local.hosts[each.key].measurements.PCR2)), false)
@@ -59,11 +59,12 @@ module "host_pool" {
   security_group_id = data.terraform_remote_state.platform.outputs.host_security_group_id
   host_proxy_port   = data.terraform_remote_state.platform.outputs.host_proxy_port
   release = {
-    id       = each.key
-    bucket   = var.catalog_bucket
-    host_ref = each.value.ref
-    host     = local.hosts[each.key]
-    ami_id   = each.value.ami_id
+    id             = each.key
+    bucket         = var.catalog_bucket
+    catalog_prefix = var.catalog_prefix
+    host_ref       = each.value.ref
+    host           = local.hosts[each.key]
+    ami_id         = each.value.ami_id
   }
   instance_type        = var.instance_type
   enclave_cpu_count    = var.enclave_cpu_count

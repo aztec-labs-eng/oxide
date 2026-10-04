@@ -2,7 +2,7 @@
 
 This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
-hosted zone, domain and chain are in `environments/profiles/<environment>.json`; `dev` is the `zkmoney-dev`
+hosted zone, domain, `ssmRoot`, `catalogPrefix`, and chain are in `environments/profiles/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
 `chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
 rollup, Inbox and Outbox) is the identity every unit of the environment deploys
@@ -208,7 +208,8 @@ explicit `--kind`.
 
 1. Add `environments/profiles/<env>.json` with the account ID, region, AWS profile, root state
    bucket, unique root state key (for example,
-   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, and chain.
+   `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, `ssmRoot`
+   (for example `/oxide`), `catalogPrefix` (for example `oxide-poc/<env>/`), and chain.
 2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
 3. Create the root state bucket by hand, as was done for `dev`.
 4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
