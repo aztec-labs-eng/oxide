@@ -120,9 +120,12 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
       - name: Install deployment tools
-        run: |
-          corepack yarn install --immutable
-          corepack yarn deploy:build
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+          cache-scope: ${{ inputs.stage == 'provision' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
       - name: Load deployment settings
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env
@@ -130,8 +133,13 @@ jobs:
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
           AZTEC_NODE_URL AZTEC_NODE_API_KEY
-      - name: Install Aztec toolchain
-        if: ${{ inputs.stage != 'verify' }}
+      - name: Restore Aztec toolchain
+        if: ${{ inputs.stage != 'verify' && inputs.stage != 'provision' }}
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Use Aztec toolchain on Gantry
+        if: ${{ inputs.stage == 'provision' }}
         run: bash deployer/bash/shared/install_aztec.sh
       - name: Resolve bridge and channel receipts and preflight
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'bootstrap' || inputs.stage == 'provision' }}
@@ -161,17 +169,30 @@ jobs:
           } >> "$GITHUB_ENV"
           printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
             > "$RUNNER_TEMP/name-stack/resolver-backend.hcl"
+      - name: Set up L1 dependencies
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' || inputs.stage == 'activate' }}
+        uses: ./.github/actions/setup-l1-dependencies
+        with:
+          cache-scope: ${{ inputs.stage == 'provision' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+      - name: Set up pinned image dependencies
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
+        uses: ./.github/actions/setup-yarn-project-dependencies
+        with:
+          cache-scope: ${{ inputs.stage == 'provision' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
       - name: Prepare pinned image and circuit inputs
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' }}
-        run: |
-          corepack yarn deploy setup_l1_dependencies
-          bash deployer/bash/resolver/prepare-resolver-image.sh
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
       - name: Build pinned contract artifacts
         if: ${{ inputs.stage == 'plan' || inputs.stage == 'provision' || inputs.stage == 'activate' }}
         run: |
-          corepack yarn install --immutable
-          corepack yarn deploy:build
-          corepack yarn deploy setup_l1_dependencies
           corepack yarn deploy build_l1_stealth_deposit_contracts
           corepack yarn deploy build_l1_name_registration_contracts
           corepack yarn deploy build_l1_resolver_contracts

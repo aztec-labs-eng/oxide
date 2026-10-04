@@ -64,7 +64,9 @@ jobs:
           role-duration-seconds: 21600
 
       - name: Install Yarn dependencies
-        run: corepack yarn install --immutable
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
@@ -82,8 +84,19 @@ jobs:
         with:
           version: v1.7.1
 
-      - name: Install Aztec 5.2.0 toolchain
-        run: bash deployer/bash/shared/install_aztec.sh
+      - parallel:
+          - name: Restore Aztec 5.2.0 toolchain
+            uses: ./.github/actions/setup-aztec-toolchain
+            with:
+              install-node: "false"
+          - name: Set up L1 dependencies
+            uses: ./.github/actions/setup-l1-dependencies
+
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
 
       - name: Publish immutable seed
         run: |
@@ -92,6 +105,8 @@ jobs:
             > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
 
       - name: Deploy bridge and bind token
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: |
           source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
             L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \

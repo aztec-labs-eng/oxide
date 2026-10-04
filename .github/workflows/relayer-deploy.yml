@@ -102,7 +102,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
       - name: Install deployment dependencies
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
@@ -112,6 +114,19 @@ jobs:
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
       - name: Install Aztec 5.2.0 toolchain
         run: bash deployer/bash/shared/install_aztec.sh
+      - name: Set up L1 dependencies
+        uses: ./.github/actions/setup-l1-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Set up relayer image dependencies
+        uses: ./.github/actions/setup-yarn-project-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
       - name: Resolve bridge, channel, and fleet receipts
         env:
           BRIDGE_PATH: ${{ inputs.bridge_path }}
@@ -133,7 +148,9 @@ jobs:
           source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Build relayer image
-        run: bash deployer/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer"
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: bash deployer/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer" --dependencies-ready
       - name: Apply relayer foundation
         run: bash deployer/bash/relayer/apply_relayer_foundation.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Seed runtime secrets

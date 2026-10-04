@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# -eq 1 ]] || { echo 'usage: build_relayer_image OUT_DIR' >&2; exit 2; }
+[[ $# -eq 1 || ( $# -eq 2 && $2 == --dependencies-ready ) ]] || {
+  echo 'usage: build_relayer_image OUT_DIR [--dependencies-ready]' >&2
+  exit 2
+}
 # shellcheck source=deployer/bash/lib/relayer_common.sh
 source "$(dirname "$0")/../lib/relayer_common.sh"
 mkdir -p "$1"
@@ -9,7 +12,9 @@ cd "$relayer_root"
 commit=$(git rev-parse HEAD)
 [[ $commit =~ ^[0-9a-f]{40}$ ]]
 tag="oxide-relayer:build-$commit"
-bash deployer/bash/relayer/prepare-relayer-image.sh
+prepare_args=()
+if [[ ${2:-} == --dependencies-ready ]]; then prepare_args+=(--dependencies-ready); fi
+bash deployer/bash/relayer/prepare-relayer-image.sh "${prepare_args[@]}"
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
   --file yarn-project/oxide-relayer/Dockerfile --build-arg "GIT_SHA=$commit" \
   --build-arg "OXIDE_RELAYER_VERSION=${commit:0:12}" --iidfile "$out/relayer-image-id" \

@@ -80,7 +80,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
       - name: Install deployment dependencies
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+        uses: ./.github/actions/setup-deployment-tools
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings

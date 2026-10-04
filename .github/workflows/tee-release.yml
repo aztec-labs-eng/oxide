@@ -76,7 +76,9 @@ jobs:
           role-duration-seconds: 21600
 
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
 
       - name: Build deployment tools
         run: corepack yarn deploy:build

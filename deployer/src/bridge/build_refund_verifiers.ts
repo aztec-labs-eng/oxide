@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { buildRun, noArgs, requireValue, root } from '../lib/commands.js';
@@ -18,8 +18,10 @@ export function buildRefundVerifiers(args: string[]): void {
     const circuit = path.join(output, 'circuits', `${circuitName}.json`);
     const keyDirectory = path.join(output, 'keys', circuitName);
     const verifier = path.join(output, 'solidity', `${verifierName}.sol`);
-    buildRun('aztec-nargo', ['compile'], project);
-    copyFileSync(path.join(project, 'target', `${circuitName}.json`), circuit);
+    const cachedCircuit = path.join(project, 'target', `${circuitName}.json`);
+    if (process.env.NOIR_BUILD_CACHE_HIT !== 'true' || !existsSync(cachedCircuit))
+      buildRun('aztec-nargo', ['compile'], project);
+    copyFileSync(cachedCircuit, circuit);
     buildRun('aztec-bb', ['write_vk', '-b', circuit, '-o', keyDirectory, '-t', 'evm-no-zk']);
     buildRun('aztec-bb', [
       'write_solidity_verifier',

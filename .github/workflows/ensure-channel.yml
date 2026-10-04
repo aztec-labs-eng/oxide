@@ -63,18 +63,33 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
       - name: Install deployment tools
-        run: |
-          corepack yarn install --immutable
-          corepack yarn deploy:build
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
       - name: Load deployment settings
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_STACK_OWNER
           ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
           ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
-      - run: bash deployer/bash/shared/install_aztec.sh
-      - run: |
-          corepack yarn deploy setup_l1_dependencies
+      - parallel:
+          - name: Restore Aztec 5.2.0 toolchain
+            uses: ./.github/actions/setup-aztec-toolchain
+            with:
+              install-node: "false"
+          - name: Set up L1 dependencies
+            uses: ./.github/actions/setup-l1-dependencies
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Build L1 executor and L2 broadcaster artifacts
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: |
           corepack yarn deploy build_l1_operation_executor_contract
           corepack yarn deploy build_l2_broadcaster
       - name: Prepare L1 variables from the environment chain

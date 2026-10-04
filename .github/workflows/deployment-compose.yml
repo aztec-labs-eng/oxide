@@ -124,15 +124,16 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 21600
       - name: Install deployment tools
-        run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+        uses: ./.github/actions/setup-deployment-tools
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
         run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
+      - name: Set up public sealed RPC probe dependencies
+        uses: ./.github/actions/setup-yarn-project-dependencies
       - name: Build public sealed RPC probe
         working-directory: yarn-project
         run: |
-          corepack yarn install --immutable
           corepack yarn workspace @oxide/oxide-lib build
           corepack yarn workspace @oxide/telemetry build
           corepack yarn workspace @oxide/tee-router build
