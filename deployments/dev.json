@@ -131,7 +131,7 @@
     "resolverGatewayUrl": "https://d3qeea09pc3z34.cloudfront.net",
     "accountServiceUrl": "http://32.194.32.57:8082",
     "ensDomain": "oxidedev.eth",
-    "ensRegistry": "0xbdc85dd5b15d7ecb354cd7cb6f2c50b4f2c4f0e2",
+    "ensRegistry": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
     "ensVersion": "v2"
   },
   "labels": {
