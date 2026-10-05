@@ -61,8 +61,9 @@ The private releases bucket holds `deployments/...` records and
 uses `/manifest` as its S3 origin path. Thus a request for
 `https://oxide.dev.zk.money/v1/dev/releases.json` maps to
 `s3://<releases-bucket>/manifest/v1/dev/releases.json`. The separate manifest
-publisher writes `releases.json` as `{ "deployments": [...] }` and a separate
-`current.json` there, or under `bridges/` and `relayed-bridges/` for those
+publisher writes `releases.json` with `schemaVersion: "4"` and a `deployments`
+array. It writes a separate `current.json` there, or under `bridges/` and
+`relayed-bridges/` for those
 deployment types. The path's major version is supplied by `OXIDE_MAJOR_VERSION`
 (default `1`); the publisher assigns each new deployment ID a `vX.Y.Z` label
 from the versions already in that `releases.json`. This root

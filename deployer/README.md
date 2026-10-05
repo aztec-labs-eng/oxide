@@ -42,6 +42,8 @@ The first entry for major version `X` is labelled `vX.0.0`. Each new deployment
 ID gets the next patch version by default; `--bump minor` increments the minor
 version and resets the patch to zero. Republishing an existing deployment ID
 keeps its label. The publisher reads versions from that path's `releases.json`.
+It writes `{ "schemaVersion": "4", "deployments": [...] }` for both new and
+existing release lists.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
 unit shares: 1-4 lowercase letters followed by `-vN`, with a positive `N`,

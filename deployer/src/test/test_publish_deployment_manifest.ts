@@ -13,7 +13,7 @@ test('first release in a major path is vX.0.0 regardless of bump', () => {
   const first = entry('dep-v8');
   const result = upsertRelease([], first, '1');
   assert.deepEqual(result, {
-    releases: { deployments: [release('dep-v8', 'v1.0.0')] },
+    releases: { schemaVersion: '4', deployments: [release('dep-v8', 'v1.0.0')] },
     release: release('dep-v8', 'v1.0.0'),
   });
   assert.equal(upsertRelease({ deployments: [] }, first, '2', 'minor').release.label, 'v2.0.0');
@@ -21,9 +21,11 @@ test('first release in a major path is vX.0.0 regardless of bump', () => {
 
 test('patch advances the highest version and minor advances its minor number', () => {
   const existing = {
+    schemaVersion: '4',
     deployments: [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.1.4'), release('dep-v11', 'v1.0.9')],
   };
   const patch = upsertRelease(existing, entry('dep-v12'), '1');
+  assert.equal(patch.releases.schemaVersion, '4');
   assert.equal(patch.release.label, 'v1.1.5');
   assert.deepEqual(patch.releases.deployments.slice(0, 3), existing.deployments);
   const minor = upsertRelease(patch.releases, entry('dep-v13'), '1', 'minor');
@@ -34,21 +36,24 @@ test('patch advances the highest version and minor advances its minor number', (
 test('republishing a deployment ID keeps its label and replaces its entry', () => {
   const first = release('dep-v8', 'v1.1.4');
   const second = release('dep-v10', 'v1.1.5');
-  const result = upsertRelease({ deployments: [first, second] }, entry('dep-v8', 'later'), '1', 'minor');
+  const result = upsertRelease({ schemaVersion: '4', deployments: [first, second] }, entry('dep-v8', 'later'), '1', 'minor');
   assert.deepEqual(result.release, release('dep-v8', 'v1.1.4', 'later'));
   assert.deepEqual(result.releases.deployments, [result.release, second]);
 });
 
 test('legacy vX label becomes vX.0.0 when reading an existing flat array', () => {
   const result = upsertRelease([release('dep-v8', 'v1')], entry('dep-v10'), '1');
+  assert.equal(result.releases.schemaVersion, '4');
   assert.deepEqual(result.releases.deployments, [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.0.1')]);
   const wrapped = upsertRelease({ deployments: [release('dep-v8', 'v1')] }, entry('dep-v10'), '1');
+  assert.equal(wrapped.releases.schemaVersion, '4');
   assert.equal(wrapped.release.label, 'v1.0.1');
 });
 
 test('public releases reject malformed or conflicting versions', () => {
   const first = entry('dep-v8');
   assert.throws(() => upsertRelease({}, first, '1'), /deployments must be an array/);
+  assert.throws(() => upsertRelease({ schemaVersion: '3', deployments: [] }, first, '1'), /unsupported schemaVersion/);
   assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v2.0.0')] }, first, '1'), /invalid label/);
   assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v1.00.0')] }, first, '1'), /invalid label/);
   assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v1.0.0'), release('dep-v8', 'v1.0.1')] }, first, '1'), /duplicate deployment/);

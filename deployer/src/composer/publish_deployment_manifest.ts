@@ -10,7 +10,7 @@ import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { type DeploymentType, type Entry, entryUnit } from './compose_deployment.js';
 
 export type PublicRelease = Entry & { label: string };
-export type PublicReleases = { deployments: PublicRelease[] };
+export type PublicReleases = { schemaVersion: '4'; deployments: PublicRelease[] };
 export type ReleaseBump = 'minor' | 'patch';
 type PublicObject = { value: unknown; etag: string };
 
@@ -41,8 +41,13 @@ export function upsertRelease(
 ): { releases: PublicReleases; release: PublicRelease } {
   requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
   requireValue(bump === 'minor' || bump === 'patch', 'release bump must be minor or patch');
-  // Accept the original array so the next publish can migrate an existing S3 object.
-  const deployments = Array.isArray(value) ? value : record(value, 'public releases').deployments;
+  // Accept older arrays and unversioned objects, then write the v4 envelope.
+  const document: Record<string, unknown> = Array.isArray(value) ? { deployments: value } : record(value, 'public releases');
+  requireValue(
+    document.schemaVersion === undefined || document.schemaVersion === '4',
+    'public releases has unsupported schemaVersion',
+  );
+  const deployments = document.deployments;
   requireValue(Array.isArray(deployments), 'public releases.deployments must be an array');
   const seenIds = new Set<string>();
   const seenLabels = new Set<string>();
@@ -74,7 +79,10 @@ export function upsertRelease(
   if (index === -1) releases.push(release);
   else releases[index] = release;
   return {
-    releases: { deployments: releases.sort((a, b) => a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true })) },
+    releases: {
+      schemaVersion: '4',
+      deployments: releases.sort((a, b) => a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true })),
+    },
     release,
   };
 }
