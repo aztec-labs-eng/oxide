@@ -109,6 +109,14 @@ variable "root_volume_size_gb" {
     error_message = "root_volume_size_gb must be an integer of at least 30."
   }
 }
+variable "payout_token" {
+  description = "L1 token the relayer accepts operation payouts in: the bridge's environment token (DAI for a Sky bridge)."
+  type        = string
+  validation {
+    condition     = can(regex("^0x[0-9a-f]{40}$", var.payout_token))
+    error_message = "payout_token must be a lowercase 0x address."
+  }
+}
 variable "allow_unprofitable" {
   description = "Dev only: execute L1 operations whose payout is below gas cost."
   type        = bool

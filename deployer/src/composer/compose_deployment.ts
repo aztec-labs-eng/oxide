@@ -8,7 +8,7 @@ import { type Address, createPublicClient, http } from 'viem';
 
 import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { type BridgeSeed, environmentToken, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -301,9 +301,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     deployedAtBlock: bridge.portalDeployment.blockNumber,
     updatedAt: meta.updatedAt,
     chainId: String(bridge.l1ChainId),
-    // `token` is the environment's token, the one users hold and deposit. A Sky bridge holds sUSDS but its
-    // users still deal in DAI, so the seed's pinned DAI is the token and `underlying` names the Portal's asset.
-    token: seed.withdrawalExecutor?.dai.address ?? seed.underlyingAddress,
+    // The environment's token (DAI for a Sky bridge); `underlying` names the Portal's own asset.
+    token: environmentToken(seed),
     underlying: seed.underlyingAddress,
     portal: bridge.portal,
     portalOwner: live.portalOwner,

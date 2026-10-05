@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { relayerUnit } from '../relayer/relayer.js';
 import { fleetUnit } from '../tee/fleet_record.js';
-import { addBridge, addChannel, bridgeCandidate, dependsOn, fakeAws, hex, hostRelease, portal } from './fixtures.js';
+import { addBridge, addChannel, bridgeCandidate, dependsOn, fakeAws, hex, hostRelease, portal, seed } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 
@@ -76,6 +76,8 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   assert.equal('vpc_cidr' in config, false);
   assert.equal('aztec_api_key_enabled' in config, false);
   assert.equal(config.allow_unprofitable, false);
+  // A plain bridge pays the relayer in its Portal's underlying.
+  assert.equal(config.payout_token, seed.underlyingAddress.toLowerCase());
   assert.equal('alarm_topic_arn' in config, false);
   assert.equal('deployment_env_manifest_url' in config, false);
 
@@ -96,6 +98,27 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   assert.equal(belowCost.status, 0, belowCost.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
+  // A Sky bridge holds sUSDS but pays tips in the pinned DAI, so that is the relayer's payout token.
+  const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
+  const skySeed = {
+    ...seed,
+    fpcFundingCut: '0',
+    withdrawalExecutor: {
+      kind: 'sky',
+      dai: pin('D'),
+      usds: pin('E'),
+      sUsds: { address: seed.underlyingAddress, codeHash: seed.underlyingCodeHash },
+      daiUsds: pin('F'),
+      daiPortal: pin('A'),
+      fpcFunder: pin('B'),
+    },
+  };
+  const { ref: skyBridgeRef } = addBridge(catalog, 'brg-sky', {}, true, skySeed);
+  const skyHostRef = catalog.add('deployments/host/enc-sky-abc', hostRelease(catalog, 'enc-sky-abc', skyBridgeRef));
+  const skyFleetRef = catalog.addRecord(fleetUnit, 'flt-sky', { ...fleetCandidate(skyBridgeRef), host: skyHostRef });
+  const sky = prepare({ bridge: skyBridgeRef, channel: channelRef, fleet: skyFleetRef }, { RELAYER_ID: 'rly-sky' });
+  assert.equal(sky.status, 0, sky.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).payout_token, hex('d', 40));
   // The channel belongs to the chain, not to a bridge; a pair on another rollup does not serve.
   const otherRollup = catalog.add('deployments/channel/chn-v2', {
     ...catalog.read(channelRef.path),
