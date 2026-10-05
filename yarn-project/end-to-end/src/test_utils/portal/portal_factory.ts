@@ -377,7 +377,7 @@ export class PortalFactory {
     logger.info('Publishing the L2 OxideTokenContract bound to the L1 portal');
     const immutables = {
       portal: portal.address,
-      teeRegistry: EthAddress.ZERO,
+      teeRegistry: teeRegistry.address,
       name: 'OxideToken',
       symbol: 'ATK',
       decimals: 18,

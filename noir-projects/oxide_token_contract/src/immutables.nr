@@ -69,9 +69,7 @@ unconstrained fn load_immutables(contract_address: AztecAddress) -> OxideTokenIm
 
 fn assert_committed(contract_address: AztecAddress, immutables: OxideTokenImmutables) {
     let instance = get_contract_instance(contract_address);
-    // TODO: Move the commitment to `instance.immutables_hash` when the TXE can deploy an instance with one. This
-    // changes every token address.
-    assert_eq(instance.salt, immutables.hash(), "Token immutables do not match the token address");
+    assert_eq(instance.immutables_hash, immutables.hash(), "Token immutables do not match the token address");
 }
 
 mod test {
@@ -135,7 +133,7 @@ mod test {
     unconstrained fn deploy(env: &mut TestEnvironment, immutables: OxideTokenImmutables) -> AztecAddress {
         // No keys, like a real token.
         env
-            .deploy_opts(DeployOptions::new().with_salt(immutables.hash()).with_secret(0), "OxideToken")
+            .deploy_opts(DeployOptions::new().with_immutables_hash(immutables.hash()).with_secret(0), "OxideToken")
             .without_initializer()
     }
 }

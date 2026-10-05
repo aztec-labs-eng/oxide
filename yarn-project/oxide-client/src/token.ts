@@ -1,6 +1,7 @@
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { BatchCall } from '@aztec/aztec.js/contracts';
+import { Fr } from '@aztec/aztec.js/fields';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec/constants';
 import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
@@ -20,7 +21,8 @@ export async function predictOxideTokenInstance(
   immutables: OxideTokenImmutables,
 ): Promise<ContractInstanceWithAddress> {
   return await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, {
-    salt: await computeTokenImmutablesHash(immutables),
+    salt: Fr.ZERO,
+    immutablesHash: await computeTokenImmutablesHash(immutables),
   });
 }
 
@@ -55,7 +57,8 @@ export async function publishOxideToken(
   from: AztecAddress,
 ): Promise<OxideTokenContract> {
   const publish = OxideTokenContract.deploy(wallet, {
-    salt: await computeTokenImmutablesHash(immutables),
+    salt: Fr.ZERO,
+    immutablesHash: await computeTokenImmutablesHash(immutables),
     universalDeploy: true,
   });
   const token = await publish.register();

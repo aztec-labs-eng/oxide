@@ -55,7 +55,7 @@ export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<st
     }
     const expected = {
       portal: label.predicted.addresses.portal,
-      l2Token: label.l2.token.instance.address,
+      ...(label.l2.token ? { l2Token: label.l2.token.instance.address } : {}),
       l2Broadcaster: label.l2.broadcaster.instance.address,
       fpcBeneficiary: label.inputs.fpcBeneficiary,
       rollupVersion: label.config.rollupVersion,
@@ -133,7 +133,7 @@ export function addManifestResource(
       const artifacts = await options.artifacts.versions.get(version)!.read();
       const cloud = await options.clouds.get(version)!.read();
       const enclaveUrl = cloud.outputs.enclave_url?.value;
-      if (!artifacts.enclave || typeof enclaveUrl !== 'string') {
+      if (!artifacts.enclave || !label.l2.token || typeof enclaveUrl !== 'string') {
         return undefined;
       }
       const a = label.predicted.addresses;

@@ -167,7 +167,7 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
       desiredDigest: digest(spec),
       implementationDigest: digest('fork'),
     };
-    const graph = () => resolveChainResources(ctx);
+    const graph = () => resolveChainResources(ctx, undefined);
     const apply = async (resources: Awaited<ReturnType<typeof graph>>['resources']) => {
       const plan = savePlan({ ...identity, targets: [], nodes: await resources.observe() });
       await applyResources(plan, resources, identity, () => {});

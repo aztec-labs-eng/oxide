@@ -81,7 +81,7 @@ unconstrained fn deploy_token(env: &mut TestEnvironment) -> AztecAddress {
     let immutables = default_immutables();
     // No keys, like a real token.
     let token = env
-        .deploy_opts(DeployOptions::new().with_salt(immutables.hash()).with_secret(0), "OxideToken")
+        .deploy_opts(DeployOptions::new().with_immutables_hash(immutables.hash()).with_secret(0), "OxideToken")
         .without_initializer();
     env.execute_utility(OxideToken::at(token).store_immutables(immutables));
     token

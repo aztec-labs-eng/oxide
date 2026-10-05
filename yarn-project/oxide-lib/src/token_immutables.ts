@@ -16,7 +16,7 @@ export interface OxideTokenImmutables {
   maxNoteAmount: bigint;
 }
 
-/** The immutables commitment, which is the token's salt. */
+/** The token instance's immutables hash. */
 export async function computeTokenImmutablesHash(immutables: OxideTokenImmutables): Promise<Fr> {
   return await poseidon2HashWithSeparator(serializeTokenImmutables(immutables), DOM_SEP__TOKEN_IMMUTABLES);
 }

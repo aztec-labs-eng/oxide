@@ -1,5 +1,5 @@
 import { addAdoptedLabels, addAdoptedManifest } from './adopted_label.js';
-import { addArtifactResources } from './artifacts.js';
+import { addArtifactResources, readEnclaveArtifact } from './artifacts.js';
 import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
@@ -27,7 +27,12 @@ export async function resolveGraph(
     now: string;
   },
 ) {
-  const { resources, labels, ids, networkIds, environmentBindings } = await resolveChainResources(context);
+  const managed = Object.values(context.spec.labels).some(label => label.mode === 'managed');
+  const enclave = managed ? await readEnclaveArtifact(context) : null;
+  const { resources, labels, ids, networkIds, environmentBindings } = await resolveChainResources(
+    context,
+    enclave?.pcr0,
+  );
   const manifestBefore = await readManifest(context);
   assertLabelIdentities(manifestBefore.doc, labels);
   assertGenerationIdentity(context, manifestBefore.doc);
@@ -40,7 +45,7 @@ export async function resolveGraph(
   const l2s = new Map<string, Awaited<ReturnType<typeof addL2Resources>>>();
   let artifacts: Awaited<ReturnType<typeof addArtifactResources>> | undefined;
   try {
-    artifacts = await addArtifactResources(resources, context, labels);
+    artifacts = await addArtifactResources(resources, context, labels, Promise.resolve(enclave));
     const environment = await addEnvironmentCloud(resources, context, { ...options, artifacts });
     // ENS names the module clients reach, so it moves only once the gateway is configured for that module. It is
     // declared here rather than with the contracts because the gateway resource is what it must follow.

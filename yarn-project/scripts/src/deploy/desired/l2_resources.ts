@@ -194,8 +194,11 @@ export async function addL2Resources(
   for (const kind of ['token', 'broadcaster', 'portal'] as const) {
     const inputs: Json =
       kind === 'portal'
-        ? { portal: l2.inputs.portal, token: l2.token.instance.address }
-        : { instance: { ...l2[kind].instance }, ...(kind === 'token' ? { immutables: { ...l2.inputs } } : {}) };
+        ? { portal: l2.inputs.portal, token: l2.token?.instance.address ?? null }
+        : {
+            instance: l2[kind] && { ...l2[kind].instance },
+            ...(kind === 'token' ? { immutables: { ...l2.inputs } } : {}),
+          };
     resources.add({
       declaration: {
         id: ids[kind],
@@ -205,6 +208,14 @@ export async function addL2Resources(
         inputs,
       },
       observe: async () => {
+        if (kind !== 'broadcaster' && !l2.token) {
+          return {
+            state: null,
+            complete: false,
+            blocked: 'Build the enclave artifact before deploying the L2 token.',
+            delta: inputs,
+          };
+        }
         const live = await status();
         const portalCode =
           kind === 'portal' && !live.portalInitialized

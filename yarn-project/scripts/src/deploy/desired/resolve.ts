@@ -3,7 +3,7 @@ import { RegistryAbi, RollupAbi } from '@aztec/l1-artifacts';
 import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
-import { type Address, type Hex, keccak256, zeroAddress } from 'viem';
+import { type Address, type Hex, keccak256 } from 'viem';
 
 import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
@@ -15,8 +15,15 @@ import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
 import type { ManagedLabel } from './spec.js';
+import { predictTeeRegistry } from './tee_registry.js';
 
-export async function resolveLabel(context: DesiredContext, version: string, config: ManagedLabel) {
+/** `enclavePcr0` is the measurement of the staged enclave artifact, which fixes the token's `TeeRegistry`. */
+export async function resolveLabel(
+  context: DesiredContext,
+  version: string,
+  config: ManagedLabel,
+  enclavePcr0: string | undefined,
+) {
   const { spec, client } = context;
   const apiKey = config.aztecNodeApiKey ? await context.secret(config.aztecNodeApiKey) : undefined;
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: apiKey?.value() });
@@ -97,7 +104,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     registry,
     rollupVersion: config.rollupVersion,
     portal: predicted.addresses.portal.toLowerCase(),
-    teeRegistry: zeroAddress,
+    teeRegistry: enclavePcr0 ? predictTeeRegistry(spec, config.rollupVersion, enclavePcr0).address : null,
     name,
     symbol,
     decimals,
@@ -118,7 +125,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
-export async function resolveChainResources(context: DesiredContext) {
+export async function resolveChainResources(context: DesiredContext, enclavePcr0: string | undefined) {
   const resources = new Resources();
   const { spec, client } = context;
   const external: Record<string, string> = {};
@@ -190,7 +197,7 @@ export async function resolveChainResources(context: DesiredContext) {
       continue;
     }
     const signer = await context.signer(spec.l1.deployer);
-    const label = await resolveLabel(context, version, config);
+    const label = await resolveLabel(context, version, config, enclavePcr0);
     labels.set(version, label);
     const networkInputs = {
       chainId: spec.l1.chainId,

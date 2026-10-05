@@ -54,10 +54,9 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
   await expect(applyL2Tuple(aztecNode, portal, tuple, { wallet, address: accounts[0] })).rejects.toThrow(
     'lost successful L1 initialize response',
   );
-  const published = recordInstance(
-    (await aztecNode.getContract(AztecAddress.fromStringUnsafe(tuple.token.instance.address)))!,
-  );
-  expect(published).toEqual(tuple.token.instance);
+  const token = tuple.token!.instance;
+  const published = recordInstance((await aztecNode.getContract(AztecAddress.fromStringUnsafe(token.address)))!);
+  expect(published).toEqual(token);
   expect((await readL2Tuple(aztecNode, portal, tuple)).portalInitialized).toBe(true);
   expect(await applyL2Tuple(aztecNode, portal, tuple, { wallet, address: accounts[0] })).toEqual({
     tokenPublished: true,

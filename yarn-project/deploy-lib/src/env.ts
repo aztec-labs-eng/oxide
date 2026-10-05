@@ -78,6 +78,10 @@ export function l2TokenAddress(): AztecAddress {
   return AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS'));
 }
 
+export function teeRegistryAddress(): Hex {
+  return requireEnv('TEE_REGISTRY_ADDRESS') as Hex;
+}
+
 export function broadcasterAddress(): AztecAddress {
   return AztecAddress.fromStringUnsafe(requireEnv('L2_BROADCASTER_ADDRESS'));
 }

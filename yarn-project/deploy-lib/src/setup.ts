@@ -52,6 +52,8 @@ export interface SetupOptions {
   /** Register the selected L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
   l2TokenAddress?: AztecAddress;
+  /** The `TeeRegistry` the L2 token trusts. Defaults to `TEE_REGISTRY_ADDRESS`. */
+  teeRegistry?: EthAddress;
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
@@ -114,7 +116,8 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   let l2Token: OxideTokenContract | undefined;
   if (opts.l2Token) {
     const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
-    const immutables = await l2TokenImmutablesOf(l1Client!, portal!);
+    const teeRegistry = opts.teeRegistry ?? EthAddress.fromString(env.teeRegistryAddress());
+    const immutables = await l2TokenImmutablesOf(l1Client!, portal!, teeRegistry);
     l2Token = await registerOxideToken(wallet, immutables, l2TokenAddress);
     console.log(`L2 token: ${l2TokenAddress.toString()}`);
   }
@@ -182,10 +185,11 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
   return account;
 }
 
-/** The L2 token's immutables, derived from its L1 portal. */
+/** The L2 token's immutables, derived from its L1 portal and its `TeeRegistry`. */
 async function l2TokenImmutablesOf(
   client: ExtendedViemWalletClient,
   portal: OxidePortalContract,
+  teeRegistry: EthAddress,
 ): Promise<OxideTokenImmutables> {
   const underlying = (await portal.getUnderlying()).toString();
   const erc20 = { address: underlying, abi: TestERC20Abi } as const;
@@ -198,5 +202,5 @@ async function l2TokenImmutablesOf(
     allowFailure: false,
     multicallAddress: MULTI_CALL_3_ADDRESS,
   });
-  return { portal: portal.address, teeRegistry: EthAddress.ZERO, name, symbol, decimals, maxNoteAmount: TX_AMOUNT_CAP };
+  return { portal: portal.address, teeRegistry, name, symbol, decimals, maxNoteAmount: TX_AMOUNT_CAP };
 }
