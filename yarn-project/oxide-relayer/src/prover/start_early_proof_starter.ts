@@ -25,10 +25,10 @@ export async function startEarlyProofStarter(
     nodeUrl: config.aztecNodeUrl,
     nodeApiKey: config.aztecNodeApiKey,
     proverNodeUrl: config.proverNodeUrl,
+    proverNodeApiKey: config.proverNodeApiKey,
     l1Client: l1TxUtils.client,
     portalAddress: publicConfig.portal,
     proverSubsidyAddress: proverSubsidy,
-    rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {

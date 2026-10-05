@@ -148,7 +148,8 @@
       "deposits": {
         "approximateMinProfit": "100000000000000000",
         "max": "12000000000000000000",
-        "minFee": "250000000000000000"
+        "minFee": "250000000000000000",
+        "minCreditedAmount": "1000000000000000000"
       },
       "pricing": {
         "withdrawalSubsidyStartPriceWei": "130000000",

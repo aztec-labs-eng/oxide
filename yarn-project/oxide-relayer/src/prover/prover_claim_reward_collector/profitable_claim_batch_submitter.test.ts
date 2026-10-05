@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { portalId } from '../types.js';
+import type { BatchPublishResult } from './batch_publisher.js';
 import {
   ProfitableClaimBatchSubmitter,
   ProfitableClaimBatchSubmitterOptions,
@@ -62,7 +63,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
   let pendingCheckpoint: number;
   let claimedLeaves: Set<string>;
   let buildProverClaimData: jest.Mock<(...args: any[]) => Promise<any>>;
-  let publish: jest.Mock<(...args: any[]) => Promise<{ confirmed: Promise<void> }>>;
+  let publish: jest.Mock<(...args: any[]) => Promise<BatchPublishResult>>;
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
 
   const seed = (claims: DiscoveredClaim[], deadlinePending = 100) => {
@@ -111,7 +112,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     pendingCheckpoint = 20;
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
-    publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
+    publish = jest.fn(() => Promise.resolve({ status: 'published' as const, confirmed: Promise.resolve() }));
     estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
   });
 
@@ -142,6 +143,37 @@ describe('ProfitableClaimBatchSubmitter', () => {
     expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(0);
   });
 
+  it('keeps the claims backlogged while the max fee per gas is above the cap, and publishes once it falls', async () => {
+    seed([discovered(0, 10_000n)]);
+    let aboveCap: bigint | undefined = 100n;
+    const submitter = build({ maxFeePerGasAboveCap: () => Promise.resolve(aboveCap) });
+
+    await submitter.pollPortal(PORTAL_ID);
+    expect(buildProverClaimData).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(1);
+
+    aboveCap = undefined;
+    await submitter.pollPortal(PORTAL_ID);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns deferred claims to pending and retries them on the next poll', async () => {
+    seed([discovered(0, 10_000n)]);
+    publish.mockResolvedValueOnce({ status: 'deferred' });
+    const submitter = build();
+
+    await submitter.pollPortal(PORTAL_ID);
+
+    expect(backlog.getPortalClaims(PORTAL_ID)).toMatchObject([{ status: 'pending' }]);
+    expect(backlog.isPublishing(PORTAL_ID)).toBe(false);
+
+    await submitter.pollPortal(PORTAL_ID);
+
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(0);
+  });
+
   it('leaves out a claim whose own tip does not cover its own marginal gas', async () => {
     // Both together: gas 250, tips 510, profit 260. The fat claim alone: gas 150, tip 500, profit 350.
     // The dust claim is carried by its neighbour under a plain floor check, but it destroys 90 of profit.
@@ -159,7 +191,9 @@ describe('ProfitableClaimBatchSubmitter', () => {
   it('does not select a second batch while one is in flight', async () => {
     seed([discovered(0, 500n), discovered(1, 500n)]);
     let release!: () => void;
-    publish.mockImplementation(() => Promise.resolve({ confirmed: new Promise<void>(resolve => (release = resolve)) }));
+    publish.mockImplementation(() =>
+      Promise.resolve({ status: 'published' as const, confirmed: new Promise<void>(resolve => (release = resolve)) }),
+    );
     const submitter = build();
 
     const first = submitter.pollPortal(PORTAL_ID);

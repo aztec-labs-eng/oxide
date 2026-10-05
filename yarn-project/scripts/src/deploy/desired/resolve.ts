@@ -73,6 +73,8 @@ export async function resolveLabel(context: DesiredContext, version: string, con
       approximateMinProfit: BigInt(config.deposits.approximateMinProfit),
       max: BigInt(config.deposits.max),
       minFee: BigInt(config.deposits.minFee),
+      minCreditedAmount: BigInt(config.deposits.minCreditedAmount),
+      overheadGas: BigInt(config.deposits.overheadGas),
     },
     pricing: {
       withdrawalSubsidyStartPriceWei: BigInt(config.pricing.withdrawalSubsidyStartPriceWei),
@@ -126,7 +128,12 @@ export async function resolveChainResources(context: DesiredContext) {
     priceFeed: spec.l1.priceFeed,
     aztecRegistry: spec.l1.aztecRegistry,
     ...('mode' in spec.contracts
-      ? { entryPoint: spec.contracts.entryPoint, resolverProofVerifier: spec.contracts.resolverProofVerifier }
+      ? {
+          entryPoint: spec.contracts.entryPoint,
+          ...(spec.contracts.resolverProofVerifier
+            ? { resolverProofVerifier: spec.contracts.resolverProofVerifier }
+            : {}),
+        }
       : spec.contracts),
   })) {
     external[name] = resources.add({

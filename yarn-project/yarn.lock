@@ -6044,10 +6044,15 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/l1-observer@workspace:l1-observer"
   dependencies:
+    "@aws-sdk/client-s3": "npm:^3.1045.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1124.0"
+    "@aztec/aztec.js": "npm:5.2.0"
+    "@aztec/foundation": "npm:5.2.0"
+    "@aztec/stdlib": "npm:5.2.0"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/telemetry": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

@@ -9,3 +9,7 @@ output "function_name" {
 output "security_group_id" {
   value = aws_security_group.this.id
 }
+
+output "state_bucket_name" {
+  value = module.sipa_state_bucket.id
+}

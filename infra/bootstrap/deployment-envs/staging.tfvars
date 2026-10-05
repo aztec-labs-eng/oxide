@@ -15,6 +15,7 @@ region              = "us-east-1"
 ec2_key_name        = "oxide-tee-staging"
 l1_chain_id         = "11155111" # Sepolia
 fleet_dns_enabled   = true
+public_eifs_enabled = true
 
 slack_workspace_id = "T8P21L9SL"
 slack_channel_id   = "C0BUJHBDUF9"
@@ -22,3 +23,6 @@ slack_channel_id   = "C0BUJHBDUF9"
 svc_host_instance_type = "t3.2xlarge"
 
 runtime_generations = ["next"]
+
+# The portal token symbol that the L1 observer reads from the token contract.
+l1_observer_token_symbol = "TST"

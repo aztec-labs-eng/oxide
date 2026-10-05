@@ -31,6 +31,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
 - TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
+- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `account`. Each suite starts its own anvil and Aztec node.
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
 
@@ -69,7 +70,7 @@ Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines an
 ### During implementation
 
 Run focused builds and tests for changed behavior.
-Run `./bootstrap.sh` first only when lint needs missing or stale generated artifacts or build outputs.
+If a pull, rebase, or new worktree changed `yarn-project/`, `noir-projects/`, or `l1-contracts/`, run `./bootstrap.sh` before you trust `tsc` or lint results.
 
 ### Before pushing code changes
 
@@ -84,3 +85,5 @@ Run full `./bootstrap.sh lint` when TypeScript changes cross workspace boundarie
 ## Pull requests: open as drafts
 
 `gh pr create` MUST include `--draft`. Only mark a PR ready for review when the user explicitly asks to.
+
+Ask the user before you apply the `ci-draft` label to a draft PR, because the label starts CI on the draft. Apply it with `gh pr edit --add-label ci-draft` only after the user explicitly agrees.

@@ -12,7 +12,7 @@ import {
 
 import { afterAll, beforeAll, expect, jest, test } from '@jest/globals';
 
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 let rollup: RollupSetup;
 jest.setTimeout(300_000);

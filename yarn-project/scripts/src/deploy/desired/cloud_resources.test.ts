@@ -7,13 +7,21 @@ import { predictEnvironment } from './environment_contracts.js';
 import { DesiredEnvironmentSchema, runtimeGeneration } from './spec.js';
 
 let plans = 0;
+let variables: Record<string, unknown> | undefined;
 jest.unstable_mockModule('./terraform.js', () => ({
   TerraformPlanSchema: { parse: (value: unknown) => value },
   applyTerraformPlan: () => Promise.resolve(),
   oxideTerraformTarget: () => ({}),
   terraformState: () => Promise.resolve({ pin: null, addresses: [], outputs: {}, ids: {} }),
-  saveTerraformPlan: () => {
+  saveTerraformPlan: (
+    _target: unknown,
+    _root: unknown,
+    _directory: unknown,
+    _key: unknown,
+    input: typeof variables,
+  ) => {
     plans++;
+    variables = input;
     return Promise.resolve({ changes: [], priorManagedDigest: 'managed' });
   },
 }));
@@ -58,4 +66,33 @@ test('a process plans the environment Terraform root once, in its observation', 
   const observation = await resources.byId.get(id)!.observe();
   expect(plans).toBe(1);
   expect(observation.complete).toBe(true);
+});
+
+test('the environment root receives the provisioned concurrency of the gateway', async () => {
+  const fixture = DesiredEnvironmentSchema.parse(
+    JSON.parse(readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')),
+  );
+  const planVariables = async (spec: typeof fixture) => {
+    const context = {
+      spec,
+      contracts: predictEnvironment(spec).contracts,
+      secret: (ref: { name: string }) => Promise.resolve({ identity: { name: ref.name, version: 'v1' } }),
+    } as unknown as DesiredContext;
+    const artifacts = {
+      bootstrap: {
+        'generation/resolver-gateway/function-name': 'gateway',
+        'generation/resolver-gateway/public-url': spec.manifest.resolverGatewayUrl,
+      },
+      shared: { resolver: { id: 'artifacts/resolver', read: () => Promise.resolve('resolver@sha256:image') } },
+    } as unknown as Parameters<typeof addEnvironmentCloud>[2]['artifacts'];
+    const resources = new Resources();
+    const { id } = await addEnvironmentCloud(resources, context, { artifacts, planDirectory: tmpdir() });
+    await resources.byId.get(id)!.observe();
+    return variables;
+  };
+
+  expect(await planVariables(fixture)).toMatchObject({ ['gateway_provisioned_concurrency']: 0 });
+  expect(
+    await planVariables({ ...fixture, services: { ...fixture.services, gatewayProvisionedConcurrency: 3 } }),
+  ).toMatchObject({ ['gateway_provisioned_concurrency']: 3 });
 });

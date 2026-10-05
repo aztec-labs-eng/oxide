@@ -107,7 +107,7 @@ export class L1OperationSyncer {
     return byOutbox + byBalance;
   }
 
-  /** Fetch the broadcast tx and persist every operation it carries. */
+  /** Fetch the broadcast tx and persist every operation that this broadcaster enqueued in it. */
   private async processTx(txHash: TxHash, l2BlockNumber: bigint): Promise<number> {
     const l2TxHash = txHash.toString();
     const known = await this.deps.store.l2BlockForL2Tx(this.deps.broadcaster, l2TxHash);
@@ -136,7 +136,7 @@ export class L1OperationSyncer {
       return 0;
     }
 
-    const operations = extractL1Operations(tx, await this.eventSelector());
+    const operations = extractL1Operations(tx, await this.eventSelector(), this.deps.broadcaster);
     if (operations.length === 0) {
       this.log.warn('L1Operation log without decodable public call arguments', {
         event: 'l1_operation_undecodable',
@@ -182,6 +182,7 @@ export class L1OperationSyncer {
         condition: operation.condition,
         status,
         attempts: 0,
+        createdAt: new Date(),
       });
     }
     await this.deps.store.upsertPendingL1Operation(...pending);

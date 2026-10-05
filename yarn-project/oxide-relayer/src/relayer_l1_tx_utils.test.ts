@@ -281,3 +281,53 @@ describe('RelayerL1TxUtils sendInOrder', () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('RelayerL1TxUtils with submission disabled', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const request: L1TxRequest = { to: '0x0000000000000000000000000000000000000001' as Hex, data: '0x1234' as Hex };
+  const gasPrice: GasPrice = { maxFeePerGas: 100n, maxPriorityFeePerGas: 2n };
+
+  function makeWrapperWithSubmissionDisabled() {
+    const signer = jest.fn();
+    const client = {};
+    const wrapper = new RelayerL1TxUtils({
+      client: client as any,
+      address: EthAddress.random(),
+      signer: signer as any,
+      disableSubmission: true,
+    });
+    return { wrapper, signer };
+  }
+
+  it('skips the send and resolves a mined receipt without signing, broadcasting, or reading the chain', async () => {
+    const sendSpy = jest.spyOn(L1TxUtils.prototype, 'sendTransaction');
+    const monitorSpy = jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any);
+    const { wrapper, signer } = makeWrapperWithSubmissionDisabled();
+
+    const sent = await wrapper.sendTransactionWithGasPrice(request, { gasLimit: 60_000n }, gasPrice);
+
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(monitorSpy).not.toHaveBeenCalled();
+    expect(signer).not.toHaveBeenCalled();
+    expect(sent.state).toMatchObject({ status: TxUtilsState.MINED, gasLimit: 60_000n, gasPrice, request });
+    await expect(sent.settled).resolves.toMatchObject({
+      status: 'success',
+      transactionHash: sent.txHash,
+      gasUsed: 60_000n,
+      effectiveGasPrice: gasPrice.maxFeePerGas,
+    });
+  });
+
+  it('prices a plain sendTransaction at the market gas price', async () => {
+    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(gasPrice as never);
+    const { wrapper } = makeWrapperWithSubmissionDisabled();
+
+    const sent = await wrapper.sendTransaction(request);
+
+    expect(sent.state.gasPrice).toEqual(gasPrice);
+    await expect(sent.settled).resolves.toMatchObject({ status: 'success', gasUsed: 0n });
+  });
+});

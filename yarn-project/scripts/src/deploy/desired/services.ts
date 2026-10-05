@@ -9,7 +9,7 @@ import type { addL2Resources } from './l2_resources.js';
 import { type Phase, digest, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import { type SecretRef, resolverDbSchema } from './spec.js';
+import { type SecretRef, resolverDbSchema, runtimeEnvironmentName } from './spec.js';
 
 export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
@@ -19,7 +19,7 @@ export async function hostCommand(context: DesiredContext, instance: string, com
       InstanceIds: [instance],
       DocumentName: 'AWS-RunShellScript',
       TimeoutSeconds: 900,
-      Parameters: { commands, executionTimeout: ['900'] },
+      Parameters: { commands: ['cloud-init status --wait > /dev/null', ...commands], executionTimeout: ['900'] },
       Comment: 'Oxide desired service postconditions',
     }),
   );
@@ -146,6 +146,8 @@ export async function addAccountService(
     OXIDE_ACCOUNT_CHAIN_ID: spec.l1.chainId,
     OXIDE_ACCOUNT_NAME_REGISTRY: context.contracts.nameRegistry.address,
     OXIDE_ACCOUNT_FACTORY: context.contracts.accountFactory.address,
+    OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/account-service`,
+    OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
   };
   const secrets: Record<string, SecretRef> = {
     OXIDE_ACCOUNT_L1_RPC_URL: spec.l1.rpc,
@@ -247,10 +249,12 @@ export async function addLabelServices(
       OXIDE_RESOLVER_L2_ACCOUNT_SALT: label.config.resolver.salt,
       OXIDE_RESOLVER_OPERATION_EXECUTOR: label.predicted.addresses.operationExecutor,
       OXIDE_RESOLVER_DEPOSIT_SUBSIDY: label.predicted.addresses.depositSubsidy,
+      OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/resolver-watcher`,
+      OXIDE_HOST_LOG_STREAM: label.version,
       ...(otelEndpoint
         ? {
             OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: otelEndpoint,
-            OTEL_RESOURCE_ATTRIBUTES: `service.version=${label.version}`,
+            OTEL_RESOURCE_ATTRIBUTES: `deployment.environment.name=${runtimeEnvironmentName(spec)},service.version=${label.version}`,
           }
         : {}),
     },
@@ -268,14 +272,15 @@ async function addRelayerService(
 ) {
   const { spec } = context;
   const artifact = options.artifacts.versions.get(label.version)!;
-  await context.signer(relayer.signer);
+  if (relayer.signer) {
+    await context.signer(relayer.signer);
+  }
   const relayerValues: Record<string, string> = {
     OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: spec.manifest.publicUrl,
     OXIDE_PORTAL: label.predicted.addresses.portal,
     AZTEC_NODE_URL: label.config.aztecNodeUrl,
     OXIDE_RELAYER_SIGNER: 'env',
     OXIDE_RELAYER_STATE_PATH: '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3',
-    OXIDE_RELAYER_WORKER_ID: `${spec.environment}-${label.version}`,
     OXIDE_RELAYER_MODES: relayer.modes.join(','),
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: String(relayer.allowUnprofitable),
     OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/relayer`,
@@ -288,13 +293,13 @@ async function addRelayerService(
   if (relayer.proverNodeUrl) {
     relayerValues.OXIDE_RELAYER_PROVER_NODE_URL = relayer.proverNodeUrl;
   }
-  if (spec.l1.priorityFeeGwei) {
-    relayerValues.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = spec.l1.priorityFeeGwei;
+  if (relayer.disableSubmission) {
+    relayerValues.DISABLE_SUBMISSION = 'true';
   }
-  const relayerSecrets: Record<string, SecretRef> = {
-    READ_L1_RPC_URL: spec.l1.rpc,
-    L1_PRIVATE_KEY: relayer.signer.key,
-  };
+  const relayerSecrets: Record<string, SecretRef> = { READ_L1_RPC_URL: spec.l1.rpc };
+  if (relayer.signer) {
+    relayerSecrets.L1_PRIVATE_KEY = relayer.signer.key;
+  }
   if (label.config.aztecNodeApiKey) {
     relayerSecrets.AZTEC_NODE_API_KEY = label.config.aztecNodeApiKey;
   }

@@ -20,6 +20,10 @@ variable "kms_key_arn" { type = string }
 variable "gateway_memory_mb" { type = number }
 variable "gateway_timeout_seconds" { type = number }
 variable "gateway_concurrency" { type = number }
+variable "gateway_provisioned_concurrency" {
+  type    = number
+  default = 0
+}
 
 resource "terraform_data" "ownership" {
   input = { schema = 1, environment = var.deployment_env, generation = var.generation }
@@ -89,6 +93,14 @@ resource "aws_lambda_alias" "gateway_live" {
   name             = "live"
   function_name    = aws_lambda_function.gateway.function_name
   function_version = aws_lambda_function.gateway.version
+}
+
+# Initialized environments on the `live` alias, so a burst does not wait for cold starts.
+resource "aws_lambda_provisioned_concurrency_config" "gateway_live" {
+  count                             = var.gateway_provisioned_concurrency > 0 ? 1 : 0
+  function_name                     = aws_lambda_function.gateway.function_name
+  qualifier                         = aws_lambda_alias.gateway_live.name
+  provisioned_concurrent_executions = var.gateway_provisioned_concurrency
 }
 
 resource "aws_lambda_permission" "gateway_api" {
