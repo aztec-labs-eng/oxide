@@ -181,7 +181,8 @@ test('the request must name a deployment ID and exactly the receipts its type re
 
 test('a full entry has the ordered public field list', () => {
   const { store, request } = fixture();
-  const entry = buildEntry(resolveRecords(request, store), live, meta) as Json;
+  const records = resolveRecords(request, store);
+  const entry = buildEntry(records, live, meta) as Json;
   assert.deepEqual(Object.keys(entry), [
     'deploymentId',
     'bridgeId',
@@ -189,6 +190,7 @@ test('a full entry has the ordered public field list', () => {
     'warnings',
     'gitSha',
     'deployedAt',
+    'deployedAtBlock',
     'updatedAt',
     'chainId',
     'token',
@@ -222,6 +224,7 @@ test('a full entry has the ordered public field list', () => {
     'registrationController',
     'namePortal',
     'sipaFactory',
+    'sipaRecoveryProtocol',
     'depositSIPAImplementation',
     'registrationSIPAImplementation',
     'updateMetadataSIPAImplementation',
@@ -241,6 +244,8 @@ test('a full entry has the ordered public field list', () => {
   assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
   assert.equal(entry.deploymentId, 'dep-v7');
   assert.equal(entry.bridgeId, 'brg-v7');
+  assert.equal(entry.deployedAtBlock, records.bridge.portalDeployment.blockNumber);
+  assert.equal(entry.sipaRecoveryProtocol, 'account');
   assert.equal(entry.token, hex('5', 40));
   assert.equal(entry.withdrawalSubsidy, hex('0', 40));
   assert.equal(entry.pcr0, 'ab'.repeat(48));

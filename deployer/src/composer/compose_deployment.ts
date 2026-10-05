@@ -65,6 +65,7 @@ export type BridgeEntry = {
   warnings: string[];
   gitSha: string;
   deployedAt: string;
+  deployedAtBlock: string;
   updatedAt: string;
   chainId: string;
   token: string;
@@ -104,6 +105,7 @@ export type FullEntry = RelayedEntry & {
   registrationController: string;
   namePortal: string;
   sipaFactory: string;
+  sipaRecoveryProtocol: 'account';
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
   updateMetadataSIPAImplementation: string;
@@ -295,6 +297,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     warnings: [...live.warnings].sort(),
     gitSha: meta.gitSha,
     deployedAt: meta.deployedAt,
+    deployedAtBlock: bridge.portalDeployment.blockNumber,
     updatedAt: meta.updatedAt,
     chainId: String(bridge.l1ChainId),
     token: seed.underlyingAddress,
@@ -344,6 +347,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     registrationController: contract('registrationControllerAddress'),
     namePortal: contract('namePortalAddress'),
     sipaFactory: contract('sipaFactoryAddress'),
+    sipaRecoveryProtocol: 'account',
     depositSIPAImplementation: contract('depositSIPAAddress'),
     registrationSIPAImplementation: contract('registrationSIPAAddress'),
     updateMetadataSIPAImplementation: contract('updateMetadataSIPAAddress'),
