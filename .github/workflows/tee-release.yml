@@ -5,6 +5,9 @@ on:
     outputs:
       ref:
         value: ${{ jobs.release.outputs.ref }}
+      pcr0_approved:
+        description: Whether the Portal already approves this release's PCR0
+        value: ${{ jobs.release.outputs.pcr0_approved }}
     inputs:
       environment:
         required: true
@@ -31,6 +34,7 @@ jobs:
   release:
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
+      pcr0_approved: ${{ steps.approval.outputs.pcr0_approved }}
     runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
@@ -97,7 +101,11 @@ jobs:
         run: bash deployer/bash/tee/tee_release_publish.sh
 
       - name: Publish host release and simulate approval
-        run: bash deployer/bash/tee/tee_release_finish.sh
+        id: approval
+        run: |
+          bash deployer/bash/tee/tee_release_finish.sh
+          echo "pcr0_approved=$(jq -r '.status == "alreadyApproved"' dist/tee-release/approval-simulation.json)" \
+            >> "$GITHUB_OUTPUT"
 
       - name: Export host release receipt
         id: receipt

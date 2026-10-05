@@ -184,8 +184,10 @@ jobs:
       environment: ${{ inputs.environment }}
       bridge_receipt_reference: ${{ needs.bridge.outputs.ref }}
 
+  # The review and approval run only for a PCR0 the Portal does not approve yet: an unchanged enclave skips them.
   pcr0_review:
     name: Review TEE host PCR0
+    if: needs.host_release.outputs.pcr0_approved != 'true'
     needs: host_release
     runs-on: ubuntu-24.04
     environment: ${{ format('{0}-pcr0-review', inputs.environment) }}
@@ -204,6 +206,7 @@ jobs:
 
   pcr0_approval:
     name: Submit host PCR0 approval to Portal
+    if: needs.host_release.outputs.pcr0_approved != 'true'
     needs: [host_release, pcr0_review]
     uses: ./.github/workflows/tee-pcr0-approval.yml
     with:
@@ -213,6 +216,7 @@ jobs:
 
   fleet_platform:
     name: Provision TEE fleet platform
+    if: ${{ !cancelled() && !failure() }}
     needs: [bridge, host_release, registrar_image, router_image, pcr0_approval]
     uses: ./.github/workflows/tee-infra.yml
     with:
