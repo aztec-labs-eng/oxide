@@ -18,8 +18,8 @@ import {
   run,
   stringField,
 } from '../lib/commands.js';
-import { deployEnvironment, environmentName } from '../lib/environment.js';
-import { parameterPath } from '../lib/aws_param_helpers.js';
+import { deployEnvironment, environmentName, requireSameL2 } from '../lib/environment.js';
+import { aztecNodeUrlParameter } from '../lib/l2.js';
 import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -373,6 +373,7 @@ function resolveReceipts(store: Store, refs: Receipts): Resolved {
   requireHostBridge(host, bridge, refs.bridge);
   field(fleet.outputs.services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   const channel = readRecord(store, channelUnit, refs.channel);
+  requireSameL2(channel, bridge, 'relayer channel is on another L2 than its bridge');
   return {
     bridge,
     channel,
@@ -427,7 +428,7 @@ export function prepareRelayer(args: string[]): void {
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
     catalog_bucket: bucket,
     catalog_prefix: catalogPrefix(environment),
-    aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
+    aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
     catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: bridge.portal.toLowerCase(),
     receipts: refs,

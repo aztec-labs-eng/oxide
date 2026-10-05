@@ -349,13 +349,9 @@ test('catalog checks reject records that do not form one deployment', () => {
   unsigned.store.setCurrent(unitDirectory('relayer', 'rly-v7'), unsignedRef);
   assert.throws(() => resolveRecords(relayed(unsigned, unsignedRef), unsigned.store), /relayer signer address/);
 
-  // A channel belongs to the chain: one on another rollup cannot serve this bridge.
+  // A channel serves one L2: one on another rollup cannot serve this bridge.
   const elsewhere = fixture();
-  const otherPair = elsewhere.store.add(unitDirectory('channel', 'chn-v2'), {
-    ...elsewhere.store.read(elsewhere.channelRef.path),
-    id: 'chn-v2',
-    rollup: hex('3', 40),
-  });
+  const otherPair = addChannel(elsewhere.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
   const otherPairRelayer = elsewhere.store.addRecord(
     relayerUnit,
     'rly-v7',
@@ -363,13 +359,13 @@ test('catalog checks reject records that do not form one deployment', () => {
   );
   assert.throws(
     () => resolveRecords(relayed(elsewhere, otherPairRelayer), elsewhere.store),
-    /channel is on another chain/,
+    /relayer's channel is on another L2 than the bridge/,
   );
 
   const offChain = fixture();
   const offChainBridge = offChain.store.add(unitDirectory('bridge', 'brg-v7'), {
     ...offChain.store.read(offChain.bridgeRef.path),
-    rollup: hex('3', 40),
+    l1ChainId: 1,
   });
   offChain.store.setCurrent(unitDirectory('bridge', 'brg-v7'), offChainBridge);
   assert.throws(

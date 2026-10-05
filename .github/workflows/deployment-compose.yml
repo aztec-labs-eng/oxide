@@ -189,10 +189,14 @@ jobs:
             printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/compose/smoke.json"
           fi
           printf '%s\n' "${refs[@]}" > "$RUNNER_TEMP/compose/ref-files"
+      - name: Select the bridge's L2
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/compose/refs/bridge.json"
       - name: Compose entry
         run: |
           set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
           mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
           smoke=()
           [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
@@ -214,7 +218,7 @@ jobs:
           corepack yarn deploy build_l1_stealth_deposit_contracts
           corepack yarn deploy build_l1_name_registration_contracts
           corepack yarn deploy build_l1_resolver_contracts
-          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY \
             OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
           echo "::add-mask::$OWNER_PRIVATE_KEY"

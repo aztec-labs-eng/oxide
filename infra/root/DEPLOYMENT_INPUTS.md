@@ -15,7 +15,11 @@ seeder. No secret value is stored in either manifest or SSM.
 
 Relayer, resolver, and registrar manifests reference shared `L1_RPC_URL`,
 `AZTEC_NODE_URL`, and `AZTEC_NODE_API_KEY` directly. They create no runtime
-copies. A unit-scoped credential requires `UNIT_ID` and has no environment
+copies. An Aztec node serves one rollup version, so a bridge on another L2 needs
+its own node: set `/oxide/<environment>/deploy/l2/<rollup version>/L2_AZTEC_NODE_URL`
+as an SSM String. Every unit of that L2 then uses it; without it, they use
+`AZTEC_NODE_URL`. Workflows pick the value with `select_l2`, which checks that the
+node serves the expected rollup version. A unit-scoped credential requires `UNIT_ID` and has no environment
 fallback. The name owner (`NAME_OWNER`) and its keystore, shared by an
 environment's accounts, name-core and resolver operator, default to the
 environment's Portal owner entries. Paired keystore and Aztec account fields

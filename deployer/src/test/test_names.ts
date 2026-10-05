@@ -9,7 +9,8 @@ import { type AccountsBody, accountsUnit } from '../names/accounts.js';
 import { namesPlanInputs, reviewNamesPlan } from '../names/common.js';
 import { nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
-import { addBridge, addChannel, chain, dependsOn, hex, memoryStore, portal } from './fixtures.js';
+import { channelUnit } from '../channel/channel_record.js';
+import { addBridge, addChannel, chain, channelCandidate, dependsOn, hex, memoryStore, portal } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 const owner = hex('0', 39) + 'b';
@@ -146,6 +147,16 @@ test('an operator stays on its accounts and operator address, and follows name-c
   assert.throws(
     () => resolveOperator(f.store, otherAccounts, f.nameCoreRef, f.channelRef),
     /name-core is bound to other accounts/,
+  );
+  const otherL2 = addChannel(f.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
+  assert.throws(() => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, otherL2), /channel is on another L2/);
+});
+
+test('a channel ID stays on one L2', () => {
+  const f = units();
+  assert.throws(
+    () => publishRevision(f.store, channelUnit, 'chn-v1', channelCandidate({ rollupVersion: '7', rollup: hex('3', 40) }) as never),
+    /rollupVersion, rollup are fixed for chn-v1; a new value needs a new channel ID/,
   );
 });
 

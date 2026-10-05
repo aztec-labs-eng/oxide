@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
-import { fakeAws } from './fixtures.js';
+import { fakeAws, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
@@ -83,8 +83,8 @@ function fixture(t: { after(fn: () => void): void }) {
     seed: seedRef,
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,
-    rollupVersion: chain.rollupVersion,
-    rollup: chain.rollup,
+    rollupVersion: l2.rollupVersion,
+    rollup: l2.rollup,
     portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`,
     proverSubsidy: `0x${'4'.repeat(40)}`,
@@ -179,15 +179,15 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, new RegExp(field));
   }
-  // The receipt must record its environment's chain.
-  for (const field of [
-    ['rollup', `0x${'9'.repeat(40)}`],
-    ['rollupVersion', '1'],
-    ['l1ChainId', 1],
+  // The receipt must record its environment's L1, the L2 its seed chose, and the rollup its ID is fixed to.
+  for (const [field, value, message] of [
+    ['l1ChainId', 1, /bridge receipt chain differs from the environment chain/],
+    ['rollupVersion', '1', /bridge receipt rollup version differs from its seed/],
+    ['rollup', `0x${'9'.repeat(40)}`, /rollup is fixed for brg-v1/],
   ] as const) {
-    const elsewhere = publish({ ...rerun, [field[0]]: field[1] }, rerun.sourceCommit);
+    const elsewhere = publish({ ...rerun, [field]: value }, rerun.sourceCommit);
     assert.notEqual(elsewhere.status, 0);
-    assert.match(elsewhere.stderr, /bridge receipt chain differs from the environment chain/);
+    assert.match(elsewhere.stderr, message);
   }
   const missingSeed = publish(
     { ...rerun, seed: { path: rerun.seed.path.replace(rerun.seed.sha256, '0'.repeat(64)), sha256: '0'.repeat(64) } },

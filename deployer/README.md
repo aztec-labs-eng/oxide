@@ -247,6 +247,14 @@ against mock bridge contracts: a first deployment, a new bridge, a fee change
 that replaces and repoints the controller, a deposit-config change, and state
 changed outside the deployer.
 
+Each bridge chooses its L2 with `rollupVersion` in its seed; the environment
+profile holds only the L1 and the Aztec Registry. `select_l2 [--github-env]
+{--rollup-version VERSION | BUCKET REVISION_REF}` exports `ROLLUP_VERSION` and the
+Aztec node URL for a bridge's L2 (the unit's own L2, or its bridge's): the
+per-L2 `L2_AZTEC_NODE_URL` when one is set, else `AZTEC_NODE_URL`. It checks that
+the node serves that rollup version. A channel serves one L2, which is part of
+its anchor.
+
 `names_smoke` runs the funded end-to-end smoke against one set of accounts,
 name-core, operator and relayer revisions. The composer requires fresh smoke
 evidence for a full entry when one of those or its bridge moved since the last

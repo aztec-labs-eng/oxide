@@ -24,7 +24,8 @@ import {
   run,
   stringField,
 } from '../lib/commands.js';
-import { type ChainIdentity, deployEnvironment, environmentChain } from '../lib/environment.js';
+import { type ChainIdentity, deployEnvironment, environmentChain, requireSameL2 } from '../lib/environment.js';
+import { registryL2 } from '../lib/l2.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -242,6 +243,7 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "relayer reference is not the relayer's current revision",
   );
   const channel = readRecord(store, channelUnit, relayer.requires.channel!.ref);
+  requireSameL2(channel, bridge, "relayer's channel is on another L2 than the bridge");
   // The relayer's router URL is fixed for its fleet ID, and must be the one this entry's fleet serves.
   requireSatisfied(relayer.requires.fleet, request.fleet, fleet, 'relayer takes its enclave URL from another fleet');
   const relayerFleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
@@ -474,15 +476,18 @@ async function liveBridge(
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge receipt');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
   const portal = bridge.portal;
+  // The bridge's L2 is the rollup the Registry knows for its version.
+  const l2 = registryL2(chain.registryAddress, bridge.rollupVersion, rpc);
+  requireEqual(l2.rollup, bridge.rollup, 'Registry rollup for the bridge rollup version');
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalDeployment.codeHash, 'Portal code hash');
   requireValue(call(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
   for (const [signature, expected, name] of [
     ['$l2Portal()(bytes32)', bridge.token, 'Portal L2 token'],
     ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
     ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
-    ['ROLLUP()(address)', chain.rollup, 'Portal Rollup'],
-    ['INBOX()(address)', chain.inbox, 'Portal Inbox'],
-    ['OUTBOX()(address)', chain.outbox, 'Portal Outbox'],
+    ['ROLLUP()(address)', l2.rollup, 'Portal Rollup'],
+    ['INBOX()(address)', l2.inbox, 'Portal Inbox'],
+    ['OUTBOX()(address)', l2.outbox, 'Portal Outbox'],
     ['TEE_CERT_MANAGER()(address)', bridge.certManager, 'Portal CertManager'],
     ['TEE_NITRO_VALIDATOR()(address)', bridge.nitroValidator, 'Portal NitroValidator'],
     ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'frozen-notes verifier'],

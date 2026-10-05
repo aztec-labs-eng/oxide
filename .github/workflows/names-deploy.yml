@@ -122,7 +122,7 @@ jobs:
           RESOLVER_STATE_BUCKET NAMES_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETHERPLAN_OWNER=NAME_OWNER
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
-          AZTEC_NODE_URL AZTEC_NODE_API_KEY
+          AZTEC_NODE_API_KEY
       - name: Write unit references
         run: |
           set -euo pipefail
@@ -144,6 +144,13 @@ jobs:
               ;;
             *) echo "Unknown stage: $STAGE" >&2; exit 1 ;;
           esac
+          # name-core and the operator talk to their bridge's L2.
+          case $STAGE in
+            name-core) l2_ref="$RUNNER_TEMP/names/bridge-ref.json" ;;
+            operator-*) l2_ref="$RUNNER_TEMP/names/name-core-ref.json" ;;
+            *) l2_ref= ;;
+          esac
+          [[ -z $l2_ref ]] || node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$l2_ref"
       - name: Restore Aztec toolchain
         if: ${{ inputs.stage == 'operator-bootstrap' }}
         uses: ./.github/actions/setup-aztec-toolchain

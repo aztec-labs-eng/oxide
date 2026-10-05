@@ -90,7 +90,7 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).bridge, periphery);
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
   assert.equal(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').status, 0);
-  const otherChain = catalog.add('deployments/bridge/brg-v1', { ...catalog.read(bridge.path), rollup: hex('4', 40) });
+  const otherChain = catalog.add('deployments/bridge/brg-v1', { ...catalog.read(bridge.path), l1ChainId: 1 });
   env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherChain);
   assert.match(
     invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,

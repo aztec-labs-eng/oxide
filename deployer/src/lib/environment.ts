@@ -3,18 +3,19 @@ import path from 'node:path';
 
 import { parseJson, record, requireValue, root, stringField } from './commands.js';
 
-// The chain an environment deploys to: one L1 and one Aztec rollup on it. Receipts record the identity they were
-// deployed against, and every stage checks it with requireChain.
+// The chain an environment deploys to: one L1 and the Aztec Registry on it. Receipts record the L1 they were deployed
+// against, and every stage checks it with requireL1Chain. Each bridge chooses its L2, a rollup version the Registry
+// knows; units that work together check that they share it with requireSameL2.
 export type ChainIdentity = {
   chainId: number;
   genesisHash: string;
   registryAddress: string;
   registryCodeHash: string;
-  rollupVersion: string;
-  rollup: string;
-  inbox: string;
-  outbox: string;
 };
+
+export type L2Identity = { rollupVersion: string; rollup: string };
+
+export const rollupVersionPattern = /^(0|[1-9][0-9]*)$/;
 
 export type DeployEnvironment = {
   name: string;
@@ -48,15 +49,11 @@ export function environmentChain(name: unknown): ChainIdentity {
     genesisHash: stringField(chain.genesisHash, `${environment} genesis hash`, bytes32),
     registryAddress: stringField(chain.registryAddress, `${environment} Registry`, address),
     registryCodeHash: stringField(chain.registryCodeHash, `${environment} Registry code hash`, bytes32),
-    rollupVersion: stringField(chain.rollupVersion, `${environment} rollup version`, /^(0|[1-9][0-9]*)$/),
-    rollup: stringField(chain.rollup, `${environment} rollup`, address),
-    inbox: stringField(chain.inbox, `${environment} Inbox`, address),
-    outbox: stringField(chain.outbox, `${environment} Outbox`, address),
   };
 }
 
-// Fails unless a receipt's recorded chain (l1ChainId, l1GenesisHash, rollupVersion, rollup) is the environment's.
-export function requireChain(
+// Fails unless a receipt's recorded L1 (l1ChainId, l1GenesisHash) is the environment's, and it names an L2.
+export function requireL1Chain(
   chain: ChainIdentity,
   receipt: { l1ChainId?: unknown; l1GenesisHash?: unknown; rollupVersion?: unknown; rollup?: unknown },
   message: string,
@@ -64,8 +61,20 @@ export function requireChain(
   requireValue(
     receipt.l1ChainId === chain.chainId &&
       String(receipt.l1GenesisHash).toLowerCase() === chain.genesisHash.toLowerCase() &&
-      receipt.rollupVersion === chain.rollupVersion &&
-      String(receipt.rollup).toLowerCase() === chain.rollup.toLowerCase(),
+      typeof receipt.rollupVersion === 'string' &&
+      rollupVersionPattern.test(receipt.rollupVersion) &&
+      typeof receipt.rollup === 'string' &&
+      address.test(receipt.rollup),
+    message,
+  );
+}
+
+// Fails unless two receipts are on the same L2.
+export function requireSameL2(a: Partial<L2Identity>, b: Partial<L2Identity>, message: string): void {
+  requireValue(
+    a.rollupVersion !== undefined &&
+      a.rollupVersion === b.rollupVersion &&
+      String(a.rollup).toLowerCase() === String(b.rollup).toLowerCase(),
     message,
   );
 }

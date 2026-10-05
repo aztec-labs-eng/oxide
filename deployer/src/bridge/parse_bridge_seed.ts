@@ -12,6 +12,8 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
+  // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows.
+  rollupVersion: string;
   rate: string;
   globalLimit: string;
   fpcFundingCut: string;
@@ -56,6 +58,7 @@ export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolic
 const seedFields: readonly string[] = [
   'underlyingAddress',
   'underlyingCodeHash',
+  'rollupVersion',
   'rate',
   'globalLimit',
   'fpcFundingCut',
@@ -99,7 +102,8 @@ function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
-  // Chain fields belong to the environment, and salts and the FPC beneficiary are derived.
+  // The L1 and Registry belong to the environment, the rollup comes from the Registry, and salts and the FPC
+  // beneficiary are derived.
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
@@ -123,6 +127,7 @@ export function parseSeed(value: unknown): BridgeSeed {
   return {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
+    rollupVersion: stringField(seed.rollupVersion, 'rollupVersion', decimal),
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
     fpcFundingCut: stringField(seed.fpcFundingCut, 'fpcFundingCut', decimal),

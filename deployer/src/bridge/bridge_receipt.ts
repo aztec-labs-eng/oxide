@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
-import { deployEnvironment, environmentChain, environmentName, requireChain } from '../lib/environment.js';
+import { deployEnvironment, environmentChain, environmentName, requireL1Chain } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import {
   type CatalogRef,
@@ -248,7 +248,7 @@ export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecut
   fixed: body => ({ ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId }),
   facts: body => pick(body, peripheryFields),
   parseBody: (r, { id, environment, previous }) => {
-    requireChain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
+    requireL1Chain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
     const body = parseBridgeBody(r, environment, id);
     requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
     const retiredExecutors = r.retiredExecutors.map((value, index) => {
@@ -310,8 +310,9 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
     remoteSeed.equals(deploymentSeedBytes(checkedIn)),
     'remote deployment seed differs from checked-in deployment',
   );
-  parseSeed(parseJson(remoteSeed, 'bridge seed'));
-  requireChain(env.chain, raw, 'bridge receipt chain differs from the environment chain');
+  const seed = parseSeed(parseJson(remoteSeed, 'bridge seed'));
+  requireL1Chain(env.chain, raw, 'bridge receipt chain differs from the environment chain');
+  requireValue(raw.rollupVersion === seed.rollupVersion, 'bridge receipt rollup version differs from its seed');
   // The facts file's other fields, such as the token and Portal initialization evidence, pass through. The record
   // envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;

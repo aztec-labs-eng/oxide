@@ -4,9 +4,10 @@ This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
 hosted zone, domain, `ssmRoot`, `catalogPrefix`, and chain are in `environments/profiles/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
-`chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
-rollup, Inbox and Outbox) is the identity every unit of the environment deploys
-against; Terraform here does not read it. The root reads
+`chain` block (chain ID, genesis hash, and the Aztec Registry and its code hash)
+is the L1 every unit of the environment deploys against; Terraform here does not
+read it. Each bridge seed chooses its L2 by rollup version, and units that work
+together (a bridge, its channel, relayer and resolver operator) must share it. The root reads
 the existing public hosted zone and owns records for the domain and certificate
 validation for the shared TEE wildcard.
 It does not create or

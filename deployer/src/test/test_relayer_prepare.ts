@@ -96,18 +96,14 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   assert.equal(belowCost.status, 0, belowCost.stderr);
   assert.equal(JSON.parse(readFileSync(path.join(work, 'relayer-config.json'), 'utf8')).allow_unprofitable, true);
 
-  // The channel belongs to the chain, not to a bridge; a pair on another rollup does not serve.
-  const otherRollup = catalog.add('deployments/channel/chn-v2', {
-    ...catalog.read(channelRef.path),
-    id: 'chn-v2',
-    rollup: hex('5', 40),
-  });
+  // The channel belongs to an L2, not to a bridge; a pair on another rollup does not serve.
+  const otherRollup = addChannel(catalog, 'chn-v3', { rollupVersion: '7', rollup: hex('5', 40) });
   const otherChain = prepare({ bridge: bridgeRef, channel: otherRollup, fleet: fleetRef });
   assert.notEqual(otherChain.status, 0);
-  assert.match(otherChain.stderr, /channel is on another chain/);
+  assert.match(otherChain.stderr, /relayer channel is on another L2 than its bridge/);
   const offChainBridge = catalog.add('deployments/bridge/brg-v6', {
     ...catalog.read(bridgeRef.path),
-    rollup: hex('5', 40),
+    l1ChainId: 1,
   });
   const offChain = prepare({ bridge: offChainBridge, channel: channelRef, fleet: fleetRef });
   assert.notEqual(offChain.status, 0);

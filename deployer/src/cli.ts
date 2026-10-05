@@ -24,6 +24,7 @@ import { checkContractConstants } from './contracts/check_contract_constants.js'
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
 import { root } from './lib/commands.js';
+import { selectL2 } from './lib/l2.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
 import { loadAwsParams } from './load_aws_params.js';
@@ -148,6 +149,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   relayer_start: startRelayer,
   relayer_restart: restartRelayer,
   relayer_check: checkRelayer,
+  select_l2: selectL2,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
 };

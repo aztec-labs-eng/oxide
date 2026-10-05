@@ -2,6 +2,7 @@
   "deployment": {
     "underlyingAddress": "PENDING_SEPOLIA_SUSDS_ADDRESS",
     "underlyingCodeHash": "PENDING_SEPOLIA_SUSDS_CODE_HASH",
+    "rollupVersion": "1821665230",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
     "fpcFundingCut": "0",

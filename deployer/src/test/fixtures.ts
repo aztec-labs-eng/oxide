@@ -25,11 +25,12 @@ export type TestCandidate = Json & { stage: string; requires: Requires };
 
 export const dev = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8'));
 export const chain = dev.chain;
+// The L2 test bridges and channels serve: a rollup version the dev Registry knows.
+export const l2 = { rollupVersion: '1821665230', rollup: '0xD73A91bdcF6891C7642F3e460036e1ef2CC23178' };
 export const onChain = {
   l1ChainId: chain.chainId,
   l1GenesisHash: chain.genesisHash,
-  rollupVersion: chain.rollupVersion,
-  rollup: chain.rollup,
+  ...l2,
 };
 export const hex = (digit: string, length: number) => `0x${digit.repeat(length)}`;
 
@@ -142,6 +143,10 @@ const objects = JSON.parse(readFileSync(file, 'utf8'));
 const key = flags['--key'];
 const bytes = objects[key] === undefined ? undefined : Buffer.from(objects[key], 'base64');
 const etag = value => '"' + createHash('sha256').update(value).digest('hex').slice(0, 12) + '"';
+if (args[0] === 'ssm' && args[1] === 'get-parameter') {
+  console.error('An error occurred (ParameterNotFound)');
+  process.exit(254);
+}
 if (args[0] !== 's3api') process.exit(2);
 if (args[1] === 'get-object') {
   if (!bytes) { console.error('An error occurred (NoSuchKey)'); process.exit(1); }
@@ -189,6 +194,7 @@ export function fakeAws(directory: string, environment = 'dev'): TestCatalog & {
 export const seed = {
   underlyingAddress: hex('5', 40),
   underlyingCodeHash: hex('6', 64),
+  rollupVersion: l2.rollupVersion,
   rate: '1',
   globalLimit: '1000',
   fpcFundingCut: '1',
@@ -310,7 +316,7 @@ export function hostRelease(
       PORTAL_ADDRESS: values.portal ?? portal,
       L1_CHAIN_ID: String(chain.chainId),
       L2_TOKEN_ADDRESS: values.token ?? token,
-      ROLLUP_VERSION: chain.rollupVersion,
+      ROLLUP_VERSION: l2.rollupVersion,
     },
   };
 }

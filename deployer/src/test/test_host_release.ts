@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { addBridge, chain, fakeAws } from './fixtures.js';
+import { addBridge, chain, fakeAws, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -55,7 +55,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
       PORTAL_ADDRESS: `0x${'1'.repeat(40)}`,
       L1_CHAIN_ID: String(chain.chainId),
       L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`,
-      ROLLUP_VERSION: chain.rollupVersion,
+      ROLLUP_VERSION: l2.rollupVersion,
     }),
   );
   writeFileSync(path.join(release, 'enclave-id'), 'enc-0123456789ab');

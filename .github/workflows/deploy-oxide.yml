@@ -158,6 +158,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
 
   registrar_image:
     name: Build and publish registrar image

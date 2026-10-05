@@ -8,7 +8,8 @@ import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
-import { deployEnvironment } from '../lib/environment.js';
+import { deployEnvironment, requireSameL2 } from '../lib/environment.js';
+import { aztecNodeUrlParameter } from '../lib/l2.js';
 import {
   type CatalogRef,
   catalogPath,
@@ -107,11 +108,7 @@ export function resolveOperator(store: Store, accountsRef: CatalogRef, nameCoreR
   requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
   const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge') as BridgeReceipt;
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
-  requireValue(
-    String(channel.rollup).toLowerCase() === bridge.rollup.toLowerCase() &&
-      String(channel.rollupVersion) === bridge.rollupVersion,
-    'channel is on another L2 than the name-core bridge',
-  );
+  requireSameL2(channel, bridge, 'channel is on another L2 than the name-core bridge');
   return {
     accounts,
     nameCore,
@@ -159,7 +156,7 @@ export function prepareOperator(args: string[]): void {
   writeJson(path.join(directory, 'foundation.tfvars.json'), { aws_region: region });
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
-    aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
+    aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
     sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
     zone_id: profile.hostedZoneId,
     public_domain: `${id}.${profile.domain}`,

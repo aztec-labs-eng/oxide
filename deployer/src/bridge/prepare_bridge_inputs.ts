@@ -4,12 +4,14 @@ import path from 'node:path';
 
 import { root } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
+import { registryL2 } from '../lib/l2.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deriveL2TokenSalt } from './derive_l2_token_salt.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 
-// Bridge Etherplan inputs: the environment's chain from environments/profiles/<environment>.json and the bridge's seed.
+// Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's
+// seed, and the rollup the Registry knows for the seed's rollup version.
 export async function prepareBridgeInputs(args: string[]): Promise<void> {
   const [bridgeIdArg, environment, outputFile, ...extra] = args;
   if (!bridgeIdArg || !environment || !outputFile || extra.length) {
@@ -50,6 +52,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     const seedSha256 = deploymentSeedSha256(document);
     const seed = document.deployment;
     const chain = environmentChain(environment);
+    const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
     const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
     const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
@@ -69,10 +72,10 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       ['underlyingAddress', seed.underlyingAddress],
       ['underlyingCodeHash', seed.underlyingCodeHash],
       ['owner', owner],
-      ['rollupVersion', chain.rollupVersion],
-      ['rollup', chain.rollup],
-      ['inbox', chain.inbox],
-      ['outbox', chain.outbox],
+      ['rollupVersion', seed.rollupVersion],
+      ['rollup', l2.rollup],
+      ['inbox', l2.inbox],
+      ['outbox', l2.outbox],
       ['rate', seed.rate],
       ['globalLimit', seed.globalLimit],
       ['fpcBeneficiary', fpcBeneficiary],
@@ -111,7 +114,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
         workspace: `${environment}__${bridgeId}`,
         owner,
         genesisHash: chain.genesisHash,
-        rollupVersion: chain.rollupVersion,
+        rollupVersion: seed.rollupVersion,
         seedSha256,
         varFile: destination,
         fpcBeneficiary,
