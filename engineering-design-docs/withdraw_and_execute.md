@@ -119,7 +119,7 @@ The exact broadcasting mechanism is TBD.
 
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
 The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
-Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly. The withdrawal subsidy does not pay a direct call: it pays only a withdrawal that a code-free EOA relays through the `OperationExecutor`.
 
 ### Reentrancy
 
