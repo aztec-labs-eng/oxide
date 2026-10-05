@@ -3,7 +3,7 @@
 ## Fleet apply entry point
 
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a
-fleet by ID (`flt-vN`, such as `flt-v1`). For a first rollout, pass
+fleet by ID (such as `flt-v1` or `flt-sky-v3`). For a first rollout, pass
 the four catalog references from the bridge, host, registrar, and router
 publishers. Each reference is `{path,sha256}` under the environment profile's
 `catalogPrefix`; the private bucket is the `RELEASE_BUCKET` input

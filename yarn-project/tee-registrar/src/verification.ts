@@ -83,8 +83,9 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
   // The bridge ID grammar of deployer/src/lib/unit_id.ts.
   const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
   if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
+      bridge.id.length > 32 ||
       !bridge.ref.path.startsWith(bridgePrefix) ||
-      !/^[a-z]{1,4}-v[1-9][0-9]*\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
+      !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
       bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`) {
     throw new Error('invalid host bridge reference');
   }

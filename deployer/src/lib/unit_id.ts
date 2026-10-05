@@ -1,7 +1,7 @@
 import { requireValue, stringField } from './commands.js';
 import { deployEnvironment, environmentName } from './environment.js';
 
-// One grammar for every unit ID: 1-4 lowercase letters, a hyphen and vN, such as brg-v8 or sky-v2.
+// One grammar for every unit ID: a lowercase DNS label, such as brg-v8 or brg-sky-v3.
 // The environment is not part of an ID; tooling combines the two wherever uniqueness needs both (see unitScope).
 // Terraform, shell and the registrar carry literal copies of this grammar, checked by test_unit_id.
 export type UnitKind = 'bridge' | 'channel' | 'fleet' | 'relayer' | 'nameStack' | 'entry';
@@ -18,13 +18,13 @@ export const unitPrefix: Record<UnitKind, string> = {
 
 export const unitKinds = Object.keys(unitPrefix) as UnitKind[];
 export const maxUnitIdLength = 32;
-export const unitIdPattern = /^[a-z]{1,4}-v[1-9][0-9]*$/;
+export const unitIdPattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseUnitId(kind: UnitKind, value: unknown, what = `${kind} ID`): string {
   const id = stringField(value, what);
   requireValue(
     unitIdPattern.test(id) && id.length <= maxUnitIdLength,
-    `${what} must be 1-4 lowercase letters followed by -vN, at most ${maxUnitIdLength} characters: ${id}`,
+    `${what} must be a lowercase DNS label, at most ${maxUnitIdLength} characters: ${id}`,
   );
   return id;
 }

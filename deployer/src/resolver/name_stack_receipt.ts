@@ -9,6 +9,7 @@ import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { resolve } from '../lib/aws_param_helpers.js';
 import { cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
+import { maxUnitIdLength, unitIdPattern } from '../lib/unit_id.js';
 import {
   type CatalogRef,
   catalogPath,
@@ -92,7 +93,7 @@ export function publishNameStackPlan(args: string[]): void {
     'usage: publish_name_stack_plan PLAN_FILE BUCKET ENVIRONMENT NAMESTACK_ID STAGE',
   );
   requireValue(
-    /^[a-z][a-z0-9-]*[a-z0-9]$/.test(id) &&
+    unitIdPattern.test(id) && id.length <= maxUnitIdLength &&
       [
         'stealth-deposit',
         'name-registration',

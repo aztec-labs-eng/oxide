@@ -11,7 +11,8 @@ test('L2 token salt is pinned to the environment and bridge ID and separate from
   assert.notEqual(salt, deriveL2TokenSalt('dev', 'brg-v2'));
   assert.notEqual(salt, deriveL2TokenSalt('staging', 'brg-v1'));
   assert.notEqual(salt, claimFpcSalt('dev', 'brg-v1'));
-  assert.throws(() => deriveL2TokenSalt('dev', 'brg-dev-001'), /bridge ID/);
+  assert.notEqual(salt, deriveL2TokenSalt('dev', 'brg-dev-001'));
+  assert.throws(() => deriveL2TokenSalt('dev', 'brg_dev_001'), /bridge ID/);
 });
 
 test('the Broadcaster salt is pinned to the environment and channel ID and separate from the bridge salts', () => {
@@ -22,6 +23,6 @@ test('the Broadcaster salt is pinned to the environment and channel ID and separ
   assert.notEqual(salt, deriveL2TokenSalt('dev', 'brg-v1'));
   assert.notEqual(salt, claimFpcSalt('dev', 'brg-v1'));
   assert.notEqual(salt, broadcasterSalt('dev', 'sky-v1'));
-  assert.throws(() => broadcasterSalt('dev', 'abcde-v1'), /channel ID/);
-  assert.throws(() => broadcasterSalt('dev', 'ops-dev-006'), /channel ID/);
+  assert.notEqual(salt, broadcasterSalt('dev', 'ops-dev-006'));
+  assert.throws(() => broadcasterSalt('dev', 'ops_dev_006'), /channel ID/);
 });

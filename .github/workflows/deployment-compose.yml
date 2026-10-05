@@ -47,7 +47,7 @@ on:
         type: choice
         options: [plan, publish]
       deployment_id:
-        description: Deployment ID (1-4 lowercase letters followed by -vN); several entries can share a bridge
+        description: Deployment ID (lowercase DNS label, at most 32 characters); several entries can share a bridge
         required: true
         type: string
       deployment_type:

@@ -170,8 +170,8 @@ The manifests declare the producer of each value and explicit references to
 shared values. See [deployment input ownership](DEPLOYMENT_INPUTS.md).
 
 Deployment workflows set `TARGET_ENVIRONMENT` and, for unit inputs, `UNIT_ID`.
-Unit IDs use 1-4 lowercase letters followed by `-vN`, such as `ns-v1` or
-`sky-v2`. Unit-scoped signing and database credentials have no environment
+Unit IDs are lowercase DNS labels of at most 32 characters, such as `ns-v1`
+or `brg-sky-v3`. Unit-scoped signing and database credentials have no environment
 fallback. The name-stack owner and owner keystore explicitly default to the
 shared Portal owner entries.
 

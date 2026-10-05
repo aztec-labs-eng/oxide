@@ -1,8 +1,8 @@
 # Deployment seeds
 
 Deployable inputs live under `<environment>/bridges/<bridge ID>.json` and
-`<environment>/namestacks/<name stack ID>.json`. IDs use 1–4 lowercase letters
-followed by `-vN`; the directory supplies the environment. Copy `example.json`
+`<environment>/namestacks/<name stack ID>.json`. IDs are lowercase DNS labels
+of at most 32 characters; the directory supplies the environment. Copy `example.json`
 to the chosen ID filename and review its values before deploying. The dev and
 prod bridge directories also contain `sky-example.json`, an incomplete Sky bridge
 template. Fill its pending values and save it as `<bridge ID>.json`. The

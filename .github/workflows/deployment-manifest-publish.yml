@@ -23,7 +23,7 @@ on:
         required: true
         type: environment
       deployment_id:
-        description: Current composed deployment entry ID (1-4 lowercase letters followed by -vN)
+        description: Current composed deployment entry ID (lowercase DNS label, at most 32 characters)
         required: true
         type: string
       major_version:

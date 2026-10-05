@@ -175,7 +175,8 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.equal(parse('oxide-bridge', [bridge, fleet], 'sky-v7').deploymentId, 'sky-v7');
   assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /unit IDs must be distinct/);
   assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'brg-v7')]), /unit IDs must be distinct/);
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep-prod-007'), /1-4 lowercase letters/);
+  assert.equal(parse('oxide-bridge', [bridge, fleet], 'dep-prod-007').deploymentId, 'dep-prod-007');
+  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep_prod_007'), /lowercase DNS label/);
 });
 
 test('a full entry has the ordered public field list', () => {

@@ -37,6 +37,7 @@ test('registration rejects an attestation without sufficient time left', () => {
 
 test('host release paths follow the configured catalog prefix', () => {
   const prefix = 'releases/dev/';
+  const bridgeId = 'brg-sky-v3';
   const digest = 'a'.repeat(64);
   const bridgeSha = 'b'.repeat(64);
   const host = {
@@ -45,8 +46,8 @@ test('host release paths follow the configured catalog prefix', () => {
     sourceCommit: 'c'.repeat(40),
     eif: { path: `${prefix}artifacts/host/eif/${digest}/oxide.eif`, sha256: digest },
     requires: { bridge: {
-      kind: 'bridge', id: 'brg-v1', pin: 'identity', anchorSha256: 'd'.repeat(64),
-      ref: { path: `${prefix}deployments/bridge/brg-v1/${bridgeSha}.json`, sha256: bridgeSha },
+      kind: 'bridge', id: bridgeId, pin: 'identity', anchorSha256: 'd'.repeat(64),
+      ref: { path: `${prefix}deployments/bridge/${bridgeId}/${bridgeSha}.json`, sha256: bridgeSha },
     } },
     measurements: { PCR0: 'a'.repeat(96), PCR1: 'b'.repeat(96), PCR2: 'c'.repeat(96) },
     bridgeContext: {
@@ -58,4 +59,13 @@ test('host release paths follow the configured catalog prefix', () => {
   const sha = createHash('sha256').update(raw).digest('hex');
   assert.deepEqual(parseHostRelease(raw, sha, 'dev', prefix), host);
   assert.throws(() => parseHostRelease(raw, sha, 'dev', 'oxide-poc/dev/'), /EIF path/);
+  const longId = 'b'.repeat(33);
+  const longHost = { ...host, requires: { bridge: {
+    ...host.requires.bridge,
+    id: longId,
+    ref: { path: `${prefix}deployments/bridge/${longId}/${bridgeSha}.json`, sha256: bridgeSha },
+  } } };
+  const longRaw = Buffer.from(JSON.stringify(longHost));
+  const longSha = createHash('sha256').update(longRaw).digest('hex');
+  assert.throws(() => parseHostRelease(longRaw, longSha, 'dev', prefix), /invalid host bridge reference/);
 });

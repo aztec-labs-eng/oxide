@@ -12,7 +12,7 @@ relayer_load() {
   relayer_out=$(cd "$2" && pwd -P)
   jq -e '
     (.environment | type == "string" and test("^[a-z][a-z0-9-]{1,15}$")) and
-    (.relayer_id | type == "string" and test("^[a-z][a-z0-9-]{1,19}$")) and
+    (.relayer_id | type == "string" and test("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$") and length <= 32) and
     (.aws_region | type == "string" and test("^[a-z]{2}-[a-z]+-[0-9]$")) and
     (.state_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
     (.catalog_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and

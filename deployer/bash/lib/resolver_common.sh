@@ -11,8 +11,8 @@ resolver_load_namespace() {
     return 2
   }
   # The name stack ID grammar of deployer/src/lib/unit_id.ts.
-  [[ $NAMESTACK_ID =~ ^[a-z]{1,4}-v[1-9][0-9]*$ && ${#NAMESTACK_ID} -le 32 ]] || {
-    echo 'NAMESTACK_ID must be 1-4 lowercase letters followed by -vN, at most 32 characters' >&2
+  [[ $NAMESTACK_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#NAMESTACK_ID} -le 32 ]] || {
+    echo 'NAMESTACK_ID must be a lowercase DNS label, at most 32 characters' >&2
     return 2
   }
 

@@ -10,8 +10,8 @@ variable "namestack_id" {
   type = string
   validation {
     # The namestack_id grammar of deployer/src/lib/unit_id.ts.
-    condition     = can(regex("^[a-z]{1,4}-v[1-9][0-9]*$", var.namestack_id)) && length(var.namestack_id) <= 32
-    error_message = "namestack_id must be 1-4 lowercase letters followed by -vN, at most 32 characters."
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.namestack_id)) && length(var.namestack_id) <= 32
+    error_message = "namestack_id must be a lowercase DNS label, at most 32 characters."
   }
 }
 variable "db_name" {

@@ -46,10 +46,11 @@ It writes `{ "schemaVersion": "4", "deployments": [...] }` for both new and
 existing release lists.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
-unit shares: 1-4 lowercase letters followed by `-vN`, with a positive `N`,
-no leading zeroes, and at most 32 characters. For example, `sky-v2` is valid
-for any kind. The coordinator defaults to `brg`, `chn`, `flt`, `rly`, `ns` and
-`dep` when no ID override is supplied. The command prints the ID or, with `--mixer`, the unit's
+unit shares: a lowercase DNS label of at most 32 characters, using letters,
+digits and internal hyphens. For example, `brg-sky-v3` is valid for any kind.
+The coordinator takes a shared `unit_tag` of 1–15 characters, such as `sky-v3`,
+and defaults to IDs `brg-<tag>`, `chn-<tag>`, `flt-<tag>`, `rly-<tag>`,
+`ns-<tag>` and `dep-<tag>` when no ID override is supplied. The command prints the ID or, with `--mixer`, the unit's
 Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`.
 Bash scripts and workflows call it instead of carrying their own regexes;
 `lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal
