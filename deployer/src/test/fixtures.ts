@@ -254,8 +254,8 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
 }
 
 // Publishes a seed and a first bridge revision of `id`, current unless told otherwise.
-export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}, current = true) {
-  const seedRef = catalog.add(`deployments/seeds/bridges/${id}`, seed);
+export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}, current = true, seedValue: Json = seed) {
+  const seedRef = catalog.add(`deployments/seeds/bridges/${id}`, seedValue);
   const candidate = bridgeCandidate(id, seedRef, overrides);
   return { seedRef, candidate, ref: catalog.addRecord(bridgeUnit, id, candidate, { current }) };
 }

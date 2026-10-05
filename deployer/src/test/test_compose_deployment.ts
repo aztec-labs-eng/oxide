@@ -15,7 +15,7 @@ import { unitDirectory } from '../lib/unit_record.js';
 import { relayerUnit } from '../relayer/relayer.js';
 import { nameStackUnit } from '../resolver/name_stack_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
-import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal } from './fixtures.js';
+import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal, seed } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 type Ref = { path: string; sha256: string };
@@ -33,9 +33,9 @@ const choices = {
 };
 
 // A full deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
-function fixture() {
+function fixture(seedValue?: Json) {
   const store = memoryStore();
-  const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7');
+  const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7', {}, true, seedValue);
   const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', bridgeRef));
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = store.add('deployments/service/registrar', { service: 'registrar', image: image('registrar') });
@@ -194,6 +194,7 @@ test('a full entry has the ordered public field list', () => {
     'updatedAt',
     'chainId',
     'token',
+    'underlying',
     'portal',
     'portalOwner',
     'l2Token',
@@ -247,6 +248,7 @@ test('a full entry has the ordered public field list', () => {
   assert.equal(entry.deployedAtBlock, records.bridge.portalDeployment.blockNumber);
   assert.equal(entry.sipaRecoveryProtocol, 'account');
   assert.equal(entry.token, hex('5', 40));
+  assert.equal(entry.underlying, hex('5', 40));
   assert.equal(entry.withdrawalSubsidy, hex('0', 40));
   assert.equal(entry.pcr0, 'ab'.repeat(48));
   assert.equal(entry.enclaveUrl, 'https://flt-v7.example/rpc');
@@ -275,6 +277,30 @@ test('lower types stop at their own fields', () => {
   ) as Json;
   assert.equal(Object.keys(relayed).at(-1), 'relayerAddress');
   assert.equal(relayed.nameRegistry, undefined);
+});
+
+test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underlying', () => {
+  const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
+  const { store, request } = fixture({
+    ...seed,
+    fpcFundingCut: '0',
+    withdrawalExecutor: {
+      kind: 'sky',
+      dai: pin('D'),
+      usds: pin('E'),
+      sUsds: { address: seed.underlyingAddress, codeHash: seed.underlyingCodeHash },
+      daiUsds: pin('F'),
+      daiPortal: pin('A'),
+      fpcFunder: pin('B'),
+    },
+  });
+  const entry = buildEntry(
+    resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined }, store),
+    live,
+    meta,
+  ) as Json;
+  assert.equal(entry.token, hex('D', 40));
+  assert.equal(entry.underlying, hex('5', 40));
 });
 
 test('catalog checks reject records that do not form one deployment', () => {

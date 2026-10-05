@@ -69,6 +69,7 @@ export type BridgeEntry = {
   updatedAt: string;
   chainId: string;
   token: string;
+  underlying: string;
   portal: string;
   portalOwner: string;
   l2Token: string;
@@ -300,7 +301,10 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     deployedAtBlock: bridge.portalDeployment.blockNumber,
     updatedAt: meta.updatedAt,
     chainId: String(bridge.l1ChainId),
-    token: seed.underlyingAddress,
+    // `token` is the environment's token, the one users hold and deposit. A Sky bridge holds sUSDS but its
+    // users still deal in DAI, so the seed's pinned DAI is the token and `underlying` names the Portal's asset.
+    token: seed.withdrawalExecutor?.dai.address ?? seed.underlyingAddress,
+    underlying: seed.underlyingAddress,
     portal: bridge.portal,
     portalOwner: live.portalOwner,
     l2Token: bridge.token,
