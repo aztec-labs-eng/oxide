@@ -124,8 +124,8 @@ unconstrained fn record_deposit(contract_address: AztecAddress, recipient: Aztec
 ///
 /// Marks a deposit as spent once its nullifier is in the tree, and forgets it once the spend can no longer be reorged.
 ///
-/// Must run before any execution that reads the hints at the same anchor block, so that a spent fact retracted by a
-/// reorg is re-evaluated before the deposit can be selected again.
+/// Should be called during contract sync so that already spent deposits are not used again in follow-up
+/// transactions.
 pub unconstrained fn sync_deposits(contract_address: AztecAddress, owner: AztecAddress) {
     let unspent = unspent_deposits(contract_address, owner);
     let statuses = get_nullifier_statuses(unspent.map(|deposit: Deposit| deposit.nullifier));
