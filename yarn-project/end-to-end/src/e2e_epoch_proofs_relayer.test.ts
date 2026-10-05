@@ -117,9 +117,9 @@ describe('e2e_epoch_proofs_relayer', () => {
       );
       await rollupSetup.assertReceiptProven(receipt);
 
-      const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
-      expect(captures).toHaveLength(1);
-      expect(captures[0].prover.toString()).toBe(relayerAddress.toString());
+      // The rollup records the prover of the proof that moved the tip to `provenAfter`.
+      const firstProver = await rollupSetup.rollup.getContract().read.getFirstProvenBy([BigInt(provenAfter)]);
+      expect(firstProver.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
       // The collector waits out its confirmation depth before it claims, then pays the tips to the relayer key.
       await retryUntil(

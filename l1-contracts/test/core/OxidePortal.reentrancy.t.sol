@@ -105,7 +105,7 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
   {
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](0);
     _withdrawWithCallback(
-      _defaultWithdrawParams(), abi.encodeCall(portal.claimProverTips, (IProverSubsidy(address(0)), claims)), false
+      _defaultWithdrawParams(), abi.encodeCall(portal.claimProverTips, (IProverSubsidy(address(0)), address(0), claims)), false
     );
   }
 
