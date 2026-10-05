@@ -7,7 +7,6 @@ import { type Hex, getContract } from 'viem';
 import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
-/** TS wrapper around `TeeRegistry.sol`. */
 export class TeeRegistryContract {
   public readonly address: EthAddress;
 

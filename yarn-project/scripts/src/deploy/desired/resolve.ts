@@ -126,8 +126,11 @@ export async function resolveLabel(
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
-export async function resolveChainResources(context: DesiredContext, enclavePcr0: string | undefined) {
-  const resources = new Resources();
+export async function resolveChainResources(
+  context: DesiredContext,
+  enclavePcr0: string | undefined,
+  resources = new Resources(),
+) {
   const { spec, client } = context;
   const external: Record<string, string> = {};
   for (const [name, contract] of Object.entries({
