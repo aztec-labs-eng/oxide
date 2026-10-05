@@ -457,10 +457,18 @@ test('a full entry needs a fresh smoke when a deposit-path unit moves', () => {
   assert.equal(smokeRequired(f.store, fleetMoved), false);
   const revision = publishEntry(f.store, planEntry(f.store, fleetMoved, buildEntry(fleetMoved, live, later)));
   assert.deepEqual(revision.record.smoke, smoke);
+  // A relayer revision keeps the smoke too; a new operator revision needs a fresh one.
   const relayer = f.store.addRecord(relayerUnit, 'rly-v7', f.relayerCandidate(f.relayerRequires({ fleet })), {
     previous: f.relayerRef,
   });
-  assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, relayer }, f.store)), true);
+  assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, relayer }, f.store)), false);
+  const operator = f.store.addRecord(
+    operatorUnit,
+    'rop-v7',
+    { ...f.operatorCandidate(f.nameCoreRef, f.bridgeRef), runtime: { public_url: 'https://rop-v7.example/v2' } },
+    { previous: f.operatorRef },
+  );
+  assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, relayer, operator }, f.store)), true);
 });
 
 test('a bridge periphery revision keeps the fleet, host and name units, and moves the relayer onto it', () => {

@@ -600,8 +600,9 @@ async function liveRelayed(
 }
 
 // Checks 16 to 20 against live state.
-// The units on the deposit path. A funded smoke runs when one of them moves.
-const smokeRoles = ['bridge', 'relayer', 'accounts', 'nameCore', 'operator'] as const;
+// The units whose contracts or entry a deposit resolves through. A funded smoke runs when one of them moves; the
+// evidence also names the relayer that swept it.
+const smokeRoles = ['bridge', 'accounts', 'nameCore', 'operator'] as const;
 
 // Whether a full entry needs fresh smoke evidence: it has none yet, or a deposit-path unit moved since it ran.
 export function smokeRequired(store: Store, records: Records): boolean {
@@ -633,11 +634,15 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 
 // Checks smoke evidence against the entry's units and the chain: the test name, the CCIP proof through the
 // operator's gateway, the watcher's L2 broadcast and the relayer's L1 sweep into this Portal.
-export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
+export async function verifySmokeEvidence(store: Store, records: Records, evidence: Json, rpc: string): Promise<void> {
   const { bridge, seed, channel, nameCore, operator, accounts } = records;
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to a full entry');
-  for (const role of smokeRoles.filter(name => name !== 'bridge'))
+  for (const role of ['accounts', 'nameCore', 'operator'] as const)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
+  requireValue(
+    sameIdentity(readRecord(store, relayerUnit, evidence.relayer).requires.channel, records.relayer!.requires.channel),
+    "smoke evidence is from a relayer on another channel",
+  );
   const client = createPublicClient({ transport: http(rpc) });
   const resolver = nameCore.contracts.resolver;
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'public gateway URL');
@@ -742,7 +747,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   if (records.nameCore) {
     const stored = readCurrent(store, entryUnit, records.request.deploymentId)?.record.smoke as Json | undefined;
     const evidence = smoke ?? (needsSmoke ? undefined : stored);
-    if (smoke) await verifySmokeEvidence(records, smoke, rpc);
+    if (smoke) await verifySmokeEvidence(store, records, smoke, rpc);
     await liveFull(records, rpc, evidence);
   }
   return { portalOwner, warnings };
