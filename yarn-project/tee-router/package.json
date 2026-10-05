@@ -15,7 +15,7 @@
     "@aws-sdk/client-dynamodb": "^3.1045.0",
     "@aws-sdk/client-servicediscovery": "^3.1045.0",
     "@aws-sdk/client-ssm": "^3.1045.0",
-    "@aztec/foundation": "5.2.0",
+    "@aztec/foundation": "5.3.0-nightly.20260926",
     "@oxide/telemetry": "workspace:^"
   },
   "devDependencies": {

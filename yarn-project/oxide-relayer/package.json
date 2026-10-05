@@ -16,11 +16,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/aztec.js": "5.2.0",
-    "@aztec/constants": "5.2.0",
-    "@aztec/ethereum": "5.2.0",
-    "@aztec/foundation": "5.2.0",
-    "@aztec/stdlib": "5.2.0",
+    "@aztec/aztec.js": "5.3.0-nightly.20260926",
+    "@aztec/constants": "5.3.0-nightly.20260926",
+    "@aztec/ethereum": "5.3.0-nightly.20260926",
+    "@aztec/foundation": "5.3.0-nightly.20260926",
+    "@aztec/stdlib": "5.3.0-nightly.20260926",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

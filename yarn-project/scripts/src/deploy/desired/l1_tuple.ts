@@ -569,22 +569,32 @@ export async function applyTupleContract(
   predicted: PredictedTuple,
   node: TupleNode,
 ): Promise<boolean> {
-  if (await hasCode(c.publicClient, predicted.addresses[node])) {
-    return false;
-  }
-  if (predicted.given.includes(node)) {
+  if (predicted.given.includes(node) && !(await hasCode(c.publicClient, predicted.addresses[node]))) {
     throw new Error(`External ${node} ${predicted.addresses[node]} holds no code.`);
+  }
+  return await applyCreate2Contract(c, {
+    name: node,
+    address: predicted.addresses[node],
+    salt: predicted.salts[node],
+    initcode: predicted.initcodes[node],
+  });
+}
+
+export async function applyCreate2Contract(
+  c: TupleClients,
+  contract: { name: string; address: Address; salt: Hex; initcode: Hex },
+): Promise<boolean> {
+  const { name, address, salt, initcode } = contract;
+  if (await hasCode(c.publicClient, address)) {
+    return false;
   }
   const code = await c.publicClient.getCode({ address: CREATE2_DEPLOYER });
   if (!code || keccak256(code) !== CREATE2_DEPLOYER_CODE_HASH) {
     throw new Error('The deterministic deployer does not hold the canonical proxy code.');
   }
-  await send(c, `deploy ${node}`, {
-    to: CREATE2_DEPLOYER,
-    data: concatHex([predicted.salts[node], predicted.initcodes[node]]),
-  });
-  if (!(await hasCode(c.publicClient, predicted.addresses[node]))) {
-    throw new Error(`${node} holds no code after deployment.`);
+  await send(c, `deploy ${name}`, { to: CREATE2_DEPLOYER, data: concatHex([salt, initcode]) });
+  if (!(await hasCode(c.publicClient, address))) {
+    throw new Error(`${name} holds no code after deployment.`);
   }
   return true;
 }

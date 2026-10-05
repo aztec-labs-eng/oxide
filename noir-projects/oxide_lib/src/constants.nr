@@ -66,6 +66,9 @@ pub global TOKEN_UPDATE_DELAY: u64 = 315_360_000;
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
+// The L2 recipient of `TeeRegistry` registration messages. No contract consumes them.
+pub global TEE_REGISTRY_L2_RECIPIENT: Field = sha256_to_field("OXIDE_TEE_REGISTRY::L2_RECIPIENT".as_bytes());
+
 // Per-tx deposit/transfer/withdraw cap in token base units. The client-facing deposit limit is 2500 USD; this enforced
 // cap sits above it because mainnet USDC/USDT deposits are swapped into DAI by the Pool and capped on the swap OUTPUT,
 // which exceeds the sent USD amount whenever DAI trades below 1 USDC. The value is deliberately non-round: it is an

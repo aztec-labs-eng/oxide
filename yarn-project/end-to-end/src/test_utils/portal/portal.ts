@@ -14,7 +14,7 @@ import {
   type PasskeyTestAccountData,
   buildPasskeyTestSpendMetadata,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
+import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
@@ -79,6 +79,7 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
+  readonly teeRegistry: TeeRegistryContract;
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
@@ -111,6 +112,7 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
+    this.teeRegistry = l1Contracts.teeRegistry;
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
@@ -319,6 +321,7 @@ export class Portal {
     const peer = LocalTeeSigner.random(this.portalDomain);
     await registerTeeSigner({
       portal: this.portal,
+      teeRegistry: this.teeRegistry,
       l2Token: this.contract,
       rollupSetup: this.rollupSetup,
       deployer: this.deployer,

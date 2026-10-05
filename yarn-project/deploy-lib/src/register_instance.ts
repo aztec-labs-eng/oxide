@@ -3,6 +3,7 @@ import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxStatus } from '@aztec/aztec.js/tx';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
 
+import { TeeRegistryContract } from '@oxide/l1-contracts';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
@@ -57,6 +58,15 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
   console.log(`  enclave: eth=${ethAddress} secp256k1X=${publicKeyX.toString()}`);
+  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
+
+  const teeRegistryAddress = await state.getTeeRegistry();
+  if (!teeRegistryAddress) {
+    throw new Error(
+      `register_instance: no tee-registry in SSM for '${version}'. Run the deploy's converge phase first.`,
+    );
+  }
+  const teeRegistry = new TeeRegistryContract(l1Client, teeRegistryAddress as `0x${string}`);
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the
   // deploy staged (and its approve-pcr0 phase approved). A mismatch means the host is running different bytes.
@@ -131,7 +141,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
         console.log(`  leaf staged (tx=${txHash}, leafHash=${leafCertHash.toString()})`);
       }
 
-      const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
       console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
       if (await portal.isTeeAttestationHashStaged(attestationTbsKeccak)) {
         console.log('  attestation hash already staged; skipping');
@@ -190,6 +199,24 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       messageKey = teeAddedEvent.messageKey;
       leafIndex = teeAddedEvent.leafIndex;
       console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
+    } finally {
+      await opts.l1Lock.release();
+    }
+  }
+
+  if (await teeRegistry.isTeeRegistered(ethAddress)) {
+    console.log(`Enclave ${ethAddress} already on the TeeRegistry; skipping.`);
+  } else {
+    await opts.l1Lock.acquire(l1Client.account.address);
+    try {
+      console.log('Calling teeRegistry.registerTee on L1...');
+      const { txHash } = await expectL1Success(
+        'teeRegistry.registerTee',
+        teeRegistry.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
+          waitForReceipt: true,
+        }),
+      );
+      console.log(`  teeRegistry.registerTee tx: ${txHash}`);
     } finally {
       await opts.l1Lock.release();
     }

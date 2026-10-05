@@ -1,7 +1,5 @@
 use super::{
-    asserted_note::{AssertedNote, note_creation_tx_hash_slot},
-    effects::emit_insertion_effect,
-    immutables::get_immutables,
+    asserted_note::AssertedNote, deposits::sync_deposits, effects::emit_insertion_effect, immutables::get_immutables,
     validation::validate_note,
 };
 use aztec::{
@@ -22,7 +20,7 @@ use aztec::{
         },
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
-    oracle::{capsules, get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
+    oracle::{get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
     protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Deserialize, Hash, Packable, Serialize}},
     utils::array::subarray,
 };
@@ -117,8 +115,6 @@ global PENDING_NOTE_VALIDATIONS_SLOT: Field = sha256_to_field("OXIDE_TOKEN::PEND
 #[derive(Deserialize, Serialize)]
 struct ValidatedNote {
     request: NoteValidationRequest,
-    tx_hash: Field,
-    unique_note_hash: Field,
     anchor_block_hash: Field,
 }
 
@@ -171,7 +167,8 @@ pub unconstrained fn note_handler(
     }
 }
 
-/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
+/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them. Then
+/// syncs the deposit hints of `scope`.
 pub unconstrained fn sync_state_batched(
     contract_address: AztecAddress,
     _compute_note_hash: ComputeNoteHash,
@@ -211,7 +208,7 @@ pub unconstrained fn sync_state_batched(
             let request = pending.get(i);
             let discovered = DiscoveredNote::deserialize(request.serialize());
             let note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
-            let maybe_validated = validate_note(
+            let maybe_anchor_block_hash = validate_note(
                 note,
                 contract_address,
                 l1_portal,
@@ -219,11 +216,8 @@ pub unconstrained fn sync_state_batched(
                 discovered.owner,
                 effects.get(i),
             );
-            if maybe_validated.is_some() {
-                let (unique_note_hash, anchor_block_hash) = maybe_validated.unwrap_unchecked();
-                passers.push(
-                    ValidatedNote { request, tx_hash: discovered.tx_hash, unique_note_hash, anchor_block_hash },
-                );
+            if maybe_anchor_block_hash.is_some() {
+                passers.push(ValidatedNote { request, anchor_block_hash: maybe_anchor_block_hash.unwrap_unchecked() });
             }
         }
 
@@ -243,12 +237,6 @@ pub unconstrained fn sync_state_batched(
                 if (passer.anchor_block_hash == head_hash) | in_archive.get(i) {
                     aztec::protocol::logging::debug_log("Validated note");
                     queue.push(passer.request);
-                    capsules::store(
-                        contract_address,
-                        note_creation_tx_hash_slot(passer.unique_note_hash),
-                        passer.tx_hash,
-                        AztecAddress::zero(),
-                    );
                 } else {
                     aztec::protocol::logging::debug_log("Dropping note whose anchor block hash is not in the chain");
                 }
@@ -256,4 +244,6 @@ pub unconstrained fn sync_state_batched(
             validate_and_store_enqueued_notes_and_events(scope);
         }
     }
+
+    sync_deposits(contract_address, scope);
 }

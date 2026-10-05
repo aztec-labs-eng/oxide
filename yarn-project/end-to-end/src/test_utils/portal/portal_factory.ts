@@ -7,6 +7,7 @@ import type { Logger } from '@aztec/foundation/log';
 import {
   OxidePortalContract,
   ProverSubsidyAbi,
+  type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyAbi,
@@ -17,10 +18,12 @@ import {
   deployOxidePortal,
   deployPlainWithdrawalExecutor,
   deployProverSubsidy,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -161,6 +164,7 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
+  teeRegistry: TeeRegistryContract;
   depositSubsidyAddress: EthAddress;
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
@@ -331,6 +335,15 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+    });
+    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
+
     const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
     const depositSubsidyAddress = await deployDepositSubsidy(
       l1Client,
@@ -387,6 +400,7 @@ export class PortalFactory {
 
     await registerTeeSigner({
       portal,
+      teeRegistry,
       l2Token: contract,
       rollupSetup: this.rollupSetup,
       deployer,
@@ -411,6 +425,7 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
+      teeRegistry,
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,

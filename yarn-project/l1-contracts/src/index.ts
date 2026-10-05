@@ -15,6 +15,8 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
+  TeeRegistryAbi,
+  TeeRegistryBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositSubsidyAbi,
@@ -39,6 +41,8 @@ export {
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
+  type DeployTeeRegistryArgs,
+  deployTeeRegistry,
   deployFirstProverProofSubmitter,
   deployDepositSubsidy,
   deployWithdrawalSubsidy,
@@ -59,6 +63,7 @@ export {
   OxidePortalContract,
   encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
+export { TeeRegistryContract } from './tee_registry.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

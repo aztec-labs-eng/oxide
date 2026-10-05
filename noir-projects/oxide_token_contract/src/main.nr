@@ -421,7 +421,7 @@ pub contract OxideToken {
         }
     }
 
-    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
+    /// Verifies if a deposit is legitimate and stores it for later processing.
     #[external("utility")]
     unconstrained fn store_deposit(
         inbox_index: Field,
