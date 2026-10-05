@@ -11,7 +11,7 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Address, Hex } from 'viem';
+import { type Address, type Hex, zeroAddress } from 'viem';
 
 import { type Deployment, validateManifest } from '../../lib/deployment_env_manifest.js';
 import type { DesiredContext } from './context.js';
@@ -205,6 +205,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
               registry: context.spec.l1.aztecRegistry.address,
               rollupVersion: entry.rollupVersion,
               portal: entry.portal,
+              teeRegistry: zeroAddress,
               name,
               symbol,
               decimals,

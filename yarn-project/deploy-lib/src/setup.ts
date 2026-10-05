@@ -5,11 +5,16 @@ import { waitForNode } from '@aztec/aztec.js/node';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
+import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import type { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import * as accountStore from './account_store.js';
@@ -84,8 +89,9 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l1Client: ExtendedViemWalletClient | undefined;
   // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
-  // against the on-chain binding). Auto-imply rather than make callers thread three flags.
-  if (opts.l1 || opts.portal || opts.tee) {
+  // against the on-chain binding); `l2Token` needs the portal (its immutables follow from it).
+  // Auto-imply rather than make callers thread four flags.
+  if (opts.l1 || opts.portal || opts.tee || opts.l2Token) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
     l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), withL1PriorityFee(chain.chainInfo));
@@ -93,7 +99,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let portal: OxidePortalContract | undefined;
-  if (opts.portal || opts.tee) {
+  if (opts.portal || opts.tee || opts.l2Token) {
     const portalAddr = opts.portalAddress ?? env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
@@ -108,12 +114,8 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   let l2Token: OxideTokenContract | undefined;
   if (opts.l2Token) {
     const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
-    const l2TokenInstance = await node.getContract(l2TokenAddress);
-    if (!l2TokenInstance) {
-      throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
-    }
-    await wallet.registerContract(l2TokenInstance, OxideTokenContract.artifact);
-    l2Token = OxideTokenContract.at(l2TokenAddress, wallet);
+    const immutables = await l2TokenImmutablesOf(l1Client!, portal!);
+    l2Token = await registerOxideToken(wallet, immutables, l2TokenAddress);
     console.log(`L2 token: ${l2TokenAddress.toString()}`);
   }
 
@@ -178,4 +180,23 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
     bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
   });
   return account;
+}
+
+/** The L2 token's immutables, derived from its L1 portal. */
+async function l2TokenImmutablesOf(
+  client: ExtendedViemWalletClient,
+  portal: OxidePortalContract,
+): Promise<OxideTokenImmutables> {
+  const underlying = (await portal.getUnderlying()).toString();
+  const erc20 = { address: underlying, abi: TestERC20Abi } as const;
+  const [name, symbol, decimals] = await client.multicall({
+    contracts: [
+      { ...erc20, functionName: 'name' },
+      { ...erc20, functionName: 'symbol' },
+      { ...erc20, functionName: 'decimals' },
+    ],
+    allowFailure: false,
+    multicallAddress: MULTI_CALL_3_ADDRESS,
+  });
+  return { portal: portal.address, teeRegistry: EthAddress.ZERO, name, symbol, decimals, maxNoteAmount: TX_AMOUNT_CAP };
 }

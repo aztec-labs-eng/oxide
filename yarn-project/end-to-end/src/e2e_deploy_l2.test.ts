@@ -1,14 +1,7 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 
 import { deployOxidePortal } from '@oxide/l1-contracts';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import {
-  applyL2Tuple,
-  l2Salt,
-  predictL2Tuple,
-  readL2Tuple,
-  recordInstance,
-} from '@oxide/scripts/deploy/desired/l2_tuple.js';
+import { applyL2Tuple, predictL2Tuple, readL2Tuple, recordInstance } from '@oxide/scripts/deploy/desired/l2_tuple.js';
 
 import { afterAll, beforeAll, expect, jest, test } from '@jest/globals';
 
@@ -23,7 +16,7 @@ afterAll(async () => {
   await rollup?.teardown();
 });
 
-test('the production L2 tuple recovers a published initializer and a lost L1 response on a local rollup', async () => {
+test('the production L2 tuple publishes the token and recovers a lost L1 response on a local rollup', async () => {
   const { aztecNode, wallet, accounts, deployL1ContractsValues } = rollup.context;
   const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
   const owner = EthAddress.fromString(l1Client.account.address);
@@ -47,18 +40,12 @@ test('the production L2 tuple recovers a published initializer and a lost L1 res
     registry: l1ContractAddresses.registryAddress.toString(),
     rollupVersion: String(rollupVersion),
     portal: portal.address.toString(),
+    teeRegistry: EthAddress.ZERO.toString(),
     name: 'Test',
     symbol: 'TEST',
     decimals: 18,
   };
   const tuple = await predictL2Tuple(inputs);
-  const method = OxideTokenContract.deploy(wallet, portal.address, inputs.name, inputs.symbol, inputs.decimals, {
-    salt: l2Salt(inputs, 'token'),
-    universalDeploy: true,
-  });
-  expect(recordInstance(await method.getInstance())).toEqual(tuple.token.instance);
-  await method.send({ from: accounts[0], skipInitialization: true });
-  expect((await readL2Tuple(aztecNode, portal, tuple)).tokenInitialized).toBe(false);
   const initialize = portal.initialize.bind(portal);
   const spy = jest.spyOn(portal, 'initialize').mockImplementationOnce(async (...args) => {
     await initialize(...args);
@@ -67,12 +54,14 @@ test('the production L2 tuple recovers a published initializer and a lost L1 res
   await expect(applyL2Tuple(aztecNode, portal, tuple, { wallet, address: accounts[0] })).rejects.toThrow(
     'lost successful L1 initialize response',
   );
-  const published = recordInstance((await aztecNode.getContract(await method.getAddress()))!);
+  const published = recordInstance(
+    (await aztecNode.getContract(AztecAddress.fromStringUnsafe(tuple.token.instance.address)))!,
+  );
   expect(published).toEqual(tuple.token.instance);
   expect((await readL2Tuple(aztecNode, portal, tuple)).portalInitialized).toBe(true);
   expect(await applyL2Tuple(aztecNode, portal, tuple, { wallet, address: accounts[0] })).toEqual({
     tokenPublished: true,
-    tokenInitialized: true,
+    tokenLocked: true,
     portalInitialized: true,
     broadcasterPublished: true,
   });

@@ -36,6 +36,8 @@ pub global WEBAUTHN_FLAG_USER_VERIFIED: u8 = 0x04;
 
 pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
 
+pub global DOM_SEP__TOKEN_IMMUTABLES: u32 = 0x67A58CB3;
+
 // Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
 pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
@@ -53,8 +55,11 @@ pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
 pub global DEPOSIT_EFFECT_TYPE: u8 = 4;
 
 // Storage slots in `oxide_token_contract::Storage`; must match the `#[storage]` macro layout.
-pub global BALANCES_STORAGE_SLOT: Field = 3;
-pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
+pub global BALANCES_STORAGE_SLOT: Field = 1;
+pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 2;
+
+// The class-update delay that `lock_update_delay` sets, in seconds: 10 years.
+pub global TOKEN_UPDATE_DELAY: u64 = 315_360_000;
 
 // Signer-registration L1 -> L2 messages use a constant zero secret: registration is public, so there is nothing to
 // hide.

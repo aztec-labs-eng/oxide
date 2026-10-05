@@ -129,12 +129,13 @@ Enclave approval happens on-chain. Each registration verifies a Nitro attestatio
 
 ### L2
 
-The `OxideToken` contract performs some operations on construction:
+The `OxideToken` contract's address commits to its immutables: the L1 portal, the TEE registry, the name, the symbol, the decimals, and the max note amount.
 
-- It receives the L1 portal address as a constructor parameter
-- Its upgradeability delay is set to ~infinity. A compromised kernel could forge `msg.sender` on public calls and upgrade other contracts without their consent. By setting the upgradeability delay to ~infinity, we prevent that.
+The address preimage holds only a commitment to the immutables. A wallet stores the values in a capsule once, and each token call and each note sync checks them against the token's instance. The commitment is the instance's salt. Public code cannot read the salt, so only private and utility code can read the immutables.
 
-The contract maintains an `approved_signers` map in the public data tree. Entries are only ever written via the public `consume_signer_registration` function, which consumes a specific L1→L2 message minted by the L1 portal at TEE registration time. The contract only ever writes `true`; entries are never cleared.
+The deploy publishes the token and sets its upgradeability delay to ~infinity in the same tx. A compromised kernel could forge `msg.sender` on public calls and upgrade other contracts without their consent. The ~infinite delay prevents that. Anyone can call `lock_update_delay`, so a token that someone published without the lock can be locked later.
+
+The contract maintains an `approved_signers` map in the public data tree. Entries are only ever written via `consume_signer_registration`, which consumes a specific L1→L2 message minted by the L1 portal at TEE registration time. The consume runs in private, because public code cannot read the immutables, and it enqueues the public write. The contract only ever writes `true`; entries are never cleared.
 
 ### Enclave
 

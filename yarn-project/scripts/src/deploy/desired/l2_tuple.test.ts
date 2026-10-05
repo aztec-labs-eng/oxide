@@ -1,12 +1,21 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { BatchCall } from '@aztec/aztec.js/contracts';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
+import { UPDATES_VALUE_SIZE } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import { PublicKeys } from '@aztec/stdlib/keys';
+import {
+  DelayedPublicMutableValues,
+  DelayedPublicMutableValuesWithHash,
+  ScheduledDelayChange,
+  ScheduledValueChange,
+} from '@aztec/stdlib/delayed-public-mutable';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { predictOxideTokenInstance } from '@oxide/oxide-client/token.js';
+import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { computeTokenImmutablesHash } from '@oxide/oxide-lib/token_immutables.js';
 
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
@@ -16,10 +25,10 @@ import {
   type L2Portal,
   type L2Tuple,
   applyL2Tuple,
-  l2Salt,
+  broadcasterSalt,
   predictL2Tuple,
-  readL2Tuple,
   recordInstance,
+  tokenImmutables,
 } from './l2_tuple.js';
 
 const inputs: L2Inputs = {
@@ -29,11 +38,12 @@ const inputs: L2Inputs = {
   registry: '0x1111111111111111111111111111111111111111',
   rollupVersion: '1',
   portal: '0x2222222222222222222222222222222222222222',
+  teeRegistry: '0x0000000000000000000000000000000000000000',
   name: 'Test token',
   symbol: 'TEST',
   decimals: 18,
 };
-const wallet = {} as Wallet;
+const wallet = { registerContract: () => Promise.resolve() } as unknown as Wallet;
 const sender = { wallet, address: AztecAddress.fromFieldUnsafe(new Fr(123)) };
 const originalTokenDeploy = OxideTokenContract.deploy;
 const originalBroadcasterDeploy = BroadcasterContract.deploy;
@@ -42,18 +52,31 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+async function tokenInstance(overrides: Partial<L2Inputs> = {}) {
+  return await predictOxideTokenInstance(tokenImmutables({ ...inputs, ...overrides }));
+}
+
 async function fixture(tuple?: L2Tuple) {
   tuple ??= await predictL2Tuple(inputs);
   const live = new Map<string, ContractInstanceWithAddress>();
-  let storage = Fr.ZERO;
-  let storageHash = Fr.ZERO;
+  const registryStorage = new Map<string, Fr>();
   let bound = AztecAddress.ZERO;
-  const sends = { token: 0, broadcaster: 0, portal: 0 };
+  const sends = { token: 0, lock: 0, portal: 0, broadcaster: 0 };
   let fail: 'token' | 'portal' | 'broadcaster' | undefined;
+  const lock = async (token: AztecAddress) => {
+    const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(token);
+    const values = new DelayedPublicMutableValues(
+      ScheduledValueChange.empty(UPDATES_VALUE_SIZE),
+      new ScheduledDelayChange(undefined, BigInt(TOKEN_UPDATE_DELAY), 0n),
+    );
+    await values.writeToTree(delayedPublicMutableSlot, (slot, value) => {
+      registryStorage.set(slot.toString(), value);
+      return Promise.resolve();
+    });
+  };
   const node: L2Node = {
     getContract: address => Promise.resolve(live.get(address.toString())),
-    getPublicStorageAt: (_block, _address, slot) =>
-      Promise.resolve(slot.equals(OxideTokenContract.storage.portal_address.slot) ? storage : storageHash),
+    getPublicStorageAt: (_block, _address, slot) => Promise.resolve(registryStorage.get(slot.toString()) ?? Fr.ZERO),
   };
   const portal: L2Portal = {
     isInitialized: () => Promise.resolve(!bound.isZero()),
@@ -69,20 +92,46 @@ async function fixture(tuple?: L2Tuple) {
   };
   jest.spyOn(OxideTokenContract, 'deploy').mockImplementation((...args) => {
     const method = originalTokenDeploy(...args);
-    jest.spyOn(method, 'send').mockImplementation(async options => {
-      sends.token++;
-      const instance = await method.getInstance();
-      expect(options?.skipInstancePublication).toBe(live.has(instance.address.toString()));
-      live.set(instance.address.toString(), instance);
-      storage = EthAddress.fromString(tuple.inputs.portal).toField();
-      storageHash = await poseidon2Hash([storage]);
-      if (fail === 'token') {
-        throw new Error('lost token response');
-      }
-      return { contract: { address: instance.address }, instance } as never;
-    });
+    jest.spyOn(method, 'register').mockImplementation(() =>
+      Promise.resolve({
+        methods: {
+          // eslint-disable-next-line camelcase
+          lock_update_delay: () => ({}),
+          // eslint-disable-next-line camelcase
+          store_immutables: () => ({ simulate: () => Promise.resolve() }),
+        },
+      } as never),
+    );
     return method;
   });
+  // The batch is the publish and the lock in one tx.
+  jest.spyOn(BatchCall.prototype, 'send').mockImplementation(async function (this: BatchCall) {
+    sends.token++;
+    const [publish] = (this as unknown as { interactions: [ReturnType<typeof originalTokenDeploy>] }).interactions;
+    const instance = await publish.getInstance();
+    live.set(instance.address.toString(), instance);
+    await lock(instance.address);
+    if (fail === 'token') {
+      throw new Error('lost token response');
+    }
+    return {} as never;
+  });
+  jest.spyOn(OxideTokenContract, 'at').mockImplementation(
+    address =>
+      ({
+        methods: {
+          // eslint-disable-next-line camelcase
+          store_immutables: () => ({ simulate: () => Promise.resolve() }),
+          // eslint-disable-next-line camelcase
+          lock_update_delay: () => ({
+            send: async () => {
+              sends.lock++;
+              await lock(address);
+            },
+          }),
+        },
+      }) as never,
+  );
   jest.spyOn(BroadcasterContract, 'deploy').mockImplementation((...args) => {
     const method = originalBroadcasterDeploy(...args);
     jest.spyOn(method, 'send').mockImplementation(async () => {
@@ -102,10 +151,7 @@ async function fixture(tuple?: L2Tuple) {
     portal,
     live,
     sends,
-    setStorage: async (value: Fr) => {
-      storage = value;
-      storageHash = await poseidon2Hash([value]);
-    },
+    lock,
     setBound: (value: AztecAddress) => {
       bound = value;
     },
@@ -117,47 +163,38 @@ async function fixture(tuple?: L2Tuple) {
 }
 
 describe('L2 identities and recovery', () => {
-  test('the generated deployment methods predict the same full instances before a wallet or sender exists', async () => {
+  test('the generated publish methods predict the same full instances before a wallet or sender exists', async () => {
     const predicted = await predictL2Tuple(inputs);
-    const token = originalTokenDeploy(
-      wallet,
-      EthAddress.fromString(inputs.portal),
-      inputs.name,
-      inputs.symbol,
-      inputs.decimals,
-      {
-        salt: l2Salt(inputs, 'token'),
-        universalDeploy: true,
-        publicKeys: PublicKeys.default(),
-        immutablesHash: Fr.ZERO,
-      },
-    );
-    const broadcaster = originalBroadcasterDeploy(wallet, {
-      salt: l2Salt(inputs, 'broadcaster'),
+    const token = originalTokenDeploy(wallet, {
+      salt: await computeTokenImmutablesHash(tokenImmutables(inputs)),
       universalDeploy: true,
-      publicKeys: PublicKeys.default(),
-      immutablesHash: Fr.ZERO,
     });
+    const broadcaster = originalBroadcasterDeploy(wallet, { salt: broadcasterSalt(inputs), universalDeploy: true });
     expect(recordInstance(await token.getInstance())).toEqual(predicted.token.instance);
     expect(recordInstance(await broadcaster.getInstance())).toEqual(predicted.broadcaster.instance);
     expect(Buffer.byteLength(JSON.stringify(predicted))).toBeLessThan(4096);
   });
 
-  test('a new label changes the token and reuses the broadcaster; another env changes both', async () => {
+  test('the token identity is its immutables: the label keeps it and another env changes only the broadcaster', async () => {
     const one = await predictL2Tuple(inputs);
     const two = await predictL2Tuple({ ...inputs, version: 'v11' });
     const other = await predictL2Tuple({ ...inputs, deploymentEnv: 'dev' });
-    expect(two.token.instance.address).not.toBe(one.token.instance.address);
-    expect(two.broadcaster.instance).toEqual(one.broadcaster.instance);
-    expect(other.token.instance.address).not.toBe(one.token.instance.address);
+    expect(two).toEqual({ ...one, inputs: { ...one.inputs, version: 'v11' } });
+    expect(other.token.instance).toEqual(one.token.instance);
     expect(other.broadcaster.instance.address).not.toBe(one.broadcaster.instance.address);
   });
 
-  test.each(['portal', 'name', 'symbol', 'decimals'] as const)(
+  test.each(['portal', 'teeRegistry', 'name', 'symbol', 'decimals'] as const)(
     'changing %s changes only the token identity',
     async key => {
       const one = await predictL2Tuple(inputs);
-      const value = key === 'decimals' ? 6 : key === 'portal' ? inputs.registry : 'different';
+      const value = {
+        portal: inputs.registry,
+        teeRegistry: inputs.registry,
+        name: 'different',
+        symbol: 'DIFF',
+        decimals: 6,
+      }[key];
       const two = await predictL2Tuple({ ...inputs, [key]: value });
       expect(two.token.instance.address).not.toBe(one.token.instance.address);
       expect(two.broadcaster.instance).toEqual(one.broadcaster.instance);
@@ -168,12 +205,12 @@ describe('L2 identities and recovery', () => {
     const f = await fixture();
     await expect(f.apply()).resolves.toEqual({
       tokenPublished: true,
-      tokenInitialized: true,
+      tokenLocked: true,
       portalInitialized: true,
       broadcasterPublished: true,
     });
     await f.apply();
-    expect(f.sends).toEqual({ token: 1, portal: 1, broadcaster: 1 });
+    expect(f.sends).toEqual({ token: 1, lock: 0, portal: 1, broadcaster: 1 });
   });
 
   test.each(['token', 'portal', 'broadcaster'] as const)(
@@ -184,38 +221,39 @@ describe('L2 identities and recovery', () => {
       await expect(f.apply()).rejects.toThrow(`lost ${boundary} response`);
       f.setFailure(undefined);
       await f.apply();
-      expect(f.sends).toEqual({ token: 1, portal: 1, broadcaster: 1 });
+      expect(f.sends).toEqual({ token: 1, lock: 0, portal: 1, broadcaster: 1 });
     },
   );
 
-  test('a published token still needs its initializer', async () => {
+  test('a token that someone else published without the lock is locked, not published', async () => {
     const f = await fixture();
-    const instance = await originalTokenDeploy(
-      wallet,
-      EthAddress.fromString(inputs.portal),
-      inputs.name,
-      inputs.symbol,
-      inputs.decimals,
-      { salt: l2Salt(inputs, 'token'), universalDeploy: true },
-    ).getInstance();
+    const instance = await tokenInstance();
     f.live.set(instance.address.toString(), instance);
-    expect((await readL2Tuple(f.node, f.portal, f.tuple)).tokenInitialized).toBe(false);
     await f.apply();
-    expect(f.sends).toEqual({ token: 1, portal: 1, broadcaster: 1 });
+    expect(f.sends).toEqual({ token: 0, lock: 1, portal: 1, broadcaster: 1 });
+  });
+
+  test('a token that someone else published and locked needs no token transaction', async () => {
+    const f = await fixture();
+    const instance = await tokenInstance();
+    f.live.set(instance.address.toString(), instance);
+    await f.lock(instance.address);
+    await f.apply();
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 1, broadcaster: 1 });
   });
 
   test('a conflicting portal binding prevents every transaction', async () => {
     const f = await fixture();
     f.setBound(AztecAddress.fromFieldUnsafe(new Fr(55)));
     await expect(f.apply()).rejects.toThrow('different L2 token');
-    expect(f.sends).toEqual({ token: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
   });
 
-  test('a conflicting token binding prevents every transaction', async () => {
+  test('a portal bound to an unpublished token prevents every transaction', async () => {
     const f = await fixture();
-    await f.setStorage(new Fr(44));
-    await expect(f.apply()).rejects.toThrow('portal storage differs');
-    expect(f.sends).toEqual({ token: 0, portal: 0, broadcaster: 0 });
+    f.setBound(AztecAddress.fromStringUnsafe(f.tuple.token.instance.address));
+    await expect(f.apply()).rejects.toThrow('not published');
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
   });
 
   test('a changed planned class is refused before a transaction', async () => {
@@ -223,35 +261,22 @@ describe('L2 identities and recovery', () => {
     tuple.token.instance.originalContractClassId = new Fr(33).toString();
     const f = await fixture(tuple);
     await expect(f.apply()).rejects.toThrow('artifact or instantiation inputs changed');
-    expect(f.sends).toEqual({ token: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
   });
 
-  test('legacy import rejects a token supplied as a broadcaster', async () => {
-    const token = await originalTokenDeploy(
-      wallet,
-      EthAddress.fromString(inputs.portal),
-      inputs.name,
-      inputs.symbol,
-      inputs.decimals,
-      { salt: new Fr(77), universalDeploy: true },
-    ).getInstance();
-    await expect(predictL2Tuple(inputs, { broadcaster: token })).rejects.toThrow('artifact or constructor inputs');
+  test('import rejects a token supplied as a broadcaster', async () => {
+    await expect(predictL2Tuple(inputs, { broadcaster: await tokenInstance() })).rejects.toThrow(
+      'artifact or its inputs',
+    );
   });
 
-  test('legacy import rejects different token metadata', async () => {
-    const token = await originalTokenDeploy(wallet, EthAddress.fromString(inputs.portal), 'Other', inputs.symbol, 6, {
-      salt: new Fr(77),
-      universalDeploy: true,
-    }).getInstance();
-    await expect(predictL2Tuple(inputs, { token })).rejects.toThrow('artifact or constructor inputs');
+  test('import rejects a token with other immutables', async () => {
+    const token = await tokenInstance({ symbol: 'OTHER' });
+    await expect(predictL2Tuple(inputs, { token })).rejects.toThrow('artifact or its inputs');
   });
 
-  test('a legacy random token and broadcaster are retained with no transactions', async () => {
-    const token = await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, {
-      salt: new Fr(81),
-      deployer: sender.address,
-      constructorArgs: [EthAddress.fromString(inputs.portal), inputs.name, inputs.symbol, inputs.decimals],
-    });
+  test('an imported token and a broadcaster at another salt are retained with no transactions', async () => {
+    const token = await tokenInstance();
     const broadcaster = await getContractInstanceFromInstantiationParams(BroadcasterContract.artifact, {
       salt: new Fr(82),
       deployer: sender.address,
@@ -259,12 +284,12 @@ describe('L2 identities and recovery', () => {
     const f = await fixture(await predictL2Tuple(inputs, { token, broadcaster }));
     f.live.set(token.address.toString(), token);
     f.live.set(broadcaster.address.toString(), broadcaster);
+    await f.lock(token.address);
     f.setBound(token.address);
-    await f.setStorage(EthAddress.fromString(inputs.portal).toField());
     await f.apply();
-    expect(f.sends).toEqual({ token: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
     f.live.delete(broadcaster.address.toString());
     await expect(f.apply()).rejects.toThrow('External L2 broadcaster');
-    expect(f.sends).toEqual({ token: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
   });
 });

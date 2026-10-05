@@ -3,7 +3,7 @@ import { RegistryAbi, RollupAbi } from '@aztec/l1-artifacts';
 import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
-import { type Address, type Hex, keccak256 } from 'viem';
+import { type Address, type Hex, keccak256, zeroAddress } from 'viem';
 
 import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
@@ -97,6 +97,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     registry,
     rollupVersion: config.rollupVersion,
     portal: predicted.addresses.portal.toLowerCase(),
+    teeRegistry: zeroAddress,
     name,
     symbol,
     decimals,

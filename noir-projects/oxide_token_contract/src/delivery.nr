@@ -1,6 +1,7 @@
 use super::{
     asserted_note::{AssertedNote, note_creation_tx_hash_slot},
     effects::emit_insertion_effect,
+    immutables::get_immutables,
     validation::validate_note,
 };
 use aztec::{
@@ -22,12 +23,7 @@ use aztec::{
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::{capsules, get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
-    protocol::{
-        address::{AztecAddress, EthAddress},
-        hash::sha256_to_field,
-        traits::{Deserialize, Hash, Packable, Serialize},
-    },
-    state_vars::{PublicImmutable, StateVariable},
+    protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Deserialize, Hash, Packable, Serialize}},
     utils::array::subarray,
 };
 
@@ -175,16 +171,6 @@ pub unconstrained fn note_handler(
     }
 }
 
-/// Reads the portal this token is bound to from its own storage, so an attestation made for another portal
-/// cannot validate here.
-unconstrained fn read_l1_portal() -> EthAddress {
-    let portal_address: PublicImmutable<EthAddress, UtilityContext> = PublicImmutable::new(
-        UtilityContext::new(),
-        crate::OxideToken::storage_layout().portal_address.slot,
-    );
-    portal_address.read()
-}
-
 /// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
 pub unconstrained fn sync_state_batched(
     contract_address: AztecAddress,
@@ -218,7 +204,7 @@ pub unconstrained fn sync_state_batched(
         let effects = get_tx_effects(pending.map(|request: NoteValidationRequest| {
             DiscoveredNote::deserialize(request.serialize()).tx_hash
         }));
-        let l1_portal = read_l1_portal();
+        let l1_portal = get_immutables(contract_address).portal;
 
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
         for i in 0..pending_count {

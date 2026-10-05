@@ -19,7 +19,7 @@ use aztec::{
     state_vars::{Map, PublicMutable, StateVariable},
 };
 
-use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, TEE_SIG_DOMAIN_NOTE};
+use oxide_lib::constants::TEE_SIG_DOMAIN_NOTE;
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -182,8 +182,10 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
 
 unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     let util_ctx = UtilityContext::new();
-    let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
-        Map::new(util_ctx, APPROVED_SIGNERS_STORAGE_SLOT);
+    let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> = Map::new(
+        util_ctx,
+        crate::OxideToken::storage_layout().approved_signers.slot,
+    );
     let signer_key = poseidon2_hash([
         metadata.pub_key_x_hi,
         metadata.pub_key_x_lo,
