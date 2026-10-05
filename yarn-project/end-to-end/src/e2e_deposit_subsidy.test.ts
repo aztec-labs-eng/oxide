@@ -402,6 +402,7 @@ describe('e2e_deposit_subsidy', () => {
       tempDirPrefix: 'oxide-relayer-deposit-economics-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(l1.portal, rollupSetup, {
+        token: l1.token,
         nameRegistry: l1.nameRegistry,
         accountMetadataRegistry: l1.accountMetadataRegistry,
         sipaFactory: l1.sipaFactory,
