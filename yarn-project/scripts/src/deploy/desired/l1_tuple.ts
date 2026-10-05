@@ -268,6 +268,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         i.owner,
         need('portal'),
         need('plainWithdrawalExecutor'),
+        need('operationExecutor'),
         i.priceFeed,
       ]);
     case 'proverSubsidy':

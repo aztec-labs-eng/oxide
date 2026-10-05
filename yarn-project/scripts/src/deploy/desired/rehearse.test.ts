@@ -198,6 +198,9 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
     expect(await read(t.withdrawalSubsidy, WithdrawalSubsidyAbi, 'EXECUTOR')).toBe(
       t.plainWithdrawalExecutor.toLowerCase(),
     );
+    expect(await read(t.withdrawalSubsidy, WithdrawalSubsidyAbi, 'OPERATION_EXECUTOR')).toBe(
+      t.operationExecutor.toLowerCase(),
+    );
     expect(await read(t.depositSubsidy, DepositSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
     expect(await read(t.proverSubsidy, ProverSubsidyAbi, 'PORTAL')).toBe(t.portal.toLowerCase());
     const nameRegistry = ctx.contracts.nameRegistry.address as Address;

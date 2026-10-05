@@ -3,7 +3,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { WithdrawalSubsidyAbi, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -54,13 +54,13 @@ export async function startWithdrawalRelayer(
   pinned?: { portal: Portal; broadcaster: BroadcasterContract },
 ): Promise<WithdrawalRelayer> {
   const relayerPrivateKey = getL1PrivateKey(9);
-  const executor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
-  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
+  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows. Each
+  // deployment's withdrawal subsidy pays only withdrawals that its own executor relays.
   const deploymentOf = (deploymentPortal: Portal, deploymentBroadcaster: BroadcasterContract, label: string) =>
     relayerDeploymentFor(deploymentPortal, rollupSetup, {
       label,
       broadcaster: deploymentBroadcaster.address.toString(),
-      operationExecutor: executor.toString(),
+      operationExecutor: deploymentPortal.operationExecutorAddress.toString(),
     });
   const harness = await RelayerHarness.start({
     rollupSetup,
@@ -86,7 +86,7 @@ export async function startWithdrawalRelayer(
   return {
     store,
     relayer: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
-    executor,
+    executor: portal.operationExecutorAddress,
     waitForOperation: (operationId, predicate) => harness.waitForOperation(operationId, predicate, store),
     waitForDecision: (operationId, options) => harness.waitForDecision(operationId, { ...options, store }),
     stop: () => harness.stop(),

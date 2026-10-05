@@ -14,6 +14,7 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
+  deployOperationExecutor,
   deployOxidePortal,
   deployPlainWithdrawalExecutor,
   deployProverSubsidy,
@@ -164,6 +165,8 @@ export interface DeployedPortalL1Contracts {
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
+  /** The executor a relayer sends withdrawals through. The withdrawal subsidy pays only withdrawals it relays. */
+  operationExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -341,11 +344,13 @@ export class PortalFactory {
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );
     const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client, portal.address);
+    const operationExecutorAddress = await deployOperationExecutor(l1Client);
     const withdrawalSubsidyAddress = await deployWithdrawalSubsidy(
       l1Client,
       owner,
       portal.address,
       plainWithdrawalExecutorAddress,
+      operationExecutorAddress,
       subsidyPriceFeed,
     );
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
@@ -410,6 +415,7 @@ export class PortalFactory {
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
       plainWithdrawalExecutorAddress,
+      operationExecutorAddress,
       token,
       fpcFunderAddress,
     };

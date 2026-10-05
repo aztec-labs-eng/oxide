@@ -37,7 +37,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   firstProverProofSubmitter: ['portal'],
   depositSubsidy: ['portal', 'operationExecutor'],
   plainWithdrawalExecutor: ['portal'],
-  withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
+  withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor', 'operationExecutor'],
   proverSubsidy: ['portal'],
 };
 
@@ -108,6 +108,7 @@ export function tupleImmutables(
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,
+      OPERATION_EXECUTOR: a.operationExecutor,
       TOKEN: i.token,
       TOKEN_DECIMALS: String(network.tokenDecimals),
       PRICE_FEED: i.priceFeed,
