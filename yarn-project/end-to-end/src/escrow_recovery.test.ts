@@ -51,7 +51,7 @@ describe('escrow recovery', () => {
   let chainId: bigint;
 
   let account: Address;
-  let swapEscrowFactory: Address;
+  let swapEscrowFactoryV2: Address;
   let dai: Address;
 
   const r1Scalar = hashToScalar('escrow-recovery-r1', P256_N);
@@ -73,7 +73,7 @@ describe('escrow recovery', () => {
     // Recovery never swaps, so the route contracts only have to exist: the escrow constructor checks that the feed
     // has code, and the other addresses are only stored.
     const placeholder = `0x${'ee'.repeat(20)}` as Address;
-    swapEscrowFactory = await deploySwapEscrowFactory(deployerWallet, publicClient, {
+    swapEscrowFactoryV2 = await deploySwapEscrowFactory(deployerWallet, publicClient, {
       dai,
       usdc: placeholder,
       usdt: placeholder,
@@ -81,6 +81,7 @@ describe('escrow recovery', () => {
       router: placeholder,
       threePool: placeholder,
       ethUsdFeed: dai,
+      daiWethPair: placeholder,
     });
   });
 
@@ -128,7 +129,7 @@ describe('escrow recovery', () => {
 
   it('recovers ETH with a passkey signature', async () => {
     const escrow = await deployEscrow('recovery-eth');
-    // The escrow has no `receive`, so the only way to give it a balance is to set it directly.
+    // The escrow takes ETH only from WETH, so the test sets its balance directly.
     await deployerWallet.request({
       method: 'anvil_setBalance' as never,
       params: [escrow, toHex(ETH_AMOUNT)] as never,
@@ -162,13 +163,14 @@ describe('escrow recovery', () => {
     const args: SwapEscrowArgs = {
       route: SwapRoute.USDC,
       recipient: L1_RECIPIENT,
+      daiForGas: 0n,
       recoveryCommitment: deriveRecoveryCommitment(recoverySalt, EthAddress.fromString(account)).toString(),
       relayerTip: 1n,
       nonce: keccak256(toBytes(label)),
     };
     await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.writeContract({
-        address: swapEscrowFactory,
+        address: swapEscrowFactoryV2,
         abi: SwapEscrowFactoryAbi,
         functionName: 'deploy',
         args: [{ ...args, route: args.route as number }],
@@ -176,7 +178,7 @@ describe('escrow recovery', () => {
         chain: foundry,
       }),
     });
-    return predictSwapEscrowAddressLocally(swapEscrowFactory, args);
+    return predictSwapEscrowAddressLocally(swapEscrowFactoryV2, args);
   }
 
   async function recoveryDeadline(): Promise<bigint> {

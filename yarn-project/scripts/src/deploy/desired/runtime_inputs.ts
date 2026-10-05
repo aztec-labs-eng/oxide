@@ -45,6 +45,7 @@ export async function runtimeInputs(
         unprocessedDeposit: a.unprocessedDeposit,
       }),
       ...(label.config.swapEscrowFactory ? { 'swap-escrow-factory': label.config.swapEscrowFactory } : {}),
+      ...(label.config.swapEscrowFactoryV2 ? { 'swap-escrow-factory-v2': label.config.swapEscrowFactoryV2 } : {}),
     }).map(([name, value]) => [`${version}/${name}`, value]),
   );
   for (const [name, value] of Object.entries({

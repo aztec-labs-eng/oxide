@@ -7,7 +7,7 @@ import {
   type WalletClient,
   encodeAbiParameters,
   encodeFunctionData,
-  parseAbi,
+  getAbiItem,
 } from 'viem';
 
 import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
@@ -18,27 +18,30 @@ import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.
 export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
-
-/**
- * Events of the swap escrow factory and escrows deployed before `EscrowBase` renamed them to `EscrowExecuted` and
- * `EscrowRecovered`. Read these for escrows from those factories, since the generated ABIs no longer decode them.
- */
-export const LegacySwapEscrowEventsAbi = parseAbi([
-  'event SwapEscrowExecuted(address indexed escrow, address tipRecipient)',
-  'event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount)',
-]);
+export { MockUniswapV2PairAbi, MockUniswapV2PairBytecode, MockWETH9Abi, MockWETH9Bytecode } from './artifacts.js';
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {
   USDC = 0,
   USDT = 1,
   ETH = 2,
+  /** The escrow pays the DAI without a swap. */
+  DAI = 3,
 }
+
+/** Mirror of `SwapEscrow.MAX_DAI_FOR_GAS`: the most DAI that one escrow swaps to ETH for gas. */
+export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
 /** Mirror of `SwapEscrow.Args` — the values a swap escrow's CREATE2 address commits to, in struct order. */
 export interface SwapEscrowArgs {
   route: SwapRoute;
   recipient: Address;
+  /**
+   * DAI that the escrow swaps to ETH for `recipient` on the Uniswap V2 DAI/WETH pair, with no min-out. The route gets
+   * the rest. Zero skips the swap. The escrow reverts if it is above {@link MAX_DAI_FOR_GAS}, above the escrow balance
+   * after `relayerTip`, or above 0 on the ETH route.
+   */
+  daiForGas: bigint;
   /**
    * `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recoverERC20` / `recoverETH` for funds the
    * route cannot deliver. The wallet-secret salt keeps the account hidden.
@@ -56,14 +59,11 @@ export function assertSwapEscrowArgs(args: SwapEscrowArgs): void {
 /** Must match `abi.encode(_args)` in `SwapEscrowFactory` exactly: it is the CREATE2 commitment. */
 export function encodeSwapEscrowArgs(args: SwapEscrowArgs): Hex {
   assertSwapEscrowArgs(args);
-  return encodeAbiParameters(
-    [{ type: 'uint8' }, { type: 'address' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'bytes32' }],
-    [args.route, args.recipient, args.recoveryCommitment, args.relayerTip, args.nonce],
-  );
+  return encodeAbiParameters(getAbiItem({ abi: SwapEscrowFactoryAbi, name: 'predictEscrowAddress' }).inputs, [args]);
 }
 
 export async function predictSwapEscrowAddress(
-  publicClient: PublicClient,
+  publicClient: Pick<PublicClient, 'readContract'>,
   factory: Address,
   args: SwapEscrowArgs,
 ): Promise<Address> {
@@ -95,6 +95,7 @@ export async function deploySwapEscrowFactory(
     router: Address;
     threePool: Address;
     ethUsdFeed: Address;
+    daiWethPair: Address;
   },
 ): Promise<Address> {
   return await deployContract(walletClient, publicClient, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, [
@@ -105,5 +106,6 @@ export async function deploySwapEscrowFactory(
     tokens.router,
     tokens.threePool,
     tokens.ethUsdFeed,
+    tokens.daiWethPair,
   ]);
 }
