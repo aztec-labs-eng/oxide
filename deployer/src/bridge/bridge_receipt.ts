@@ -371,12 +371,11 @@ export function writeBridgeCurrent(args: string[]): void {
   console.log(JSON.stringify(current.ref, null, 2));
 }
 
-const fixedResources = [
+const portalResources = [
   'external:registry',
   'external:underlying',
   'contract:certManager',
   'contract:nitroValidator',
-  'contract:fpcFunder',
   'contract:oxidePortal',
   'contract:frozenNotesRelations',
   'contract:frozenNotesVerifier',
@@ -384,6 +383,14 @@ const fixedResources = [
   'contract:frozenDepositVerifier',
   'contract:unprocessedDepositRelations',
   'contract:unprocessedDepositVerifier',
+];
+const skyResources = [
+  'external:skyDai',
+  'external:skyUsds',
+  'external:skySUsds',
+  'external:skyDaiUsds',
+  'external:skyDaiPortal',
+  'external:skyFpcFunder',
 ];
 const peripheryResources = [
   'contract:plainWithdrawalExecutor',
@@ -412,6 +419,9 @@ export function checkBridgePlan(args: string[]): void {
       return [stringField(resource.id, 'bridge plan resource ID'), resource];
     }),
   );
+  // Sky's seed-pinned externals replace the plain funder among this bridge's fixed resources.
+  const sky = skyResources.some(id => resources.has(id));
+  const fixedResources = [...portalResources, ...(sky ? skyResources : ['contract:fpcFunder'])];
   for (const [id, resource] of resources) {
     if (fixedResources.includes(id)) {
       requireValue(

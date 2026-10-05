@@ -495,9 +495,13 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
       cast(['call', subsidy, getter]).toLowerCase() === caller.toLowerCase(),
       `${kind} subsidy is bound to another ${kind === 'prover' ? 'Portal' : 'withdrawal executor'}`,
     );
+    // Sky withdrawals use DAI; plain withdrawals use the Portal token. Both executors expose their asset.
+    const expectedToken = kind === 'prover'
+      ? portalToken
+      : field(cast(['call', caller, 'ASSET()(address)']), 'withdrawal executor asset', address);
     requireValue(
-      cast(['call', subsidy, 'TOKEN()(address)']).toLowerCase() === portalToken.toLowerCase(),
-      `${kind} subsidy token differs from Portal underlying`,
+      cast(['call', subsidy, 'TOKEN()(address)']).toLowerCase() === expectedToken.toLowerCase(),
+      `${kind} subsidy token differs from ${kind === 'prover' ? 'Portal underlying' : 'withdrawal executor asset'}`,
     );
     if (kind === 'withdrawal') {
       const feed = field(cast(['call', subsidy, 'PRICE_FEED()(address)']), 'withdrawal price feed', address);
