@@ -40,7 +40,7 @@ const serviceValues = async (
   const options = {
     artifacts: {
       bootstrap,
-      versions: new Map([[spec.activeLabel, { ids: [], read }]]),
+      versions: new Map([[spec.activeLabel, { ids: [], read, relayer: { id: 'artifacts/relayer', read } }]]),
       shared: { resolver: { id: 'artifacts/resolver', read } },
     },
     environment: { id: 'environment/cloud', read },

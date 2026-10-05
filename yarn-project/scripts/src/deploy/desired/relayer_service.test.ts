@@ -32,6 +32,7 @@ async function fixture(relayerHost: string | undefined) {
   } as unknown as ResolvedLabel;
   const options = {
     artifacts: {
+      bootstrap: {},
       versions: new Map([
         [
           'v12',
