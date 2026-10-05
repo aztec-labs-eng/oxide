@@ -412,7 +412,7 @@ export class PortalFactory {
     });
     const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
 
-    await this.rollupSetup.startProverForPortal(portal);
+    await this.rollupSetup.startProverForPortal();
 
     if (mintAmount > 0n) {
       logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);

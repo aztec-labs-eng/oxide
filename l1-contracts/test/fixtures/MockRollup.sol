@@ -54,7 +54,8 @@ contract MockRollup {
   function getFirstProvenBy(uint256 _checkpointNumber) external view returns (address) {
     uint256 proven = provenCheckpointNumber;
     require(
-      0 < _checkpointNumber && _checkpointNumber <= proven, Errors.Rollup__CheckpointNotProven(proven, _checkpointNumber)
+      0 < _checkpointNumber && _checkpointNumber <= proven,
+      Errors.Rollup__CheckpointNotProven(proven, _checkpointNumber)
     );
     for (uint256 i = _checkpointNumber; i <= proven; i++) {
       uint256 encodedProverId = firstProvenBy[i];

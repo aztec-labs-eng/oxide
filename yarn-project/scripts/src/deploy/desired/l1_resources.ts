@@ -34,7 +34,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   depositSIPAImplementation: ['portal'],
   registrationSIPAImplementation: ['portal'],
   updateMetadataSIPAImplementation: ['portal'],
-  firstProverProofSubmitter: ['portal'],
+  firstProverProofSubmitter: [],
   depositSubsidy: ['portal'],
   plainWithdrawalExecutor: ['portal'],
   withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
@@ -86,7 +86,7 @@ export function tupleImmutables(
       NAME_REGISTRY: i.nameRegistry,
       DEPOSIT_FEE: String(METADATA_UPDATE_SWEEP_FEE),
     },
-    firstProverProofSubmitter: { ROLLUP: i.rollup, PORTAL: a.portal },
+    firstProverProofSubmitter: { ROLLUP: i.rollup },
     portal: {
       UNDERLYING: i.token,
       INBOX: network.inbox,

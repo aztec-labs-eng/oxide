@@ -77,7 +77,7 @@ export type SequencerMode =
   | 'pipelined'
   /**
    * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Portal so every proof records first-prover status.
+   * rollup. The rollup records the first prover of every proof that moves the proven tip.
    */
   | 'prover';
 
@@ -528,8 +528,7 @@ export class RollupSetup {
   }
 
   /**
-   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
-   * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
+   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil).
    */
   async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
@@ -545,25 +544,23 @@ export class RollupSetup {
   }
 
   /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup, then start the prover node
    * with `proofSubmissionTargetAddress` pointed at it. Only the first portal gets a prover node. Its proofs
-   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox. The submitter
-   * records first provers only on the first portal, so a later portal cannot pay prover claims.
+   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox.
    */
-  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
+  async startProverForPortal(): Promise<void> {
     if (this.proverMode && !this.context.proverNode) {
-      await this.startProverWithSubmitter(portal);
+      await this.startProverWithSubmitter();
     }
   }
 
-  async startProverWithSubmitter(portal: OxidePortalContract): Promise<void> {
+  async startProverWithSubmitter(): Promise<void> {
     if (this.context.proverNode) {
       throw new Error('Prover node already running');
     }
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      portal.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
     // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since

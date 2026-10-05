@@ -121,6 +121,8 @@ library Errors {
 
   error ProverSubsidy__UnauthorizedPortal();
 
+  error FirstProverProofSubmitter__CheckpointAlreadyProven(uint256 checkpoint, uint256 proven);
+
   error FPCFunder__ZeroBeneficiary();
   error FPCFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
   error FPCFunder__AlreadyFundedThisBlock();
