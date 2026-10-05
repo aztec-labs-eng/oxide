@@ -32,6 +32,7 @@ contract DeployOxideTest is OxidePortalBase {
     deploy.withEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
     deploy.withEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
     deploy.withEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
+    deploy.withEnv("OXIDE_TEE_REGISTRY", vm.toString(address(teeRegistry)));
     deploy.withEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     deploy.withEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     deploy.withEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));

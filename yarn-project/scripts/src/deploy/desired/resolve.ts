@@ -67,6 +67,7 @@ export async function resolveLabel(
     token: spec.l1.token.address as Address,
     certManager: spec.l1.certManager.address as Address,
     nitroValidator: spec.l1.nitroValidator.address as Address,
+    teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
     registry,
     rollup,
