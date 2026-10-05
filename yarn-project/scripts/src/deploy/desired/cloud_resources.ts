@@ -14,6 +14,7 @@ import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
 import { resolverDbSchema, runtimeEnvironmentName, runtimeGeneration } from './spec.js';
+import { predictTeeRegistry } from './tee_registry.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -122,7 +123,10 @@ export async function addVersionCloud(
 ) {
   const artifacts = options.artifacts.versions.get(label.version)!;
   const refs = await artifacts.read();
-  const runtime = await runtimeInputs(context, label, options.l2);
+  const teeRegistry = refs.enclave
+    ? predictTeeRegistry(context.spec, label.config.rollupVersion, refs.enclave.pcr0).address
+    : undefined;
+  const runtime = await runtimeInputs(context, label, options.l2, teeRegistry);
   const id = `labels/${label.version}/infrastructure`;
   const stateKey = versionStateKey(context.spec.environment, label.version);
   const variables: Record<string, Json> | undefined =

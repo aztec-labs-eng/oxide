@@ -8,6 +8,7 @@ export async function runtimeInputs(
   context: DesiredContext,
   label: ResolvedLabel,
   l2: Awaited<ReturnType<typeof addL2Resources>>,
+  teeRegistry: string | undefined,
 ): Promise<RuntimeInputs> {
   const { spec } = context;
   const prefix = `/oxide/${spec.environment}`;
@@ -16,6 +17,7 @@ export async function runtimeInputs(
   const values = Object.fromEntries(
     Object.entries({
       portal: a.portal,
+      ...(teeRegistry ? { 'tee-registry': teeRegistry } : {}),
       'operation-executor': a.operationExecutor,
       'first-prover-proof-submitter': a.firstProverProofSubmitter,
       'deposit-sipa-implementation': a.depositSIPAImplementation,
