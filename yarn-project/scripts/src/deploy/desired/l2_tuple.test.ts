@@ -171,15 +171,9 @@ describe('L2 identities and recovery', () => {
       universalDeploy: true,
     });
     const broadcaster = originalBroadcasterDeploy(wallet, { salt: broadcasterSalt(inputs), universalDeploy: true });
-    expect(recordInstance(await token.getInstance())).toEqual(predicted.token!.instance);
+    expect(recordInstance(await token.getInstance())).toEqual(predicted.token.instance);
     expect(recordInstance(await broadcaster.getInstance())).toEqual(predicted.broadcaster.instance);
     expect(Buffer.byteLength(JSON.stringify(predicted))).toBeLessThan(4096);
-  });
-
-  test('without a TeeRegistry the tuple has no token and the same broadcaster', async () => {
-    const pending = await predictL2Tuple({ ...inputs, teeRegistry: null });
-    expect(pending.token).toBeNull();
-    expect(pending.broadcaster).toEqual((await predictL2Tuple(inputs)).broadcaster);
   });
 
   test('the token identity is its immutables: the label keeps it and another env changes only the broadcaster', async () => {
@@ -187,7 +181,7 @@ describe('L2 identities and recovery', () => {
     const two = await predictL2Tuple({ ...inputs, version: 'v11' });
     const other = await predictL2Tuple({ ...inputs, deploymentEnv: 'dev' });
     expect(two).toEqual({ ...one, inputs: { ...one.inputs, version: 'v11' } });
-    expect(other.token!.instance).toEqual(one.token!.instance);
+    expect(other.token.instance).toEqual(one.token.instance);
     expect(other.broadcaster.instance.address).not.toBe(one.broadcaster.instance.address);
   });
 
@@ -203,7 +197,7 @@ describe('L2 identities and recovery', () => {
         decimals: 6,
       }[key];
       const two = await predictL2Tuple({ ...inputs, [key]: value });
-      expect(two.token!.instance.address).not.toBe(one.token!.instance.address);
+      expect(two.token.instance.address).not.toBe(one.token.instance.address);
       expect(two.broadcaster.instance).toEqual(one.broadcaster.instance);
     },
   );
@@ -258,14 +252,14 @@ describe('L2 identities and recovery', () => {
 
   test('a portal bound to an unpublished token prevents every transaction', async () => {
     const f = await fixture();
-    f.setBound(AztecAddress.fromStringUnsafe(f.tuple.token!.instance.address));
+    f.setBound(AztecAddress.fromStringUnsafe(f.tuple.token.instance.address));
     await expect(f.apply()).rejects.toThrow('not published');
     expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
   });
 
   test('a changed planned class is refused before a transaction', async () => {
     const tuple = await predictL2Tuple(inputs);
-    tuple.token!.instance.originalContractClassId = new Fr(33).toString();
+    tuple.token.instance.originalContractClassId = new Fr(33).toString();
     const f = await fixture(tuple);
     await expect(f.apply()).rejects.toThrow('artifact or instantiation inputs changed');
     expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });

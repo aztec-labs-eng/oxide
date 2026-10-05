@@ -35,7 +35,7 @@ export async function runtimeInputs(
         registry: label.inputs.registry,
         rollupVersion: label.config.rollupVersion,
       }),
-      ...(label.l2.token ? { 'l2-token': label.l2.token.instance.address } : {}),
+      'l2-token': label.l2.token.instance.address,
       'l2-broadcaster': label.l2.broadcaster.instance.address,
       'l2-operator-account': l2.accounts.get('operator')!.address.toString(),
       'l2-resolver-account': l2.accounts.get('resolver')!.address.toString(),

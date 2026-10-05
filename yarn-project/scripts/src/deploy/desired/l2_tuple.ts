@@ -24,8 +24,7 @@ export interface L2Inputs {
   registry: string;
   rollupVersion: string;
   portal: string;
-  /** `null` until the enclave artifact fixes the `TeeRegistry`. */
-  teeRegistry: string | null;
+  teeRegistry: string;
   name: string;
   symbol: string;
   decimals: number;
@@ -46,8 +45,7 @@ export interface L2InstanceRecord {
 export interface L2Tuple {
   schema: 1;
   inputs: L2Inputs;
-  /** `null` while {@link L2Inputs.teeRegistry} is `null`. */
-  token: { external: boolean; instance: L2InstanceRecord } | null;
+  token: { external: boolean; instance: L2InstanceRecord };
   broadcaster: { external: boolean; instance: L2InstanceRecord };
 }
 
@@ -59,9 +57,6 @@ export function broadcasterSalt(inputs: Pick<L2Inputs, 'deploymentEnv'>): Fr {
 }
 
 export function tokenImmutables(inputs: L2Inputs): OxideTokenImmutables {
-  if (inputs.teeRegistry === null) {
-    throw new Error('The L2 token needs the TeeRegistry of the staged enclave.');
-  }
   return {
     portal: EthAddress.fromString(inputs.portal),
     teeRegistry: EthAddress.fromString(inputs.teeRegistry),
@@ -134,9 +129,7 @@ export async function predictL2Tuple(
   }
   const token =
     external.token ??
-    (inputs.teeRegistry === null
-      ? undefined
-      : await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, await tokenInstantiation()));
+    (await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, await tokenInstantiation()));
   const broadcaster =
     external.broadcaster ??
     (await getContractInstanceFromInstantiationParams(BroadcasterContract.artifact, {
@@ -149,7 +142,7 @@ export async function predictL2Tuple(
   return {
     schema: 1,
     inputs,
-    token: token ? { external: Boolean(external.token), instance: recordInstance(token) } : null,
+    token: { external: Boolean(external.token), instance: recordInstance(token) },
     broadcaster: { external: Boolean(external.broadcaster), instance: recordInstance(broadcaster) },
   };
 }
@@ -162,23 +155,20 @@ export interface L2TupleStatus {
 }
 
 export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple): Promise<L2TupleStatus> {
-  const token = tuple.token && AztecAddress.fromStringUnsafe(tuple.token.instance.address);
+  const token = AztecAddress.fromStringUnsafe(tuple.token.instance.address);
   const broadcaster = AztecAddress.fromStringUnsafe(tuple.broadcaster.instance.address);
   const [tokenLive, broadcasterLive, initialized, l2Portal, locked] = await Promise.all([
-    token && node.getContract(token),
+    node.getContract(token),
     node.getContract(broadcaster),
     portal.isInitialized(),
     portal.getL2Portal(),
-    token ? isOxideTokenLocked(node, token) : false,
+    isOxideTokenLocked(node, token),
   ]);
   for (const [name, live] of [
     ['token', tokenLive],
     ['broadcaster', broadcasterLive],
   ] as const) {
     const expected = tuple[name];
-    if (!expected) {
-      continue;
-    }
     if (!live && expected.external) {
       throw new Error(`External L2 ${name} ${expected.instance.address} is not published on this rollup.`);
     }
@@ -186,7 +176,7 @@ export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple
       throw new Error(`L2 ${name} instance differs from the saved instantiation inputs.`);
     }
   }
-  if (initialized ? !token || !l2Portal.equals(token) : !l2Portal.isZero()) {
+  if (initialized ? !l2Portal.equals(token) : !l2Portal.isZero()) {
     throw new Error(`The L1 portal binds a different L2 token: ${l2Portal.toString()}.`);
   }
   if (initialized && !tokenLive) {
@@ -209,7 +199,7 @@ export async function applyL2Tuple(
 ): Promise<L2TupleStatus> {
   const generated = await predictL2Tuple(tuple.inputs);
   for (const name of ['token', 'broadcaster'] as const) {
-    if (!tuple[name]?.external && !isDeepStrictEqual(generated[name], tuple[name])) {
+    if (!tuple[name].external && !isDeepStrictEqual(generated[name], tuple[name])) {
       throw new Error(`The ${name} artifact or instantiation inputs changed after the plan was saved.`);
     }
   }
@@ -225,11 +215,10 @@ export async function applyL2Tuple(
   if (targets.includes('token') && !status.tokenLocked) {
     const immutables = tokenImmutables(tuple.inputs);
     if (status.tokenPublished) {
-      // Anyone can publish the token, so it can be published without the lock.
       const token = await registerOxideToken(
         sender.wallet,
         immutables,
-        AztecAddress.fromStringUnsafe(tuple.token!.instance.address),
+        AztecAddress.fromStringUnsafe(tuple.token.instance.address),
       );
       await token.methods.lock_update_delay().send({ from: sender.address });
     } else {
@@ -246,7 +235,7 @@ export async function applyL2Tuple(
     }
     await expectL1Success(
       'portal.initialize',
-      portal.initialize(AztecAddress.fromStringUnsafe(tuple.token!.instance.address).toField(), {
+      portal.initialize(AztecAddress.fromStringUnsafe(tuple.token.instance.address).toField(), {
         waitForReceipt: true,
       }),
     );

@@ -46,7 +46,7 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
     registry: l1ContractAddresses.registryAddress.toString(),
     rollupVersion: String(rollupVersion),
     portal: portal.address.toString(),
-    teeRegistry: EthAddress.ZERO.toString(),
+    teeRegistry: teeRegistry.address.toString(),
     name: 'Test',
     symbol: 'TEST',
     decimals: 18,
@@ -60,7 +60,7 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
   await expect(applyL2Tuple(aztecNode, portal, tuple, { wallet, address: accounts[0] })).rejects.toThrow(
     'lost successful L1 initialize response',
   );
-  const token = tuple.token!.instance;
+  const token = tuple.token.instance;
   const published = recordInstance((await aztecNode.getContract(AztecAddress.fromStringUnsafe(token.address)))!);
   expect(published).toEqual(token);
   expect((await readL2Tuple(aztecNode, portal, tuple)).portalInitialized).toBe(true);
