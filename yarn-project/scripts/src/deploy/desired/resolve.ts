@@ -126,6 +126,7 @@ export async function resolveLabel(
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
+/** Without `enclavePcr0`, the managed labels are left out, because their contracts follow from it. */
 export async function resolveChainResources(
   context: DesiredContext,
   enclavePcr0: string | undefined,
@@ -197,11 +198,8 @@ export async function resolveChainResources(
   const networkIds = new Map<string, string>();
   const ids = new Map<string, ReturnType<typeof addL1Resources> & { teeRegistry: string }>();
   for (const [version, config] of Object.entries(spec.labels)) {
-    if (config.mode !== 'managed') {
+    if (config.mode !== 'managed' || !enclavePcr0) {
       continue;
-    }
-    if (!enclavePcr0) {
-      throw new Error(`Label ${version} needs the staged enclave artifact.`);
     }
     const signer = await context.signer(spec.l1.deployer);
     const label = await resolveLabel(context, version, config, enclavePcr0);
