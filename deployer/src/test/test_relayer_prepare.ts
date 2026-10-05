@@ -134,7 +134,7 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
   assert.notEqual(wrongFleet.status, 0);
   assert.match(wrongFleet.stderr, /relayer fleet serves another bridge/);
 
-  // A relayer ID stays on its bridge and its channel: its L2 cursor follows one Broadcaster.
+  // A relayer ID stays on its channel: its L2 cursor follows one Broadcaster.
   catalog.addRecord(relayerUnit, 'rly-v6', {
     stage: 'deployed',
     requires: {
@@ -147,6 +147,12 @@ test('relayer_prepare derives its config from linked bridge, channel, and fleet 
     runtime: {},
   });
   assert.equal(prepare({ bridge: bridgeRef, channel: channelRef, fleet: fleetRef }).status, 0);
+  // A new bridge on the same channel is a new revision of the same relayer, served by that bridge's own fleet.
+  const { ref: nextBridge } = addBridge(catalog, 'brg-v7');
+  const nextHost = catalog.add('deployments/host/enc-007-abc', hostRelease(catalog, 'enc-007-abc', nextBridge));
+  const nextFleet = catalog.addRecord(fleetUnit, 'flt-v7', { ...fleetCandidate(nextBridge), host: nextHost });
+  const moved = prepare({ bridge: nextBridge, channel: channelRef, fleet: nextFleet });
+  assert.equal(moved.status, 0, moved.stderr);
   const secondChannel = addChannel(catalog, 'chn-v2', { executor: { address: hex('C', 40), codeHash: hex('b', 64) } });
   const switched = prepare({ bridge: bridgeRef, channel: secondChannel, fleet: fleetRef });
   assert.notEqual(switched.status, 0);

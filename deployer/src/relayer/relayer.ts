@@ -146,11 +146,12 @@ function recordedReceipts(relayer: RelayerReceipt): Receipts {
 export type RelayerReceipt = UnitRecord<Json>;
 
 // A relayer runs on its bridge's current bridge revision, takes its enclave URL from a fleet, and watches one
-// channel's Broadcaster. Its L2 cursor follows that Broadcaster, so the channel is part of its anchor.
+// channel's Broadcaster. Its L2 cursor follows that Broadcaster, so the channel is part of its anchor. The bridge is
+// not: its state is kept per Portal, so moving to a new bridge is a new revision of the same relayer.
 export const relayerUnit: UnitSpec<Json> = {
   kind: 'relayer',
   stages: ['deployed', 'verified'],
-  anchoredBy: ['bridge', 'channel'],
+  anchoredBy: ['channel'],
   fixed: () => ({}),
   facts: ({ sourceCommit: _commit, checkedAt: _checked, readiness: _readiness, ...facts }) => facts,
   parseBody: (r, { id, environment, stage, requires }) => {
@@ -388,7 +389,7 @@ function readRelayerCurrent(store: Store, id: string): Current<Json> | undefined
   return readCurrent(store, relayerUnit, id);
 }
 
-// A relayer ID stays on its bridge and channel; a new bridge revision of that bridge redeploys it in place.
+// A relayer ID stays on its channel; a new bridge, or a new revision of its bridge, redeploys it in place.
 function requireRelayerAnchor(current: Current<Json> | undefined, requires: Requires): void {
   requireAnchor(relayerUnit, current, {}, requires);
 }

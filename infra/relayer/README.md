@@ -36,9 +36,12 @@ The deploy commands derive separate backend keys from the environment and
 relayer ID: `relayer/<environment>/<relayer_id>/{foundation,runtime}/terraform.tfstate`.
 They pass the matching foundation key to runtime's remote-state reader. AWS
 resource names, tags, and log groups include the relayer ID. Both Terraform
-roots bind their state to the environment and relayer ID; runtime also binds
-that ID to its Portal. Changing a binding is rejected. This is a provisional
-deployment namespace, not the receipt format.
+roots bind their state to the environment and relayer ID. Changing a binding is
+rejected. The Portal is not bound: the relayer keeps its SQLite state per Portal
+(`/data/oxide-relayer-{portal}.sqlite3`), so a relayer moves to a new bridge on
+the same channel as a new revision. A new channel needs a new relayer ID, because
+the relayer's L2 cursor follows one Broadcaster. This is a provisional deployment
+namespace, not the receipt format.
 
 Keep secret **values** out of config, tfvars, plans, user data, and Terraform state. The release SSM parameter is a plain String containing the image digest, catalog bucket, receipt references, Portal address, and switches. Foundation creates the relayer signer container from [`env.json`](env.json) and references the shared L1 RPC and Aztec API-key secrets. The host reads `AZTEC_NODE_URL` directly from the shared SSM String at startup. Seed this unit's signer after foundation apply with `corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" --unit <relayer-id> --kind relayer --secrets-only`.
 
@@ -86,4 +89,4 @@ The probe publishes `RelayerHealthy`, `CursorAgeSeconds`, and `DiskFreeBytes` ev
 
 Application OTLP export is a separate telemetry deployment. These workflows do not require an exporter endpoint or use its delivery as a relayer readiness gate. The AWS native log group, probe, and alarms remain in the relayer roots.
 
-The SQLite database lives on the separate gp3 volume at `/var/lib/oxide-relayer`, mounted into the container as `/data`. Terraform protects this volume with `prevent_destroy`. Only one host may run this Portal's relayer state and signing key. Before host replacement, stop the old service and instance, confirm the volume is cleanly detached, then attach it to the replacement host in the **same AZ** and inspect the cursor before starting. Changing `host_az_index` requires an explicit data migration because EBS volumes cannot attach across AZs. If increasing `volume_size_gb`, grow the mounted XFS filesystem after EBS modification completes. Take encrypted EBS snapshots and rehearse restore before production use.
+The SQLite database lives on the separate gp3 volume at `/var/lib/oxide-relayer`, mounted into the container as `/data`. Terraform protects this volume with `prevent_destroy`. Only one host may run this relayer's state and signing key. Before host replacement, stop the old service and instance, confirm the volume is cleanly detached, then attach it to the replacement host in the **same AZ** and inspect the cursor before starting. Changing `host_az_index` requires an explicit data migration because EBS volumes cannot attach across AZs. If increasing `volume_size_gb`, grow the mounted XFS filesystem after EBS modification completes. Take encrypted EBS snapshots and rehearse restore before production use.
