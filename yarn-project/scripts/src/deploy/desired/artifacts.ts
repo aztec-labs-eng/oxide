@@ -405,7 +405,10 @@ export async function addArtifactResources(
         delta: { inputHash: enclaveHash, artifact },
       };
     },
-    apply: () => stage('enclave', enclaveHash),
+    apply: async () => {
+      await stage('enclave', enclaveHash);
+      enclaveArtifactRead = undefined;
+    },
   });
   for (const [version, label] of labels) {
     const images = {

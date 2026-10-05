@@ -103,12 +103,13 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
 
   // Export this version's outputs. Each is optional: an early step (e.g. the L2 deploy, before the
   // enclave exists) sets only what's already on chain.
-  const [portal, l2Token, enclaveUrl, token, nitroValidator] = await Promise.all([
+  const [portal, l2Token, enclaveUrl, token, nitroValidator, teeRegistry] = await Promise.all([
     st.getPortal(),
     st.getL2Token(),
     st.getEnclaveUrl(),
     st.token().catch(() => undefined),
     st.optionalL1('nitro-validator'),
+    st.getTeeRegistry(),
   ]);
   if (portal) {
     exportOutput('PORTAL_ADDRESS', portal);
@@ -124,6 +125,9 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
   }
   if (nitroValidator) {
     exportOutput('NITRO_VALIDATOR_ADDRESS', nitroValidator);
+  }
+  if (teeRegistry) {
+    exportOutput('TEE_REGISTRY_ADDRESS', teeRegistry);
   }
 
   return config;
