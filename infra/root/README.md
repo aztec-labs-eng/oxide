@@ -61,8 +61,11 @@ The private releases bucket holds `deployments/...` records and
 uses `/manifest` as its S3 origin path. Thus a request for
 `https://oxide.dev.zk.money/v1/dev/releases.json` maps to
 `s3://<releases-bucket>/manifest/v1/dev/releases.json`. The separate manifest
-publisher writes the labelled releases array and `current.json` there, or
-under `bridges/` and `relayed-bridges/` for those deployment types. This root
+publisher writes `releases.json` as `{ "deployments": [...] }` and a separate
+`current.json` there, or under `bridges/` and `relayed-bridges/` for those
+deployment types. The path's major version is supplied by `OXIDE_MAJOR_VERSION`
+(default `1`); the publisher assigns each new deployment ID a `vX.Y.Z` label
+from the versions already in that `releases.json`. This root
 does not create or manage any object under `manifest/`; the publisher can update it
 without a later Terraform run restoring old content. The CloudFront bucket
 policy permits the distribution to read `manifest/*` only, and the KMS key

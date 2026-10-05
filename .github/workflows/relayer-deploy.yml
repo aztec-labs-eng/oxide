@@ -69,6 +69,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: Deploy relayer and verify discovery
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: [self-hosted, linux, x64, gantry-oxide-builder]

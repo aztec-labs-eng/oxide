@@ -9,10 +9,13 @@ on:
       deployment_id:
         required: true
         type: string
-      release_label:
+      major_version:
+        required: true
+        type: string
+      version_bump:
         required: false
         type: string
-        default: v1
+        default: patch
   workflow_dispatch:
     inputs:
       environment:
@@ -23,18 +26,24 @@ on:
         description: Current composed deployment entry ID (1-4 lowercase letters followed by -vN)
         required: true
         type: string
-      release_label:
-        description: Public release label (vN)
+      major_version:
+        description: Positive major version selecting the public vX path
         required: true
-        default: v1
+        default: '1'
         type: string
+      version_bump:
+        description: Version increment for a new deployment ID
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: deployment-manifest-${{ inputs.environment }}-${{ inputs.release_label }}-${{ inputs.deployment_id }}
+  group: deployment-manifest-${{ inputs.environment }}-${{ inputs.major_version }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +54,8 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id }}
-      RELEASE_LABEL: ${{ inputs.release_label }}
+      MAJOR_VERSION: ${{ inputs.major_version }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,5 +81,5 @@ jobs:
       - name: Publish current entry
         run: |
           set -euo pipefail
-          corepack yarn deploy publish_deployment_manifest "$DEPLOYMENT_ID" "$RELEASE_LABEL" \
-            "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" | tee -a "$GITHUB_STEP_SUMMARY"
+          corepack yarn deploy publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" \
+            "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP" | tee -a "$GITHUB_STEP_SUMMARY"

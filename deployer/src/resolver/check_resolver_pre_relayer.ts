@@ -43,7 +43,7 @@ function watcherHealth(instance: string): void {
       'systemctl is-active --quiet oxide-resolver-watcher.service',
       'for attempt in $(seq 1 12); do curl -fsS http://127.0.0.1:8081/health >/dev/null && break; sleep 5; done',
       'curl -fsS http://127.0.0.1:8081/health >/dev/null',
-      'python3 /usr/local/bin/oxide-resolver-probe.py',
+      'systemctl start oxide-resolver-probe.service',
     ],
   });
   const commandId = run('aws', [

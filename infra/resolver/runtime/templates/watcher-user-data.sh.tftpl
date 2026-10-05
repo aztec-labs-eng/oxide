@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-dnf install -y docker awscli-2 postgresql15 xfsprogs
+dnf install -y docker awscli-2 postgresql15 xfsprogs nodejs24
 systemctl enable --now docker
 mkdir -p /etc/oxide /var/lib/oxide-resolver
 chmod 0700 /etc/oxide
@@ -28,10 +28,10 @@ cat > /etc/oxide/probe.json <<'JSON'
 ${probe_config}
 JSON
 chmod 0600 /etc/oxide/probe.json
-cat > /usr/local/bin/oxide-resolver-probe.py <<'PY'
+cat > /usr/local/bin/oxide-resolver-probe.mjs <<'JS'
 ${probe_source}
-PY
-chmod 0755 /usr/local/bin/oxide-resolver-probe.py
+JS
+chmod 0755 /usr/local/bin/oxide-resolver-probe.mjs
 cat > /etc/systemd/system/oxide-resolver-watcher.service <<'UNIT'
 [Unit]
 Description=Oxide resolver singleton watcher
@@ -60,7 +60,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/bin/oxide-resolver-probe.py
+ExecStart=/usr/bin/node-24 /usr/local/bin/oxide-resolver-probe.mjs
 UNIT
 cat > /etc/systemd/system/oxide-resolver-probe.timer <<'UNIT'
 [Unit]

@@ -36,6 +36,13 @@ the root so the operator entrypoint remains `dist/cli.js`; tests stay in `test/`
 The former command names `build_l1_contracts`, `build_l2_contracts`, and
 `build_resolver_l1_abis` remain accepted as compatibility aliases.
 
+`publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION BUCKET ENVIRONMENT
+[--bump minor|patch]` publishes the composed entry under the `vX` public path.
+The first entry for major version `X` is labelled `vX.0.0`. Each new deployment
+ID gets the next patch version by default; `--bump minor` increments the minor
+version and resets the patch to zero. Republishing an existing deployment ID
+keeps its label. The publisher reads versions from that path's `releases.json`.
+
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
 unit shares: 1-4 lowercase letters followed by `-vN`, with a positive `N`,
 no leading zeroes, and at most 32 characters. For example, `sky-v2` is valid

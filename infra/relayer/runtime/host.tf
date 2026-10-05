@@ -45,8 +45,8 @@ resource "aws_instance" "relayer" {
     region    = var.aws_region
     log_group = local.foundation.log_group_name
     bootstrap = jsonencode({ region = var.aws_region, environment = var.environment, release_parameter = aws_ssm_parameter.release.name, aztec_node_url_parameter = var.aztec_node_url_parameter, secret_arns = local.foundation.secret_arns })
-    prepare   = file("${path.module}/templates/relayer-prepare.py")
-    probe     = file("${path.module}/templates/relayer-probe.py")
+    prepare   = file("${path.module}/templates/relayer-prepare.mjs")
+    probe     = file("${path.module}/templates/relayer-probe.mjs")
   })
   metadata_options { http_tokens = "required" }
   root_block_device {

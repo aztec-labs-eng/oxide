@@ -1,4 +1,5 @@
 name: Deploy Oxide
+run-name: Deploy Oxide / ${{ inputs.environment }} / ${{ inputs.deployment_type }} / ${{ inputs.unit_version }}
 
 on:
   workflow_dispatch:
@@ -46,6 +47,12 @@ on:
         default: plan
         type: choice
         options: [plan, entry, manifest]
+      version_bump:
+        description: Version increment when publishing a new manifest entry
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
 
 permissions:
   contents: read
@@ -57,6 +64,7 @@ concurrency:
 
 jobs:
   preflight:
+    name: Validate deployment request
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 5
@@ -79,7 +87,8 @@ jobs:
           RELAYER_ID_OVERRIDE: ${{ inputs.relayer_id }}
           NAMESTACK_ID_OVERRIDE: ${{ inputs.namestack_id }}
           PUBLICATION: ${{ inputs.publication }}
-          RELEASE_LABEL: ${{ vars.OXIDE_RELEASE_LABEL || 'v1' }}
+          MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
+          VERSION_BUMP: ${{ inputs.version_bump }}
           DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
@@ -118,11 +127,13 @@ jobs:
             seen_unit_ids[$id]=1
           done
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
-          [[ $RELEASE_LABEL =~ ^v[1-9][0-9]*$ ]]
+          [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
+          [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
           echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared version: $UNIT_VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   bridge:
+    name: Deploy bridge contracts and L2 token
     needs: preflight
     uses: ./.github/workflows/bridge-deploy.yml
     with:
@@ -130,6 +141,7 @@ jobs:
       bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_version) }}
 
   channel:
+    name: Set up L1 executor and L2 broadcaster
     if: inputs.deployment_type != 'oxide-bridge'
     needs: bridge
     uses: ./.github/workflows/ensure-channel.yml
@@ -138,6 +150,7 @@ jobs:
       channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_version) }}
 
   registrar_image:
+    name: Build and publish registrar image
     needs: preflight
     uses: ./.github/workflows/tee-services.yml
     with:
@@ -145,6 +158,7 @@ jobs:
       service: registrar
 
   router_image:
+    name: Build and publish router image
     needs: preflight
     uses: ./.github/workflows/tee-services.yml
     with:
@@ -152,6 +166,7 @@ jobs:
       service: router
 
   host_release:
+    name: Build and publish TEE host release
     needs: bridge
     uses: ./.github/workflows/tee-release.yml
     with:
@@ -159,6 +174,7 @@ jobs:
       bridge_receipt_reference: ${{ needs.bridge.outputs.ref }}
 
   pcr0_review:
+    name: Review TEE host PCR0
     needs: host_release
     runs-on: ubuntu-24.04
     environment: ${{ format('{0}-pcr0-review', inputs.environment) }}
@@ -176,6 +192,7 @@ jobs:
           echo "Reviewed host release: $HOST_REFERENCE" >> "$GITHUB_STEP_SUMMARY"
 
   pcr0_approval:
+    name: Submit host PCR0 approval to Portal
     needs: [host_release, pcr0_review]
     uses: ./.github/workflows/tee-pcr0-approval.yml
     with:
@@ -184,6 +201,7 @@ jobs:
       renounce_owner: false
 
   fleet_platform:
+    name: Provision TEE fleet platform
     needs: [bridge, host_release, registrar_image, router_image, pcr0_approval]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -196,6 +214,7 @@ jobs:
       stage: platform
 
   fleet_services_bootstrap:
+    name: Create TEE services and registrar secret
     needs: [fleet_platform, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -208,6 +227,7 @@ jobs:
       stage: services-bootstrap
 
   fleet_seed_registrar:
+    name: Seed registrar funded keys
     needs: [fleet_services_bootstrap, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -220,6 +240,7 @@ jobs:
       stage: seed-registrar
 
   fleet_services_start:
+    name: Start TEE services
     needs: [fleet_seed_registrar, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -232,6 +253,7 @@ jobs:
       stage: services-start
 
   fleet_releases:
+    name: Provision TEE host pool
     needs: [fleet_services_start, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -244,6 +266,7 @@ jobs:
       stage: releases
 
   fleet_verify:
+    name: Verify and publish TEE fleet
     needs: [fleet_releases, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -256,6 +279,7 @@ jobs:
       stage: verify-publish
 
   name_plan:
+    name: Preview name contracts and resolver foundation
     if: inputs.deployment_type == 'oxide-full'
     needs: [bridge, channel]
     uses: ./.github/workflows/name-stack-deploy.yml
@@ -269,6 +293,7 @@ jobs:
       stage: plan
 
   name_bootstrap:
+    name: Bootstrap resolver database
     needs: [bridge, channel, name_plan]
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
@@ -281,6 +306,7 @@ jobs:
       stage: bootstrap
 
   name_provision:
+    name: Deploy name contracts and resolver runtime
     needs: [bridge, channel, name_bootstrap]
     uses: ./.github/workflows/name-stack-deploy.yml
     with:
@@ -293,6 +319,7 @@ jobs:
       stage: provision
 
   relayer_deploy:
+    name: Deploy relayer and verify discovery
     if: inputs.deployment_type != 'oxide-bridge'
     needs: [bridge, channel, fleet_verify]
     uses: ./.github/workflows/relayer-deploy.yml
@@ -307,6 +334,7 @@ jobs:
       fleet_sha256: ${{ fromJSON(needs.fleet_verify.outputs.ref).sha256 }}
 
   relayer_activate:
+    name: Enable relayer submission
     if: inputs.deployment_type != 'oxide-bridge'
     needs: relayer_deploy
     uses: ./.github/workflows/relayer-activate.yml
@@ -316,6 +344,7 @@ jobs:
       deployed_reference: ${{ needs.relayer_deploy.outputs.ref }}
 
   name_activate:
+    name: Smoke test and activate name stack
     if: inputs.deployment_type == 'oxide-full'
     needs: [name_provision, relayer_activate]
     uses: ./.github/workflows/name-stack-deploy.yml
@@ -328,6 +357,7 @@ jobs:
       expected_provisioned_reference: ${{ needs.name_provision.outputs.ref }}
 
   compose_plan:
+    name: Preview deployment entry
     if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type == 'oxide-bridge' || needs.relayer_activate.result == 'success') && (inputs.deployment_type != 'oxide-full' || needs.name_activate.result == 'success') }}
     needs: [bridge, fleet_verify, relayer_activate, name_activate]
     uses: ./.github/workflows/deployment-compose.yml
@@ -342,6 +372,7 @@ jobs:
       name_stack_reference: ${{ needs.name_activate.outputs.ref }}
 
   entry_review:
+    name: Review deployment entry plan
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' }}
     needs: compose_plan
     runs-on: ubuntu-24.04
@@ -360,6 +391,7 @@ jobs:
           echo "Reviewed entry plan digest: $ENTRY_PLAN_SHA256" >> "$GITHUB_STEP_SUMMARY"
 
   compose_publish:
+    name: Publish deployment entry
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
     needs: [compose_plan, entry_review, bridge, fleet_verify, relayer_activate, name_activate]
     uses: ./.github/workflows/deployment-compose.yml
@@ -375,15 +407,18 @@ jobs:
       expected_plan_sha256: ${{ needs.compose_plan.outputs.plan_sha256 }}
 
   manifest_publish:
+    name: Publish deployment manifest
     if: ${{ !cancelled() && inputs.publication == 'manifest' && needs.compose_publish.result == 'success' }}
     needs: compose_publish
     uses: ./.github/workflows/deployment-manifest-publish.yml
     with:
       environment: ${{ inputs.environment }}
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_version) }}
-      release_label: ${{ vars.OXIDE_RELEASE_LABEL || 'v1' }}
+      major_version: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
+      version_bump: ${{ inputs.version_bump }}
 
   report:
+    name: Save deployment run report
     if: always()
     needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_platform, fleet_services_bootstrap, fleet_seed_registrar, fleet_services_start, fleet_releases, fleet_verify, name_plan, name_bootstrap, name_provision, relayer_deploy, relayer_activate, name_activate, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04

@@ -83,6 +83,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: ${{ fromJSON('{"plan":"Preview name stack changes","bootstrap":"Bootstrap resolver database","provision":"Deploy name contracts and resolver runtime","verify":"Verify current name stack","activate":"Smoke test and activate name stack"}')[inputs.stage] }}
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ${{ inputs.stage == 'provision' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}

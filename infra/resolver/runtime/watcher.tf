@@ -58,7 +58,7 @@ resource "aws_instance" "watcher" {
       local.watcher_env,
       var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
     )
-    probe_source = file("${path.module}/templates/watcher-probe.py")
+    probe_source = file("${path.module}/templates/watcher-probe.mjs")
     probe_config = jsonencode({ region = var.aws_region, environment = var.environment, db_url_secret = local.foundation.secret_arns["db-url"], l1_url_secret = local.foundation.secret_arns["l1-rpc-url"], db_schema = var.db_schema })
   })
   metadata_options { http_tokens = "required" }

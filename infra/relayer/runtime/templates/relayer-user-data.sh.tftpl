@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-dnf install -y docker awscli-2 xfsprogs
+dnf install -y docker awscli-2 xfsprogs nodejs24
 systemctl enable --now docker
 mkdir -p /etc/oxide /run/oxide-relayer /var/lib/oxide-relayer
 chmod 0700 /etc/oxide /run/oxide-relayer /var/lib/oxide-relayer
@@ -24,12 +24,12 @@ cat > /etc/oxide/relayer-bootstrap.json <<'JSON'
 ${bootstrap}
 JSON
 chmod 0600 /etc/oxide/relayer-bootstrap.json
-cat > /usr/local/bin/oxide-relayer-prepare.py <<'PY'
+cat > /usr/local/bin/oxide-relayer-prepare.mjs <<'JS'
 ${prepare}
-PY
-cat > /usr/local/bin/oxide-relayer-probe.py <<'PY'
+JS
+cat > /usr/local/bin/oxide-relayer-probe.mjs <<'JS'
 ${probe}
-PY
+JS
 cat > /usr/local/bin/oxide-relayer-run.sh <<'SH'
 #!/bin/bash
 set -euo pipefail
@@ -42,7 +42,7 @@ exec docker run --rm --name oxide-relayer --network host --env-file /run/oxide-r
   --log-driver awslogs --log-opt awslogs-region=${region} \
   --log-opt awslogs-group=${log_group} "$image_uri" run
 SH
-chmod 0755 /usr/local/bin/oxide-relayer-prepare.py /usr/local/bin/oxide-relayer-probe.py /usr/local/bin/oxide-relayer-run.sh
+chmod 0755 /usr/local/bin/oxide-relayer-prepare.mjs /usr/local/bin/oxide-relayer-probe.mjs /usr/local/bin/oxide-relayer-run.sh
 
 cat > /etc/systemd/system/oxide-relayer.service <<'UNIT'
 [Unit]
@@ -58,7 +58,7 @@ Restart=always
 RestartSec=10
 RuntimeDirectory=oxide-relayer
 RuntimeDirectoryMode=0700
-ExecStartPre=/usr/bin/python3 /usr/local/bin/oxide-relayer-prepare.py
+ExecStartPre=/usr/bin/node-24 /usr/local/bin/oxide-relayer-prepare.mjs
 ExecStart=/usr/local/bin/oxide-relayer-run.sh
 ExecStop=/usr/bin/docker stop oxide-relayer
 TimeoutStopSec=120
@@ -73,7 +73,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/bin/oxide-relayer-probe.py
+ExecStart=/usr/bin/node-24 /usr/local/bin/oxide-relayer-probe.mjs
 UNIT
 cat > /etc/systemd/system/oxide-relayer-probe.timer <<'UNIT'
 [Unit]
