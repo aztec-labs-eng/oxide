@@ -35,8 +35,38 @@
     }
   },
   "contracts": {
-    "mode": "managed",
+    "mode": "mixed",
     "generation": "v1",
+    "existing": {
+      "nameRegistry": {
+        "address": "0x846d1f87ac78448ac07e005514da746a720ce7b3",
+        "codeHash": "0x2a40d444be14ec92613f838b24bbfa190f318e67a35752694fc432f185f324e6"
+      },
+      "accountMetadataRegistry": {
+        "address": "0x198cf5e63d632aa20dc5f5d5c142c5693290f790",
+        "codeHash": "0xad644bb7091e6dbff7df1b300b715be666a7226bfdd6b40f657d087e55a25ce8"
+      },
+      "registrationController": {
+        "address": "0x9a4afc816fa2718bc45163c840936b6382e9d3a3",
+        "codeHash": "0xef23dc9d58671cbeab74f1a55feb3a0372ba0955d416ca3375770beb40dd194f"
+      },
+      "namePortal": {
+        "address": "0xad632656c41e5887da5576f46b84f34c91d90029",
+        "codeHash": "0xaa20ab9e1d63b2fe08f8ca8ebb8dd7becb105f82a69e07fabb9034a642fefd10"
+      },
+      "accountFactory": {
+        "address": "0x03086b2706c34f4c0ce490438a86ce3c3cab7161",
+        "codeHash": "0xcdc7772fe5ec6dd62b6524fb702bbf82fb815adfeaa9f4e9dce592832ddb793e"
+      },
+      "sipaFactory": {
+        "address": "0xd784e94fea285e80a4fbcaaca56dfed2d9a5f41b",
+        "codeHash": "0x70ce5d382daed0c1a989fdde879dffe6f1ea780638df5cf101dc1a885d81b0fb"
+      },
+      "sipaResolver": {
+        "address": "0x1992629c466f949ed07d2230aaef6968922d7b0f",
+        "codeHash": "0x4749fce1a97a85d0fc19c082ffbcb23fc1a82711b539db2a4a8dd3538b716378"
+      }
+    },
     "entryPoint": {
       "address": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
     },
@@ -77,10 +107,10 @@
       }
     },
     "resolverRecordOwner": {
-      "address": "0x2e30fb8e62fb248aacf14166537fa2b372df5a99",
+      "address": "0x9b85367dc1e5144b6b06729f36899fbad648d508",
       "key": {
         "service": "secrets-manager",
-        "name": "oxide/dev/resolver-record-owner-key"
+        "name": "oxide/dev/v2-resolver-record-owner-key"
       }
     },
     "account": {
@@ -91,28 +121,34 @@
       }
     }
   },
-  "activeLabel": "v1",
+  "activeLabel": "v2",
   "manifest": {
     "bucket": "oxide-deployment-env-manifest-dev",
     "key": "dev.v4.json",
     "distributionId": "E3EJDVCOWWWFT7",
     "kmsKeyArn": "arn:aws:kms:us-east-1:694559095512:key/8508dce3-fbbf-487e-8ec5-af4e197a18a6",
     "publicUrl": "https://d3g8h34ycbvqah.cloudfront.net/dev.v4.json",
-    "resolverGatewayUrl": "https://d1v0e7geyk39hy.cloudfront.net",
-    "accountServiceUrl": "http://34.198.130.106:8082",
+    "resolverGatewayUrl": "https://d3qeea09pc3z34.cloudfront.net",
+    "accountServiceUrl": "http://32.194.32.57:8082",
     "ensDomain": "oxidedev.eth",
-    "ensRegistry": "0xbdc85dd5b15d7ecb354cd7cb6f2c50b4f2c4f0e2",
+    "ensRegistry": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
     "ensVersion": "v2"
   },
   "labels": {
     "v1": {
+      "mode": "external",
+      "snapshot": "snapshots/dev-v1.json",
+      "snapshotSha256": "b3fb58d9c4eefe96eb891ef5e4cc286cf07ac9d9bb8f2379dfd17447dff81273"
+    },
+    "v2": {
       "mode": "managed",
-      "rollupVersion": "1821665230",
-      "aztecNodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
-      "aztecNodeApiKey": {
-        "service": "secrets-manager",
-        "name": "oxide/dev/aztec-node-api-key"
-      },
+      "bindingWrites": [
+        "bless depositSIPAImplementation",
+        "bless registrationSIPAImplementation",
+        "bless updateMetadataSIPAImplementation"
+      ],
+      "rollupVersion": "2914217885",
+      "aztecNodeUrl": "https://aztec-testnet.drpc.org",
       "owner": "0xd76b652bc36b86c4f3f84319cc148f82f3059ae5",
       "claimFpc": {
         "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
@@ -120,7 +156,7 @@
           "service": "ssm",
           "name": "/oxide/dev/shared/claim-fpc/password-hash"
         },
-        "salt": "0x00000000000000000000000000000000636c61696d5f6670635f6465765f7631"
+        "salt": "0x00000000000000000000000000000000636c61696d5f6670635f6465765f7632"
       },
       "fpcFundingCut": "100000000000000000",
       "caps": {
@@ -143,22 +179,22 @@
       "operator": {
         "key": {
           "service": "ssm",
-          "name": "/oxide/dev/versions/v7/l2-operator-account-secret",
+          "name": "/oxide/dev/versions/v2/l2-operator-account-secret",
           "version": "1",
           "jsonField": "secret"
         },
-        "salt": "0x232a485763a1f2b81d5af39a813b180ea3bdc7ca50c5ddc7cf4733ffe6acd31f",
+        "salt": "0x297e071c8c515c367ff7a6b4ec9d67751072fcd1ebc37b68a1c16375ae573931",
         "feeJuiceAmount": "10000000000000000000",
         "fundingAttempt": 0
       },
       "resolver": {
         "key": {
           "service": "ssm",
-          "name": "/oxide/dev/versions/v1/l2-resolver-account-secret",
+          "name": "/oxide/dev/versions/v2/l2-resolver-account-secret",
           "version": "1",
           "jsonField": "secret"
         },
-        "salt": "0x2bf46c985b6cfe1b9dd699bb2d6660c2d6c9883516144fcf7ad900e705086388",
+        "salt": "0x0286ab4ccdd356016f5b725c4771e03cc89c4d344776aa7ecd439417dfd9f40f",
         "feeJuiceAmount": "10000000000000000000",
         "fundingAttempt": 0
       },
@@ -190,10 +226,10 @@
       },
       "relayer": {
         "signer": {
-          "address": "0x305961a2634802962a4df78ec541c726f15af513",
+          "address": "0x0282c632fc6d8d5b1c2dd30888613baa811b85d5",
           "key": {
             "service": "ssm",
-            "name": "/oxide/dev/versions/banana/relayer-key",
+            "name": "/oxide/dev/versions/v2/relayer-key",
             "version": "1"
           }
         },
@@ -217,5 +253,5 @@
   "registrationOwner": {
     "address": "0xcb8314f0b9136d5e719fb75fc0130927d0369dee"
   },
-  "runtimeGeneration": "next"
+  "runtimeGeneration": "v6"
 }

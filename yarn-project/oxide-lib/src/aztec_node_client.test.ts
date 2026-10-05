@@ -85,6 +85,19 @@ describe('createNodeClient', () => {
     expect(Object.keys(headers).map(name => name.toLowerCase())).not.toContain('x-api-key');
   });
 
+  it('splits concurrent calls into JSON-RPC batches of at most 3 requests', async () => {
+    fetchSpy.mockImplementation(answerWith(PROVEN_CHECKPOINT));
+    const node = createNodeClient({ url: NODE_URL });
+
+    await Promise.all(Array.from({ length: 7 }, () => node.getCheckpointNumber('proven')));
+
+    const sizes = fetchSpy.mock.calls.map(
+      ([, init]) => (JSON.parse((init as RequestInit).body as string) as unknown[]).length,
+    );
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(3);
+    expect(sizes.reduce((total, size) => total + size, 0)).toBe(7);
+  });
+
   it('retries a rate-limited request and then returns the node answer', async () => {
     fetchSpy
       .mockResolvedValueOnce(rateLimited())
