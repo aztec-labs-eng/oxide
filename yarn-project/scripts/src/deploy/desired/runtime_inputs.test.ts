@@ -8,7 +8,7 @@ import { runtimeInputs } from './runtime_inputs.js';
 const address = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
 const relayer = { signer: { address: address(0x5e), key: { service: 'ssm', name: '/relayer', version: '1' } } };
 
-const inputsFor = (withRelayer: boolean | object, teeRegistry?: string) => {
+const inputsFor = (withRelayer: boolean | object) => {
   const context = {
     spec: {
       environment: 'staging',
@@ -46,6 +46,7 @@ const inputsFor = (withRelayer: boolean | object, teeRegistry?: string) => {
       ),
     },
     inputs: { fpcBeneficiary: address(0x30), registry: address(0x31) },
+    teeRegistry: { address: address(0x60) },
     l2: { token: { instance: { address: address(0x40) } }, broadcaster: { instance: { address: address(0x41) } } },
     config: {
       claimFpc: { salt: '0x01' },
@@ -63,14 +64,12 @@ const inputsFor = (withRelayer: boolean | object, teeRegistry?: string) => {
       ['resolver', { address: { toString: () => address(0x51) } }],
     ]),
   } as unknown as Awaited<ReturnType<typeof addL2Resources>>;
-  return runtimeInputs(context, label, l2, teeRegistry);
+  return runtimeInputs(context, label, l2);
 };
 
-test('runtime inputs carry the TeeRegistry address only once it is known', async () => {
-  const known = await inputsFor(false, address(0x60));
-  const unknown = await inputsFor(false);
-  expect(known.values['/oxide/staging/versions/v10/tee-registry']).toBe(address(0x60));
-  expect(unknown.values).not.toHaveProperty('/oxide/staging/versions/v10/tee-registry');
+test('runtime inputs carry the TeeRegistry address', async () => {
+  const { values } = await inputsFor(false);
+  expect(values['/oxide/staging/versions/v10/tee-registry']).toBe(address(0x60));
 });
 
 test('runtime inputs carry the relayer address and key only for a label with a relayer', async () => {

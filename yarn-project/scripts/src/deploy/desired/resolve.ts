@@ -9,14 +9,21 @@ import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
-import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
+import { TUPLE_NODES, type TupleInputs, type TupleNode, applyCreate2Contract, predictTuple } from './l1_tuple.js';
 import { predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
 import type { ManagedLabel } from './spec.js';
+import { predictTeeRegistry } from './tee_registry.js';
 
-export async function resolveLabel(context: DesiredContext, version: string, config: ManagedLabel) {
+/** `enclavePcr0` is the measurement of the staged enclave artifact, which fixes the label's `TeeRegistry`. */
+export async function resolveLabel(
+  context: DesiredContext,
+  version: string,
+  config: ManagedLabel,
+  enclavePcr0: string,
+) {
   const { spec, client } = context;
   const apiKey = config.aztecNodeApiKey ? await context.secret(config.aztecNodeApiKey) : undefined;
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: apiKey?.value() });
@@ -50,6 +57,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     ...config.claimFpc,
     passwordHash: secretField(password).toString(),
   });
+  const teeRegistry = predictTeeRegistry(spec, config.rollupVersion, enclavePcr0);
   const inputs: TupleInputs = {
     deploymentEnv: spec.environment,
     version,
@@ -106,6 +114,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     config,
     inputs,
     predicted,
+    teeRegistry,
     l2,
     node,
     info,
@@ -117,7 +126,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
-export async function resolveChainResources(context: DesiredContext) {
+export async function resolveChainResources(context: DesiredContext, enclavePcr0: string | undefined) {
   const resources = new Resources();
   const { spec, client } = context;
   const external: Record<string, string> = {};
@@ -183,13 +192,16 @@ export async function resolveChainResources(context: DesiredContext) {
   const environmentBindings = await addEnvironmentContracts(resources, context, external);
   const labels = new Map<string, ResolvedLabel>();
   const networkIds = new Map<string, string>();
-  const ids = new Map<string, ReturnType<typeof addL1Resources>>();
+  const ids = new Map<string, ReturnType<typeof addL1Resources> & { teeRegistry: string }>();
   for (const [version, config] of Object.entries(spec.labels)) {
     if (config.mode !== 'managed') {
       continue;
     }
+    if (!enclavePcr0) {
+      throw new Error(`Label ${version} needs the staged enclave artifact.`);
+    }
     const signer = await context.signer(spec.l1.deployer);
-    const label = await resolveLabel(context, version, config);
+    const label = await resolveLabel(context, version, config, enclavePcr0);
     labels.set(version, label);
     const networkInputs = {
       chainId: spec.l1.chainId,
@@ -226,6 +238,33 @@ export async function resolveChainResources(context: DesiredContext) {
       observe: () => ({ state: networkInputs, complete: true, delta: networkInputs }),
     });
     networkIds.set(version, endpointId);
+    const { teeRegistry } = label;
+    // Labels with the same enclave measurement and rollup version share this resource.
+    const teeRegistryId = resources.add({
+      declaration: {
+        id: `l1/tee-registry/${teeRegistry.address.toLowerCase()}`,
+        kind: 'l1-contract',
+        operation: 'converge',
+        dependencies: [
+          'external/create2-deployer',
+          external.aztecRegistry,
+          external.certManager,
+          external.nitroValidator,
+        ].sort(),
+        inputs: {
+          address: teeRegistry.address.toLowerCase(),
+          immutables: teeRegistry.immutables,
+          signer: signer.identity,
+        },
+      },
+      observe: () => observeContract(client, teeRegistry.address, teeRegistry.immutables),
+      apply: async () => {
+        await applyCreate2Contract(
+          { publicClient: client, walletClient: signer.wallet, account: signer.account.address },
+          { name: 'TeeRegistry', ...teeRegistry },
+        );
+      },
+    });
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
       predicted: label.predicted,
@@ -240,7 +279,7 @@ export async function resolveChainResources(context: DesiredContext) {
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
-    ids.set(version, tupleIds);
+    ids.set(version, { ...tupleIds, teeRegistry: teeRegistryId });
   }
   return { resources, labels, ids, networkIds, environmentBindings };
 }

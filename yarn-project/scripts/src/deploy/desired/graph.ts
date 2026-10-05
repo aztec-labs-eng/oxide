@@ -1,5 +1,5 @@
 import { addAdoptedLabels, addAdoptedManifest } from './adopted_label.js';
-import { addArtifactResources } from './artifacts.js';
+import { addArtifactResources, readEnclaveArtifact } from './artifacts.js';
 import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
@@ -16,6 +16,7 @@ import {
 } from './manifest.js';
 import type { SavedPlan } from './plan.js';
 import { resolveChainResources } from './resolve.js';
+import { Resources } from './resources.js';
 import { addAccountService, addLabelServices } from './services.js';
 
 export async function resolveGraph(
@@ -27,7 +28,22 @@ export async function resolveGraph(
     now: string;
   },
 ) {
-  const { resources, labels, ids, networkIds, environmentBindings } = await resolveChainResources(context);
+  const managed = new Map(
+    Object.entries(context.spec.labels).flatMap(([version, config]) =>
+      config.mode === 'managed' ? [[version, { config }] as const] : [],
+    ),
+  );
+  const enclave = managed.size ? await readEnclaveArtifact(context) : null;
+  if (managed.size && !enclave) {
+    // A managed label resolves only with the enclave measurement, so this plan only builds the artifacts.
+    const resources = new Resources();
+    const artifacts = await addArtifactResources(resources, context, managed, Promise.resolve(null));
+    return { resources, close: () => Promise.resolve(artifacts.close()) };
+  }
+  const { resources, labels, ids, networkIds, environmentBindings } = await resolveChainResources(
+    context,
+    enclave?.pcr0,
+  );
   const manifestBefore = await readManifest(context);
   assertLabelIdentities(manifestBefore.doc, labels);
   assertGenerationIdentity(context, manifestBefore.doc);
@@ -40,7 +56,7 @@ export async function resolveGraph(
   const l2s = new Map<string, Awaited<ReturnType<typeof addL2Resources>>>();
   let artifacts: Awaited<ReturnType<typeof addArtifactResources>> | undefined;
   try {
-    artifacts = await addArtifactResources(resources, context, labels);
+    artifacts = await addArtifactResources(resources, context, labels, Promise.resolve(enclave));
     const environment = await addEnvironmentCloud(resources, context, { ...options, artifacts });
     // ENS names the module clients reach, so it moves only once the gateway is configured for that module. It is
     // declared here rather than with the contracts because the gateway resource is what it must follow.
@@ -62,7 +78,12 @@ export async function resolveGraph(
       const l1 = ids.get(version)!;
       const l2 = await addL2Resources(resources, context, label, l1.contracts.portal, networkIds.get(version)!);
       l2s.set(version, l2);
-      const dependencies = [...Object.values(l1.contracts), ...Object.values(l1.bindings), ...Object.values(l2.ids)];
+      const dependencies = [
+        l1.teeRegistry,
+        ...Object.values(l1.contracts),
+        ...Object.values(l1.bindings),
+        ...Object.values(l2.ids),
+      ];
       const cloud = await addVersionCloud(resources, context, label, { ...options, artifacts, l2, dependencies });
       clouds.set(version, cloud);
       const fleet = await addFleetActions(resources, context, label, {

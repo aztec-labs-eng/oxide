@@ -8,15 +8,12 @@ import path from 'node:path';
 import { CORE_ADDRESSES, versionStateKey } from '../../fleet/version_infra.js';
 import { REPO_ROOT, type addArtifactResources } from './artifacts.js';
 import type { DesiredContext } from './context.js';
-import { observeContract } from './l1_resources.js';
-import { applyCreate2Contract } from './l1_tuple.js';
 import type { addL2Resources } from './l2_resources.js';
 import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
 import { resolverDbSchema, runtimeEnvironmentName, runtimeGeneration } from './spec.js';
-import { predictTeeRegistry } from './tee_registry.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -125,43 +122,7 @@ export async function addVersionCloud(
 ) {
   const artifacts = options.artifacts.versions.get(label.version)!;
   const refs = await artifacts.read();
-  const teeRegistry = refs.enclave
-    ? predictTeeRegistry(context.spec, label.config.rollupVersion, refs.enclave.pcr0)
-    : undefined;
-  const signer = await context.signer(context.spec.l1.deployer);
-  // The infrastructure publishes the registry's address to the registrar, so the registry is deployed first.
-  const teeRegistryDeploy = resources.add({
-    declaration: {
-      id: `labels/${label.version}/l1/tee-registry`,
-      kind: 'l1-contract',
-      operation: 'converge',
-      dependencies: [artifacts.ids[0]],
-      inputs: {
-        address: teeRegistry?.address.toLowerCase() ?? null,
-        immutables: teeRegistry?.immutables ?? null,
-        signer: signer.identity,
-      },
-    },
-    observe: async () =>
-      teeRegistry
-        ? await observeContract(context.client, teeRegistry.address, teeRegistry.immutables)
-        : {
-            state: null,
-            complete: false,
-            blocked: 'Build the enclave artifact before deploying the TeeRegistry.',
-            delta: { pcr0: null },
-          },
-    apply: async () => {
-      if (!teeRegistry) {
-        throw new Error('No enclave measurement.');
-      }
-      await applyCreate2Contract(
-        { publicClient: context.client, walletClient: signer.wallet, account: signer.account.address },
-        { name: 'TeeRegistry', ...teeRegistry },
-      );
-    },
-  });
-  const runtime = await runtimeInputs(context, label, options.l2, teeRegistry?.address);
+  const runtime = await runtimeInputs(context, label, options.l2);
   const id = `labels/${label.version}/infrastructure`;
   const stateKey = versionStateKey(context.spec.environment, label.version);
   const variables: Record<string, Json> | undefined =
@@ -217,7 +178,7 @@ export async function addVersionCloud(
       id,
       kind: 'terraform',
       operation: 'converge',
-      dependencies: [...artifacts.ids, ...options.dependencies, teeRegistryDeploy].sort(),
+      dependencies: [...artifacts.ids, ...options.dependencies].sort(),
       inputs: json({
         stateKey,
         fleet: label.config.fleet,
