@@ -270,6 +270,14 @@ describe('L2 identities and recovery', () => {
     );
   });
 
+  test('import rejects a token published under a deployer', async () => {
+    const token = await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, {
+      salt: await computeTokenImmutablesHash(tokenImmutables(inputs)),
+      deployer: sender.address,
+    });
+    await expect(predictL2Tuple(inputs, { token })).rejects.toThrow('artifact or its inputs');
+  });
+
   test('import rejects a token with other immutables', async () => {
     const token = await tokenInstance({ symbol: 'OTHER' });
     await expect(predictL2Tuple(inputs, { token })).rejects.toThrow('artifact or its inputs');

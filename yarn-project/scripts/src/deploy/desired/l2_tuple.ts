@@ -112,13 +112,18 @@ export async function predictL2Tuple(
     if (live) {
       const artifact =
         artifacts[kind] ?? (kind === 'token' ? OxideTokenContract.artifact : BroadcasterContract.artifact);
-      // An imported broadcaster may have any salt. A token's salt is its immutables commitment.
-      const expected = await getContractInstanceFromInstantiationParams(artifact, {
-        salt: kind === 'token' ? salt.token : live.salt,
-        deployer: live.deployer,
-        publicKeys: live.publicKeys,
-        immutablesHash: live.immutablesHash,
-      });
+      // An imported broadcaster may have any instantiation inputs. A token's inputs follow from its immutables.
+      const expected = await getContractInstanceFromInstantiationParams(
+        artifact,
+        kind === 'token'
+          ? instantiation('token')
+          : {
+              salt: live.salt,
+              deployer: live.deployer,
+              publicKeys: live.publicKeys,
+              immutablesHash: live.immutablesHash,
+            },
+      );
       if (!isDeepStrictEqual(recordInstance(live), recordInstance(expected))) {
         throw new Error(
           `External L2 ${kind} differs from the artifact or its inputs. Supply its matching historical artifact to import it.`,
