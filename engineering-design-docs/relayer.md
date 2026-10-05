@@ -40,7 +40,7 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that reverts when the payout does not cover the gas cost (see [Payout and profit](#payout-and-profit)).
-- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip.
+- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip. When the market tip is above the cap, the transaction can wait longer for inclusion, because the relayer does not increase its tip.
 - sending each operation from a code-free EOA, one operation in each transaction, through the `OperationExecutor`. The deposit subsidy pays for the whole transaction of such a sweep, and pays nothing if a contract or a delegated EOA sends it. The withdrawal subsidy pays such a withdrawal, the first in each transaction, and pays nothing for a direct call to the portal or for a withdrawal that a contract or a delegated EOA sends.
 - on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
 
