@@ -2,14 +2,14 @@ data "terraform_remote_state" "foundation" {
   backend = "s3"
   config = {
     bucket = var.foundation_state_bucket
-    key    = "resolver/${var.environment}/${var.namestack_id}/foundation/terraform.tfstate"
+    key    = "resolver/${var.environment}/${var.operator_id}/foundation/terraform.tfstate"
     region = var.aws_region
   }
 }
 
 resource "terraform_data" "namespace" {
-  input            = { environment = var.environment, namestack_id = var.namestack_id }
-  triggers_replace = [var.environment, var.namestack_id]
+  input            = { environment = var.environment, operator_id = var.operator_id }
+  triggers_replace = [var.environment, var.operator_id]
   lifecycle { prevent_destroy = true }
 }
 
@@ -17,8 +17,8 @@ resource "terraform_data" "input_guardrails" {
   input = local.foundation.vpc_id
   lifecycle {
     precondition {
-      condition     = local.foundation.environment == var.environment && local.foundation.aws_region == var.aws_region && local.foundation.namestack_id == var.namestack_id
-      error_message = "Runtime environment, region, and namestack_id must match the selected foundation state."
+      condition     = local.foundation.environment == var.environment && local.foundation.aws_region == var.aws_region && local.foundation.operator_id == var.operator_id
+      error_message = "Runtime environment, region, and operator_id must match the selected foundation state."
     }
     precondition {
       condition     = var.public_domain != var.origin_domain

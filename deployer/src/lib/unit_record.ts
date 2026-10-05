@@ -89,7 +89,9 @@ const directories: Record<UnitKind, string> = {
   channel: 'channel',
   fleet: 'fleet',
   relayer: 'relayer',
-  nameStack: 'name-stack',
+  accounts: 'accounts',
+  nameCore: 'name-core',
+  operator: 'resolver-operator',
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
@@ -97,7 +99,9 @@ const kindNames: Record<UnitKind, string> = {
   channel: 'channel',
   fleet: 'fleet',
   relayer: 'relayer',
-  nameStack: 'name stack',
+  accounts: 'accounts',
+  nameCore: 'name core',
+  operator: 'resolver operator',
   entry: 'deployment',
 };
 

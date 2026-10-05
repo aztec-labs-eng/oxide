@@ -5,7 +5,7 @@ import { FunctionSelector } from '@aztec/stdlib/abi';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { broadcastsSipa, reserveSmokeSipa } from '../resolver/name_stack_smoke.js';
+import { broadcastsSipa, reserveSmokeSipa } from '../names/names_smoke.js';
 
 // The L1 operation the 007 relayer executed for the smoke deposit: a Multicall3 deploy-and-sweep of the SIPA below,
 // taken from its OperationExecutor.execute call (Sepolia tx 0x4f1a8039…2970).

@@ -1,4 +1,4 @@
-output "namestack_id" { value = var.namestack_id }
+output "operator_id" { value = var.operator_id }
 output "db_proxy_endpoint" { value = aws_db_proxy.resolver.endpoint }
 output "public_url" { value = "https://${var.public_domain}" }
 output "cloudfront_distribution_id" { value = aws_cloudfront_distribution.resolver.id }

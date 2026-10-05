@@ -42,7 +42,7 @@ terraform -chdir="$project" init -reconfigure -input=false \
   -backend-config="$backend_file" -backend-config="key=$resolver_runtime_state_key"
 terraform -chdir="$project" validate
 terraform -chdir="$project" plan -input=false -var-file="$var_file" \
-  -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
   -var="foundation_state_bucket=$RESOLVER_STATE_BUCKET" \
   -var="name_registry_address=$registry" \
   -var="resolver_address=$resolver" \
@@ -52,11 +52,11 @@ terraform -chdir="$project" plan -input=false -var-file="$var_file" \
   -var="broadcaster_address=$broadcaster" \
   -var="image_digest=$digest" \
   -out="$plan"
-if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
-  mkdir -p "$NAME_STACK_PLAN_DIR"
-  cp "$plan" "$NAME_STACK_PLAN_DIR/runtime.tfplan"
-  node "$root/deployer/dist/cli.js" publish_name_stack_plan "$plan" "$NAME_STACK_RELEASE_BUCKET" \
-    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" runtime > "$NAME_STACK_PLAN_DIR/runtime-plan-ref.json"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAMES_PLAN_DIR"
+  cp "$plan" "$NAMES_PLAN_DIR/runtime.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" runtime > "$NAMES_PLAN_DIR/runtime-plan-ref.json"
 fi
 terraform -chdir="$project" apply -input=false "$plan"
 

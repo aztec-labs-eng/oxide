@@ -21,7 +21,7 @@ test('computed account factory pins reproduce the local overlay pins', async t =
     t.skip('needs the name-registration build and Anvil');
     return;
   }
-  const overlay = readFileSync(path.join(root, 'etherplan/name-registration/main.local.ethpvars'), 'utf8');
+  const overlay = readFileSync(path.join(root, 'etherplan/accounts/main.local.ethpvars'), 'utf8');
   const pinned = (name: string) => new RegExp(`^${name} = "(0x[0-9a-f]{64})"$`, 'm').exec(overlay)![1];
   const pins = await computeAccountFactoryPins(31337, 'ns-local-001');
   assert.equal(pins.accountFactoryCodeHash, pinned('accountFactoryCodeHash'));
@@ -30,7 +30,7 @@ test('computed account factory pins reproduce the local overlay pins', async t =
 
 const pins: AccountFactoryPins = {
   chainId: 11155111,
-  mixer: 'oxide/dev/ns-v6',
+  mixer: 'oxide/dev/acc-v6',
   salt: `0x${'1'.repeat(64)}`,
   initcodeHash: `0x${'2'.repeat(64)}`,
   factory: `0x${'3'.repeat(40)}`,
@@ -57,7 +57,7 @@ const resource = {
 };
 const plan = (value: object) => ({ resources: [{ id: 'contract:nameRegistry' }, value] });
 
-test('name-registration plan must deploy the account factory with the computed pins', () => {
+test('accounts plan must deploy the account factory with the computed pins', () => {
   requirePlanMatchesPins(plan(resource), pins);
   assert.throws(
     () => requirePlanMatchesPins(plan({ ...resource, expectedCodeHash: `0x${'7'.repeat(64)}` }), pins),

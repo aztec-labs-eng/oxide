@@ -37,20 +37,23 @@ import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
-import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity } from '../lib/unit_record.js';
+import { type CatalogRef } from '../lib/s3_catalog_store.js';
+import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
 import { relayerUnit } from '../relayer/relayer.js';
-import { operatorGatewayUrl, readNameStackCurrent } from './name_stack_receipt.js';
+import { readOperator } from '../resolver/operator.js';
+import { readAccounts } from './accounts.js';
+import { type NameCoreSeed, readNameCore } from './name_core.js';
 
-// The activation smoke flow for a provisioned name stack. It produces the evidence that activate_name_stack checks:
-// a resolver operator record, a registered test name, a CCIP proof through the public gateway, and a funded deposit
-// that the watcher broadcasts on L2 and the relayer sweeps on L1. Each step records its result in
-// OUT_DIR/smoke-state.json and is skipped on a rerun, so an interrupted smoke resumes where it stopped.
+// The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
+// name, a CCIP proof through the operator's public gateway, and a funded deposit that the watcher broadcasts on L2
+// and the relayer sweeps on L1. Each step records its result in OUT_DIR/smoke-state.json and is skipped on a rerun,
+// so an interrupted smoke resumes where it stopped. A state file belongs to one set of unit revisions.
 
 type Json = Record<string, unknown>;
 type State = {
   label?: string;
   keys?: { bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
-  operator?: { address: Address; txHash: Hex };
+  units?: Record<string, CatalogRef>;
   name?: string;
   nameHash?: Hex;
   registrationSweepTx?: Hex;
@@ -88,7 +91,7 @@ function log(message: string, fields: Json = {}): void {
 
 function artifactAbi(directory: string, file: string): Abi {
   const artifact = path.join(root, 'dist', directory, 'artifacts', `${file}.sol`, `${file}.json`);
-  requireValue(existsSync(artifact), `missing ${artifact}; build the name-stack contracts first`);
+  requireValue(existsSync(artifact), `missing ${artifact}; build the name contracts first`);
   return record(parseJson(readFileSync(artifact), artifact), artifact).abi as Abi;
 }
 
@@ -185,65 +188,82 @@ export function reserveSmokeSipa(
   return [...used, sipa];
 }
 
-export async function nameStackSmoke(args: string[]): Promise<void> {
-  const [bucket, environment, id, relayerFile, out, ...extra] = args;
+export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; operator: CatalogRef; relayer: CatalogRef };
+
+// names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF RELAYER_REF OUT_DIR
+export async function namesSmoke(args: string[]): Promise<void> {
+  const [bucket, environment, accountsFile, nameCoreFile, operatorFile, relayerFile, out, ...extra] = args;
   requireValue(
-    bucket && environment && id && relayerFile && out && extra.length === 0,
-    'usage: name_stack_smoke BUCKET ENVIRONMENT NAMESTACK_ID RELAYER_REF OUT_DIR',
+    bucket && environment && accountsFile && nameCoreFile && operatorFile && relayerFile && out && extra.length === 0,
+    'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF RELAYER_REF OUT_DIR',
   );
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const stateFile = path.join(out, 'smoke-state.json');
   const state = (existsSync(stateFile) ? parseJson(readFileSync(stateFile), stateFile) : {}) as State;
   const save = () => write(stateFile, state);
 
-  // Everything the smoke touches comes from the provisioned receipt and the receipts it names.
+  // Everything the smoke touches comes from the unit receipts it names.
   const store = s3Store(bucket, environment);
-  const current = readNameStackCurrent(store, id);
+  const ref = (file: string, kind: 'accounts' | 'nameCore' | 'operator' | 'relayer') =>
+    parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
+  const refs: SmokeRefs = {
+    accounts: ref(accountsFile, 'accounts'),
+    nameCore: ref(nameCoreFile, 'nameCore'),
+    operator: ref(operatorFile, 'operator'),
+    relayer: ref(relayerFile, 'relayer'),
+  };
+  if (state.units) {
+    requireValue(
+      (Object.keys(refs) as (keyof SmokeRefs)[]).every(name => sameRef(state.units![name], refs[name])),
+      'the smoke state belongs to other unit revisions; start from an empty OUT_DIR',
+    );
+  } else {
+    state.units = refs;
+    save();
+  }
+  const accounts = readAccounts(store, refs.accounts);
+  const nameCore = readNameCore(store, refs.nameCore);
+  const operatorRecord = readOperator(store, refs.operator);
+  requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
   requireValue(
-    current?.record.stage === 'provisioned',
-    'the smoke runs against a provisioned, not yet activated, name stack',
+    sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) && sameIdentity(operatorRecord.requires.accounts, accounts),
+    'the operator serves another name-core or other accounts',
   );
-  const provisioned = current.record;
-  const contracts = record(provisioned.contracts, 'name stack contracts');
-  const contract = (name: string) => stringField(contracts[name], name, address) as Address;
-  const choices = provisioned.contractChoices;
-  const bridge = readRequired(store, bridgeUnit, provisioned.requires, 'bridge');
+  const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge');
   const seed = parseSeed(store.fetch(bridge.seed));
-  const channel = readRequired(store, channelUnit, provisioned.requires, 'channel');
-  const relayerRef = parseRevisionRef(parseJson(readFileSync(relayerFile), relayerFile), environment, 'relayer').ref;
-  const relayer = readRecord(store, relayerUnit, relayerRef);
+  const channel = readRequired(store, channelUnit, operatorRecord.requires, 'channel');
+  const relayer = readRecord(store, relayerUnit, refs.relayer);
   requireValue(
-    relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, provisioned.requires.channel),
-    'relayer is not verified for the name stack channel',
+    relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, operatorRecord.requires.channel),
+    "relayer is not verified for the operator's channel",
   );
-  requireValue(
-    sameIdentity(relayer.requires.bridge, provisioned.requires.bridge),
-    'relayer serves another bridge than the name stack',
-  );
+  requireValue(sameIdentity(relayer.requires.bridge, bridge), 'relayer serves another bridge than name-core');
+  const contracts = nameCore.contracts;
+  const choices = { ...(nameCore.seed as unknown as NameCoreSeed), initialBeneficiary: nameCore.initialBeneficiary };
   const a = {
     token: seed.underlyingAddress as Address,
-    portal: contract('portalAddress'),
-    factory: contract('sipaFactoryAddress'),
-    nameRegistry: contract('nameRegistryAddress'),
-    metadata: contract('accountMetadataRegistryAddress'),
-    registrationSipa: contract('registrationSIPAAddress'),
-    resolver: contract('resolverAddress'),
-    entryPoint: contract('entryPointAddress'),
-    accountFactory: stringField(
-      record(provisioned.accountFactoryPins, 'pins').factory,
-      'account factory',
-      address,
-    ) as Address,
+    portal: bridge.portal as Address,
+    factory: contracts.sipaFactory as Address,
+    nameRegistry: accounts.contracts.nameRegistry as Address,
+    metadata: accounts.contracts.accountMetadataRegistry as Address,
+    registrationSipa: contracts.registrationSIPA as Address,
+    resolver: contracts.resolver as Address,
+    entryPoint: contracts.entryPoint as Address,
+    accountFactory: accounts.contracts.accountFactory as Address,
     executor: channel.executor.address as Address,
   };
   const broadcaster = AztecAddress.fromStringUnsafe(channel.broadcaster.address);
-  // The watcher's L2 account is both the operator record's L2 address and the test name's L2 recipient.
+  // The watcher's L2 account is both the operator entry's L2 address and the test name's L2 recipient.
   const watcherL2 = stringField(
-    record(provisioned.watcherAccount, 'watcher account').account,
+    record(operatorRecord.watcherAccount, 'watcher account').account,
     'watcher L2 account',
     bytes32,
   ) as Hex;
-  const gatewayUrl = operatorGatewayUrl(stringField(record(provisioned.runtime, 'runtime').public_url, 'public URL'));
+  requireValue(
+    operatorRecord.entry.oxidePortal.toLowerCase() === a.portal.toLowerCase() &&
+      operatorRecord.entry.l2Address.toLowerCase() === watcherL2.toLowerCase(),
+    "the operator entry does not point at name-core's bridge and the watcher",
+  );
   const rollupVersion = BigInt(bridge.rollupVersion);
   const registrationFunding =
     BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(choices.registrationDepositFee);
@@ -263,8 +283,8 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
   const publicClient = createPublicClient({ chain, transport });
   const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
   requireValue(
-    owner.address.toLowerCase() === choices.domainOwner.toLowerCase(),
-    'OWNER_PRIVATE_KEY is not the name stack domain owner',
+    owner.address.toLowerCase() === accounts.domainOwner.toLowerCase(),
+    'OWNER_PRIVATE_KEY is not the accounts domain owner',
   );
   const ownerWallet = createWalletClient({ account: owner, chain, transport });
   const node = deploymentAztecNode(env('AZTEC_NODE_URL'));
@@ -326,33 +346,10 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
       user: generatePrivateKey(),
       r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) },
     };
-    state.label = `smoke-${id}-${Math.floor(Date.now() / 1000)}`;
+    state.label = `smoke-${nameCore.id}-${Math.floor(Date.now() / 1000)}`;
     save();
   }
   const keys = state.keys;
-  // The domain owner is a stable operator address that normal registrations can select after activation.
-  const operatorAccount = owner;
-
-  if (!state.operator) {
-    const entry = {
-      publicKey: point(env('RESOLVER_PRIVATE_KEY') as Hex),
-      l2Address: watcherL2,
-      url: gatewayUrl,
-      oxidePortal: a.portal,
-    };
-    const receipt = await send(operatorAccount, a.metadata, abis.metadata, 'setResolverOperator', [entry]);
-    const stored = await read<{ url: string; oxidePortal: Address }>(a.metadata, abis.metadata, 'getResolverOperator', [
-      operatorAccount.address,
-    ]);
-    requireValue(
-      stored.url === gatewayUrl && stored.oxidePortal.toLowerCase() === a.portal.toLowerCase(),
-      'operator record differs from the name stack gateway and Portal',
-    );
-    state.operator = { address: operatorAccount.address, txHash: receipt.transactionHash };
-    save();
-    log('operator record set', state.operator);
-  }
-
   if (!state.registrationSweepTx) {
     const bootstrap = privateKeyToAccount(keys.bootstrap);
     const name = `${state.label}.oxide.eth`;
@@ -364,7 +361,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
       l2Address: watcherL2,
       rollupVersion,
       publicKey: point(keys.user),
-      resolverOperator: state.operator.address,
+      resolverOperator: operatorRecord.operator as Address,
     };
     const recordData = encodeAbiParameters(
       [
@@ -391,7 +388,7 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     );
     const registrationData = encode(
       ['bytes', 'uint256', 'address', 'bytes32', 'bytes32'],
-      [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary, recoveryCommitment, watcherL2],
+      [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary as Address, recoveryCommitment, watcherL2],
     );
     const intentHash = keccak256(registrationData);
     const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true];
@@ -657,9 +654,8 @@ export async function nameStackSmoke(args: string[]): Promise<void> {
     };
   };
   const evidence = {
-    provisioned: current.ref,
-    relayer: relayerRef,
-    operator: state.operator,
+    ...refs,
+    registration: { name: state.name, nameHash: state.nameHash, sweepTxHash: state.registrationSweepTx },
     ccip: {
       url: state.ccip.url,
       extraData: state.ccip.extraData,

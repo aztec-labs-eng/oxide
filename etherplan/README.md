@@ -29,10 +29,11 @@ use the same DynamoDB table, even across environments.
 Etherplan 0.0.7-beta derives CREATE2 salts from each project's top-level
 `mixer`. Every spec takes it as the `mixer` variable, and the deploy tooling
 passes the unit's mixer, `oxide/<environment>/<unit ID>`: the bridge ID for
-bridge, the channel ID for L1 operations and the name stack ID for the three
-name-stack projects. `corepack yarn deploy unit_id KIND ID --mixer` prints it.
+bridge, the channel ID for L1 operations, the accounts ID for accounts and the
+name-core ID for name-core. `corepack yarn deploy unit_id KIND ID --mixer` prints it.
 Each deployable contract uses `salt = derive`, so a `.ethpvars` file needs one
-mixer instead of contract-specific salts. Keep it stable for repeat plans. A
+mixer instead of contract-specific salts. Name-core's `SIPAFactory` uses
+`derive(var.sipaFactoryLabel)` (see the TODO in its spec). Keep it stable for repeat plans. A
 changed mixer changes predicted addresses and conflicts with saved deployment
 state. The local overlays keep their original mixer strings, so the
 rehearsal's pinned addresses stay put.
@@ -45,9 +46,8 @@ receipt outside Etherplan.
 | Release | Spec |
 | --- | --- |
 | Bridge L1 contracts | [bridge](bridge/main.ethp) |
-| Stealth deposit | [stealth-deposit](stealth-deposit/main.ethp) |
-| Name registration | [name-registration](name-registration/main.ethp) |
-| Resolver | [resolver](resolver/main.ethp) |
+| Accounts (permanent name contracts) | [accounts](accounts/main.ethp) |
+| Name-core (replaceable name contracts and the current bridge's SIPAs) | [name-core](name-core/main.ethp) |
 | Channel L1 executor | [channel](channel/main.ethp) |
 
 The bridge project deploys `ProverSubsidy` and `FirstProverProofSubmitter` for its Portal. The Portal owner
@@ -57,9 +57,11 @@ owns the bridge's subsidy contracts and signs their policy calls. The project al
 to enabled. The local overlay leaves withdrawal disabled because that
 rehearsal has no feed. A plain bridge on chain ID 1 deploys `FPCFunderDAI` and
 uses the same pinned feed, even if the withdrawal subsidy is disabled. Other
-chains deploy `FPCFunderTestnet`. `SIPAFactory` stays in the stealth-deposit project;
-that project deploys `DepositSubsidy` with the name-stack owner when its feed and policy inputs are
-enabled. The name-registration project deploys and blesses `UpdateMetadataSIPA`.
+chains deploy `FPCFunderTestnet`. Name-core deploys the current bridge's three
+SIPAs, blesses them in its `SIPAFactory`, and deploys `DepositSubsidy` with the
+name owner when the bridge's feed and policy inputs are enabled. A new bridge
+replaces these per-bridge contracts under the same name-core ID; the previous
+bridge's stay blessed.
 Subsidy rates come from the checked-in seed's `policies` object, while only
 the serialized `deployment` object is published and hashed as the bridge seed.
 Subsidy balances must be funded separately; an empty reserve quotes zero.
@@ -106,15 +108,18 @@ corepack yarn deploy run_etherplan plan etherplan/bridge "$TARGET_WORKSPACE" \
 
 Pass those same arguments to `run_etherplan apply`. Apply verifies every
 resource before writing state; use `run_etherplan verify` for a later fresh
-drift check. For a manual name-registration run, a `namestack_id` or build
-change also requires new
-values for `accountFactoryCodeHash` and `accountImplementationCodeHash`.
+drift check. For a manual accounts run, an accounts ID or build change also
+requires new values for `accountFactoryCodeHash` and
+`accountImplementationCodeHash`.
 
-The staged name-stack workflow reads owner and fee values
-from a checked-in [name-stack seed](../environments/deployments/seeds/README.md) at
-`environments/deployments/seeds/<environment>/namestacks/<namestack_id>.json`. It generates
-separate temporary variables for the three Etherplan projects while deriving
-bridge and operations addresses from verified receipts.
+The names workflow reads fees from a checked-in
+[name-core seed](../environments/deployments/seeds/README.md) at
+`environments/deployments/seeds/<environment>/name-cores/<name-core ID>.json` and
+derives every address from verified receipts. Name-core's repoint calls
+(`setRegistrationController`, `setResolver`, `setDepositConfig`) take the value
+they expect before the call from variables (`previous*`). The deployer fills them
+from the first plan when the value on chain is the one the current receipt
+recorded, so a replaced contract is repointed instead of planning a conflict.
 
 For multiple deployers, set `ETHERPLAN_DEPLOYERS` to an ordered comma-separated
 address list and supply the matching ordered `DEPLOYER_PRIVATE_KEYS` for apply.
@@ -123,13 +128,13 @@ Pass `--parallel` to both helper phases. Etherplan assigns only resources marked
 currently have that declaration. Review the saved plan with `etherplan schedule`
 before applying. See the [deployment helper](../deployer/README.md).
 
-The name-registration spec declares `creation_proof_mode = "pinned_runtime"`
+The accounts spec declares `creation_proof_mode = "pinned_runtime"`
 only for `OxideAccountFactory`. Its local overlay pins the parent and
 constructor-created `OxideAccount` runtime hashes from the current build.
 Recompute both pins from the exact build, salt, CREATE2 factory, and constructor
-inputs before planning another build or environment. The staged workflow does
-this in `name_stack_inputs registration`: it deploys the job's built factory
-through the same CREATE2 factory and `namestack_id` salt on a local Anvil chain
+inputs before planning another build or environment. The names workflow does
+this in `prepare_accounts`: it deploys the job's built factory
+through the same CREATE2 factory and accounts salt on a local Anvil chain
 with the target chain ID and reads both runtime hashes. Plan review then
 requires the saved plan to place and pin the factory exactly as computed
 before anything is signed. The pin must be committed

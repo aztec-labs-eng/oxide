@@ -5,20 +5,21 @@ the environment's [shared network](../root/NETWORK.md) from SSM and owns
 unit security groups, isolated data services, secret containers, logs,
 and the temporary database bootstrap host. `runtime` reads only foundation
 state and owns the proxy, gateway, edge, watcher, and alarms. Neither root
-reads TEE state. The staged name-stack workflow selects and applies both roots.
-The environment root owns one `oxide-resolver-<environment>` ECR repository
-shared by every name stack ID. Apply that root before a resolver foundation.
-An existing foundation forgets its old
-`oxide-resolver-<environment>-<namestack_id>` repository without deleting it.
-Publish the image to the shared repository and apply runtime before retiring
-the old repository. Check every name stack's current image URI before removing
-any legacy repository; old repositories remain in AWS until that cleanup.
+reads TEE state. Both roots belong to one resolver operator unit (`rop-*`); the
+names workflow selects and applies them. The environment root owns one
+`oxide-resolver-<environment>` ECR repository shared by every operator ID. Apply
+that root before a resolver foundation.
+
+An operator keeps its foundation, database and watcher when it moves to a new
+name-core revision or a new bridge: the runtime apply reconfigures the watcher
+and gateway, and the operator entry is repointed. The watcher stores each
+resolution's Portal, so SIPAs resolved before a bridge switch are still swept.
 
 ## State and inputs
 
-Use a versioned, encrypted S3 bucket with access limited to the resolver infrastructure operators. Both roots use S3 lockfiles and separate keys: `resolver/<environment>/<namestack_id>/foundation/terraform.tfstate` and `resolver/<environment>/<namestack_id>/runtime/terraform.tfstate`. Copy `backend.hcl.example` to the ignored `infra/resolver/backend.hcl` and set the real bucket and region. Pass each root's key separately at `terraform init`. The disposable Valkey AUTH token and CloudFront origin credential are in Terraform state. Restrict state versions and saved plan files accordingly.
+Use a versioned, encrypted S3 bucket with access limited to the resolver infrastructure operators. Both roots use S3 lockfiles and separate keys: `resolver/<environment>/<operator_id>/foundation/terraform.tfstate` and `resolver/<environment>/<operator_id>/runtime/terraform.tfstate`. Copy `backend.hcl.example` to the ignored `infra/resolver/backend.hcl` and set the real bucket and region. Pass each root's key separately at `terraform init`. The disposable Valkey AUTH token and CloudFront origin credential are in Terraform state. Restrict state versions and saved plan files accordingly.
 
-The name-stack workflow generates temporary `.tfvars.json` files from the
+The names workflow generates temporary `.tfvars.json` files from the
 selected environment and verified receipts. Foundation takes the region and
 reviewed engine versions; its database
 and cache sizing have Terraform defaults. Runtime takes distinct public and origin DNS names,
@@ -38,11 +39,11 @@ token set, and that the image manifest is `linux/amd64`.
 4. Run the pinned proof smoke test on a native amd64 host and record the proof and verifier pin hashes. The host ARM proof passed, but the amd64 container proof could not be validated under ARM emulation (`SIGILL`); this release gate remains open.
 5. After the environment root creates the ECR repository and foundation reads it, push one amd64 image manifest, record its immutable digest, and use that digest as runtime Terraform's `image_digest`. Lambda does not support a multi-architecture image index.
 
-Initialize each root with `terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=resolver/<environment>/<namestack_id>/<root>/terraform.tfstate" -input=false`, replacing `<root>` with `foundation` or `runtime`. Use a separate Terraform data directory for each ID when deployments may run concurrently. Then run `terraform fmt -check` and `terraform validate`. A real `terraform plan -var-file=<private inputs> -out=<restricted plan file>` also needs AWS credentials, the S3 state bucket, and operator-supplied values. The runtime plan needs a completed matching foundation state, a pushed image digest, and the seeded application DB credential. The name-stack deployer takes a required `namestack_id`, derives both backend keys, and passes the ID and environment to each root. Local calls to its resolver scripts require `NAMESTACK_ID` and `TARGET_ENVIRONMENT`. No apply is part of this workspace handoff.
+Initialize each root with `terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=resolver/<environment>/<operator_id>/<root>/terraform.tfstate" -input=false`, replacing `<root>` with `foundation` or `runtime`. Use a separate Terraform data directory for each ID when deployments may run concurrently. Then run `terraform fmt -check` and `terraform validate`. A real `terraform plan -var-file=<private inputs> -out=<restricted plan file>` also needs AWS credentials, the S3 state bucket, and operator-supplied values. The runtime plan needs a completed matching foundation state, a pushed image digest, and the seeded application DB credential. The names workflow takes a required operator ID, derives both backend keys, and passes the ID and environment to each root. Local calls to the resolver scripts require `OPERATOR_ID` and `TARGET_ENVIRONMENT`. No apply is part of this workspace handoff.
 
 ## Secret contract and bootstrap
 
-Foundation creates the unit secret containers declared in [`env.json`](env.json) and references the environment's shared L1 RPC and Aztec API-key secrets. The public Aztec node and SDN URLs are read from SSM by the watcher at startup. The bootstrap stage runs `seed_aws_params --unit <name-stack-id> --kind name-stack --secrets-only` after creating containers. The seeder generates `db-app` as one JSON credential and the funded L2 account secret and salt as one JSON secret. Terraform writes `valkey-url`; `configure_resolver_db_url` derives the proxy URL after runtime apply. The watcher always sends the shared Aztec API key to the node. Never place secret values in tfvars, plans, user data, or ordinary outputs.
+Foundation creates the unit secret containers declared in [`env.json`](env.json) and references the environment's shared L1 RPC and Aztec API-key secrets. The public Aztec node and SDN URLs are read from SSM by the watcher at startup. The bootstrap stage runs `seed_aws_params --unit <operator-id> --kind operator --secrets-only` after creating containers. The seeder generates `db-app` as one JSON credential and the funded L2 account secret and salt as one JSON secret. Terraform writes `valkey-url`; `configure_resolver_db_url` derives the proxy URL after runtime apply. The watcher always sends the shared Aztec API key to the node. Never place secret values in tfvars, plans, user data, or ordinary outputs.
 
 The `bootstrap` stage creates the private SSM host, seeds the unit credentials, runs the initial application role and five-table schema migration, verifies the schema, then applies `bootstrap_enabled=false` to retire the host and its direct DB ingress. The database master credential never becomes the gateway or watcher DB URL. After runtime creates RDS Proxy, the provision stage seeds the proxy URL outside Terraform state. The app owns the resolver schema and can run later idempotent migrations on startup.
 

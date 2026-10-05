@@ -108,18 +108,18 @@ export async function computeAccountFactoryPins(chainId: number, mixer: string):
   }
 }
 
-// Requires the saved name-registration plan to deploy the account factory exactly where, and as, the pins expect.
+// Requires the saved accounts plan to deploy the account factory exactly where, and as, the pins expect.
 export function requirePlanMatchesPins(plan: Record<string, unknown>, pins: AccountFactoryPins): void {
   requireValue(Array.isArray(plan.resources), 'Etherplan plan has no resource list');
   const resource = plan.resources
     .map(value => record(value, 'planned resource'))
     .find(value => value.id === 'contract:accountFactory');
-  requireValue(resource, 'name-registration plan omits contract:accountFactory');
+  requireValue(resource, 'accounts plan omits contract:accountFactory');
   const created = Array.isArray(resource.createdCode)
     ? resource.createdCode.map(value => record(value, 'created code'))
     : [];
   const same = (value: unknown, expected: string) => String(value).toLowerCase() === expected.toLowerCase();
-  requireValue(same(resource.address, pins.factory), 'name-registration plan places the account factory elsewhere');
+  requireValue(same(resource.address, pins.factory), 'accounts plan places the account factory elsewhere');
   if (resource.action !== 'deploy') return;
   requireValue(
     resource.creationProofMode === 'pinned-runtime' &&
@@ -131,6 +131,6 @@ export function requirePlanMatchesPins(plan: Record<string, unknown>, pins: Acco
       created[0]!.createNonce === 1 &&
       same(created[0]!.address, pins.implementation) &&
       same(created[0]!.codeHash, pins.accountImplementationCodeHash),
-    'name-registration plan differs from the computed account factory pins',
+    'accounts plan differs from the computed account factory pins',
   );
 }

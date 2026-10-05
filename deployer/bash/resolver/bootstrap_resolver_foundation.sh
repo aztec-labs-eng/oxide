@@ -24,46 +24,46 @@ terraform -chdir="$project" init -reconfigure -input=false \
   -backend-config="$backend_file" -backend-config="key=$resolver_foundation_state_key"
 terraform -chdir="$project" validate
 if terraform -chdir="$project" output -json > "$output_file" 2>/dev/null && \
-  jq -e --arg environment "$TARGET_ENVIRONMENT" --arg id "$NAMESTACK_ID" \
-    '.environment.value == $environment and .namestack_id.value == $id and
+  jq -e --arg environment "$TARGET_ENVIRONMENT" --arg id "$OPERATOR_ID" \
+    '.environment.value == $environment and .operator_id.value == $id and
       .bootstrap_instance_id.value == null and .secret_arns.value["db-app"]' \
     "$output_file" >/dev/null; then
   if node "$root/deployer/dist/cli.js" check_resolver_bootstrap "$output_file" && \
-    node "$root/deployer/dist/cli.js" verify_name_stack_bootstrap \
-      "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$output_file" \
+    node "$root/deployer/dist/cli.js" verify_operator_bootstrap \
+      "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$output_file" \
       > "$(dirname "$output_file")/bootstrap-ref.json"; then
     echo 'Resolver foundation is already bootstrapped'
     exit 0
   fi
 fi
 terraform -chdir="$project" plan -input=false -var-file="$var_file" \
-  -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
   -var='bootstrap_enabled=true' -out="$plan"
-if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
-  mkdir -p "$NAME_STACK_PLAN_DIR"
-  cp "$plan" "$NAME_STACK_PLAN_DIR/foundation-bootstrap.tfplan"
-  node "$root/deployer/dist/cli.js" publish_name_stack_plan "$plan" "$NAME_STACK_RELEASE_BUCKET" \
-    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" foundation-bootstrap > "$NAME_STACK_PLAN_DIR/foundation-bootstrap-plan-ref.json"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAMES_PLAN_DIR"
+  cp "$plan" "$NAMES_PLAN_DIR/foundation-bootstrap.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" foundation-bootstrap > "$NAMES_PLAN_DIR/foundation-bootstrap-plan-ref.json"
 fi
 terraform -chdir="$project" apply -input=false "$plan"
 mkdir -p "$(dirname "$output_file")"
 terraform -chdir="$project" output -json > "$output_file"
 node "$root/deployer/dist/cli.js" seed_aws_params "$TARGET_ENVIRONMENT" \
-  --unit "$NAMESTACK_ID" --kind name-stack --secrets-only
+  --unit "$OPERATOR_ID" --kind operator --secrets-only
 bootstrap_instance=$(jq -er '.bootstrap_instance_id.value' "$output_file")
 migration_command=$(bash "$root/deployer/bash/resolver/bootstrap_resolver_db.sh" "$output_file" "$runtime_vars")
 
 terraform -chdir="$project" plan -input=false -var-file="$var_file" \
-  -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
   -var='bootstrap_enabled=false' -out="$plan"
-if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
-  cp "$plan" "$NAME_STACK_PLAN_DIR/foundation-retire.tfplan"
-  node "$root/deployer/dist/cli.js" publish_name_stack_plan "$plan" "$NAME_STACK_RELEASE_BUCKET" \
-    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" foundation-retire > "$NAME_STACK_PLAN_DIR/foundation-retire-plan-ref.json"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  cp "$plan" "$NAMES_PLAN_DIR/foundation-retire.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" foundation-retire > "$NAMES_PLAN_DIR/foundation-retire-plan-ref.json"
 fi
 terraform -chdir="$project" apply -input=false "$plan"
 terraform -chdir="$project" output -json > "$output_file"
 node "$root/deployer/dist/cli.js" check_resolver_bootstrap "$output_file"
-node "$root/deployer/dist/cli.js" publish_name_stack_bootstrap "$output_file" \
-  "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" \
+node "$root/deployer/dist/cli.js" publish_operator_bootstrap "$output_file" \
+  "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" \
   "$bootstrap_instance" "$migration_command" > "$(dirname "$output_file")/bootstrap-ref.json"

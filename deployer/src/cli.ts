@@ -43,22 +43,26 @@ import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_regis
 import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
-import { checkResolverPreRelayer } from './resolver/check_resolver_pre_relayer.js';
-import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
-import { nameStackInputs } from './resolver/name_stack_inputs.js';
+import { prepareAccounts, publishAccounts } from './names/accounts.js';
 import {
-  activateNameStack,
-  publishNameStackBootstrap,
-  publishNameStackImage,
-  publishNameStackPlan,
-  publishProvisionedNameStack,
-  verifyCurrentNameStack,
-  verifyNameStackBootstrap,
-} from './resolver/name_stack_receipt.js';
-import { nameStackSmoke } from './resolver/name_stack_smoke.js';
-import { prepareNameStack } from './resolver/prepare_name_stack.js';
+  namesPlanInputs,
+  publishNamesPlan,
+  reviewNamesPlan,
+  verifyNamesRepeatPlan,
+} from './names/common.js';
+import { prepareNameCore, publishNameCore } from './names/name_core.js';
+import { namesSmoke } from './names/names_smoke.js';
+import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
+import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
+import {
+  prepareOperator,
+  publishOperator,
+  publishOperatorBootstrap,
+  publishOperatorImage,
+  setOperatorEntry,
+  verifyOperatorBootstrap,
+} from './resolver/operator.js';
 import { publishResolverImage } from './resolver/publish_resolver_image.js';
-import { reviewNameStackPlan, verifyNameStackRepeatPlan } from './resolver/review_name_stack_plan.js';
 import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { seedAwsParams } from './seed_aws_params.js';
 import { buildHostBundle } from './tee/build_tee_host_bundle.js';
@@ -95,7 +99,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_bridge_plan: checkBridgePlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
-  check_resolver_pre_relayer: checkResolverPreRelayer,
+  check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
   bridge_current: writeBridgeCurrent,
@@ -105,23 +109,26 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   derive_claim_fpc_address: async args =>
     (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
   fetch_bridge_receipt: fetchBridgeReceipt,
-  name_stack_inputs: nameStackInputs,
-  name_stack_smoke: nameStackSmoke,
+  names_plan_inputs: namesPlanInputs,
+  names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_seed: publishSeed,
   check_resolver_watcher_account: checkResolverWatcherAccount,
-  review_name_stack_plan: reviewNameStackPlan,
-  verify_name_stack_repeat_plan: verifyNameStackRepeatPlan,
-  prepare_name_stack: prepareNameStack,
+  review_names_plan: reviewNamesPlan,
+  verify_names_repeat_plan: verifyNamesRepeatPlan,
+  publish_names_plan: publishNamesPlan,
+  prepare_accounts: prepareAccounts,
+  publish_accounts: publishAccounts,
+  prepare_name_core: prepareNameCore,
+  publish_name_core: publishNameCore,
+  prepare_operator: prepareOperator,
+  set_operator_entry: setOperatorEntry,
+  publish_operator: publishOperator,
+  publish_operator_image: publishOperatorImage,
+  publish_operator_bootstrap: publishOperatorBootstrap,
+  verify_operator_bootstrap: verifyOperatorBootstrap,
   publish_channel: publishChannel,
-  publish_name_stack_provisioned: publishProvisionedNameStack,
-  publish_name_stack_plan: publishNameStackPlan,
-  publish_name_stack_image: publishNameStackImage,
-  publish_name_stack_bootstrap: publishNameStackBootstrap,
-  verify_name_stack_bootstrap: verifyNameStackBootstrap,
-  verify_name_stack_current: verifyCurrentNameStack,
-  activate_name_stack: activateNameStack,
   fetch_catalog_object: fetchCatalogObject,
   publish_catalog_artifact: publishCatalogArtifact,
   publish_host_release: publishHostRelease,
@@ -146,7 +153,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {
-  apply_name_stack_release: { interpreter: 'bash', group: 'resolver' },
+  apply_names_release: { interpreter: 'bash', group: 'names' },
   bootstrap_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
