@@ -8,6 +8,7 @@ import {Ownable} from "@oz/access/Ownable.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 
 contract DeploySubsidies is OxideScript {
@@ -16,6 +17,7 @@ contract DeploySubsidies is OxideScript {
     address portal;
     address priceFeed;
     address plainWithdrawalExecutor;
+    address operationExecutor;
     WithdrawalSubsidy.FlowPricing withdrawal;
     WithdrawalSubsidy.FlowPricing refund;
     uint256 subsidyPerProverClaim;
@@ -27,8 +29,13 @@ contract DeploySubsidies is OxideScript {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    withdrawalSubsidy =
-      new WithdrawalSubsidy(deployer, p.portal, p.plainWithdrawalExecutor, AggregatorV3Interface(p.priceFeed));
+    withdrawalSubsidy = new WithdrawalSubsidy(
+      deployer,
+      p.portal,
+      p.plainWithdrawalExecutor,
+      IOperationExecutor(p.operationExecutor),
+      AggregatorV3Interface(p.priceFeed)
+    );
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
@@ -49,6 +56,7 @@ contract DeploySubsidies is OxideScript {
     console.log("  portal                           ", p.portal);
     console.log("  owner                            ", p.postDeployOwner);
     console.log("  executor                         ", p.plainWithdrawalExecutor);
+    console.log("  operation executor               ", p.operationExecutor);
 
     _writeManifest(address(withdrawalSubsidy), address(proverSubsidy));
   }
@@ -66,6 +74,7 @@ contract DeploySubsidies is OxideScript {
     p.portal = _envAddress("OXIDE_PORTAL");
     p.priceFeed = _envAddress("OXIDE_PRICE_FEED");
     p.plainWithdrawalExecutor = _envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
+    p.operationExecutor = _envAddress("OXIDE_OPERATION_EXECUTOR");
 
     p.withdrawal = WithdrawalSubsidy.FlowPricing({
       startPriceWei: _envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),

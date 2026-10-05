@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
@@ -18,8 +19,13 @@ contract WithdrawalSubsidyRelayForkTest is DaiRelayForkFixture, RelayedWithdrawa
     fpcFundingCut = 0.1 ether;
     DaiRelayForkFixture.setUp();
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal));
-    withdrawalSubsidy =
-      new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), CHAINLINK_ETH_USD);
+    withdrawalSubsidy = new WithdrawalSubsidy(
+      OWNER,
+      address(portal),
+      address(plainWithdrawalExecutor),
+      IOperationExecutor(address(operationExecutor)),
+      CHAINLINK_ETH_USD
+    );
     _dealDai(address(withdrawalSubsidy), 1_000_000 ether);
     vm.prank(OWNER);
     withdrawalSubsidy.setFlowPricing(

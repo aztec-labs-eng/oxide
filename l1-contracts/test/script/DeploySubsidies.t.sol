@@ -24,6 +24,7 @@ contract DeploySubsidiesTest is Test {
     harness.withEnv("OXIDE_PORTAL", vm.toString(address(0xdead)));
     harness.withEnv("OXIDE_PRICE_FEED", vm.toString(address(0xfeed)));
     harness.withEnv("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR", vm.toString(address(0xE5EC)));
+    harness.withEnv("OXIDE_OPERATION_EXECUTOR", vm.toString(address(0x0E5EC)));
   }
 
   function test_GivenPricingEnv_ThenDefaultsApplyUntilOverridden() public {
@@ -36,6 +37,11 @@ contract DeploySubsidiesTest is Test {
     assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
     assertEq(
       p.plainWithdrawalExecutor, address(0xE5EC), "the executor the withdrawal subsidy binds to comes from the env"
+    );
+    assertEq(
+      p.operationExecutor,
+      address(0x0E5EC),
+      "the relayer executor the withdrawal subsidy pays through comes from the env"
     );
 
     harness.withEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");
@@ -72,6 +78,13 @@ contract DeploySubsidiesTest is Test {
 
     harness.withEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(address(0xB0B)));
     assertEq(harness.businessParams(deployer).postDeployOwner, address(0xB0B), "OXIDE_POST_DEPLOY_OWNER beats both");
+  }
+
+  function test_GivenMissingOperationExecutor_ThenReadingParamsReverts() public {
+    harness.withoutEnv("OXIDE_OPERATION_EXECUTOR");
+
+    vm.expectRevert(abi.encodeWithSelector(OxideScript.OxideScript__MissingEnv.selector, "OXIDE_OPERATION_EXECUTOR"));
+    harness.businessParams(address(0xDEE));
   }
 
   function test_GivenMissingPortal_ThenReadingParamsReverts() public {

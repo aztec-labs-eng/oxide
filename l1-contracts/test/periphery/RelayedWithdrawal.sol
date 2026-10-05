@@ -63,37 +63,53 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
   }
 
   function _relayedWithdrawalCall(address _recipient) internal returns (bytes memory) {
-    WithdrawParams memory p = _defaultWithdrawParams();
+    WithdrawParams memory p = _relayedWithdrawalParams(_recipient, 0, keccak256("relayedWithdrawal"));
+    (bytes32[] memory path, bytes32 root) = _pathAndRoot(_messageHash(p), p.leafIndex, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _insertRelayedWithdrawalRoot(root);
+
+    bytes memory inner =
+      abi.encodeCall(IOxidePortal.withdraw, (_relayedWithdrawArgs(p, path, address(operationExecutor))));
+    return abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(portal), inner, _payoutToken(), 0, 0, 0));
+  }
+
+  function _relayedWithdrawalParams(address _recipient, uint256 _leafIndex, bytes32 _withdrawalId)
+    internal
+    returns (WithdrawParams memory p)
+  {
+    p = _defaultWithdrawParams();
     p.recipient = _recipient;
     p.amount = RELAYED_WITHDRAWAL_AMOUNT;
     p.processorTip = RELAYED_WITHDRAWAL_TIP;
     p.proverTip = RELAYED_WITHDRAWAL_PROVER_TIP;
     p.epochNumber = RELAYED_WITHDRAWAL_EPOCH;
-    p.leafIndex = 0;
-    p.withdrawalId = keccak256("relayedWithdrawal");
+    p.leafIndex = _leafIndex;
+    p.withdrawalId = _withdrawalId;
     _syncPayloadHash(p);
     _setCheckpoint(p.epochNumber);
+  }
 
-    (bytes32[] memory path, bytes32 root) = _pathAndRoot(_messageHash(p), p.leafIndex, RELAYED_WITHDRAWAL_PATH_DEPTH);
+  function _insertRelayedWithdrawalRoot(bytes32 _root) internal {
     vm.prank(address(rollup));
-    wiredOutbox.insert(Epoch.wrap(p.epochNumber), RELAYED_WITHDRAWAL_CHECKPOINTS, root);
+    wiredOutbox.insert(Epoch.wrap(RELAYED_WITHDRAWAL_EPOCH), RELAYED_WITHDRAWAL_CHECKPOINTS, _root);
+  }
 
-    bytes memory inner = abi.encodeCall(
-      IOxidePortal.withdraw,
-      (IOxidePortal.WithdrawArgs({
-          content: _content(p),
-          userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(address(operationExecutor), address(withdrawalSubsidy)),
-          epochNumber: p.epochNumber,
-          numCheckpointsInEpoch: RELAYED_WITHDRAWAL_CHECKPOINTS,
-          leafIndex: p.leafIndex,
-          path: path,
-          checkpointNumber: p.checkpointNumber,
-          withdrawalId: p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(p))
-        }))
-    );
-    return abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(portal), inner, _payoutToken(), 0, 0, 0));
+  function _relayedWithdrawArgs(WithdrawParams memory p, bytes32[] memory _path, address _tipRecipient)
+    internal
+    view
+    returns (IOxidePortal.WithdrawArgs memory)
+  {
+    return IOxidePortal.WithdrawArgs({
+      content: _content(p),
+      userPayload: _userPayload(p),
+      relayerPayload: _relayerPayload(_tipRecipient, address(withdrawalSubsidy)),
+      epochNumber: p.epochNumber,
+      numCheckpointsInEpoch: RELAYED_WITHDRAWAL_CHECKPOINTS,
+      leafIndex: p.leafIndex,
+      path: _path,
+      checkpointNumber: p.checkpointNumber,
+      withdrawalId: p.withdrawalId,
+      teeSignature: _signTee(teePk, _finalDigest(p))
+    });
   }
 
   function _feedTokenWeiPerEth() internal view returns (uint256) {

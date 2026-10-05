@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -62,10 +63,15 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     uint256 subsidy = skySubsidy.quoteSubsidy(WITHDRAWAL);
     assertGt(subsidy, 0, "the subsidy is configured");
 
-    vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encode(RELAYER, address(skySubsidy))));
+    IOxidePortal.WithdrawArgs memory args =
+      _skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encode(address(operationExecutor), address(skySubsidy)));
+    vm.prank(RELAYER, RELAYER);
+    operationExecutor.execute(
+      address(sUsdsPortal), abi.encodeCall(IOxidePortal.withdraw, (args)), IERC20(address(dai)), 0
+    );
 
     assertEq(dai.balanceOf(RELAYER), tip + subsidy, "the tip and the subsidy are paid in dai");
+    assertEq(dai.balanceOf(address(operationExecutor)), 0, "the operation executor pays everything out");
     assertEq(dai.balanceOf(RECIPIENT), 125e18 - tip, "the rest is paid in dai at the share price");
     assertEq(sUsds.balanceOf(address(skyExecutor)), 0, "no shares are left behind");
     assertEq(usds.balanceOf(address(skyExecutor)), 0, "no usds is stranded");

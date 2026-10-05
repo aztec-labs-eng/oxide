@@ -2,9 +2,12 @@
 pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -25,6 +28,7 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   uint256 internal constant REFERENCE_GAS_PRICE_WEI = 1 gwei;
   uint256 internal constant WARM_FEED_READ_BOUND = 3500;
+  uint256 internal constant RULE_GAS_BOUND = 5000;
 
   IExecutor.Flow internal constant WITHDRAWAL = IExecutor.Flow.Withdrawal;
   IExecutor.Flow internal constant NOTES_REFUND = IExecutor.Flow.FrozenNotesRefund;
@@ -36,12 +40,15 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
-    fm = new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    fm = new WithdrawalSubsidy(
+      OWNER, address(portal), EXECUTOR, _operationExecutor(), AggregatorV3Interface(address(priceFeed))
+    );
     underlying.mint(address(fm), 1_000_000 ether);
   }
 
   function test_GivenConstructed_ThenImmutablesAreWired() external view {
     assertEq(fm.EXECUTOR(), EXECUTOR);
+    assertEq(address(fm.OPERATION_EXECUTOR()), address(operationExecutor));
     assertEq(address(fm.TOKEN()), address(underlying));
     assertEq(fm.TOKEN_DECIMALS(), 18);
     assertEq(address(fm.PRICE_FEED()), address(priceFeed));
@@ -50,17 +57,23 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new WithdrawalSubsidy(address(0), address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    new WithdrawalSubsidy(
+      address(0), address(portal), EXECUTOR, _operationExecutor(), AggregatorV3Interface(address(priceFeed))
+    );
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidy__FeedWithoutCode.selector);
-    new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(0xFEED)));
+    new WithdrawalSubsidy(
+      OWNER, address(portal), EXECUTOR, _operationExecutor(), AggregatorV3Interface(address(0xFEED))
+    );
   }
 
   function test_GivenZeroExecutor_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidy__ZeroExecutor.selector);
-    new WithdrawalSubsidy(OWNER, address(portal), address(0), AggregatorV3Interface(address(priceFeed)));
+    new WithdrawalSubsidy(
+      OWNER, address(portal), address(0), _operationExecutor(), AggregatorV3Interface(address(priceFeed))
+    );
   }
 
   function test_GivenNonOwner_WhenSetFlowPricing_ThenReverts() external {
@@ -250,8 +263,9 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenZeroFeedPrice_ThenZero() external {
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
-    WithdrawalSubsidy zfm =
-      new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(zeroFeed)));
+    WithdrawalSubsidy zfm = new WithdrawalSubsidy(
+      OWNER, address(portal), EXECUTOR, _operationExecutor(), AggregatorV3Interface(address(zeroFeed))
+    );
     underlying.mint(address(zfm), 1_000_000 ether);
     vm.prank(OWNER);
     zfm.setFlowPricing(WITHDRAWAL, WithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP}));
@@ -295,8 +309,9 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
-    WithdrawalSubsidy wfm =
-      new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(wideFeed)));
+    WithdrawalSubsidy wfm = new WithdrawalSubsidy(
+      OWNER, address(portal), EXECUTOR, _operationExecutor(), AggregatorV3Interface(address(wideFeed))
+    );
     underlying.mint(address(wfm), 1_000_000 ether);
     vm.prank(OWNER);
     wfm.setFlowPricing(WITHDRAWAL, WithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP}));
@@ -320,18 +335,81 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
     fm.paySubsidy(WITHDRAWAL, address(0));
   }
 
-  function test_GivenTheExecutor_WhenPaySubsidy_ThenTransfersTheQuote() external {
+  function test_GivenARelayerTransaction_WhenPaySubsidy_ThenPaysTheQuoteAndTheRuleGas() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
     fm.quoteSubsidy(WITHDRAWAL);
-    uint256 expected = fm.quoteSubsidy(WITHDRAWAL);
-    assertGt(expected, 0);
+    uint256 quote = fm.quoteSubsidy(WITHDRAWAL);
+    _mockContext(true, address(underlying));
+
+    uint256 paid = _payRelayerWithdrawal();
+
+    assertGt(paid, quote, "the payment must price the gas of the relayer check on top of the quote");
+    assertLe(paid, quote + _priced(RULE_GAS_BOUND), "the payment priced more than the relayer check costs");
+    assertEq(underlying.balanceOf(address(operationExecutor)), paid, "the executor is paid for the relayer");
+  }
+
+  function test_GivenAWithdrawal_WhenPaySubsidy_ThenOnlyARelayerTransactionIsPaid() external {
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+    uint256 potBefore = underlying.balanceOf(address(fm));
 
     vm.prank(EXECUTOR);
-    uint256 paid = fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT);
+    assertEq(fm.paySubsidy(WITHDRAWAL, address(operationExecutor)), 0, "no executor call is running: not paid");
 
-    assertEq(paid, expected);
-    assertEq(underlying.balanceOf(TIP_RECIPIENT), expected);
+    _mockContext(true, address(underlying));
+    vm.prank(EXECUTOR);
+    assertEq(fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT), 0, "another tip recipient is not paid");
+
+    _mockContext(false, address(underlying));
+    assertEq(_payRelayerWithdrawal(), 0, "a contract or a delegated EOA that calls the executor is not paid");
+
+    _mockContext(true, address(0xDA1));
+    assertEq(_payRelayerWithdrawal(), 0, "a payout in another token is not paid");
+
+    assertEq(underlying.balanceOf(address(fm)), potBefore, "the pot must be untouched");
+
+    _mockContext(true, address(underlying));
+    assertGt(_payRelayerWithdrawal(), 0, "a refused withdrawal leaves the transaction's subsidy free");
+  }
+
+  function test_GivenAPaidWithdrawal_WhenPaySubsidyAgainInTheTransaction_ThenPaysNothing() external {
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+    _mockContext(true, address(underlying));
+    assertGt(_payRelayerWithdrawal(), 0);
+    uint256 potBefore = underlying.balanceOf(address(fm));
+
+    assertEq(_payRelayerWithdrawal(), 0, "a transaction is paid one withdrawal subsidy");
+    assertEq(underlying.balanceOf(address(fm)), potBefore, "the pot must be untouched");
+  }
+
+  function test_GivenGasPriceAtTheStartPrice_WhenARelayerTransactionIsPaid_ThenPaysNothing() external {
+    _setPricing(START_WEI);
+    _setGasPrice(START_WEI);
+    _mockContext(true, address(underlying));
+    uint256 potBefore = underlying.balanceOf(address(fm));
+
+    assertEq(_payRelayerWithdrawal(), 0);
+    assertEq(underlying.balanceOf(address(fm)), potBefore, "the pot must be untouched");
+  }
+
+  function test_GivenARefund_WhenPaySubsidy_ThenAnyTipRecipientIsPaidAndTheWithdrawalStaysFree() external {
+    _setFlowPricing(NOTES_REFUND, START_WEI, UNBOUND_CAP);
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+
+    vm.prank(EXECUTOR);
+    uint256 first = fm.paySubsidy(NOTES_REFUND, TIP_RECIPIENT);
+    vm.prank(EXECUTOR);
+    uint256 second = fm.paySubsidy(NOTES_REFUND, TIP_RECIPIENT);
+
+    assertGt(first, 0, "a refund is paid with no executor call");
+    assertGt(second, 0, "every refund of a transaction is paid");
+    assertEq(underlying.balanceOf(TIP_RECIPIENT), first + second);
+
+    _mockContext(true, address(underlying));
+    assertGt(_payRelayerWithdrawal(), 0, "refunds do not use up the transaction's withdrawal subsidy");
   }
 
   function test_GivenUnpricedFlow_WhenPaySubsidy_ThenPaysNothing() external {
@@ -343,6 +421,27 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
     assertEq(paid, 0);
     assertEq(underlying.balanceOf(TIP_RECIPIENT), 0);
+  }
+
+  function _operationExecutor() internal view returns (IOperationExecutor) {
+    return IOperationExecutor(address(operationExecutor));
+  }
+
+  function _mockContext(bool _direct, address _payoutToken) internal {
+    vm.mockCall(
+      address(operationExecutor),
+      abi.encodeWithSelector(IOperationExecutor.executionContext.selector),
+      abi.encode(
+        IOperationExecutor.ExecutionContext({
+          direct: _direct, startedEmpty: true, payoutToken: IERC20(_payoutToken), headGas: 0
+        })
+      )
+    );
+  }
+
+  function _payRelayerWithdrawal() internal returns (uint256) {
+    vm.prank(EXECUTOR);
+    return fm.paySubsidy(WITHDRAWAL, address(operationExecutor));
   }
 
   function _warmPricedGas(IExecutor.Flow _flow) internal returns (uint256) {
