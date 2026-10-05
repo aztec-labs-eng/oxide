@@ -50,11 +50,11 @@ export interface ProverProfitEstimate {
   profit: bigint;
   // Prover tips + subsidy across all claims, valued in the common quote currency.
   rewardValue: bigint;
-  // Cost of the epoch proof submission gas, valued in the common quote currency.
+  // Cost of the gas of the epoch proof submission and of the claim transactions, valued in the common quote currency.
   gasCostValue: bigint;
   // Off-chain proving cost: per-checkpoint cost times the proven prefix length, in the common quote currency.
   provingCostValue: bigint;
-  // Gas units of the epoch proof submission. Claim gas is not counted: claims are made later, at a low gas price.
+  // Gas units of the epoch proof submission and of the claim transactions.
   gas: bigint;
   // Number of claimable messages found.
   claimCount: number;

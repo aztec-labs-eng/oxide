@@ -2,7 +2,10 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import type { SubmitEpochProofGasModel } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
+import type {
+  ClaimProverTipsGasModel,
+  SubmitEpochProofGasModel,
+} from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 
 import type { PublicClient } from 'viem';
 
@@ -28,6 +31,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   l1Client?: PublicClient;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
+  claimProverTipsGasModel?: ClaimProverTipsGasModel;
 }
 
 export interface ProfitablePartialEpochPolicyOptions extends Omit<
@@ -60,6 +64,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       provingCostPerCheckpoint:
         options.earlySubmitPolicy?.provingCostPerCheckpoint ?? config.EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
       submitEpochProofGasModel: options.submitEpochProofGasModel ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL,
+      claimProverTipsGasModel: options.claimProverTipsGasModel ?? config.PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL,
     });
   }
 

@@ -4,7 +4,9 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import {
+  type ClaimProverTipsGasModel,
   type SubmitEpochProofGasModel,
+  claimProverTipsGas,
   computePartialEpochProofProfit,
   submitEpochProofGas,
 } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
@@ -29,6 +31,7 @@ export interface EpochProfitTrackerOptions {
   /** The per-gas price the proof submission tx is expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
   submitEpochProofGasModel: SubmitEpochProofGasModel;
+  claimProverTipsGasModel: ClaimProverTipsGasModel;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
   provingCostPerCheckpoint: bigint;
@@ -156,15 +159,18 @@ export class EpochProfitTracker {
       byPortal.set(claim.portalId, group);
     }
 
-    // Claiming happens later, in a cheap-gas window, so a claim's reward is its tip plus the flat subsidy and
-    // its gas is not a cost of the epoch.
     const groups = [...byPortal.entries()];
     const settled = await Promise.allSettled(
       groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
-        const subsidy = await portal.quoteProverSubsidy(BigInt(portalClaims.length));
+        const claimCount = BigInt(portalClaims.length);
+        const subsidy = await portal.quoteProverSubsidy(claimCount);
         const totalTip = portalClaims.reduce((sum, claim) => sum + claim.rewardContext.tip, 0n);
-        return { rewardValue: totalTip + subsidy, claimCount: portalClaims.length };
+        return {
+          rewardValue: totalTip + subsidy,
+          claimCount: portalClaims.length,
+          claimGas: claimProverTipsGas(claimCount, this.options.claimProverTipsGasModel),
+        };
       }),
     );
     // A portal whose pricing fails contributes nothing: reward is understated, never overstated, and the
@@ -177,17 +183,18 @@ export class EpochProfitTracker {
       return [result.value];
     });
 
-    const { rewardValue, claimCount } = portalEstimates.reduce(
+    const { rewardValue, claimCount, claimGas } = portalEstimates.reduce(
       (acc, estimate) => {
         return {
           rewardValue: acc.rewardValue + estimate.rewardValue,
           claimCount: acc.claimCount + estimate.claimCount,
+          claimGas: acc.claimGas + estimate.claimGas,
         };
       },
-      { rewardValue: 0n, claimCount: 0 },
+      { rewardValue: 0n, claimCount: 0, claimGas: 0n },
     );
 
-    const gas = submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel);
+    const gas = submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel) + claimGas;
     const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
     const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     const { profit, provingCostValue, profitable } = computePartialEpochProofProfit({
