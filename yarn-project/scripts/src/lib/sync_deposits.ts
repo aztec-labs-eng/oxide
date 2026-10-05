@@ -26,7 +26,7 @@ import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
-/** Loads token's SIPA events and from that derives info about deposits and stores them in a capsule. */
+/** Loads token's SIPA events and from that derives info about deposits and stores them. */
 export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<void> {
   const { secret, address: recipient } = accountStore.load(alias);
 
