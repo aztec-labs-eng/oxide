@@ -17,6 +17,7 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
@@ -61,6 +62,7 @@ contract DeployOxide is OxideScript {
     IERC20 token;
     ICertManager certManager;
     INitroValidator nitroValidator;
+    ITeeRegistry teeRegistry;
     IRegistry registry;
     uint256 rollupVersion;
     address nameRegistry;
@@ -78,6 +80,7 @@ contract DeployOxide is OxideScript {
     i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
+    i.teeRegistry = ITeeRegistry(_envAddress("OXIDE_TEE_REGISTRY"));
     i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
@@ -123,6 +126,7 @@ contract DeployOxide is OxideScript {
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.certManager,
         i.nitroValidator,
+        i.teeRegistry,
         i.token,
         i.registry,
         i.rollupVersion,

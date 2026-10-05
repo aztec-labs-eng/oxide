@@ -98,6 +98,7 @@ export function tupleImmutables(
       UNPROCESSED_DEPOSIT_REFUND_VERIFIER: a.unprocessedDeposit,
       TEE_CERT_MANAGER: i.certManager,
       TEE_NITRO_VALIDATOR: i.nitroValidator,
+      TEE_REGISTRY: i.teeRegistry,
       ROLLUP_VERSION: String(i.rollupVersion),
       FPC_FUNDER: a.fpcFunder,
       FPC_FUNDING_CUT: String(i.fpcFundingCut),

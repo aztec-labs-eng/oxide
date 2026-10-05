@@ -244,9 +244,25 @@ export async function main(argv = process.argv.slice(2)) {
 
   const { createDesiredContext } = await api("context");
   const { resolveChainResources } = await api("resolve");
+  const { addArtifactResources } = await api("artifacts");
+  const { Resources } = await api("resources");
   const context = await createDesiredContext(desired.spec, profile);
   try {
-    const graph = await resolveChainResources(context);
+    const managed = new Map(
+      Object.entries(desired.spec.labels).flatMap(([version, config]) =>
+        config.mode === "managed" ? [[version, { config }]] : [],
+      ),
+    );
+    let enclavePcr0;
+    if (managed.size) {
+      const artifacts = await addArtifactResources(new Resources(), context, managed);
+      try {
+        enclavePcr0 = (await artifacts.enclave())?.pcr0;
+      } finally {
+        artifacts.close();
+      }
+    }
+    const graph = await resolveChainResources(context, enclavePcr0);
     const nodes = await graph.resources.observe();
     const blocked = nodes.filter((node) => node.baseline.blocked);
     if (blocked.length)

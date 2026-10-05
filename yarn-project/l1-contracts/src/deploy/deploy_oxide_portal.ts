@@ -22,6 +22,7 @@ export interface DeployOxidePortalArgs {
   fpcFundingCut: bigint;
   certManager: EthAddress;
   nitroValidator: EthAddress;
+  teeRegistry: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
   /** Aztec registry; the portal resolves the rollup (and its inbox/outbox) from it by version. */
@@ -46,6 +47,7 @@ export async function deployOxidePortal(
     { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
     args.certManager.toString(),
     args.nitroValidator.toString(),
+    args.teeRegistry.toString(),
     args.underlying.toString(),
     args.registry.toString(),
     args.rollupVersion,

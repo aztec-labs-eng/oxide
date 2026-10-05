@@ -313,6 +313,15 @@ export class PortalFactory {
     const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+    });
+    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
+
     const owner = EthAddress.fromString(l1Client.account.address);
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
@@ -322,6 +331,7 @@ export class PortalFactory {
       fpcFundingCut,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
+      teeRegistry: teeRegistry.address,
       underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
       rollupVersion: BigInt(rollupVersion),
@@ -334,15 +344,6 @@ export class PortalFactory {
       globalLimit,
     });
     logger.info(`Deployed portal: ${portal.address}`);
-
-    const teeRegistry = await deployTeeRegistry(l1Client, {
-      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
-      certManager: certManagerAddress,
-      nitroValidator: nitroValidatorAddress,
-      registry: registryAddress,
-      rollupVersion: BigInt(rollupVersion),
-    });
-    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
 
     const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
     const depositSubsidyAddress = await deployDepositSubsidy(

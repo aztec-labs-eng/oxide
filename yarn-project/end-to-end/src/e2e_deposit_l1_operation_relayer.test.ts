@@ -59,6 +59,7 @@ import {
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { deployLocalTeeRegistry } from './test_utils/tee/deploy_local_tee_registry.js';
 
 const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -353,12 +354,17 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
+  const teeRegistry = await deployLocalTeeRegistry(l1Client, {
+    registry: EthAddress.fromString(args.aztec.registry),
+    rollupVersion: args.aztec.rollupVersion,
+  });
   const portal = await deployOxidePortal(l1Client, {
     owner,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
+    teeRegistry: teeRegistry.address,
     underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(args.aztec.registry),
     rollupVersion: args.aztec.rollupVersion,

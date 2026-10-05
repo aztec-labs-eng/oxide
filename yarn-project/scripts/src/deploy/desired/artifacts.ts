@@ -120,78 +120,10 @@ function bundleDigest(): string {
   }
 }
 
-function s3Objects(s3: S3Client, bucket: string) {
-  const get = async (key: string) => {
-    try {
-      return await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    } catch (error) {
-      if (error instanceof Error && error.name === 'NoSuchKey') {
-        return undefined;
-      }
-      throw error;
-    }
-  };
-  const hashObject = async (key: string) => {
-    const object = await get(key);
-    if (!object?.Body) {
-      return undefined;
-    }
-    const hash = createHash('sha256');
-    for await (const bytes of object.Body as AsyncIterable<Uint8Array>) {
-      hash.update(bytes);
-    }
-    return hash.digest('hex');
-  };
-  return { get, hashObject };
-}
-
-function enclaveKey() {
-  return `artifacts/enclave-inputs/${sourceHash('enclave')}/artifact.json`;
-}
-
-async function readEnclaveObject({ get, hashObject }: ReturnType<typeof s3Objects>): Promise<EnclaveArtifact | null> {
-  const object = await get(enclaveKey());
-  if (!object?.Body) {
-    return null;
-  }
-  const artifact = EnclaveArtifact.parse(JSON.parse(await object.Body.transformToString()));
-  if (
-    artifact.inputHash !== sourceHash('enclave') ||
-    artifact.eifS3Key !== `artifacts/enclave/${artifact.eifSha256}/oxide-tee.eif` ||
-    artifact.measurementsS3Key !== `artifacts/enclave/${artifact.eifSha256}/measurements.json`
-  ) {
-    throw new Error('The enclave cache entry differs from its input key.');
-  }
-  const measurements = await get(artifact.measurementsS3Key);
-  if (
-    !measurements?.Body ||
-    JSON.parse(await measurements.Body.transformToString()).Measurements?.PCR0 !== artifact.pcr0 ||
-    (await hashObject(artifact.eifS3Key)) !== artifact.eifSha256
-  ) {
-    throw new Error('The stored enclave bytes or measurements differ from the cache entry.');
-  }
-  return artifact;
-}
-
-/** The staged enclave artifact for the current enclave sources, or `null` before it is built. */
-export async function readEnclaveArtifact(context: DesiredContext): Promise<EnclaveArtifact | null> {
-  const bucket = (await readBootstrap(context))['fleet/eif-bucket'];
-  if (!bucket) {
-    throw new Error(`Bootstrap handle 'fleet/eif-bucket' is missing.`);
-  }
-  const s3 = new S3Client({ region: context.spec.aws.region, credentials: context.credentials });
-  try {
-    return await readEnclaveObject(s3Objects(s3, bucket));
-  } finally {
-    s3.destroy();
-  }
-}
-
 export async function addArtifactResources(
   resources: Resources,
   context: DesiredContext,
-  labels: Map<string, ResolvedLabel>,
-  enclave?: Promise<EnclaveArtifact | null>,
+  labels: Map<string, Pick<ResolvedLabel, 'config'>>,
 ) {
   const bootstrap = await readBootstrap(context);
   const need = (key: string) => {
@@ -234,8 +166,27 @@ export async function addArtifactResources(
   };
   const s3 = new S3Client({ region: context.spec.aws.region, credentials: context.credentials });
   const bucket = need('fleet/eif-bucket');
-  const objects = s3Objects(s3, bucket);
-  const { hashObject } = objects;
+  const get = async (key: string) => {
+    try {
+      return await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (error) {
+      if (error instanceof Error && error.name === 'NoSuchKey') {
+        return undefined;
+      }
+      throw error;
+    }
+  };
+  const hashObject = async (key: string) => {
+    const object = await get(key);
+    if (!object?.Body) {
+      return undefined;
+    }
+    const hash = createHash('sha256');
+    for await (const bytes of object.Body as AsyncIterable<Uint8Array>) {
+      hash.update(bytes);
+    }
+    return hash.digest('hex');
+  };
   const uri = (kind: Exclude<ArtifactKind, 'enclave' | 'bundle'>) =>
     need(
       `ecr/oxide-${{ proxy: 'tee-proxy', router: 'tee-router', registrar: 'tee-registrar', relayer: 'relayer', resolver: 'resolver-service', account: 'account-service' }[kind]}-uri`,
@@ -386,16 +337,40 @@ export async function addArtifactResources(
     apply: () => stage('bundle', bootHash),
   });
   const enclaveHash = sourceHash('enclave');
+  const enclaveKey = `artifacts/enclave-inputs/${enclaveHash}/artifact.json`;
+  const readEnclaveUncached = async () => {
+    const object = await get(enclaveKey);
+    if (!object?.Body) {
+      return null;
+    }
+    const artifact = EnclaveArtifact.parse(JSON.parse(await object.Body.transformToString()));
+    if (
+      artifact.inputHash !== enclaveHash ||
+      artifact.eifS3Key !== `artifacts/enclave/${artifact.eifSha256}/oxide-tee.eif` ||
+      artifact.measurementsS3Key !== `artifacts/enclave/${artifact.eifSha256}/measurements.json`
+    ) {
+      throw new Error('The enclave cache entry differs from its input key.');
+    }
+    const measurements = await get(artifact.measurementsS3Key);
+    if (
+      !measurements?.Body ||
+      JSON.parse(await measurements.Body.transformToString()).Measurements?.PCR0 !== artifact.pcr0 ||
+      (await hashObject(artifact.eifS3Key)) !== artifact.eifSha256
+    ) {
+      throw new Error('The stored enclave bytes or measurements differ from the cache entry.');
+    }
+    return artifact;
+  };
   // Verifying a read re-hashes the full EIF and the result is label-independent, so all readers share one read.
-  let enclaveArtifactRead = enclave;
-  const readEnclave = () => (enclaveArtifactRead ??= readEnclaveObject(objects));
+  let enclaveArtifactRead: ReturnType<typeof readEnclaveUncached> | undefined;
+  const readEnclave = () => (enclaveArtifactRead ??= readEnclaveUncached());
   const enclaveId = resources.add({
     declaration: {
       id: `artifacts/enclave/${enclaveHash}`,
       kind: 'artifact',
       operation: 'converge',
       dependencies: [bootstrapId],
-      inputs: { bucket, key: enclaveKey(), hash: enclaveHash },
+      inputs: { bucket, key: enclaveKey, hash: enclaveHash },
     },
     observe: async () => {
       const artifact = await readEnclave();
@@ -428,5 +403,5 @@ export async function addArtifactResources(
       }),
     });
   }
-  return { bootstrap, bootstrapId, shared, versions, close: () => s3.destroy() };
+  return { bootstrap, bootstrapId, shared, versions, enclave: readEnclave, close: () => s3.destroy() };
 }

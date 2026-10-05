@@ -34,6 +34,8 @@ import { type DesiredEnvironment, DesiredEnvironmentSchema, type SecretRef } fro
  * The Aztec node is the only stub: the test answers its node info from the fork's registry.
  */
 const ANVIL = 'aztec-anvil';
+// Stands in for a staged enclave artifact. The label's TeeRegistry accepts only this measurement.
+const ENCLAVE_PCR0 = 'ab'.repeat(48);
 const FORK_URL = process.env.OXIDE_FORK_URL;
 const describeFork = FORK_URL ? describe : describe.skip;
 
@@ -167,7 +169,7 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
       desiredDigest: digest(spec),
       implementationDigest: digest('fork'),
     };
-    const graph = () => resolveChainResources(ctx, undefined);
+    const graph = () => resolveChainResources(ctx, ENCLAVE_PCR0);
     const apply = async (resources: Awaited<ReturnType<typeof graph>>['resources']) => {
       const plan = savePlan({ ...identity, targets: [], nodes: await resources.observe() });
       await applyResources(plan, resources, identity, () => {});

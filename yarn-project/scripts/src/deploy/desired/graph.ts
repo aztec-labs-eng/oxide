@@ -1,5 +1,5 @@
 import { addAdoptedLabels, addAdoptedManifest } from './adopted_label.js';
-import { addArtifactResources, readEnclaveArtifact } from './artifacts.js';
+import { addArtifactResources } from './artifacts.js';
 import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
@@ -16,6 +16,7 @@ import {
 } from './manifest.js';
 import type { SavedPlan } from './plan.js';
 import { resolveChainResources } from './resolve.js';
+import { Resources } from './resources.js';
 import { addAccountService, addLabelServices } from './services.js';
 
 export async function resolveGraph(
@@ -27,25 +28,34 @@ export async function resolveGraph(
     now: string;
   },
 ) {
-  const managed = Object.values(context.spec.labels).some(label => label.mode === 'managed');
-  const enclave = managed ? await readEnclaveArtifact(context) : null;
-  const { resources, labels, ids, networkIds, environmentBindings } = await resolveChainResources(
+  const managed = new Map(
+    Object.entries(context.spec.labels).flatMap(([version, config]) =>
+      config.mode === 'managed' ? [[version, { config }] as const] : [],
+    ),
+  );
+  const resources = new Resources();
+  const artifacts = managed.size ? await addArtifactResources(resources, context, managed) : undefined;
+  const enclave = await artifacts?.enclave();
+  if (artifacts && !enclave) {
+    // A managed label resolves only with the enclave measurement, so this plan only builds the artifacts.
+    return { resources, close: () => Promise.resolve(artifacts.close()) };
+  }
+  const { labels, ids, networkIds, environmentBindings } = await resolveChainResources(
     context,
     enclave?.pcr0,
+    resources,
   );
   const manifestBefore = await readManifest(context);
   assertLabelIdentities(manifestBefore.doc, labels);
   assertGenerationIdentity(context, manifestBefore.doc);
   addExternalLabels(resources, context, options.sourceDirectory);
   const adopted = await addAdoptedLabels(resources, context, options.sourceDirectory);
-  if (!labels.size) {
+  if (!labels.size || !artifacts) {
     const manifest = addAdoptedManifest(resources, context, [...resources.byId.keys()]);
     return { resources, labels, adopted, manifest, close: () => Promise.resolve() };
   }
   const l2s = new Map<string, Awaited<ReturnType<typeof addL2Resources>>>();
-  let artifacts: Awaited<ReturnType<typeof addArtifactResources>> | undefined;
   try {
-    artifacts = await addArtifactResources(resources, context, labels, Promise.resolve(enclave));
     const environment = await addEnvironmentCloud(resources, context, { ...options, artifacts });
     // ENS names the module clients reach, so it moves only once the gateway is configured for that module. It is
     // declared here rather than with the contracts because the gateway resource is what it must follow.
@@ -67,7 +77,12 @@ export async function resolveGraph(
       const l1 = ids.get(version)!;
       const l2 = await addL2Resources(resources, context, label, l1.contracts.portal, networkIds.get(version)!);
       l2s.set(version, l2);
-      const dependencies = [...Object.values(l1.contracts), ...Object.values(l1.bindings), ...Object.values(l2.ids)];
+      const dependencies = [
+        l1.teeRegistry,
+        ...Object.values(l1.contracts),
+        ...Object.values(l1.bindings),
+        ...Object.values(l2.ids),
+      ];
       const cloud = await addVersionCloud(resources, context, label, { ...options, artifacts, l2, dependencies });
       clouds.set(version, cloud);
       const fleet = await addFleetActions(resources, context, label, {
@@ -125,12 +140,12 @@ export async function resolveGraph(
         try {
           await Promise.all([...l2s.values()].map(l2 => l2.close()));
         } finally {
-          artifacts?.close();
+          artifacts.close();
         }
       },
     };
   } catch (error) {
-    artifacts?.close();
+    artifacts.close();
     await Promise.all([...l2s.values()].map(l2 => l2.close()));
     throw error;
   }

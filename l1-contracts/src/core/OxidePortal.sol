@@ -22,6 +22,7 @@ import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
@@ -43,6 +44,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   ICertManager public immutable TEE_CERT_MANAGER;
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
+  ITeeRegistry public immutable TEE_REGISTRY;
   uint256 public immutable ROLLUP_VERSION;
 
   address public immutable FPC_FUNDER;
@@ -104,6 +106,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
+    ITeeRegistry _teeRegistry,
     IERC20 _underlying,
     IRegistry _registry,
     uint256 _rollupVersion,
@@ -115,6 +118,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
+    TEE_REGISTRY = _teeRegistry;
     UNDERLYING = _underlying;
     REGISTRY = _registry;
     ROLLUP_VERSION = _rollupVersion;
