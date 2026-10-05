@@ -257,8 +257,9 @@ its anchor.
 
 `names_smoke` runs the funded end-to-end smoke against one set of accounts,
 name-core, operator and relayer revisions. The composer requires fresh smoke
-evidence for a full entry when one of those or its bridge moved since the last
-smoke (`compose_deployment ... --smoke EVIDENCE`).
+evidence for a full entry when its bridge, accounts, name-core or operator moved
+since the last smoke (`compose_deployment ... --smoke EVIDENCE`); a relayer
+revision keeps the last evidence.
 
 `build_tee_host_bundle OUTPUT_FILE` packages the fixed host executable and
 four systemd units into a repeatable tar.gz archive.
