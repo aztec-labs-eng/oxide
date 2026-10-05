@@ -27,11 +27,8 @@ import {
 } from '../../fleet/fleet_infra.js';
 import type { addArtifactResources } from './artifacts.js';
 import type { DesiredContext } from './context.js';
-import { observeContract } from './l1_resources.js';
-import { applyCreate2Contract } from './l1_tuple.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
-import { predictTeeRegistry } from './tee_registry.js';
 
 export async function addFleetActions(
   resources: Resources,
@@ -69,39 +66,6 @@ export async function addFleetActions(
     ).toLowerCase();
   const pcrHash = artifact ? hashPcr0(Buffer.from(artifact.pcr0, 'hex')) : undefined;
   const zero = `0x${'0'.repeat(40)}`;
-  const teeRegistry = artifact ? predictTeeRegistry(spec, label.config.rollupVersion, artifact.pcr0) : undefined;
-  const teeRegistryDeploy = resources.add({
-    declaration: {
-      id: `labels/${label.version}/l1/tee-registry`,
-      kind: 'l1-contract',
-      phase: 'approve-pcr0',
-      operation: 'converge',
-      dependencies: [options.artifacts.versions.get(label.version)!.ids[0]],
-      inputs: {
-        address: teeRegistry?.address.toLowerCase() ?? null,
-        immutables: teeRegistry?.immutables ?? null,
-        signer: signer.identity,
-      },
-    },
-    observe: async () =>
-      teeRegistry
-        ? await observeContract(context.client, teeRegistry.address, teeRegistry.immutables)
-        : {
-            state: null,
-            complete: false,
-            blocked: 'Build the enclave artifact before deploying the TeeRegistry.',
-            delta: { pcr0: null },
-          },
-    apply: async () => {
-      if (!teeRegistry) {
-        throw new Error('No reviewed enclave measurement.');
-      }
-      await applyCreate2Contract(
-        { publicClient: context.client, walletClient: signer.wallet, account: signer.account.address },
-        { name: 'TeeRegistry', ...teeRegistry },
-      );
-    },
-  });
   const approve = resources.add({
     declaration: {
       id: `${prefix}/approve-pcr0`,
@@ -266,7 +230,7 @@ export async function addFleetActions(
       kind: 'service',
       phase: 'approve-pcr0',
       operation: 'converge',
-      dependencies: [renounce, gas, teeRegistryDeploy],
+      dependencies: [renounce, gas],
       inputs: {
         name: names.asg,
         min,
