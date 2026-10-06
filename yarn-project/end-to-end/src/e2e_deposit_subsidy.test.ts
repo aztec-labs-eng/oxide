@@ -450,17 +450,13 @@ describe('e2e_deposit_subsidy', () => {
     TIMEOUT,
   );
 
-  // The deposit subsidy is priced below the gas of a settlement, so a rung where it pays is red until its pricing is
-  // fixed. `it.failing` passes while that rung fails.
-  for (const { flow, rung } of RUNGS) {
-    (rung.belowSubsidyRange ? it : it.failing)(
-      `${flow} at ${rung.name}: a profitable relayer settles the sweep`,
-      async () => {
-        await settleAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
-      },
-      TIMEOUT,
-    );
-  }
+  it.each(RUNGS)(
+    '$flow at $rung.name: a profitable relayer settles the sweep',
+    async ({ flow, rung }) => {
+      await settleAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
+    },
+    TIMEOUT,
+  );
 
   // It empties the pot, so it runs after the rungs.
   it(
