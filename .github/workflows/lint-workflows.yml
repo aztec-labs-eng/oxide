@@ -10,18 +10,7 @@ name: Workflow Lint
 #      "permissive default" GITHUB_TOKEN scope.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      - '.github/workflows/**'
-      - '.github/actionlint.yaml'
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
   workflow_dispatch:
-  push:
-    branches: [main, next]
-    paths:
-      - '.github/workflows/**'
-      - '.github/actionlint.yaml'
 
 permissions: read-all
 

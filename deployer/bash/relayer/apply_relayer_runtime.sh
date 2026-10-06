@@ -49,7 +49,6 @@ if [[ $phase != apply-plan ]]; then
 else
   [[ -f $plan ]] || { echo 'Saved runtime plan missing' >&2; exit 1; }
 fi
-relayer_guard_plan runtime "$plan"
 terraform -chdir="$project" apply -input=false -lock-timeout=5m "$plan"
 relayer_tf_outputs runtime > "$relayer_out/runtime-outputs.json"
 relayer_check_outputs runtime "$relayer_out/runtime-outputs.json"

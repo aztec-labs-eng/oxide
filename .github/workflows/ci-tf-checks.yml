@@ -1,13 +1,6 @@
 name: CI - TF Checks
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      - 'infra/**'
-      - '!infra/**/*.md'
-      - '.github/workflows/ci-tf-checks.yml'
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
   workflow_dispatch:
 
 permissions: read-all

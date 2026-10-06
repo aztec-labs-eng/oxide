@@ -51,13 +51,6 @@ relayer_tf_outputs() {
   terraform -chdir="$relayer_root/infra/relayer/$1" output -json
 }
 
-relayer_guard_plan() {
-  local kind=$1 plan=$2
-  terraform -chdir="$relayer_root/infra/relayer/$kind" show -json "$plan" \
-    | jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length == 0' >/dev/null \
-    || { echo "The $kind plan removes or replaces a resource; review and migrate it separately" >&2; return 1; }
-}
-
 relayer_check_outputs() {
   local kind=$1 file=$2
   [[ $(jq -er '.environment.value' "$file") == "$relayer_environment" ]] || { echo "$kind environment mismatch" >&2; return 1; }

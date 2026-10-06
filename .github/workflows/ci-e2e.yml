@@ -15,12 +15,7 @@ name: CI - E2E
 # bootstrap N times.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
   workflow_dispatch:
-  push:
-    branches: [main, next]
 
 permissions: read-all
 

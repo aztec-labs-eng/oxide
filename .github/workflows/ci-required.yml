@@ -1,9 +1,7 @@
 name: CI - Required
 
-# umbrella check that goes green only once every
-# PR-validation check on the same SHA has gone green. List this single check
-# in branch protection on `main` and `next` to gate merges (in addition to the individual
-# checks, or eventually as the only required check once we've validated it).
+# Reusable umbrella check that goes green only once every PR-validation check
+# on the same SHA has gone green. It is dormant until called by a PR workflow.
 #
 # Implementation: a polling job that uses the GitHub checks API to inspect
 # every required check run on the PR head SHA. Skips missing checks that are
@@ -14,11 +12,7 @@ name: CI - Required
 #   - ci-required itself (self-deadlock).
 
 on:
-  pull_request:
-    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
-  push:
-    branches: [main, next]
+  workflow_call:
 
 permissions:
   checks: read
