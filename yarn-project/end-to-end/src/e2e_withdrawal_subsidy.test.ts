@@ -302,17 +302,13 @@ describe('e2e_withdrawal_subsidy', () => {
       TIMEOUT,
     );
 
-    // The withdrawal subsidy is priced below the gas of a settlement, so a rung where it pays is red until its pricing
-    // is fixed. `it.failing` passes while that rung fails.
-    for (const rung of GAS_LADDER) {
-      (rung.belowSubsidyRange ? it : it.failing)(
-        `${rung.name}: a profitable relayer settles the withdrawal`,
-        async () => {
-          await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
-        },
-        TIMEOUT,
-      );
-    }
+    it.each(GAS_LADDER)(
+      '$name: a profitable relayer settles the withdrawal',
+      async rung => {
+        await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
+      },
+      TIMEOUT,
+    );
 
     // It empties the pot, so it runs after the rungs.
     it(
