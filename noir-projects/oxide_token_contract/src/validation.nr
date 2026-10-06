@@ -374,3 +374,54 @@ mod test {
         assert_eq(poseidon2_hash(signed_data.serialize()), expected_note_digest);
     }
 }
+
+mod registration_test {
+    use crate::da::TEEMetadata;
+    use super::validate_signer_registration;
+    use aztec::{
+        protocol::{address::{AztecAddress, EthAddress}, traits::FromField},
+        test::helpers::test_environment::TestEnvironment,
+    };
+    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT};
+    use oxide_token_lib::content_hash::get_register_signer_content_hash;
+
+    global TEE_REGISTRY: EthAddress = EthAddress::from_field(0x7e6);
+
+    /// Sends the registration message for a signer from `TEE_REGISTRY` and returns the signer's metadata.
+    unconstrained fn register_signer(env: TestEnvironment) -> TEEMetadata {
+        let mut metadata = TEEMetadata {
+            pub_key_x_hi: 1,
+            pub_key_x_lo: 2,
+            pub_key_y_hi: 3,
+            pub_key_y_lo: 4,
+            anchor_block_hash: 0,
+            registration_leaf_index: 0,
+        };
+        metadata.registration_leaf_index = env.send_l1_to_l2_message_from_secret_hash(
+            get_register_signer_content_hash(
+                metadata.pub_key_x_hi,
+                metadata.pub_key_x_lo,
+                metadata.pub_key_y_hi,
+                metadata.pub_key_y_lo,
+            ),
+            PORTAL_CONSTANT_SECRET_HASH,
+            TEE_REGISTRY,
+            AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
+        );
+        metadata
+    }
+
+    #[test]
+    unconstrained fn accepts_a_signer_that_the_registry_registered() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        env.utility_context(|_| assert(validate_signer_registration(metadata, TEE_REGISTRY)));
+    }
+
+    #[test(should_fail)]
+    unconstrained fn rejects_a_signer_that_another_registry_registered() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        let _ = env.utility_context(|_| validate_signer_registration(metadata, EthAddress::from_field(0xbad)));
+    }
+}
