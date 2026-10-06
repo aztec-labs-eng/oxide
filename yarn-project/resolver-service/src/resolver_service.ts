@@ -3,6 +3,7 @@ import { createLogger } from '@aztec/foundation/log';
 
 import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -14,7 +15,7 @@ import {
 } from '@oxide/watcher-lib/sanctions';
 
 import path from 'node:path';
-import { type Address, type PublicClient, createPublicClient, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
@@ -51,7 +52,7 @@ export class ResolverService {
       throw new Error(`${config.mode} mode requires the SIPA broadcaster config and a data dir`);
     }
     const sdn = await OfacSdnList.start(config.sdnUrl);
-    const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+    const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
