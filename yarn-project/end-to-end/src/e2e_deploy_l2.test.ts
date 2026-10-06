@@ -13,6 +13,7 @@ import {
 import { afterAll, beforeAll, expect, jest, test } from '@jest/globals';
 
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { deployLocalTeeRegistry } from './test_utils/tee/deploy_local_tee_registry.js';
 
 let rollup: RollupSetup;
 jest.setTimeout(300_000);
@@ -27,12 +28,17 @@ test('the production L2 tuple recovers a published initializer and a lost L1 res
   const { aztecNode, wallet, accounts, deployL1ContractsValues } = rollup.context;
   const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
   const owner = EthAddress.fromString(l1Client.account.address);
+  const teeRegistry = await deployLocalTeeRegistry(l1Client, {
+    registry: l1ContractAddresses.registryAddress,
+    rollupVersion: BigInt(rollupVersion),
+  });
   const portal = await deployOxidePortal(l1Client, {
     owner,
     fpcFunder: owner,
     fpcFundingCut: 0n,
     certManager: owner,
     nitroValidator: owner,
+    teeRegistry: teeRegistry.address,
     underlying: owner,
     registry: l1ContractAddresses.registryAddress,
     rollupVersion: BigInt(rollupVersion),

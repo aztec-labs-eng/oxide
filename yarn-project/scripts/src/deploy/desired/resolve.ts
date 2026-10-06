@@ -67,6 +67,7 @@ export async function resolveLabel(
     token: spec.l1.token.address as Address,
     certManager: spec.l1.certManager.address as Address,
     nitroValidator: spec.l1.nitroValidator.address as Address,
+    teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
     registry,
     rollup,
@@ -276,7 +277,7 @@ export async function resolveChainResources(
       signer: signer.identity,
       clients: () =>
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
-      externalDependencies: tupleDependencies({ external, environmentBindings, rollupId }),
+      externalDependencies: tupleDependencies({ external, environmentBindings, rollupId, teeRegistryId }),
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
@@ -293,8 +294,9 @@ export function tupleDependencies(args: {
   external: Record<string, string>;
   environmentBindings: string[];
   rollupId: string;
+  teeRegistryId: string;
 }): Record<TupleNode, string[]> {
-  const { external, environmentBindings, rollupId } = args;
+  const { external, environmentBindings, rollupId, teeRegistryId } = args;
   const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
     TupleNode,
     string[]
@@ -302,7 +304,7 @@ export function tupleDependencies(args: {
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
-  dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
+  dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator, teeRegistryId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;

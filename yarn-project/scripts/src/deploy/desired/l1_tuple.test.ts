@@ -12,6 +12,7 @@ const INPUTS: TupleInputs = {
   token: A(0x6b9e),
   certManager: A(0x5a6b),
   nitroValidator: A(0x3edb),
+  teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
   rollup: A(0x1234),

@@ -86,6 +86,7 @@ contract FirstProverProofSubmitterPinTest is OxidePortalBase {
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: 0}),
       certManager,
       nitroValidator,
+      teeRegistry,
       IERC20(address(underlying)),
       IRegistry(address(registry)),
       ROLLUP_VERSION,

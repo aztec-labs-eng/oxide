@@ -19,6 +19,7 @@ import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -67,9 +68,11 @@ abstract contract OxidePortalBase is Test {
   MockProofVerifier internal unprocessedDepositRefundVerifier;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
+  TeeRegistry internal teeRegistry;
 
   bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
+  bytes32 internal constant TEE_REGISTRY_L2_RECIPIENT = bytes32(uint256(0x4a12));
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
@@ -184,6 +187,15 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
+    nitroValidator.setCertManager(certManager);
+    teeRegistry = new TeeRegistry(
+      keccak256(TEST_TEE_PCR0),
+      certManager,
+      nitroValidator,
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      TEE_REGISTRY_L2_RECIPIENT
+    );
     portal = _buildPortal(address(underlying));
     depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
     registrationSIPAImplementation =
@@ -209,6 +221,7 @@ abstract contract OxidePortalBase is Test {
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
+      teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
       ROLLUP_VERSION,
