@@ -34,6 +34,8 @@ Run it in these cases:
 
   In a deployment env that has no function, the flag is false and the plan creates the 4 resources.
 
+The Lambda reads its L1 RPC from `oxide/<env>/l1-metrics-rpc-url`. Seed that secret before the first apply, and before an apply that moves an existing observer off `l1-rpc-url`. The relayer, the resolver, the account service, and enclave registration keep `l1-rpc-url`.
+
 The root reads the other values from `/oxide/<env>/shared/`: the `l1-observer/*` handles, `kms-key-arn`, `deployment-env-manifest-url` and `otel/collector-endpoint`. It passes the Lambda the prefix of the per-label runtime documents, `/oxide/<env>/versions`, which name the Aztec node and API key of each label. The bootstrap module grants the execution role the reads of both. The `l1-observer/state-bucket` handle names the S3 bucket the bootstrap module creates for the SIPA sweep rows, so apply the bootstrap before this root.
 
 The Lambda runs with 1024 MB and a 120-second timeout.
