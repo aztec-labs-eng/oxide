@@ -343,11 +343,7 @@ export async function submit(
         buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
         buildTeeMetadataCapsule(
           contract.address,
-          TEEMetadata.fromPublicKey(
-            signer.publicKey,
-            await tokenOperation.anchorBlockHeader.hash(),
-            new Fr(signer.registrationLeafIndex),
-          ),
+          TEEMetadata.fromPublicKey(signer.publicKey, anchorBlockHash, new Fr(signer.registrationLeafIndex)),
         ),
         buildTeeWithdrawalMessageHashesCapsule(contract.address, withdrawalMessageHashes),
       ],
