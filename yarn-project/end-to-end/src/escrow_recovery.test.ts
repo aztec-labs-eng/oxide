@@ -164,6 +164,7 @@ describe('escrow recovery', () => {
       route: SwapRoute.USDC,
       recipient: L1_RECIPIENT,
       daiForGas: 0n,
+      minEthForGas: 0n,
       recoveryCommitment: deriveRecoveryCommitment(recoverySalt, EthAddress.fromString(account)).toString(),
       relayerTip: 1n,
       nonce: keccak256(toBytes(label)),

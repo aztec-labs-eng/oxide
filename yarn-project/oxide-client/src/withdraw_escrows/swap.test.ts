@@ -49,6 +49,7 @@ describe('buildSwapOnWithdraw', () => {
       route: args.route,
       recipient: args.l1Recipient.toString(),
       daiForGas: 0n,
+      minEthForGas: 0n,
       recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString(),
       relayerTip: args.relayerTip,
       nonce,
@@ -108,6 +109,30 @@ describe('buildSwapOnWithdraw', () => {
 
     expect(withGas.escrowArgs).toEqual({ ...withoutGas.escrowArgs, daiForGas: 100n });
     expect(withGas.escrow.equals(withoutGas.escrow)).toBe(false);
+  });
+
+  it('commits the escrow to minEthForGas', async () => {
+    const args = await swapArgs();
+    const nonce = Fr.random().toString();
+    const recoverySalt = Fr.random();
+
+    const withoutMin = buildSwapOnWithdraw({ ...args, nonce, recoverySalt, daiForGas: 100n });
+    const withMin = buildSwapOnWithdraw({ ...args, nonce, recoverySalt, daiForGas: 100n, minEthForGas: 7n });
+
+    expect(withMin.escrowArgs).toEqual({ ...withoutMin.escrowArgs, minEthForGas: 7n });
+    expect(withMin.escrow.equals(withoutMin.escrow)).toBe(false);
+  });
+
+  it('rejects a negative minEthForGas', async () => {
+    const args = await swapArgs();
+
+    expect(() => buildSwapOnWithdraw({ ...args, daiForGas: 100n, minEthForGas: -1n })).toThrow(/negative/);
+  });
+
+  it('rejects minEthForGas without daiForGas', async () => {
+    const args = await swapArgs();
+
+    expect(() => buildSwapOnWithdraw({ ...args, minEthForGas: 1n })).toThrow(/daiForGas is 0/);
   });
 
   it('rejects daiForGas above MAX_DAI_FOR_GAS', async () => {

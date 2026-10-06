@@ -30,20 +30,26 @@ export interface SwapOnWithdrawArgs extends EscrowWithdrawalArgs {
    * funding after `relayerTip`. Defaults to 0.
    */
   daiForGas?: bigint;
+  /**
+   * The least ETH that the `daiForGas` swap must pay, else the escrow reverts. It must be 0 when `daiForGas` is 0.
+   * Defaults to 0.
+   */
+  minEthForGas?: bigint;
 }
 
 export type SwapOnWithdraw = EscrowWithdrawal<SwapEscrowArgs>;
 
 /** Builds the withdrawal to a counterfactual `SwapEscrow`, and the L1 operation that deploys it and runs the swap. */
 export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
-  const { daiForGas = 0n } = args;
-  assertSwapOnWithdraw({ ...args, daiForGas });
+  const { daiForGas = 0n, minEthForGas = 0n } = args;
+  assertSwapOnWithdraw({ ...args, daiForGas, minEthForGas });
   return buildEscrowWithdrawal(
     ({ nonce, recoveryCommitment }) => {
       const escrowArgs: SwapEscrowArgs = {
         route: args.route,
         recipient: args.l1Recipient.toString(),
         daiForGas,
+        minEthForGas,
         recoveryCommitment,
         relayerTip: args.relayerTip,
         nonce,
@@ -80,7 +86,8 @@ export async function assertSwapEscrowDeployable(
 }
 
 function assertSwapOnWithdraw(
-  args: Pick<SwapOnWithdrawArgs, 'route' | 'l1Recipient'> & EscrowFundingArgs & { daiForGas: bigint },
+  args: Pick<SwapOnWithdrawArgs, 'route' | 'l1Recipient'> &
+    EscrowFundingArgs & { daiForGas: bigint; minEthForGas: bigint },
 ): void {
   if (args.l1Recipient.isZero()) {
     throw new Error('l1Recipient must not be the zero address');
@@ -90,6 +97,12 @@ function assertSwapOnWithdraw(
   }
   if (args.daiForGas > 0n && args.route === SwapRoute.ETH) {
     throw new Error('daiForGas must be 0 on the ETH route, which already pays ETH');
+  }
+  if (args.minEthForGas < 0n) {
+    throw new Error(`minEthForGas (${args.minEthForGas}) must not be negative`);
+  }
+  if (args.minEthForGas > 0n && args.daiForGas === 0n) {
+    throw new Error('minEthForGas must be 0 when daiForGas is 0, because the escrow then does no gas swap');
   }
   const fundingAfterTip = checkedEscrowFunding(args) - args.relayerTip;
   if (args.daiForGas > fundingAfterTip) {

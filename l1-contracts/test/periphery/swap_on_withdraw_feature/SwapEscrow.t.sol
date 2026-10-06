@@ -382,6 +382,30 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     );
   }
 
+  function test_DaiForGasThatPaysExactlyMinEthForGasSwaps() external {
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.minEthForGas = _pairEthOut(GAS_DAI);
+
+    address escrow = _fundAndDeploy(args, AMOUNT);
+
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(dai.balanceOf(alice), SWAPPED - GAS_DAI);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasThatPaysLessThanMinEthForGasReverts() external {
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.minEthForGas = _pairEthOut(GAS_DAI) + 1;
+
+    _assertExecuteRevertsAndKeepsFunds(
+      args,
+      AMOUNT,
+      abi.encodeWithSelector(
+        SwapEscrow.SwapEscrow__EthForGasBelowMin.selector, _pairEthOut(GAS_DAI), _pairEthOut(GAS_DAI) + 1
+      )
+    );
+  }
+
   function test_DustDaiForGasIsLeftToTheRoute() external {
     assertEq(_pairEthOut(1), 0);
 

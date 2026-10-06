@@ -47,11 +47,16 @@ export interface SwapEscrowArgs {
   route: SwapRoute;
   recipient: Address;
   /**
-   * DAI that the escrow swaps to ETH for `recipient` on the Uniswap V2 DAI/WETH pair, with no min-out. The route gets
-   * the rest. Zero skips the swap. The escrow reverts if it is above {@link MAX_DAI_FOR_GAS}, above the escrow balance
-   * after `relayerTip`, or above 0 on the ETH route.
+   * DAI that the escrow swaps to ETH for `recipient` on the Uniswap V2 DAI/WETH pair. The route gets the rest. Zero
+   * skips the swap. The escrow reverts if it is above {@link MAX_DAI_FOR_GAS}, above the escrow balance after
+   * `relayerTip`, or above 0 on the ETH route.
    */
   daiForGas: bigint;
+  /**
+   * The least ETH that the `daiForGas` swap must pay. The escrow reverts if the pair pays less. Zero accepts any
+   * amount.
+   */
+  minEthForGas: bigint;
   /**
    * `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recoverERC20` / `recoverETH` for funds the
    * route cannot deliver. The wallet-secret salt keeps the account hidden.

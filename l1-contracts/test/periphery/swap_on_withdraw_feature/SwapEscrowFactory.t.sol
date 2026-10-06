@@ -12,6 +12,7 @@ import {SwapEscrowTestBase} from "./SwapEscrowTestBase.sol";
 contract SwapEscrowFactoryTest is SwapEscrowTestBase {
   function test_PredictionMatchesDeployAndGettersReturnCommittedArgs() external {
     SwapEscrow.Args memory args = _gasArgs(1, 7e18);
+    args.minEthForGas = 1;
     address predicted = factory.predictEscrowAddress(args);
 
     address escrow = _fundAndDeploy(args, AMOUNT);
@@ -21,6 +22,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(SwapEscrow(payable(escrow)).route(), 1);
     assertEq(SwapEscrow(payable(escrow)).recipient(), alice);
     assertEq(SwapEscrow(payable(escrow)).daiForGas(), 7e18);
+    assertEq(SwapEscrow(payable(escrow)).minEthForGas(), 1);
     assertEq(SwapEscrow(payable(escrow)).recoveryCommitment(), _args(0).recoveryCommitment);
     assertEq(SwapEscrow(payable(escrow)).relayerTip(), TIP);
     assertEq(SwapEscrow(payable(escrow)).nonce(), NONCE);
@@ -43,6 +45,10 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     address daiForGasEscrow = factory.predictEscrowAddress(changed);
 
     changed = base;
+    changed.minEthForGas = 1;
+    address minEthForGasEscrow = factory.predictEscrowAddress(changed);
+
+    changed = base;
     changed.recoveryCommitment =
       RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256("other-salt"), address(account));
     address recoveryEscrow = factory.predictEscrowAddress(changed);
@@ -58,6 +64,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertNotEq(routeEscrow, baseEscrow);
     assertNotEq(recipientEscrow, baseEscrow);
     assertNotEq(daiForGasEscrow, baseEscrow);
+    assertNotEq(minEthForGasEscrow, baseEscrow);
     assertNotEq(recoveryEscrow, baseEscrow);
     assertNotEq(tipEscrow, baseEscrow);
     assertNotEq(nonceEscrow, baseEscrow);

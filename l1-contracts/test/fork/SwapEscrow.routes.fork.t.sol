@@ -129,6 +129,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
       route: _route,
       recipient: recipient,
       daiForGas: _daiForGas,
+      minEthForGas: 0,
       recoveryCommitment: keccak256("recovery"),
       relayerTip: TIP,
       nonce: keccak256("fork-nonce")

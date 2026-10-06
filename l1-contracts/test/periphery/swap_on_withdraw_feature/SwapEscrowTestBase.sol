@@ -116,6 +116,7 @@ abstract contract SwapEscrowTestBase is EscrowRecoveryTestBase {
       route: _route,
       recipient: alice,
       daiForGas: 0,
+      minEthForGas: 0,
       recoveryCommitment: RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, address(account)),
       relayerTip: TIP,
       nonce: NONCE

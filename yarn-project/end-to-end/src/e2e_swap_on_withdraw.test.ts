@@ -216,6 +216,7 @@ describe('e2e_swap_on_withdraw', () => {
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
           daiForGas: DAI_FOR_GAS,
+          minEthForGas: GAS_ETH_OUT,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
         };
@@ -226,6 +227,7 @@ describe('e2e_swap_on_withdraw', () => {
           route: SwapRoute.USDT,
           recipient: BOB_L1_RECIPIENT.toString(),
           daiForGas: DAI_FOR_GAS,
+          minEthForGas: GAS_ETH_OUT,
           recoveryCommitment: deriveRecoveryCommitment(swap.recoverySalt, RECOVERY_ACCOUNT).toString(),
           relayerTip: SWAP_TIP,
           nonce: swap.nonce,

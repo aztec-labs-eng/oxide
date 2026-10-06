@@ -23,6 +23,7 @@ contract SwapEscrow is EscrowBase {
     uint8 route;
     address recipient;
     uint256 daiForGas;
+    uint256 minEthForGas;
     bytes32 recoveryCommitment;
     uint256 relayerTip;
     bytes32 nonce;
@@ -34,6 +35,7 @@ contract SwapEscrow is EscrowBase {
   error SwapEscrow__DaiForGasOnEthRoute();
   error SwapEscrow__DaiForGasExceedsMax(uint256 daiForGas);
   error SwapEscrow__DaiForGasExceedsBalanceAfterTip(uint256 daiForGas, uint256 balanceAfterTip);
+  error SwapEscrow__EthForGasBelowMin(uint256 ethOut, uint256 minEthForGas);
 
   uint8 public constant ROUTE_USDC = 0;
   uint8 public constant ROUTE_USDT = 1;
@@ -96,6 +98,10 @@ contract SwapEscrow is EscrowBase {
     return _args().daiForGas;
   }
 
+  function minEthForGas() external view returns (uint256) {
+    return _args().minEthForGas;
+  }
+
   function relayerTip() external view returns (uint256) {
     return _args().relayerTip;
   }
@@ -116,7 +122,7 @@ contract SwapEscrow is EscrowBase {
 
     uint256 amountIn = DAI.balanceOf(address(this)) - args.relayerTip;
     require(args.daiForGas <= amountIn, SwapEscrow__DaiForGasExceedsBalanceAfterTip(args.daiForGas, amountIn));
-    uint256 ethOut = args.daiForGas > 0 ? _swapDaiToEth(args.daiForGas) : 0;
+    uint256 ethOut = args.daiForGas > 0 ? _swapDaiToEth(args.daiForGas, args.minEthForGas) : 0;
     if (ethOut > 0) {
       amountIn -= args.daiForGas;
     }
@@ -153,16 +159,15 @@ contract SwapEscrow is EscrowBase {
     }
   }
 
-  function _swapDaiToEth(uint256 _amountIn) private returns (uint256 ethOut) {
+  function _swapDaiToEth(uint256 _amountIn, uint256 _minEthOut) private returns (uint256 ethOut) {
     // solhint-disable oxide/no-comments
-    // This swap has no min-out. The input is at most MAX_DAI_FOR_GAS, so a sandwich is not a concern here.
-    //
     // We use the manual computation with the reserves below instead of using UniswapRouter to save the extra ~25k gas
     // on the transfer to the router.
     // solhint-enable oxide/no-comments
     (uint256 reserve0, uint256 reserve1,) = DAI_WETH_PAIR.getReserves();
     (uint256 daiReserve, uint256 wethReserve) = DAI_IS_TOKEN0 ? (reserve0, reserve1) : (reserve1, reserve0);
     ethOut = UniswapV2Library.getAmountOut(_amountIn, daiReserve, wethReserve);
+    require(ethOut >= _minEthOut, SwapEscrow__EthForGasBelowMin(ethOut, _minEthOut));
     if (ethOut == 0) {
       return 0;
     }
