@@ -167,7 +167,7 @@ A request may carry its portal domain as plaintext.
 This is done such that the enclave operator can decide whether he wants to serve a given ERC20 token.
 The enclave code asserts that the plaintext domain matches the sealed portal domain.
 
-There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
+There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is its `TeeRegistry`: only enclaves whose registration succeeded there count. Users still look up signers in the portal's binding map before sealing requests to them, and the registrar registers each enclave on both.
 
 The enclave spends a note only if a registered enclave signed it. To check this, it finds the signer's registration message in the L1→L2 tree. The note's `TEEMetadata` tells it where that message is. The request tells the enclave which `TeeRegistry` to use, and the requester can lie about it. So the enclave includes the registry in what it signs, and the token and the portal reject a registry that is not their own.
 
@@ -185,7 +185,7 @@ Once the enclave's `TeeRegistry` registration message is in the L1→L2 tree, th
 ### TEE signature verification on L1
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
-The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
+The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that its `TeeRegistry` registered that address.
 The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
@@ -200,9 +200,9 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
                                         ▼
                                  enclave address
                                         │
-                                        │  membership in
+                                        │  registered on
                                         ▼
-                            registered-enclave set
+                                  TeeRegistry
 ```
 
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
