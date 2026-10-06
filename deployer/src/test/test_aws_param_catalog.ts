@@ -57,7 +57,7 @@ test('all infra manifests use one schema and references preserve value type', ()
           assert.equal(names.get(entry.ref)?.section, section, `${name} changes type`);
           assert.equal(entry.secretName, undefined, `${name} duplicates a referenced value`);
         } else {
-          assert.ok(['environment', 'unit'].includes(entry.scope ?? ''), `${name} has no scope`);
+          assert.ok(['environment', 'unit', 'l2'].includes(entry.scope ?? ''), `${name} has no scope`);
           assert.ok(entry.managedBy || kinds.has(entry.kind ?? ''), `${name} has no producer`);
           assert.equal(Boolean(entry.secretName), section === 'secrets', `${name} storage differs`);
         }

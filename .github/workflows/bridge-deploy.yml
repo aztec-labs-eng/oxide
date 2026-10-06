@@ -52,6 +52,10 @@ jobs:
         with:
           node-version: '24'
 
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
@@ -74,15 +78,16 @@ jobs:
       - name: Prepare bridge inputs
         run: |
           source deployer/bash/shared/load_deploy_env.sh \
-            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD
+            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD L1_RPC_URL
           bash deployer/bash/bridge/prepare_bridge_deployment.sh
+
+      - name: Select the seed's L2
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env --rollup-version "$BRIDGE_ROLLUP_VERSION"
 
       - name: Check Etherplan backend
         run: bash deployer/bash/bridge/select_bridge_backend.sh
-
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.7.1
 
       - parallel:
           - name: Restore Aztec 5.2.0 toolchain
@@ -109,7 +114,7 @@ jobs:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: |
           source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
-            L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY \
+            L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY \
             ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=BRIDGE_MAX_SPEND_WEI \
             DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET \
             OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD

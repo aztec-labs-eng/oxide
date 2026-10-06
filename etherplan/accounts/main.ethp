@@ -1,0 +1,85 @@
+# accounts deployment: the permanent name contracts. Registered names and user records live here, so these
+# contracts are never replaced; replaceable name contracts belong to name-core.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+resource "contract" "nameRegistry" {
+  artifact = "../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
+  source = "src/periphery/NameRegistry.sol"
+  name = "NameRegistry"
+  salt = derive
+  args = [var.owner, var.domainOwner]
+}
+
+resource "check" "nameRegistryState" {
+  target = contracts.nameRegistry
+  owner = var.owner
+  domainOwner = var.domainOwner
+}
+
+resource "contract" "accountMetadataRegistry" {
+  artifact = "../../dist/l1_name_registration/artifacts/AccountMetadataRegistry.sol/AccountMetadataRegistry.json"
+  source = "src/periphery/AccountMetadataRegistry.sol"
+  name = "AccountMetadataRegistry"
+  salt = derive
+  args = [contracts.nameRegistry.address]
+  after = [contracts.nameRegistry]
+}
+
+resource "check" "accountMetadataRegistryState" {
+  target = contracts.accountMetadataRegistry
+  NAME_REGISTRY = contracts.nameRegistry.address
+}
+
+resource "contract" "accountFactory" {
+  artifact = "../../dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json"
+  source = "src/periphery/OxideAccountFactory.sol"
+  name = "OxideAccountFactory"
+  salt = derive
+  code_hash = var.accountFactoryCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "implementation", create_nonce = 1, code_hash = var.accountImplementationCodeHash }]
+  args = []
+}
+
+resource "call" "setAccountMetadataRegistry" {
+  target = contracts.nameRegistry
+  method = "updateAccountMetadataRegistry"
+  args = [contracts.accountMetadataRegistry.address]
+  owner_only = true
+  after = [contracts.accountMetadataRegistry]
+}
+
+resource "check" "setAccountMetadataRegistryResult" {
+  target = calls.setAccountMetadataRegistry
+  getter = "accountMetadataRegistry"
+  before = "0x0000000000000000000000000000000000000000"
+  equals = contracts.accountMetadataRegistry.address
+}
+
+# Inputs
+
+variable "chainId" {
+  type = number
+}
+
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "domainOwner" {
+  type = address
+}
+
+variable "accountFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "accountImplementationCodeHash" {
+  type = bytes32
+}

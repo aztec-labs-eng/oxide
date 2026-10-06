@@ -21,8 +21,10 @@ resource "terraform_data" "input_guardrails" {
   }
 }
 
+# The relayer keeps its SQLite state per Portal on the protected volume, so moving to a new bridge keeps the host
+# identity. Only the relayer ID is bound.
 resource "terraform_data" "identity" {
-  input            = { relayer_id = var.relayer_id, portal = lower(var.portal_address) }
-  triggers_replace = [var.relayer_id, lower(var.portal_address)]
+  input            = { relayer_id = var.relayer_id }
+  triggers_replace = [var.relayer_id]
   lifecycle { prevent_destroy = true }
 }

@@ -11,7 +11,8 @@ export type Entry = {
   name: string;
   unit: string;
   section: Section;
-  scope?: 'environment' | 'unit';
+  // `l2` values belong to one L2, keyed by its rollup version, and usually fall back to an environment value.
+  scope?: 'environment' | 'unit' | 'l2';
   ref?: string;
   default?: string;
   fields?: string[] | Record<string, string>;
@@ -31,8 +32,8 @@ type Manifest = {
 type Profile = { accountId: string; region: string; profile?: string; ssmRoot: string };
 export type LoadedValue = { value: string; secret: boolean; path: string };
 
-export const unitKinds: Record<string, string> = { fleet: 'tee', relayer: 'relayer', 'name-stack': 'resolver' };
-const prefixes = { fleet: 'flt-', relayer: 'rly-', 'name-stack': 'ns-' };
+export const unitKinds: Record<string, string> = { fleet: 'tee', relayer: 'relayer', operator: 'resolver' };
+const prefixes = { fleet: 'flt-', relayer: 'rly-', operator: 'rop-' };
 const units = ['root', 'relayer', 'resolver', 'tee'];
 export const manifests = Object.fromEntries(
   units.map(unit => [unit, JSON.parse(readFileSync(path.join(root, 'infra', unit, 'env.json'), 'utf8')) as Manifest]),
@@ -65,7 +66,7 @@ for (const entry of entries) {
   if (entry.default && (!byName.has(entry.default) || byName.get(entry.default)!.entry.section !== entry.section)) {
     throw new Error(`Invalid default for ${entry.name}: ${entry.default}`);
   }
-  if (!entry.ref && !['environment', 'unit'].includes(entry.scope ?? '')) {
+  if (!entry.ref && !['environment', 'unit', 'l2'].includes(entry.scope ?? '')) {
     throw new Error(`Invalid scope for ${entry.name}`);
   }
 }
@@ -124,13 +125,23 @@ export function unitKind(unitId: string, explicitKind?: string): string {
   return kind;
 }
 
-export function parameterPath(environment: string, unitId: string | undefined, name: string): string {
+export function checkRollupVersion(rollupVersion: string | undefined): string | undefined {
+  if (!rollupVersion) return undefined;
+  if (!/^(0|[1-9][0-9]*)$/.test(rollupVersion)) throw new Error(`Invalid ROLLUP_VERSION: ${rollupVersion}`);
+  return rollupVersion;
+}
+
+export function parameterPath(environment: string, unitId: string | undefined, name: string, l2?: string): string {
   const entry = entryFor(name);
-  if (entry.ref) return parameterPath(environment, unitId, entry.ref);
+  if (entry.ref) return parameterPath(environment, unitId, entry.ref, l2);
   const prefix = environmentPrefix(environment);
   if (entry.scope === 'unit') {
     if (!unitId) throw new Error(`${name} needs UNIT_ID`);
     return `${prefix}/${unitId}/${entry.name}`;
+  }
+  if (entry.scope === 'l2') {
+    if (!l2) throw new Error(`${name} needs ROLLUP_VERSION`);
+    return `${prefix}/l2/${checkRollupVersion(l2)}/${entry.name}`;
   }
   return `${prefix}/${entry.name}`;
 }
@@ -177,11 +188,12 @@ function readOwned(
   unitId: string | undefined,
   entry: Entry,
   field?: string,
+  l2?: string,
 ): LoadedValue | undefined {
   let value: unknown;
   let location: string;
   if (entry.section === 'vars') {
-    location = parameterPath(environment, unitId, entry.name);
+    location = parameterPath(environment, unitId, entry.name, l2);
     const parameter = awsOrMissing<{ Parameter?: { Type?: string; Value?: string } }>(environment, [
       'ssm',
       'get-parameter',
@@ -223,23 +235,29 @@ function readEntry(
   name: string,
   field?: string,
   seen = new Set<string>(),
+  l2?: string,
 ): LoadedValue | undefined {
   if (seen.has(name)) throw new Error(`Circular deployment input reference: ${name}`);
   seen.add(name);
   const entry = entryFor(name);
   const selectedField = field ?? fieldFor(name);
-  if (entry.ref) return readEntry(environment, unitId, entry.ref, selectedField, seen);
-  const own = readOwned(environment, unitId, entry, selectedField);
+  if (entry.ref) return readEntry(environment, unitId, entry.ref, selectedField, seen, l2);
+  const own = readOwned(environment, unitId, entry, selectedField, l2);
   if (own) return own;
-  if (entry.default) return readEntry(environment, unitId, entry.default, selectedField, seen);
+  if (entry.default) return readEntry(environment, unitId, entry.default, selectedField, seen, l2);
   if (entry.optional || entry.requiredWhen) return undefined;
   throw new Error(`Missing deployment input: ${name}`);
 }
 
-export function resolve(environment: string, unitId: string | undefined, names: string[]): Map<string, LoadedValue> {
+export function resolve(
+  environment: string,
+  unitId: string | undefined,
+  names: string[],
+  l2?: string,
+): Map<string, LoadedValue> {
   const values = new Map<string, LoadedValue>();
   for (const name of names) {
-    const value = readEntry(environment, unitId, name);
+    const value = readEntry(environment, unitId, name, undefined, new Set<string>(), l2);
     if (value) values.set(name, value);
   }
   return values;

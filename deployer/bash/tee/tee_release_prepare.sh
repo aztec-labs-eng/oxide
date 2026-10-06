@@ -19,8 +19,8 @@ for name in BRIDGE_RECEIPT_REFERENCE ENCLAVE_RELEASE_BUCKET L1_RPC_URL \
   require_env "$name"
 done
 
-[[ -z ${GITHUB_REF:-} || $GITHUB_REF == refs/heads/main ]] ||
-  fail 'TEE releases must run from main'
+[[ -z ${GITHUB_REF:-} ]] || bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" ||
+  fail "TEE releases must run from a ref in the $TARGET_ENVIRONMENT profile's ciAllowedRefs (main by default)"
 
 source_commit=$(git rev-parse HEAD)
 [[ -z ${GITHUB_SHA:-} || $GITHUB_SHA == "$source_commit" ]] ||

@@ -4,9 +4,10 @@ This Terraform root defines the durable AWS substrate for one Oxide POC
 environment. The environment's account, region, AWS profile, root state bucket,
 hosted zone, domain, `ssmRoot`, `catalogPrefix`, and chain are in `environments/profiles/<environment>.json`; `dev` is the `zkmoney-dev`
 account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. The
-`chain` block (chain ID, genesis hash, Registry and its code hash, rollup version,
-rollup, Inbox and Outbox) is the identity every unit of the environment deploys
-against; Terraform here does not read it. The root reads
+`chain` block (chain ID, genesis hash, and the Aztec Registry and its code hash)
+is the L1 every unit of the environment deploys against; Terraform here does not
+read it. Each bridge seed chooses its L2 by rollup version, and units that work
+together (a bridge, its channel, relayer and resolver operator) must share it. The root reads
 the existing public hosted zone and owns records for the domain and certificate
 validation for the shared TEE wildcard.
 It does not create or
@@ -88,7 +89,7 @@ Apply this root before a relayer or resolver foundation. Their ECR lookups use
 The unit state layout remains separate:
 
 - `infra/resolver/{foundation,runtime}` use `resolver_state_bucket` with
-  `resolver/dev/<namestack_id>/{foundation,runtime}/terraform.tfstate` keys.
+  `resolver/dev/<operator_id>/{foundation,runtime}/terraform.tfstate` keys.
   Runtime reads the matching foundation outputs.
 - `infra/relayer/{foundation,runtime}` use `relayer_state_bucket` with
   `relayer/dev/<relayer_id>/{foundation,runtime}/terraform.tfstate` keys.
@@ -170,10 +171,10 @@ The manifests declare the producer of each value and explicit references to
 shared values. See [deployment input ownership](DEPLOYMENT_INPUTS.md).
 
 Deployment workflows set `TARGET_ENVIRONMENT` and, for unit inputs, `UNIT_ID`.
-Unit IDs are lowercase DNS labels of at most 32 characters, such as `ns-v1`
+Unit IDs are lowercase DNS labels of at most 32 characters, such as `rop-v1`
 or `brg-sky-v3`. Unit-scoped signing and database credentials have no environment
-fallback. The name-stack owner and owner keystore explicitly default to the
-shared Portal owner entries.
+fallback. The name owner and its keystore explicitly default to the shared
+Portal owner entries.
 
 Build the deployment tools with `corepack yarn install --immutable` and
 `corepack yarn deploy:build` before using the commands below. To load inputs,
@@ -204,7 +205,7 @@ The seeder uses the caller's AWS credentials. For a local named profile, set
 environment variables.
 
 Seed unit vars before planning a unit, for example
-`corepack yarn deploy seed_aws_params dev --unit ns-v1 --kind name-stack --vars-only`.
+`corepack yarn deploy seed_aws_params dev --unit rop-v1 --kind operator --vars-only`.
 After the unit's foundation or services root creates its secret containers,
 run the same command with `--secrets-only`. The deployment workflows do this
 at their secret-seeding stages. Fund generated accounts before a service
@@ -217,6 +218,9 @@ explicit `--kind`.
    bucket, unique root state key (for example,
    `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, `ssmRoot`
    (for example `/oxide`), `catalogPrefix` (for example `oxide-poc/<env>/`), and chain.
+   An optional `ciAllowedRefs` lists the Git refs the CI role trusts and the
+   refs TEE releases and PCR0 approvals may run from; it defaults to
+   `["refs/heads/main"]`. A test environment can add a branch.
 2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
 3. Create the root state bucket by hand, as was done for `dev`.
 4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`

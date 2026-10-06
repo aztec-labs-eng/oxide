@@ -20,12 +20,12 @@ variable "environment" {
     error_message = "environment must be a 2-16 character lowercase DNS label ending with a letter or digit."
   }
 }
-variable "namestack_id" {
+variable "operator_id" {
   type = string
   validation {
-    # The namestack_id grammar of deployer/src/lib/unit_id.ts.
-    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.namestack_id)) && length(var.namestack_id) <= 32
-    error_message = "namestack_id must be a lowercase DNS label, at most 32 characters."
+    # The operator_id grammar of deployer/src/lib/unit_id.ts.
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.operator_id)) && length(var.operator_id) <= 32
+    error_message = "operator_id must be a lowercase DNS label, at most 32 characters."
   }
 }
 variable "foundation_state_bucket" { type = string }

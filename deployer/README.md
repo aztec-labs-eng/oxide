@@ -20,7 +20,7 @@ TypeScript commands: `setup_l1_dependencies`, `check_contract_constants`,
 `deploy_l2_broadcaster`,
 `build_tee_host_bundle`, `build_tee_proxy_bundle`, `publish_tee_host_bundles`,
 `build_tee_service_image`, `publish_tee_service_image`, `publish_service_record`,
-`publish_host_release`, `prepare_fleet`, `publish_fleet`, `name_stack_smoke`, `compose_deployment`,
+`publish_host_release`, `prepare_fleet`, `publish_fleet`, `names_smoke`, `compose_deployment`,
 `publish_deployment_manifest`, `load_aws_params`, `seed_aws_params`,
 `run_cmd_with_bridge_params`, `prepare_bridge_inputs`, `resolve_tee_host_ami`,
 and `unit_id`.
@@ -183,8 +183,7 @@ missing. See [the backend files](../etherplan/.backend/dev.json) for the fields.
 
 `build_l1_stealth_deposit_contracts` compiles `SIPAFactory` and `DepositSIPA`
 into `dist/l1_stealth_deposit/artifacts/`. Its output is separate from the bridge
-L1 artifacts. The local Etherplan spec is
-[`etherplan/stealth-deposit/main.ethp`](../etherplan/stealth-deposit/main.ethp).
+L1 artifacts. The [name-core spec](../etherplan/name-core/main.ethp) deploys them.
 
 `build_l1_operation_executor_contract` and `build_l2_broadcaster` write separate
 artifact directories. `run_l1_operations PHASE ENVIRONMENT
@@ -193,14 +192,13 @@ environment's remote Etherplan backend for the L1 executor. It also passes
 the channel's Etherplan mixer, `oxide/<environment>/<channel ID>`.
 
 `build_l1_name_registration_contracts` compiles the name, account, and
-registration contracts into `dist/l1_name_registration/artifacts/`.
-The separate local Etherplan spec is
-[`etherplan/name-registration/main.ethp`](../etherplan/name-registration/main.ethp).
+registration contracts into `dist/l1_name_registration/artifacts/`. The
+[accounts spec](../etherplan/accounts/main.ethp) deploys the registries and the
+account factory; name-core deploys the rest.
 
 `build_l1_resolver_contracts` compiles the pinned resolver verifier and
-Resolver into `dist/l1_resolver/artifacts/`. The separate
-[`resolver spec`](../etherplan/resolver/main.ethp) covers the four deployments
-and the later registry-pointer cutover.
+Resolver into `dist/l1_resolver/artifacts/`. Name-core deploys them and points
+the NameRegistry at the Resolver.
 
 `generate_l1_abis` compiles production Solidity sources and the canonical
 EntryPoint, then writes the 39 literal-typed ABI and bytecode modules used by
@@ -216,21 +214,52 @@ and root `yarn.lock` define the CLI build; `dist/` is generated and
 ignored. `publish_tee_host_bundles` prints only its JSON receipt to stdout, so it
 can be redirected to a file. Build logs go to stderr.
 
-The name-stack workflow resolves the
-host and channel receipts, then composes the three Etherplan projects with
-resolver foundation, image publication, runtime, startup, and separate
-activation. Its catalog commands include `publish_seed`, `publish_channel`,
-`prepare_name_stack`, `review_name_stack_plan`,
-`publish_name_stack_plan`, `publish_name_stack_image`,
-`publish_name_stack_provisioned`, `verify_name_stack_current`, and
-`activate_name_stack`. The bootstrap and runtime commands are
-`bootstrap_resolver_foundation`, `apply_resolver_foundation`,
-`apply_resolver_runtime`, `check_resolver_watcher_account`,
-`configure_resolver_db_url`, `start_resolver_watcher`, and
-`check_resolver_pre_relayer`.
-`apply_name_stack_release` passes the name stack's mixer,
-`oxide/<environment>/<name stack ID>`, as `mixer` when `NAMESTACK_ID` is set,
-including for plan, schedule, apply, and verify.
+The name system is three units. **accounts** (`acc-*`) deploys the permanent
+`NameRegistry`, `AccountMetadataRegistry` and account factory. **name-core**
+(`nc-*`) deploys the replaceable contracts and the current bridge's SIPAs, and
+points the registry at them. The **resolver operator** (`rop-*`) runs the
+gateway and watcher and keeps its entry in the `AccountMetadataRegistry`
+pointing at them and at the current bridge. The
+[names workflow](../.github/workflows/names-deploy.yml) runs one stage per unit.
+
+`prepare_accounts`, `prepare_name_core` and `prepare_operator` resolve their
+inputs and write Etherplan or Terraform variables. `apply_names_release
+{accounts|name-core} UNIT_ID VAR_FILE EXTRA_FILE` plans, reviews, applies and
+re-plans one Etherplan project. A name plan may deploy and call anything except
+with a `conflict` or `unverified` resource (`review_names_plan`). A contract
+whose code or constructor inputs changed gets a new address under the same unit
+ID, and the calls that point the registry at it repoint it. A repoint call
+conflicts until it expects the value the getter holds now: `names_plan_inputs`
+takes that value from the first plan when it equals what the current receipt
+recorded, and stops when state moved outside the deployer. `publish_accounts`,
+`publish_name_core` and `publish_operator` check the live links and publish a
+revision. Name-core records the previous bridge's SIPAs and subsidy as
+`retired` when a new bridge replaces them, and every receipt records replaced
+addresses. `set_operator_entry` repoints the operator entry (Portal, L2 address,
+gateway URL) and stops if it holds anything but what the current receipt
+recorded. The operator's Terraform commands are `bootstrap_resolver_foundation`,
+`apply_resolver_foundation`, `apply_resolver_runtime`,
+`check_resolver_watcher_account`, `configure_resolver_db_url`,
+`start_resolver_watcher` and `check_operator_runtime`.
+
+`deployer/rehearsal/names/rehearse.sh` rehearses the two name projects on Anvil
+against mock bridge contracts: a first deployment, a new bridge, a fee change
+that replaces and repoints the controller, a deposit-config change, and state
+changed outside the deployer.
+
+Each bridge chooses its L2 with `rollupVersion` in its seed; the environment
+profile holds only the L1 and the Aztec Registry. `select_l2 [--github-env]
+{--rollup-version VERSION | BUCKET REVISION_REF}` exports `ROLLUP_VERSION` and the
+Aztec node URL for a bridge's L2 (the unit's own L2, or its bridge's): the
+per-L2 `L2_AZTEC_NODE_URL` when one is set, else `AZTEC_NODE_URL`. It checks that
+the node serves that rollup version. A channel serves one L2, which is part of
+its anchor.
+
+`names_smoke` runs the funded end-to-end smoke against one set of accounts,
+name-core, operator and relayer revisions. The composer requires fresh smoke
+evidence for a full entry when its bridge, accounts, name-core or operator moved
+since the last smoke (`compose_deployment ... --smoke EVIDENCE`); a relayer
+revision keeps the last evidence.
 
 `build_tee_host_bundle OUTPUT_FILE` packages the fixed host executable and
 four systemd units into a repeatable tar.gz archive.

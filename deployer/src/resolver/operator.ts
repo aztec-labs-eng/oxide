@@ -1,0 +1,602 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { type Address, type Hex, createPublicClient, createWalletClient, http, parseAbi } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+import { type BridgeReceipt, bridgeUnit } from '../bridge/bridge_receipt.js';
+import { parseSeed } from '../bridge/parse_bridge_seed.js';
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
+import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
+import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
+import { deployEnvironment, requireSameL2 } from '../lib/environment.js';
+import { aztecNodeUrlParameter } from '../lib/l2.js';
+import {
+  type CatalogRef,
+  catalogPath,
+  fetchCatalogBytes,
+  fetchCatalogJson,
+  parseCatalogRef,
+  publishCatalogJson,
+} from '../lib/s3_catalog_store.js';
+import { parseUnitId } from '../lib/unit_id.js';
+import {
+  type Requires,
+  type Store,
+  type UnitRecord,
+  type UnitSpec,
+  dependency,
+  parseRevisionRef,
+  publishRevision,
+  readCurrent,
+  readRecord,
+  readRequired,
+  requireAnchor,
+  requireDependency,
+  requireSatisfied,
+  s3Store,
+  sameRef,
+  unitDirectory,
+} from '../lib/unit_record.js';
+import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
+import { nameOwner, readJson, writeJson } from '../names/common.js';
+import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
+import { checkOperatorRuntime } from './check_operator_runtime.js';
+
+type Json = Record<string, unknown>;
+
+export type OperatorEntry = { publicKey: { x: string; y: string }; l2Address: string; url: string; oxidePortal: string };
+export type OperatorBody = Json & { operator: string; entry: OperatorEntry };
+export type OperatorReceipt = UnitRecord<OperatorBody>;
+
+function parseEntry(value: unknown): OperatorEntry {
+  const e = record(value, 'operator entry');
+  const key = record(e.publicKey, 'operator public key');
+  return {
+    publicKey: {
+      x: stringField(key.x, 'public key x', /^(0|[1-9][0-9]*)$/),
+      y: stringField(key.y, 'public key y', /^(0|[1-9][0-9]*)$/),
+    },
+    l2Address: stringField(e.l2Address, 'operator L2 address', bytes32).toLowerCase(),
+    url: stringField(e.url, 'operator gateway URL', /^https:\/\/[^@]+$/),
+    oxidePortal: stringField(e.oxidePortal, 'operator Portal', address).toLowerCase(),
+  };
+}
+
+// A resolver operator: its keys, its entry in the accounts' AccountMetadataRegistry, and the gateway and watcher
+// that serve it. Users' records name the operator address, so the operator and its accounts fix the ID. Everything it
+// serves (name-core, bridge, channel) can move under the same ID: each move repoints the entry or the watcher.
+export const operatorUnit: UnitSpec<OperatorBody> = {
+  kind: 'operator',
+  stages: ['deployed'],
+  anchoredBy: ['accounts'],
+  fixed: body => ({ operator: body.operator }),
+  facts: ({ sourceCommit: _commit, plans: _plans, observed: _observed, entryTxHash: _tx, ...facts }) => facts,
+  parseBody: (r, { requires }) => {
+    requireDependency(requires, 'accounts', 'accounts', 'identity');
+    requireDependency(requires, 'nameCore', 'nameCore', 'exact');
+    requireDependency(requires, 'bridge', 'bridge', 'identity');
+    requireDependency(requires, 'channel', 'channel', 'identity');
+    return {
+      ...r,
+      operator: stringField(r.operator, 'operator address', address),
+      entry: parseEntry(r.entry),
+    };
+  },
+};
+
+export function readOperator(store: Store, ref: unknown): OperatorReceipt {
+  return readRecord(store, operatorUnit, ref);
+}
+
+/** The CCIP-Read URL template an operator registers for its gateway. */
+export function operatorGatewayUrl(publicUrl: string): string {
+  return `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`;
+}
+
+type Resolved = {
+  accounts: AccountsReceipt;
+  nameCore: NameCoreReceipt;
+  bridge: BridgeReceipt;
+  channel: ChannelReceipt;
+  requires: Requires;
+};
+
+// The name-core an operator serves fixes its accounts and bridge; the channel must be on that bridge's L2.
+export function resolveOperator(store: Store, accountsRef: CatalogRef, nameCoreRef: CatalogRef, channelRef: CatalogRef): Resolved {
+  const accounts = readAccounts(store, accountsRef);
+  const nameCore = readNameCore(store, nameCoreRef);
+  requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
+  const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge') as BridgeReceipt;
+  const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
+  requireSameL2(channel, bridge, 'channel is on another L2 than the name-core bridge');
+  return {
+    accounts,
+    nameCore,
+    bridge,
+    channel,
+    requires: {
+      accounts: dependency('identity', accountsRef, accounts),
+      nameCore: dependency('exact', nameCoreRef, nameCore),
+      bridge: dependency('identity', nameCore.requires.bridge!.ref, bridge),
+      channel: dependency('identity', channelRef, channel),
+    },
+  };
+}
+
+function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore' | 'channel'): CatalogRef {
+  return parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
+}
+
+// prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR
+export function prepareOperator(args: string[]): void {
+  const [accountsFile, nameCoreFile, channelFile, bucket, environment, id, directory, ...extra] = args;
+  requireValue(
+    accountsFile && nameCoreFile && channelFile && bucket && environment && id && directory && extra.length === 0,
+    'usage: prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR',
+  );
+  parseUnitId('operator', id);
+  const store = s3Store(bucket, environment);
+  const refs = {
+    accounts: refFile(accountsFile, environment, 'accounts'),
+    nameCore: refFile(nameCoreFile, environment, 'nameCore'),
+    channel: refFile(channelFile, environment, 'channel'),
+  };
+  const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.channel);
+  const { bridge, nameCore, accounts, channel } = resolved;
+  const operator = nameOwner(environment);
+  const current = readCurrent(store, operatorUnit, id);
+  requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
+  const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
+  const profile = deployEnvironment(environment);
+  const seed = parseSeed(store.fetch(bridge.seed));
+  // A new watcher database starts scanning where the first bridge's deposits can begin. An existing database never
+  // rewinds its cursor, so a later bridge does not move it.
+  const scanFloor = Number(bridge.portalDeployment.blockNumber);
+  requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
+  writeJson(path.join(directory, 'foundation.tfvars.json'), { aws_region: region });
+  writeJson(path.join(directory, 'runtime.tfvars.json'), {
+    aws_region: region,
+    aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
+    sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
+    zone_id: profile.hostedZoneId,
+    public_domain: `${id}.${profile.domain}`,
+    origin_domain: `origin-${id}.${profile.domain}`,
+    alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
+    deposit_token_addresses: [seed.underlyingAddress],
+    watcher_scan_floor_block: scanFloor,
+    // bootstrap_resolver_db.sh migrates this schema; keep it equal to the runtime root's default.
+    db_schema: 'resolver',
+  });
+  writeJson(path.join(directory, 'contracts.json'), {
+    nameRegistryAddress: accounts.contracts.nameRegistry,
+    resolverAddress: nameCore.contracts.resolver,
+    sipaFactoryAddress: nameCore.contracts.sipaFactory,
+    depositSubsidyAddress: nameCore.contracts.depositSubsidy,
+  });
+  writeJson(path.join(directory, 'channel.json'), channel);
+  writeJson(path.join(directory, 'operator-selection.json'), {
+    ...refs,
+    bridge: resolved.requires.bridge!.ref,
+    requires: resolved.requires,
+    operator,
+    sourceCommit: cleanCommit(),
+    previous: current?.ref ?? null,
+  });
+  console.log(JSON.stringify({ operator, portal: bridge.portal, nameCore: refs.nameCore }, null, 2));
+}
+
+const metadataAbi = parseAbi([
+  'struct K1Point { uint256 x; uint256 y; }',
+  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
+  'function setResolverOperator(ResolverOperator entry)',
+]);
+
+const emptyEntry: OperatorEntry = {
+  publicKey: { x: '0', y: '0' },
+  l2Address: `0x${'0'.repeat(64)}`,
+  url: '',
+  oxidePortal: `0x${'0'.repeat(40)}`,
+};
+
+function sameEntry(a: OperatorEntry, b: OperatorEntry): boolean {
+  return (
+    a.publicKey.x === b.publicKey.x &&
+    a.publicKey.y === b.publicKey.y &&
+    a.l2Address.toLowerCase() === b.l2Address.toLowerCase() &&
+    a.url === b.url &&
+    a.oxidePortal.toLowerCase() === b.oxidePortal.toLowerCase()
+  );
+}
+
+function terraformOutputs(file: string): Json {
+  const raw = readJson(file, file);
+  return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, record(value, `${key} output`).value]));
+}
+
+function circuitPublicKey(): { x: string; y: string } {
+  const key = stringField(process.env.RESOLVER_PRIVATE_KEY, 'RESOLVER_PRIVATE_KEY', bytes32) as Hex;
+  const raw = privateKeyToAccount(key).publicKey.slice(4);
+  return { x: BigInt(`0x${raw.slice(0, 64)}`).toString(), y: BigInt(`0x${raw.slice(64)}`).toString() };
+}
+
+// set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
+// watcher's L2 account and the current bridge's Portal. The entry must still hold what the current receipt
+// recorded (or nothing, before the first revision); anything else changed outside the deployer.
+export async function setOperatorEntry(args: string[]): Promise<void> {
+  const [directory, bucket, environment, id, ...extra] = args;
+  requireValue(
+    directory && bucket && environment && id && extra.length === 0,
+    'usage: set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID',
+  );
+  const selection = readJson(path.join(directory, 'operator-selection.json'), 'operator selection');
+  const store = s3Store(bucket, environment);
+  const resolved = resolveOperator(
+    store,
+    parseRevisionRef(selection.accounts, environment, 'accounts').ref,
+    parseRevisionRef(selection.nameCore, environment, 'nameCore').ref,
+    parseRevisionRef(selection.channel, environment, 'channel').ref,
+  );
+  const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
+  const watcher = readJson(path.join(directory, 'watcher-account.json'), 'watcher account');
+  const target: OperatorEntry = {
+    publicKey: circuitPublicKey(),
+    l2Address: stringField(watcher.account, 'watcher L2 account', bytes32).toLowerCase(),
+    url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
+    oxidePortal: resolved.bridge.portal.toLowerCase(),
+  };
+  const current = readCurrent(store, operatorUnit, id);
+  const recorded = current?.record.entry ?? emptyEntry;
+  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const client = createPublicClient({ transport: http(rpc) });
+  const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
+  const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
+  const read = async (): Promise<OperatorEntry> => {
+    const live = await client.readContract({
+      address: metadata,
+      abi: metadataAbi,
+      functionName: 'getResolverOperator',
+      args: [operator],
+    });
+    return {
+      publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
+      l2Address: live.l2Address.toLowerCase(),
+      url: live.url,
+      oxidePortal: live.oxidePortal.toLowerCase(),
+    };
+  };
+  const live = await read();
+  let txHash: string | null = null;
+  if (!sameEntry(live, target)) {
+    requireValue(
+      sameEntry(live, recorded),
+      `the operator entry holds ${JSON.stringify(live)}, not the ${JSON.stringify(recorded)} the current receipt ` +
+        'recorded; it changed outside the deployer',
+    );
+    const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
+    requireValue(account.address.toLowerCase() === operator, 'OWNER_PRIVATE_KEY is not the operator');
+    const chainId = await client.getChainId();
+    const chain = {
+      id: chainId,
+      name: `chain-${chainId}`,
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      rpcUrls: { default: { http: [rpc] } },
+    };
+    const entry = {
+      publicKey: { x: BigInt(target.publicKey.x), y: BigInt(target.publicKey.y) },
+      l2Address: target.l2Address as Hex,
+      url: target.url,
+      oxidePortal: target.oxidePortal as Address,
+    };
+    await client.simulateContract({ account, address: metadata, abi: metadataAbi, functionName: 'setResolverOperator', args: [entry] });
+    const hash = await createWalletClient({ account, chain, transport: http(rpc) }).writeContract({
+      address: metadata,
+      abi: metadataAbi,
+      functionName: 'setResolverOperator',
+      args: [entry],
+      chain,
+      account,
+    });
+    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 600_000 });
+    requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
+    txHash = hash;
+    requireValue(sameEntry(await read(), target), 'the operator entry did not update');
+  }
+  writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
+  console.log(JSON.stringify({ entry: target, txHash }, null, 2));
+}
+
+function bootstrapPrefix(environment: string, id: string): string {
+  return catalogPath(environment, `${unitDirectory('operator', id)}/bootstrap/`);
+}
+
+function stateKey(environment: string, id: string, root: 'foundation' | 'runtime'): string {
+  return `resolver/${environment}/${id}/${root}/terraform.tfstate`;
+}
+
+// `terraform output -json` omits null outputs, so a retired bootstrap host has no entry at all.
+function bootstrapRetired(foundation: Json): boolean {
+  return (foundation.bootstrap_instance_id ?? null) === null;
+}
+
+function secretVersion(arn: string): string {
+  return run('aws', [
+    'secretsmanager',
+    'get-secret-value',
+    '--secret-id',
+    arn,
+    '--query',
+    'VersionId',
+    '--output',
+    'text',
+    '--no-cli-pager',
+  ]).stdout.trim();
+}
+
+function bootstrapRef(bucket: string, environment: string, id: string, foundation: Json): CatalogRef {
+  const prefix = bootstrapPrefix(environment, id);
+  const listing = record(
+    parseJson(
+      run('aws', [
+        's3api',
+        'list-objects-v2',
+        '--bucket',
+        bucket,
+        '--prefix',
+        prefix,
+        '--region',
+        deployEnvironment().region,
+        '--output',
+        'json',
+        '--no-cli-pager',
+      ]).stdout,
+      'bootstrap receipts',
+    ),
+    'bootstrap receipts',
+  );
+  requireValue(listing.IsTruncated !== true, 'too many bootstrap receipts');
+  const secretArn = String(record(foundation.secret_arns, 'secret ARNs')['db-app']);
+  const version = secretVersion(secretArn);
+  const selected = (Array.isArray(listing.Contents) ? listing.Contents : [])
+    .map(value => String(record(value, 'bootstrap object').Key))
+    .filter(key => new RegExp(`^${prefix}[a-f0-9]{64}\\.json$`).test(key))
+    .map(key => {
+      const ref = { path: key, sha256: key.slice(prefix.length, -5) };
+      return { ref, receipt: record(fetchCatalogJson(bucket, ref), 'bootstrap receipt') };
+    })
+    .filter(
+      ({ receipt }) =>
+        receipt.environment === environment &&
+        receipt.operatorId === id &&
+        receipt.migrationVerified === true &&
+        receipt.stateKey === stateKey(environment, id, 'foundation') &&
+        receipt.dbIdentifier === foundation.db_identifier &&
+        receipt.dbAppSecretArn === secretArn &&
+        receipt.dbAppSecretVersion === version &&
+        bootstrapRetired(foundation),
+    );
+  requireValue(selected.length === 1, 'operator has no unique bootstrap receipt for the current DB credential version');
+  return selected[0]!.ref;
+}
+
+// verify_operator_bootstrap BUCKET ENVIRONMENT OPERATOR_ID FOUNDATION_OUTPUT_JSON
+export function verifyOperatorBootstrap(args: string[]): void {
+  const [bucket, environment, id, foundationFile, ...extra] = args;
+  requireValue(
+    bucket && environment && id && foundationFile && extra.length === 0,
+    'usage: verify_operator_bootstrap BUCKET ENVIRONMENT OPERATOR_ID FOUNDATION_OUTPUT_JSON',
+  );
+  const foundation = terraformOutputs(foundationFile);
+  requireValue(
+    foundation.environment === environment && foundation.operator_id === id,
+    'foundation namespace differs from the operator',
+  );
+  console.log(JSON.stringify(bootstrapRef(bucket, environment, id, foundation), null, 2));
+}
+
+// publish_operator_bootstrap FOUNDATION_OUTPUT_JSON BUCKET ENVIRONMENT OPERATOR_ID INSTANCE_ID SSM_COMMAND_ID
+export function publishOperatorBootstrap(args: string[]): void {
+  const [foundationFile, bucket, environment, id, instanceId, commandId, ...extra] = args;
+  requireValue(
+    foundationFile && bucket && environment && id && instanceId && commandId && extra.length === 0,
+    'usage: publish_operator_bootstrap FOUNDATION_OUTPUT_JSON BUCKET ENVIRONMENT OPERATOR_ID INSTANCE_ID SSM_COMMAND_ID',
+  );
+  requireValue(/^i-[a-f0-9]+$/.test(instanceId) && /^[a-f0-9-]{36}$/.test(commandId), 'invalid migration SSM evidence');
+  const foundation = terraformOutputs(foundationFile);
+  requireValue(
+    foundation.environment === environment && foundation.operator_id === id && bootstrapRetired(foundation),
+    'bootstrap host is not retired',
+  );
+  const invocation = record(
+    parseJson(
+      run('aws', [
+        'ssm',
+        'get-command-invocation',
+        '--command-id',
+        commandId,
+        '--instance-id',
+        instanceId,
+        '--output',
+        'json',
+        '--no-cli-pager',
+      ]).stdout,
+      'migration SSM command',
+    ),
+    'migration SSM command',
+  );
+  requireValue(
+    invocation.Status === 'Success' &&
+      String(invocation.StandardOutputContent).includes('resolver application role and schema verified'),
+    'database migration command did not verify the schema',
+  );
+  const secretArn = String(record(foundation.secret_arns, 'secret ARNs')['db-app']);
+  const secretValue = record(
+    parseJson(
+      run('aws', ['secretsmanager', 'get-secret-value', '--secret-id', secretArn, '--output', 'json', '--no-cli-pager'])
+        .stdout,
+      'db-app secret response',
+    ),
+    'db-app secret response',
+  );
+  const credential = record(
+    parseJson(stringField(secretValue.SecretString, 'db-app secret value'), 'db-app credential'),
+    'db-app credential',
+  );
+  requireValue(
+    typeof credential.username === 'string' &&
+      credential.username.length > 0 &&
+      typeof credential.password === 'string' &&
+      credential.password.length > 0,
+    'database application credential is missing',
+  );
+  const value = {
+    environment,
+    operatorId: id,
+    stateKey: stateKey(environment, id, 'foundation'),
+    dbIdentifier: foundation.db_identifier,
+    dbAppSecretArn: secretArn,
+    dbAppSecretVersion: stringField(secretValue.VersionId, 'db-app secret version'),
+    migrationInstanceId: instanceId,
+    migrationCommandId: commandId,
+    migrationVerified: true,
+  };
+  console.log(JSON.stringify(publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/bootstrap`, value), null, 2));
+}
+
+// publish_operator_image IMAGE_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_REF
+export function publishOperatorImage(args: string[]): void {
+  const [imageFile, bucket, environment, id, outputFile, ...extra] = args;
+  requireValue(
+    imageFile && bucket && environment && id && outputFile && extra.length === 0,
+    'usage: publish_operator_image IMAGE_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_REF',
+  );
+  const image = readJson(imageFile, 'resolver image');
+  const sourceCommit = cleanCommit();
+  requireValue(
+    image.sourceCommit === sourceCommit &&
+      /^sha256:[a-f0-9]{64}$/.test(String(image.digest)) &&
+      String(image.image).endsWith(`@${image.digest}`),
+    'resolver image differs from checkout or digest',
+  );
+  const ref = publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/image`, {
+    environment,
+    operatorId: id,
+    sourceCommit,
+    image,
+    resolverPin: resolverPins(),
+    proofSmoke: 'linux/amd64 passed',
+  });
+  writeJson(outputFile, ref);
+  console.log(JSON.stringify(ref, null, 2));
+}
+
+function secretEvidence(environment: string, arns: Json): Json {
+  const versions = Object.fromEntries(
+    Object.entries(arns).map(([name, arn]) => {
+      const current = secretVersion(String(arn));
+      requireValue(current && current !== 'None', `${name} secret has no current version`);
+      return [name, current];
+    }),
+  );
+  // The operator signs its entry with the name owner keystore, which can fall back to the Portal owner's.
+  const owner = resolve(environment, undefined, ['NAME_OWNER_KEYSTORE_JSON']).get('NAME_OWNER_KEYSTORE_JSON');
+  requireValue(owner?.secret, 'name owner keystore is missing');
+  return { ...versions, 'name-owner-keystore': secretVersion(owner.path) };
+}
+
+// publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID
+export async function publishOperator(args: string[]): Promise<void> {
+  const [directory, bucket, environment, id, ...extra] = args;
+  requireValue(
+    directory && bucket && environment && id && extra.length === 0,
+    'usage: publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID',
+  );
+  const selection = readJson(path.join(directory, 'operator-selection.json'), 'operator selection');
+  const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
+  requireValue(cleanCommit() === sourceCommit, 'published source revision differs from prepared checkout');
+  const store = s3Store(bucket, environment);
+  const resolved = resolveOperator(
+    store,
+    parseRevisionRef(selection.accounts, environment, 'accounts').ref,
+    parseRevisionRef(selection.nameCore, environment, 'nameCore').ref,
+    parseRevisionRef(selection.channel, environment, 'channel').ref,
+  );
+  const current = readCurrent(store, operatorUnit, id);
+  const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'operator').ref;
+  requireValue(sameRef(current?.ref, expected), 'operator current receipt changed since preparation');
+  const foundation = terraformOutputs(path.join(directory, 'resolver-foundation.json'));
+  const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
+  requireValue(
+    foundation.environment === environment &&
+      foundation.operator_id === id &&
+      bootstrapRetired(foundation) &&
+      runtime.operator_id === id,
+    'resolver Terraform outputs disagree with the operator namespace',
+  );
+  const bootstrap = bootstrapRef(bucket, environment, id, foundation);
+  const image = readJson(path.join(directory, 'resolver-image.json'), 'resolver image');
+  const digest = stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
+  requireValue(image.sourceCommit === sourceCommit, 'resolver image source differs from checkout');
+  const imageRef = parseCatalogRef(
+    readJson(path.join(directory, 'image-ref.json'), 'resolver image reference'),
+    environment,
+    `${unitDirectory('operator', id)}/image/`,
+  );
+  const imageRecord = record(fetchCatalogJson(bucket, imageRef), 'resolver image record');
+  requireValue(
+    imageRecord.environment === environment &&
+      imageRecord.operatorId === id &&
+      JSON.stringify(imageRecord.image) === JSON.stringify(image) &&
+      JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
+    'resolver image record differs from selected image or verifier pins',
+  );
+  const functionName = stringField(runtime.gateway_function_name, 'gateway function name');
+  const lambda = record(
+    parseJson(
+      run('aws', ['lambda', 'get-function', '--function-name', functionName, '--output', 'json', '--no-cli-pager'])
+        .stdout,
+      'gateway Lambda',
+    ),
+    'gateway Lambda',
+  );
+  requireValue(
+    String(record(lambda.Code, 'Lambda code').ImageUri).endsWith(`@${digest}`),
+    'running gateway image differs from pinned digest',
+  );
+  const observed = await checkOperatorRuntime(runtime, 'live');
+  const watcherAccount = readJson(path.join(directory, 'watcher-account.json'), 'funded watcher account');
+  requireValue(BigInt(String(watcherAccount.feeJuiceBalance)) > 0n, 'watcher account funding observation is absent');
+  const entry = readJson(path.join(directory, 'operator-entry.json'), 'operator entry');
+  const plans = Object.fromEntries(
+    ['foundation', 'runtime'].map(stage => {
+      const ref = parseCatalogRef(
+        readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
+        environment,
+        `${unitDirectory('operator', id)}/plans/${stage}/`,
+      );
+      fetchCatalogBytes(bucket, ref);
+      return [stage, ref];
+    }),
+  );
+  const receipt = {
+    stage: 'deployed',
+    requires: resolved.requires,
+    sourceCommit,
+    operator: stringField(selection.operator, 'operator', address),
+    entry: parseEntry(entry.entry),
+    entryTxHash: entry.txHash ?? null,
+    image: imageRef,
+    foundation,
+    runtime,
+    runtimeConfig: readJson(path.join(directory, 'runtime.tfvars.json'), 'runtime inputs'),
+    watcherAccount,
+    secretVersions: secretEvidence(environment, record(foundation.secret_arns, 'resolver secret ARNs')),
+    plans,
+    bootstrap,
+    state: { foundation: stateKey(environment, id, 'foundation'), runtime: stateKey(environment, id, 'runtime') },
+    observed,
+  };
+  const { ref, record: published } = publishRevision(store, operatorUnit, id, receipt, { expected });
+  writeJson(path.join(directory, 'operator-output.json'), published);
+  console.log(JSON.stringify(ref, null, 2));
+}

@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
-import { checkAccount, checkUnitId, resolve } from './lib/aws_param_helpers.js';
+import { checkAccount, checkRollupVersion, checkUnitId, resolve } from './lib/aws_param_helpers.js';
 
 const usage = 'usage: load_aws_params [--github-env] [TARGET=]NAME...';
 
@@ -18,8 +18,9 @@ export function loadAwsParams(args: string[]): void {
 
   const environment = process.env.TARGET_ENVIRONMENT ?? '';
   const unitId = checkUnitId(process.env.UNIT_ID);
+  const l2 = checkRollupVersion(process.env.ROLLUP_VERSION);
   checkAccount(environment);
-  const values = resolve(environment, unitId, [...new Set(mappings.map(mapping => mapping.name))]);
+  const values = resolve(environment, unitId, [...new Set(mappings.map(mapping => mapping.name))], l2);
 
   // Workflow commands unescape %, CR, and LF, and mask one line at a time.
   const escape = (line: string): string => line.replaceAll('%', '%25');

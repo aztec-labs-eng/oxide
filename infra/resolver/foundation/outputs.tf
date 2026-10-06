@@ -1,6 +1,6 @@
 output "vpc_id" { value = local.network.vpc_id }
 output "environment" { value = var.environment }
-output "namestack_id" { value = var.namestack_id }
+output "operator_id" { value = var.operator_id }
 output "aws_region" { value = var.aws_region }
 output "public_subnet_ids" { value = local.network.public_subnet_ids }
 output "service_subnet_ids" { value = local.network.service_subnet_ids }

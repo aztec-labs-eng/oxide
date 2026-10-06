@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { requireValue, stringField } from '../lib/commands.js';
-import { parameterPath } from '../lib/aws_param_helpers.js';
 import { deployEnvironment } from '../lib/environment.js';
+import { aztecNodeUrlParameter } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
@@ -60,7 +60,8 @@ export function prepareFleet(args: string[]): void {
       ...common,
       catalog_bucket: bucket,
       catalog_prefix: catalogPrefix(environment),
-      aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
+      // The registrar talks to the L2 of the fleet's bridge.
+      aztec_node_url_parameter: aztecNodeUrlParameter(environment, records.host.bridgeContext.ROLLUP_VERSION),
       platform_state_bucket: stateBucket(),
       public_zone_id: hostedZoneId,
       domain,

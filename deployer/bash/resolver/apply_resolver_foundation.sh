@@ -29,25 +29,25 @@ terraform -chdir="$project" validate
 # The one-time migration is a separate operation. Do not let the routine
 # silently retire an active bootstrap host by forcing this variable to false.
 terraform -chdir="$project" output -json > "$previous_outputs"
-if ! jq -e --arg environment "$TARGET_ENVIRONMENT" --arg namestack_id "$NAMESTACK_ID" \
-    '.environment.value == $environment and .namestack_id.value == $namestack_id and .bootstrap_instance_id.value == null and .secret_arns.value["db-app"]' \
+if ! jq -e --arg environment "$TARGET_ENVIRONMENT" --arg operator_id "$OPERATOR_ID" \
+    '.environment.value == $environment and .operator_id.value == $operator_id and .bootstrap_instance_id.value == null and .secret_arns.value["db-app"]' \
     "$previous_outputs" >/dev/null; then
   echo 'Bootstrap the resolver database separately before this workflow.' >&2
   exit 1
 fi
 node "$root/deployer/dist/cli.js" check_resolver_bootstrap "$previous_outputs"
-: "${NAME_STACK_RELEASE_BUCKET:?NAME_STACK_RELEASE_BUCKET is required}"
-node "$root/deployer/dist/cli.js" verify_name_stack_bootstrap \
-  "$NAME_STACK_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" "$previous_outputs"
+: "${NAMES_RELEASE_BUCKET:?NAMES_RELEASE_BUCKET is required}"
+node "$root/deployer/dist/cli.js" verify_operator_bootstrap \
+  "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$previous_outputs"
 
 terraform -chdir="$project" plan -input=false -var-file="$var_file" \
-  -var="environment=$TARGET_ENVIRONMENT" -var="namestack_id=$NAMESTACK_ID" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
   -var='bootstrap_enabled=false' -out="$plan"
-if [[ -n ${NAME_STACK_PLAN_DIR:-} && -n ${NAME_STACK_RELEASE_BUCKET:-} ]]; then
-  mkdir -p "$NAME_STACK_PLAN_DIR"
-  cp "$plan" "$NAME_STACK_PLAN_DIR/foundation.tfplan"
-  node "$root/deployer/dist/cli.js" publish_name_stack_plan "$plan" "$NAME_STACK_RELEASE_BUCKET" \
-    "$TARGET_ENVIRONMENT" "$NAMESTACK_ID" foundation > "$NAME_STACK_PLAN_DIR/foundation-plan-ref.json"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAMES_PLAN_DIR"
+  cp "$plan" "$NAMES_PLAN_DIR/foundation.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" foundation > "$NAMES_PLAN_DIR/foundation-plan-ref.json"
 fi
 terraform -chdir="$project" apply -input=false "$plan"
 

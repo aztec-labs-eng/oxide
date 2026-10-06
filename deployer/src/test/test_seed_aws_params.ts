@@ -31,7 +31,7 @@ case "$1 $2" in
   'secretsmanager describe-secret') echo '{"Name":"container"}' ;;
   'secretsmanager get-secret-value')
     case "$*" in
-      *'/db-app '*|*'/name-stack-owner-keystore '*|*'/bridge-claim-fpc-password '*)
+      *'/db-app '*|*'/name-owner-keystore '*|*'/bridge-claim-fpc-password '*)
         echo ResourceNotFoundException >&2; exit 254 ;;
       *) echo '{"SecretString":"existing"}' ;;
     esac ;;
@@ -71,7 +71,7 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',
       BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
       BRIDGE_MAX_SPEND_WEI: '100',
-      NAME_STACK_MAX_SPEND_WEI: '200',
+      NAME_MAX_SPEND_WEI: '200',
       RESOLVER_SDN_URL: 'https://sdn.invalid',
     };
     const vars = spawnSync('node', [script, 'seed_aws_params', 'dev', '--vars-only'], { encoding: 'utf8', env });
@@ -88,11 +88,11 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
 
     const secrets = spawnSync(
       'node',
-      [script, 'seed_aws_params', 'dev', '--unit', 'ns-v1', '--kind', 'name-stack', '--secrets-only'],
+      [script, 'seed_aws_params', 'dev', '--unit', 'rop-v1', '--kind', 'operator', '--secrets-only'],
       { encoding: 'utf8', env },
     );
     assert.equal(secrets.status, 0, secrets.stderr);
-    assert.match(readFileSync(log, 'utf8'), /oxide-resolver-dev-ns-v1\/db-app/);
+    assert.match(readFileSync(log, 'utf8'), /oxide-resolver-dev-rop-v1\/db-app/);
     const credential = JSON.parse(readFileSync(written, 'utf8'));
     assert.equal(credential.username, 'resolver_app');
     assert.ok(credential.password.length >= 32);

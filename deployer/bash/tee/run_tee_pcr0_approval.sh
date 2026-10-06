@@ -11,8 +11,8 @@ mode=${1:-approve}
 
 cd "$(dirname "$0")/../../.."
 
-[[ ${GITHUB_REF:-} == refs/heads/main ]] || {
-  echo 'PCR0 approval must run from main' >&2
+[[ -n ${GITHUB_REF:-} ]] && bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" || {
+  echo "PCR0 approval must run from a ref in the ${TARGET_ENVIRONMENT:-} profile's ciAllowedRefs (main by default)" >&2
   exit 1
 }
 [[ $(git rev-parse HEAD) == "${GITHUB_SHA:-}" ]] || {

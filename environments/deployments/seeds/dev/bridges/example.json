@@ -2,6 +2,7 @@
   "deployment": {
     "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
     "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "rollupVersion": "1821665230",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
     "fpcFundingCut": "100000000000000000",

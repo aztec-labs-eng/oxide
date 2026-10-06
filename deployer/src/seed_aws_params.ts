@@ -32,7 +32,7 @@ import {
 } from './lib/aws_param_helpers.js';
 
 const usage =
-  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|name-stack|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
+  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
 
 export async function seedAwsParams(args: string[]): Promise<void> {
   args = [...args];

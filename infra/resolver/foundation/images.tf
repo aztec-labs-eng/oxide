@@ -19,11 +19,11 @@ resource "aws_cloudwatch_log_group" "authorizer" {
   retention_in_days = var.log_retention_days
 }
 resource "aws_cloudwatch_log_group" "watcher" {
-  name              = "/oxide/resolver/${var.environment}/${var.namestack_id}/watcher"
+  name              = "/oxide/resolver/${var.environment}/${var.operator_id}/watcher"
   retention_in_days = var.log_retention_days
 }
 resource "aws_cloudwatch_log_group" "bootstrap" {
-  name              = "/oxide/resolver/${var.environment}/${var.namestack_id}/bootstrap"
+  name              = "/oxide/resolver/${var.environment}/${var.operator_id}/bootstrap"
   retention_in_days = var.log_retention_days
 }
 resource "aws_cloudwatch_log_group" "api" {

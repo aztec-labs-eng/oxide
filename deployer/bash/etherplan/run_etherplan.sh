@@ -90,6 +90,9 @@ ensure_backend_initialized() {
   fi
 }
 
+# TODO: resume an interrupted apply instead of planning afresh. After a reorg or a crash mid-apply, a new plan
+# reports the already-sent CREATE2 deployments as unverified and blocks; Etherplan expects the interrupted saved
+# plan (plans/<planHash>.json in the backend) to be applied again so it can check its journal against the chain.
 run_plan() {
   : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
   : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
@@ -117,9 +120,27 @@ run_apply() {
     [[ -f $signer_module ]] || { echo "Missing Etherplan signer module: $signer_module" >&2; exit 2; }
     signer_args=(--signer-module "$(realpath "$signer_module")")
   fi
-  node "$etherplan" apply --workspace "$workspace" --plan "$plan" \
-    "${parallel_args[@]}" "${pipeline_args[@]}" \
-    "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}"
+  # Etherplan takes one writer lock per signer before it signs anything and fails at once when another apply
+  # holds it. Wait for that apply to finish, then apply the same plan: its nonces are read under the lock.
+  local wait=${ETHERPLAN_LOCK_WAIT_SECONDS:-3600} started=$SECONDS errors status
+  [[ $wait =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_LOCK_WAIT_SECONDS must be an unsigned integer' >&2; exit 2; }
+  errors=$(mktemp)
+  while :; do
+    status=0
+    node "$etherplan" apply --workspace "$workspace" --plan "$plan" \
+      "${parallel_args[@]}" "${pipeline_args[@]}" \
+      "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}" 2> "$errors" || status=$?
+    cat "$errors" >&2
+    [[ $status -ne 0 ]] && grep -q 'Writer lock is held by ' "$errors" || break
+    if (( SECONDS - started >= wait )); then
+      echo "Gave up after waiting ${wait}s for the Etherplan writer lock" >&2
+      break
+    fi
+    echo 'Waiting 30s for the Etherplan writer lock' >&2
+    sleep 30
+  done
+  rm -f "$errors"
+  return "$status"
 }
 
 run_verify() {

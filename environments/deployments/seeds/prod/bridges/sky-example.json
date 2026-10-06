@@ -2,6 +2,7 @@
   "deployment": {
     "underlyingAddress": "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
     "underlyingCodeHash": "PENDING_MAINNET_SUSDS_CODE_HASH",
+    "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION",
     "rate": "PENDING_SUSDS_SHARES_PER_SECOND",
     "globalLimit": "PENDING_SUSDS_SHARE_LIMIT",
     "fpcFundingCut": "0",

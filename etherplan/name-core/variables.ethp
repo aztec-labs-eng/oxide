@@ -1,0 +1,152 @@
+variable "chainId" {
+  type = number
+}
+
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "nameRegistryAddress" {
+  type = address
+}
+
+variable "nameRegistryCodeHash" {
+  type = bytes32
+}
+
+variable "accountFactoryAddress" {
+  type = address
+}
+
+variable "accountFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "underlyingCodeHash" {
+  type = bytes32
+}
+
+variable "aztecRegistryAddress" {
+  type = address
+}
+
+variable "aztecRegistryCodeHash" {
+  type = bytes32
+}
+
+variable "portalAddress" {
+  type = address
+}
+
+variable "portalCodeHash" {
+  type = bytes32
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "sipaFactoryLabel" {
+  type = string
+  default = "sipa-factory"
+  description = "Changing it moves SIPAFactory; see the TODO in main.ethp."
+}
+
+variable "depositFee" {
+  type = string
+}
+
+variable "registrationMin" {
+  type = string
+}
+
+variable "registrationFee" {
+  type = string
+}
+
+variable "registrationDepositFee" {
+  type = string
+}
+
+variable "metadataUpdateFee" {
+  type = string
+}
+
+variable "initialBeneficiary" {
+  type = address
+  description = "Fixed at the first deployment: the first bridge's FPC funder."
+}
+
+variable "addBridgeBeneficiary" {
+  type = bool
+  default = false
+  description = "True when the current bridge's FPC funder is not the initial beneficiary."
+}
+
+variable "bridgeBeneficiary" {
+  type = address
+  default = null
+}
+
+variable "previousRegistrationController" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+
+variable "previousResolver" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+
+variable "depositSubsidyEnabled" {
+  type = bool
+  default = false
+}
+
+variable "depositPriceFeedAddress" {
+  type = address
+  default = null
+}
+
+variable "depositPriceFeedCodeHash" {
+  type = bytes32
+  default = null
+}
+
+variable "depositApproximateMinProfit" {
+  type = string
+  default = "0"
+}
+
+variable "depositMaxSubsidy" {
+  type = string
+  default = "0"
+}
+
+variable "depositMinFee" {
+  type = string
+  default = "0"
+}
+
+variable "depositMinCreditedAmount" {
+  type = string
+  default = "0"
+}
+
+variable "depositOverheadGas" {
+  type = string
+  default = "0"
+}
+
+variable "previousDepositConfig" {
+  type = list(string)
+  default = ["0", "0", "0", "0", "0"]
+}

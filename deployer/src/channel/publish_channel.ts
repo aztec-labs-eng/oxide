@@ -19,6 +19,7 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
+import { registryL2 } from '../lib/l2.js';
 import { catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { publishRevision, s3Store } from '../lib/unit_record.js';
@@ -37,6 +38,8 @@ export async function publishChannel(args: string[]): Promise<void> {
   );
   parseUnitId('channel', id);
   const { name: environment, chain } = deployEnvironment();
+  // The workflow selects the L2 (select_l2) from the bridge the channel is for.
+  const l2 = registryL2(chain.registryAddress, stringField(process.env.ROLLUP_VERSION, 'ROLLUP_VERSION'));
   const salt = broadcasterSalt(environment, id);
   requireValue(workspace === `${environment}__${id}`, 'channel workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
@@ -113,9 +116,9 @@ export async function publishChannel(args: string[]): Promise<void> {
   requireValue(
     info.realProofs &&
       info.l1ChainId === chain.chainId &&
-      String(info.rollupVersion) === chain.rollupVersion &&
-      info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === chain.rollup.toLowerCase(),
-    'Aztec node differs from the environment chain',
+      String(info.rollupVersion) === l2.rollupVersion &&
+      info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === l2.rollup.toLowerCase(),
+    "Aztec node serves another L2 than the channel's",
   );
   const broadcaster = AztecAddress.fromStringUnsafe(broadcasterAddress);
   // Checkpointed, not proven: publishing doesn't wait for epoch proving.
@@ -148,8 +151,8 @@ export async function publishChannel(args: string[]): Promise<void> {
     requires: {},
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,
-    rollupVersion: chain.rollupVersion,
-    rollup: chain.rollup,
+    rollupVersion: l2.rollupVersion,
+    rollup: l2.rollup,
     sourceCommit: cleanCommit(),
     executor: { address: executorAddress, codeHash, deployment: proof },
     broadcaster: {

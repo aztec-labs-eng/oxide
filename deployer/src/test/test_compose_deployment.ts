@@ -10,21 +10,21 @@ import {
   planEntry,
   publishEntry,
   resolveRecords,
+  smokeRequired,
 } from '../composer/compose_deployment.js';
 import { unitDirectory } from '../lib/unit_record.js';
+import { accountsUnit } from '../names/accounts.js';
+import { nameCoreUnit } from '../names/name_core.js';
 import { relayerUnit } from '../relayer/relayer.js';
-import { nameStackUnit } from '../resolver/name_stack_record.js';
+import { operatorUnit } from '../resolver/operator.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal, seed } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 type Ref = { path: string; sha256: string };
 
-const pin = { circuitSha256: 'c'.repeat(64), vkSha256: 'd'.repeat(64), verifierSha256: 'e'.repeat(64) };
-const choices = {
-  owner: portal,
-  domainOwner: portal,
-  initialBeneficiary: portal,
+const owner = hex('0', 39) + 'b';
+const fees = {
   depositFee: '1',
   registrationMin: '100',
   registrationFee: '20',
@@ -85,60 +85,74 @@ function fixture(seedValue?: Json) {
     ...values,
   });
   const relayerRef = store.addRecord(relayerUnit, 'rly-v7', relayerCandidate(), { previous: deployed });
-  const contracts = {
-    portalAddress: portal,
-    nameRegistryAddress: hex('D', 40),
-    accountMetadataRegistryAddress: hex('E', 40),
-    registrationControllerAddress: hex('F', 40),
-    namePortalAddress: hex('0', 39) + '1',
-    sipaFactoryAddress: hex('0', 39) + '2',
-    depositSIPAAddress: hex('0', 39) + '3',
-    registrationSIPAAddress: hex('0', 39) + '4',
-    updateMetadataSIPAAddress: hex('0', 39) + '9',
-    depositSubsidyAddress: hex('0', 39) + 'a',
-    resolverAddress: hex('0', 39) + '5',
-    resolverVerifierAddress: hex('0', 39) + '6',
-    resolverTranscriptAddress: hex('0', 39) + '7',
-    entryPointAddress: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108',
-  };
-  const nameStackRequires = {
-    bridge: dependsOn(store, 'identity', bridgeRef),
-    channel: dependsOn(store, 'identity', channelRef),
-  };
-  const provisionedRef = store.addRecord(
-    nameStackUnit,
-    'ns-v7',
-    {
-      stage: 'provisioned',
-      requires: nameStackRequires,
-      contractChoices: choices,
-      resolverPin: pin,
-      contracts,
-      accountFactoryPins: { factory: hex('0', 39) + '8' },
-      runtime: { public_url: 'https://ns-v7.example/' },
+  const accountsRef = store.addRecord(accountsUnit, 'acc-v7', {
+    stage: 'deployed',
+    requires: {},
+    owner,
+    domainOwner: owner,
+    l1ChainId: 11155111,
+    l1GenesisHash: hex('1', 64),
+    contracts: {
+      nameRegistry: hex('D', 40),
+      accountMetadataRegistry: hex('E', 40),
+      accountFactory: hex('0', 39) + '8',
+      accountImplementation: hex('0', 39) + 'c',
     },
-    { current: false },
-  );
-  const nameStackRef = store.addRecord(
-    nameStackUnit,
-    'ns-v7',
-    {
-      stage: 'activated',
-      requires: { ...nameStackRequires, relayer: dependsOn(store, 'identity', relayerRef) },
-      provisioned: provisionedRef,
-      contractChoices: choices,
-      resolverPin: pin,
-      resolverOperator: choices.domainOwner,
+  });
+  // The bridge's SIPAs and subsidy are the per-bridge part of name-core.
+  const nameCoreContracts = (index: string) => ({
+    sipaFactory: hex('0', 39) + '2',
+    depositSIPA: hex(index, 39) + '3',
+    registrationSIPA: hex(index, 39) + '4',
+    updateMetadataSIPA: hex(index, 39) + '9',
+    depositSubsidy: hex(index, 39) + 'a',
+    namePortal: hex('0', 39) + '1',
+    registrationController: hex('F', 40),
+    entryPoint: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108',
+    resolver: hex('0', 39) + '5',
+    resolverVerifier: hex('0', 39) + '6',
+    resolverTranscript: hex('0', 39) + '7',
+  });
+  const nameCoreCandidate = (bridge: Ref, bridgePortal = portal, index = '0') => ({
+    stage: 'deployed',
+    requires: { accounts: dependsOn(store, 'identity', accountsRef), bridge: dependsOn(store, 'identity', bridge) },
+    owner,
+    initialBeneficiary: hex('0', 39) + 'd',
+    seed: fees,
+    portal: bridgePortal,
+    contracts: nameCoreContracts(index),
+    calls: { setRegistrationController: hex('f', 40), setResolver: hex('0', 39) + '5' },
+  });
+  const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v7', nameCoreCandidate(bridgeRef));
+  const entry = (bridgePortal = portal) => ({
+    publicKey: { x: '1', y: '2' },
+    l2Address: hex('a', 64),
+    url: 'https://rop-v7.example/{sender}/{data}.json',
+    oxidePortal: bridgePortal.toLowerCase(),
+  });
+  const operatorCandidate = (nameCore: Ref, bridge: Ref, bridgePortal = portal) => ({
+    stage: 'deployed',
+    requires: {
+      accounts: dependsOn(store, 'identity', accountsRef),
+      nameCore: dependsOn(store, 'exact', nameCore),
+      bridge: dependsOn(store, 'identity', bridge),
+      channel: dependsOn(store, 'identity', channelRef),
     },
-    { previous: provisionedRef },
-  );
+    operator: owner,
+    entry: entry(bridgePortal),
+    runtime: { public_url: 'https://rop-v7.example/' },
+    watcherAccount: { account: hex('a', 64) },
+  });
+  const operatorRef = store.addRecord(operatorUnit, 'rop-v7', operatorCandidate(nameCoreRef, bridgeRef));
   const request: ComposeRequest = {
     deploymentId: 'dep-v7',
     deploymentType: 'oxide-full',
     bridge: bridgeRef,
     fleet: fleetRef,
     relayer: relayerRef,
-    nameStack: nameStackRef,
+    accounts: accountsRef,
+    nameCore: nameCoreRef,
+    operator: operatorRef,
   };
   return {
     store,
@@ -148,10 +162,14 @@ function fixture(seedValue?: Json) {
     bridgeRef,
     fleetRef,
     relayerRef,
-    provisionedRef,
+    accountsRef,
+    nameCoreRef,
+    operatorRef,
     fleetCandidate,
     relayerRequires,
     relayerCandidate,
+    nameCoreCandidate,
+    operatorCandidate,
   };
 }
 
@@ -168,7 +186,7 @@ test('the request must name a deployment ID and exactly the receipts its type re
   const parse = (type: string, refs: unknown[], id = 'dep-v7') => parseRequest(id, type, refs, 'dev');
   assert.equal(parse('oxide-bridge', [bridge, fleet]).deploymentId, 'dep-v7');
   assert.throws(() => parse('oxide-bridge', [bridge, fleet, relayer]), /takes exactly 2 receipt references/);
-  assert.throws(() => parse('oxide-full', [bridge, fleet, relayer]), /takes exactly 4 receipt references/);
+  assert.throws(() => parse('oxide-full', [bridge, fleet, relayer]), /takes exactly 6 receipt references/);
   assert.throws(() => parse('oxide-relayed', [bridge, relayer, fleet]), /wrong component/);
   assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'flt-v7/plans')]), /not a fleet revision/);
   assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
@@ -255,7 +273,10 @@ test('a full entry has the ordered public field list', () => {
   assert.equal(entry.operationExecutor, hex('B', 40));
   assert.equal(entry.relayerAddress, hex('C', 40));
   assert.equal(entry.zkTranscriptLib, hex('0', 39) + '7');
-  assert.equal(entry.resolverGatewayUrl, 'https://ns-v7.example/{sender}/{data}.json');
+  assert.equal(entry.resolverGatewayUrl, 'https://rop-v7.example/{sender}/{data}.json');
+  assert.equal(entry.nameRegistry, hex('D', 40));
+  assert.equal(entry.accountFactory, hex('0', 39) + '8');
+  assert.equal(entry.resolverOperator, owner);
 });
 
 test('lower types stop at their own fields', () => {
@@ -271,7 +292,10 @@ test('lower types stop at their own fields', () => {
   assert.equal(Object.keys(bridge).at(-1), 'enclaveUrl');
   assert.equal(bridge.operationExecutor, undefined);
   const relayed = buildEntry(
-    resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined }, store),
+    resolveRecords(
+      { ...request, deploymentType: 'oxide-relayed', accounts: undefined, nameCore: undefined, operator: undefined },
+      store,
+    ),
     live,
     meta,
   ) as Json;
@@ -295,7 +319,10 @@ test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underl
     },
   });
   const entry = buildEntry(
-    resolveRecords({ ...request, deploymentType: 'oxide-relayed', nameStack: undefined }, store),
+    resolveRecords(
+      { ...request, deploymentType: 'oxide-relayed', accounts: undefined, nameCore: undefined, operator: undefined },
+      store,
+    ),
     live,
     meta,
   ) as Json;
@@ -308,7 +335,9 @@ test('catalog checks reject records that do not form one deployment', () => {
     ...f.request,
     deploymentType: 'oxide-relayed' as const,
     relayer,
-    nameStack: undefined,
+    accounts: undefined,
+    nameCore: undefined,
+    operator: undefined,
   });
 
   const stale = fixture();
@@ -349,13 +378,9 @@ test('catalog checks reject records that do not form one deployment', () => {
   unsigned.store.setCurrent(unitDirectory('relayer', 'rly-v7'), unsignedRef);
   assert.throws(() => resolveRecords(relayed(unsigned, unsignedRef), unsigned.store), /relayer signer address/);
 
-  // A channel belongs to the chain: one on another rollup cannot serve this bridge.
+  // A channel serves one L2: one on another rollup cannot serve this bridge.
   const elsewhere = fixture();
-  const otherPair = elsewhere.store.add(unitDirectory('channel', 'chn-v2'), {
-    ...elsewhere.store.read(elsewhere.channelRef.path),
-    id: 'chn-v2',
-    rollup: hex('3', 40),
-  });
+  const otherPair = addChannel(elsewhere.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
   const otherPairRelayer = elsewhere.store.addRecord(
     relayerUnit,
     'rly-v7',
@@ -363,13 +388,13 @@ test('catalog checks reject records that do not form one deployment', () => {
   );
   assert.throws(
     () => resolveRecords(relayed(elsewhere, otherPairRelayer), elsewhere.store),
-    /channel is on another chain/,
+    /relayer's channel is on another L2 than the bridge/,
   );
 
   const offChain = fixture();
   const offChainBridge = offChain.store.add(unitDirectory('bridge', 'brg-v7'), {
     ...offChain.store.read(offChain.bridgeRef.path),
-    rollup: hex('3', 40),
+    l1ChainId: 1,
   });
   offChain.store.setCurrent(unitDirectory('bridge', 'brg-v7'), offChainBridge);
   assert.throws(
@@ -377,15 +402,105 @@ test('catalog checks reject records that do not form one deployment', () => {
     /bridge receipt was deployed on another chain than its environment/,
   );
 
-  const provisioning = fixture();
-  provisioning.store.setCurrent(unitDirectory('nameStack', 'ns-v7'), provisioning.provisionedRef);
+  // The operator configured its watcher from one exact name-core revision.
+  const movedCore = fixture();
+  const revisedCore = movedCore.store.addRecord(
+    nameCoreUnit,
+    'nc-v7',
+    { ...movedCore.nameCoreCandidate(movedCore.bridgeRef), seed: { ...fees, depositFee: '2' } },
+    { previous: movedCore.nameCoreRef },
+  );
   assert.throws(
-    () => resolveRecords({ ...provisioning.request, nameStack: provisioning.provisionedRef }, provisioning.store),
-    /not an activated name stack/,
+    () => resolveRecords({ ...movedCore.request, nameCore: revisedCore }, movedCore.store),
+    /operator serves another name-core revision/,
+  );
+
+  const strayEntry = fixture();
+  const strayOperator = strayEntry.store.addRecord(
+    operatorUnit,
+    'rop-v7',
+    strayEntry.operatorCandidate(strayEntry.nameCoreRef, strayEntry.bridgeRef, hex('3', 40)),
+    { previous: strayEntry.operatorRef },
+  );
+  assert.throws(
+    () => resolveRecords({ ...strayEntry.request, operator: strayOperator }, strayEntry.store),
+    /operator entry points at another Portal/,
   );
 });
 
-test('a bridge periphery revision keeps the fleet, host and name stack, and moves the relayer onto it', () => {
+test('a new bridge moves name-core, the operator and the relayer to new revisions under the same IDs', () => {
+  const f = fixture();
+  const { store } = f;
+  const otherPortal = hex('E', 40);
+  const next = addBridge(store, 'brg-v8', {
+    portal: otherPortal,
+    l2Deployment: { ...(f.bridge.l2Deployment as Json), portal: otherPortal },
+  });
+  const nextHost = store.add('deployments/host/enc-008-abc', hostRelease(store, 'enc-008-abc', next.ref, { portal: otherPortal }));
+  const nextFleet = store.addRecord(fleetUnit, 'flt-v8', {
+    ...f.fleetCandidate('https://flt-v8.example'),
+    requires: { bridge: dependsOn(store, 'identity', next.ref) },
+    host: nextHost,
+  });
+  // Until name-core serves the new bridge, the old revisions do not compose with it.
+  const relayer = store.addRecord(
+    relayerUnit,
+    'rly-v7',
+    f.relayerCandidate(f.relayerRequires({ bridge: next.ref, fleet: nextFleet }), { runtime: { portal_address: otherPortal } }),
+  );
+  const moved = { ...f.request, deploymentId: 'dep-v8', bridge: next.ref, fleet: nextFleet, relayer };
+  assert.throws(() => resolveRecords(moved, store), /name-core serves another bridge/);
+  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate(next.ref, otherPortal, '1'), {
+    previous: f.nameCoreRef,
+  });
+  assert.throws(() => resolveRecords({ ...moved, nameCore: core }, store), /operator serves another name-core/);
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(core, next.ref, otherPortal), {
+    previous: f.operatorRef,
+  });
+  const records = resolveRecords({ ...moved, nameCore: core, operator }, store);
+  const entry = buildEntry(records, live, meta) as Json;
+  assert.equal(entry.portal, otherPortal);
+  assert.equal(entry.nameRegistry, hex('D', 40));
+  assert.equal(entry.depositSIPAImplementation, hex('1', 39) + '3');
+  assert.equal(entry.resolverOperator, owner);
+});
+
+test('a full entry needs a fresh smoke when a deposit-path unit moves', () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  assert.equal(smokeRequired(f.store, records), true);
+  const smoke = {
+    relayer: f.relayerRef,
+    accounts: f.accountsRef,
+    nameCore: f.nameCoreRef,
+    operator: f.operatorRef,
+    bridge: f.bridgeRef,
+  };
+  publishEntry(f.store, planEntry(f.store, records, buildEntry(records, live, meta), smoke));
+  assert.equal(smokeRequired(f.store, records), false);
+  // A fleet revision is off the deposit path: the entry moves and keeps its smoke.
+  const fleet = f.store.addRecord(fleetUnit, 'flt-v7', f.fleetCandidate('https://flt-v7.example', { amiId: 'ami-5678abcd' }), {
+    previous: f.fleetRef,
+  });
+  const fleetMoved = resolveRecords({ ...f.request, fleet }, f.store);
+  assert.equal(smokeRequired(f.store, fleetMoved), false);
+  const revision = publishEntry(f.store, planEntry(f.store, fleetMoved, buildEntry(fleetMoved, live, later)));
+  assert.deepEqual(revision.record.smoke, smoke);
+  // A relayer revision keeps the smoke too; a new operator revision needs a fresh one.
+  const relayer = f.store.addRecord(relayerUnit, 'rly-v7', f.relayerCandidate(f.relayerRequires({ fleet })), {
+    previous: f.relayerRef,
+  });
+  assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, relayer }, f.store)), false);
+  const operator = f.store.addRecord(
+    operatorUnit,
+    'rop-v7',
+    { ...f.operatorCandidate(f.nameCoreRef, f.bridgeRef), runtime: { public_url: 'https://rop-v7.example/v2' } },
+    { previous: f.operatorRef },
+  );
+  assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, relayer, operator }, f.store)), true);
+});
+
+test('a bridge periphery revision keeps the fleet, host and name units, and moves the relayer onto it', () => {
   const { store, request, bridge, bridgeRef, relayerRequires, relayerCandidate } = fixture();
   const executor = hex('9', 39) + '1';
   const revisionRef = store.addRecord(
@@ -474,7 +589,14 @@ test('an entry revision is published only when a field other than provenance cha
   assert.equal(second.record.entry.updatedAt, later.updatedAt);
 
   const bridgeRecords = resolveRecords(
-    { ...request, deploymentType: 'oxide-bridge', relayer: undefined, nameStack: undefined },
+    {
+      ...request,
+      deploymentType: 'oxide-bridge',
+      relayer: undefined,
+      accounts: undefined,
+      nameCore: undefined,
+      operator: undefined,
+    },
     store,
   );
   assert.throws(

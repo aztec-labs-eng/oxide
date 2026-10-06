@@ -19,8 +19,8 @@ import {
   run,
   stringField,
 } from '../lib/commands.js';
-import { deployEnvironment, environmentName } from '../lib/environment.js';
-import { parameterPath } from '../lib/aws_param_helpers.js';
+import { deployEnvironment, environmentName, requireSameL2 } from '../lib/environment.js';
+import { aztecNodeUrlParameter } from '../lib/l2.js';
 import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -147,11 +147,12 @@ function recordedReceipts(relayer: RelayerReceipt): Receipts {
 export type RelayerReceipt = UnitRecord<Json>;
 
 // A relayer runs on its bridge's current bridge revision, takes its enclave URL from a fleet, and watches one
-// channel's Broadcaster. Its L2 cursor follows that Broadcaster, so the channel is part of its anchor.
+// channel's Broadcaster. Its L2 cursor follows that Broadcaster, so the channel is part of its anchor. The bridge is
+// not: its state is kept per Portal, so moving to a new bridge is a new revision of the same relayer.
 export const relayerUnit: UnitSpec<Json> = {
   kind: 'relayer',
   stages: ['deployed', 'verified'],
-  anchoredBy: ['bridge', 'channel'],
+  anchoredBy: ['channel'],
   fixed: () => ({}),
   facts: ({ sourceCommit: _commit, checkedAt: _checked, readiness: _readiness, ...facts }) => facts,
   parseBody: (r, { id, environment, stage, requires }) => {
@@ -373,6 +374,7 @@ function resolveReceipts(store: Store, refs: Receipts): Resolved {
   requireHostBridge(host, bridge, refs.bridge);
   field(fleet.outputs.services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   const channel = readRecord(store, channelUnit, refs.channel);
+  requireSameL2(channel, bridge, 'relayer channel is on another L2 than its bridge');
   return {
     bridge,
     channel,
@@ -389,7 +391,7 @@ function readRelayerCurrent(store: Store, id: string): Current<Json> | undefined
   return readCurrent(store, relayerUnit, id);
 }
 
-// A relayer ID stays on its bridge and channel; a new bridge revision of that bridge redeploys it in place.
+// A relayer ID stays on its channel; a new bridge, or a new revision of its bridge, redeploys it in place.
 function requireRelayerAnchor(current: Current<Json> | undefined, requires: Requires): void {
   requireAnchor(relayerUnit, current, {}, requires);
 }
@@ -431,7 +433,7 @@ export function prepareRelayer(args: string[]): void {
     state_bucket: field(process.env.RELAYER_STATE_BUCKET, 'RELAYER_STATE_BUCKET'),
     catalog_bucket: bucket,
     catalog_prefix: catalogPrefix(environment),
-    aztec_node_url_parameter: parameterPath(environment, undefined, 'AZTEC_NODE_URL'),
+    aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
     catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: bridge.portal.toLowerCase(),
     payout_token: payoutToken,

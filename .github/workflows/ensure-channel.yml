@@ -1,4 +1,4 @@
-name: Ensure environment channel
+name: Ensure L2 channel
 
 on:
   workflow_call:
@@ -12,6 +12,9 @@ on:
       channel_id:
         required: true
         type: string
+      bridge_reference:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -20,13 +23,17 @@ on:
       channel_id:
         required: true
         type: string
+      bridge_reference:
+        description: Receipt reference JSON of a bridge on the L2 this channel serves
+        required: true
+        type: string
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: name-stack-l1-signer-${{ inputs.environment }}
+  group: names-l1-signer-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
@@ -71,9 +78,16 @@ jobs:
       - name: Load deployment settings
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
-          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_STACK_OWNER
-          ETHERPLAN_MAX_SPEND_WEI=NAME_STACK_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
-          ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
+          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_OWNER
+          ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
+          ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Select the bridge's L2
+        env:
+          BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/bridge-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/bridge-ref.json"
       - parallel:
           - name: Restore Aztec 5.2.0 toolchain
             uses: ./.github/actions/setup-aztec-toolchain
@@ -92,7 +106,7 @@ jobs:
         run: |
           corepack yarn deploy build_l1_operation_executor_contract
           corepack yarn deploy build_l2_broadcaster
-      - name: Prepare L1 variables from the environment chain
+      - name: Prepare L1 variables from the environment's L1
         run: |
           set -euo pipefail
           corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null

@@ -1,0 +1,295 @@
+name: Deploy name units
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      stage:
+        required: true
+        type: string
+      unit_id:
+        required: true
+        type: string
+      accounts_reference:
+        required: false
+        type: string
+      bridge_reference:
+        required: false
+        type: string
+      name_core_reference:
+        required: false
+        type: string
+      channel_reference:
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        required: true
+        type: environment
+      stage:
+        description: accounts and name-core deploy contracts; the operator stages deploy the resolver operator
+        required: true
+        type: choice
+        options: [accounts, name-core, operator-bootstrap, operator-provision]
+      unit_id:
+        description: ID of the unit this stage deploys (acc-*, nc-* or rop-*)
+        required: true
+        type: string
+      accounts_reference:
+        description: Accounts receipt reference JSON (name-core and operator stages)
+        required: false
+        type: string
+      bridge_reference:
+        description: Bridge receipt reference JSON (name-core)
+        required: false
+        type: string
+      name_core_reference:
+        description: Name-core receipt reference JSON (operator stages)
+        required: false
+        type: string
+      channel_reference:
+        description: Channel receipt reference JSON (operator stages)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: names-l1-signer-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","operator-bootstrap":"Bootstrap resolver operator database","operator-provision":"Deploy resolver operator"}')[inputs.stage] }}
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ${{ inputs.stage == 'operator-provision' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      STAGE: ${{ inputs.stage }}
+      UNIT_ID: ${{ inputs.unit_id }}
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      ACCOUNTS_REFERENCE: ${{ inputs.accounts_reference }}
+      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
+      CHANNEL_REFERENCE: ${{ inputs.channel_reference }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+          cache-scope: ${{ inputs.stage == 'operator-provision' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env
+          RESOLVER_STATE_BUCKET NAMES_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETHERPLAN_OWNER=NAME_OWNER
+          ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
+          AZTEC_NODE_API_KEY
+      - name: Write unit references
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/names/plans"
+          echo "NAMES_PLAN_DIR=$RUNNER_TEMP/names/plans" >> "$GITHUB_ENV"
+          write_ref() {
+            [[ -n $2 ]] || { echo "$1 reference is required for $STAGE" >&2; exit 1; }
+            printf '%s' "$2" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/$1-ref.json"
+          }
+          case $STAGE in
+            accounts) ;;
+            name-core) write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref bridge "$BRIDGE_REFERENCE" ;;
+            operator-*)
+              write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref name-core "$NAME_CORE_REFERENCE"
+              write_ref channel "$CHANNEL_REFERENCE"
+              printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
+                > "$RUNNER_TEMP/names/resolver-backend.hcl"
+              echo "OPERATOR_ID=$UNIT_ID" >> "$GITHUB_ENV"
+              ;;
+            *) echo "Unknown stage: $STAGE" >&2; exit 1 ;;
+          esac
+          # name-core and the operator talk to their bridge's L2.
+          case $STAGE in
+            name-core) l2_ref="$RUNNER_TEMP/names/bridge-ref.json" ;;
+            operator-*) l2_ref="$RUNNER_TEMP/names/name-core-ref.json" ;;
+            *) l2_ref= ;;
+          esac
+          [[ -z $l2_ref ]] || node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$l2_ref"
+      - name: Restore Aztec toolchain
+        if: ${{ inputs.stage != 'operator-provision' }}
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Use Aztec toolchain on Gantry
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: bash deployer/bash/shared/install_aztec.sh
+      - name: Set up L1 dependencies
+        if: ${{ inputs.stage != 'operator-bootstrap' }}
+        uses: ./.github/actions/setup-l1-dependencies
+      - name: Build name contracts
+        if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' }}
+        run: |
+          corepack yarn deploy build_l1_stealth_deposit_contracts
+          corepack yarn deploy build_l1_name_registration_contracts
+          corepack yarn deploy build_l1_resolver_contracts
+      - name: Deploy accounts
+        if: ${{ inputs.stage == 'accounts' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy prepare_accounts "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          corepack yarn deploy apply_names_release accounts "$UNIT_ID" \
+            "$RUNNER_TEMP/names/accounts.ethpvars" "$RUNNER_TEMP/names/account-factory-pins.json"
+          corepack yarn deploy publish_accounts "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
+      - name: Deploy name-core
+        if: ${{ inputs.stage == 'name-core' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy prepare_name_core "$RUNNER_TEMP/names/accounts-ref.json" \
+            "$RUNNER_TEMP/names/bridge-ref.json" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" \
+            "$RUNNER_TEMP/names"
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          corepack yarn deploy apply_names_release name-core "$UNIT_ID" \
+            "$RUNNER_TEMP/names/name-core.ethpvars" "$RUNNER_TEMP/names/name-core-calls.json"
+          corepack yarn deploy publish_name_core "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
+      - name: Prepare resolver operator inputs
+        if: ${{ startsWith(inputs.stage, 'operator-') }}
+        run: |
+          corepack yarn deploy prepare_operator "$RUNNER_TEMP/names/accounts-ref.json" \
+            "$RUNNER_TEMP/names/name-core-ref.json" "$RUNNER_TEMP/names/channel-ref.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
+      - name: Bootstrap database and retire temporary host
+        if: ${{ inputs.stage == 'operator-bootstrap' }}
+        run: |
+          corepack yarn deploy bootstrap_resolver_foundation \
+            "$RUNNER_TEMP/names/foundation.tfvars.json" \
+            "$RUNNER_TEMP/names/resolver-backend.hcl" \
+            "$RUNNER_TEMP/names/resolver-foundation.json" \
+            "$RUNNER_TEMP/names/runtime.tfvars.json"
+      - name: Set up pinned image dependencies
+        if: ${{ inputs.stage == 'operator-provision' }}
+        uses: ./.github/actions/setup-yarn-project-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        if: ${{ inputs.stage == 'operator-provision' }}
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Prepare pinned image and circuit inputs
+        if: ${{ inputs.stage == 'operator-provision' }}
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
+      - name: Build and smoke test resolver image
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: corepack yarn deploy build_resolver_image "$RUNNER_TEMP/names/resolver-image-build.json"
+      - name: Apply resolver foundation
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: |
+          corepack yarn deploy apply_resolver_foundation \
+            "$RUNNER_TEMP/names/foundation.tfvars.json" \
+            "$RUNNER_TEMP/names/resolver-backend.hcl" \
+            "$RUNNER_TEMP/names/resolver-foundation.json"
+      - name: Publish resolver image
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: |
+          set -euo pipefail
+          repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/names/resolver-foundation.json")
+          tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          corepack yarn deploy publish_resolver_image "$RUNNER_TEMP/names/resolver-image-build.json" \
+            "$repository" "$tag" "$RUNNER_TEMP/names/resolver-image.json"
+          corepack yarn deploy publish_operator_image "$RUNNER_TEMP/names/resolver-image.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names/image-ref.json"
+      - name: Seed secrets and apply resolver runtime
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy check_resolver_watcher_account \
+            "$RUNNER_TEMP/names/resolver-foundation.json" \
+            > "$RUNNER_TEMP/names/watcher-account.json"
+          corepack yarn deploy apply_resolver_runtime \
+            "$RUNNER_TEMP/names/runtime.tfvars.json" "$RUNNER_TEMP/names/resolver-backend.hcl" \
+            "$RUNNER_TEMP/names/contracts.json" "$RUNNER_TEMP/names/resolver-image.json" \
+            "$RUNNER_TEMP/names/channel.json" "$RUNNER_TEMP/names/resolver-runtime.json"
+          corepack yarn deploy configure_resolver_db_url \
+            "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
+          corepack yarn deploy check_operator_runtime "$RUNNER_TEMP/names/resolver-runtime.json" static
+      - name: Start watcher, point the operator entry, publish the operator
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy start_resolver_watcher \
+            "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
+          export UNIT_ID
+          source deployer/bash/shared/load_deploy_env.sh RESOLVER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          corepack yarn deploy set_operator_entry "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID"
+          corepack yarn deploy publish_operator "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
+      - name: Export unit receipt
+        id: receipt
+        if: inputs.stage != 'operator-bootstrap'
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/names/unit-ref.json" ref
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: names-${{ inputs.unit_id }}-${{ inputs.stage }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/names/*-output.json
+            ${{ runner.temp }}/names/operator-entry.json
+            ${{ runner.temp }}/names/*-ref.json
+            ${{ runner.temp }}/names/plans/*-ref.json
+            ${{ runner.temp }}/names/plans/*.json
+          if-no-files-found: ignore

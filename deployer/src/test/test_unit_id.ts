@@ -46,9 +46,9 @@ test('unit IDs are lowercase DNS labels of at most 32 characters', () => {
 test('the scope and the Etherplan mixer combine the environment and the ID', () => {
   assert.equal(unitScope('dev', 'fleet', 'flt-v8'), 'dev/flt-v8');
   assert.equal(unitScope('dev', 'fleet', 'sky-v8'), 'dev/sky-v8');
-  assert.equal(etherplanMixer('dev', 'nameStack', 'ns-v8'), 'oxide/dev/ns-v8');
-  assert.throws(() => etherplanMixer('Dev', 'nameStack', 'ns-v8'), /environment/);
-  assert.throws(() => etherplanMixer('dev', 'nameStack', 'bad_id'), /nameStack ID/);
+  assert.equal(etherplanMixer('dev', 'nameCore', 'nc-v8'), 'oxide/dev/nc-v8');
+  assert.throws(() => etherplanMixer('Dev', 'nameCore', 'nc-v8'), /environment/);
+  assert.throws(() => etherplanMixer('dev', 'nameCore', 'bad_id'), /nameCore ID/);
 });
 
 test('unit_id checks an ID and prints it or its mixer in the target environment', () => {
@@ -131,10 +131,10 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
 
 test('the deployment loader recognizes unit prefixes and requires a kind for custom IDs', async () => {
   const module = await import('../lib/aws_param_helpers.js');
-  for (const kind of ['fleet', 'relayer', 'name-stack'] as const) {
-    const prefix = unitPrefix[kind === 'name-stack' ? 'nameStack' : kind];
+  for (const kind of ['fleet', 'relayer', 'operator'] as const) {
+    const prefix = unitPrefix[kind];
     assert.equal(module.unitKind(`${prefix}-v1`), kind);
   }
   assert.throws(() => module.unitKind('sky-v2'), /Pass --kind/);
-  assert.equal(module.unitKind('sky-v2', 'name-stack'), 'name-stack');
+  assert.equal(module.unitKind('sky-v2', 'operator'), 'operator');
 });

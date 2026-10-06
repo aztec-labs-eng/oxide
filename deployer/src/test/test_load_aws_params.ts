@@ -58,8 +58,8 @@ writeFileSync(
     'oxide/dev/shared/l1-verification-rpc-url': 'https://verification.invalid/key',
     'oxide/dev/shared/aztec-node-api-key': 'api%key',
     'oxide/dev/shared/portal-owner-keystore': JSON.stringify({ keystore, password: 'password' }),
-    'oxide-resolver-dev-ns-v9/circuit-key': 'unit-key',
-    'oxide-resolver-dev-ns-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
+    'oxide-resolver-dev-rop-v9/circuit-key': 'unit-key',
+    'oxide-resolver-dev-rop-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
   }),
 );
 const baseEnv = {
@@ -96,8 +96,8 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
       'RESOLVER_AZTEC_NODE_URL',
       'RESOLVER_L2_ACCOUNT_SECRET',
       'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_STACK_OWNER',
-      'NAME_STACK_OWNER_KEYSTORE_JSON',
+      'NAME_OWNER',
+      'NAME_OWNER_KEYSTORE_JSON',
     ],
     [
       'RESOLVER_L1_RPC_URL',
@@ -105,10 +105,10 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
       'RESOLVER_AZTEC_NODE_URL',
       'RESOLVER_L2_ACCOUNT_SECRET',
       'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_STACK_OWNER',
-      'NAME_STACK_OWNER_KEYSTORE_JSON',
+      'NAME_OWNER',
+      'NAME_OWNER_KEYSTORE_JSON',
     ],
-    { UNIT_ID: 'ns-v9' },
+    { UNIT_ID: 'rop-v9' },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
@@ -117,10 +117,10 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
     RESOLVER_AZTEC_NODE_URL: 'https://node.invalid',
     RESOLVER_L2_ACCOUNT_SECRET: 'secret-value',
     RESOLVER_L2_ACCOUNT_SALT: 'salt-value',
-    NAME_STACK_OWNER: '0x1111111111111111111111111111111111111111',
-    NAME_STACK_OWNER_KEYSTORE_JSON: keystore,
+    NAME_OWNER: '0x1111111111111111111111111111111111111111',
+    NAME_OWNER_KEYSTORE_JSON: keystore,
   });
-  assert.match(result.stderr, /oxide-resolver-dev-ns-v9\/circuit-key/);
+  assert.match(result.stderr, /oxide-resolver-dev-rop-v9\/circuit-key/);
   assert.match(result.stderr, /oxide\/dev\/shared\/l1-rpc-url/);
 });
 
@@ -128,7 +128,7 @@ test('unit credentials require their own ID and never use an environment fallbac
   const withoutId = load(['RESOLVER_PRIVATE_KEY']);
   assert.equal(withoutId.status, 1);
   assert.match(withoutId.stderr, /needs UNIT_ID/);
-  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { UNIT_ID: 'ns-v8' });
+  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { UNIT_ID: 'rop-v8' });
   assert.equal(missingUnit.status, 1);
   assert.match(missingUnit.stderr, /Missing deployment input: RESOLVER_PRIVATE_KEY/);
 });

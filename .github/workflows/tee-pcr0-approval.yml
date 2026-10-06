@@ -93,7 +93,15 @@ jobs:
         run: corepack yarn deploy:build
 
       - name: Load deployment settings
-        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_API_KEY
+
+      - name: Select the host release's L2
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/host-ref.json"
 
       - name: Simulate and submit Portal approval
         env:
