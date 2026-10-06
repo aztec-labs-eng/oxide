@@ -99,7 +99,7 @@ describe('simulateL1Operation', () => {
     expect(block.stateOverrides).toEqual([{ address: SENDER, balance: SIMULATED_SENDER_BALANCE }, ...extra]);
     expect(block.calls[0]).toMatchObject({
       to: EXECUTOR,
-      functionName: 'executeWithGasFloor',
+      functionName: 'execute',
       args: [OPERATION.target, OPERATION.calldata, OPERATION.payoutToken, 5n, 0n, 0n],
       from: SENDER,
       ...FEE_VALUES,

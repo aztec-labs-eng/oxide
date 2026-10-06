@@ -174,7 +174,7 @@ export class FpcFunderCaller {
     return this.config.fpcFunder.toString().toLowerCase();
   }
 
-  /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata. */
+  /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout, 0, 0)` calldata: no gas floor. */
   private executeCalldata(inputToken: EthAddress, minPayout: bigint): Hex {
     return encodeFunctionData({
       abi: OperationExecutorAbi,
@@ -184,6 +184,8 @@ export class FpcFunderCaller {
         encodeFunctionData({ abi: IFPCFunderAbi, functionName: 'swapAndDepositAsFeeJuice' }),
         inputToken.toString(),
         minPayout,
+        0n,
+        0n,
       ],
     });
   }
@@ -198,6 +200,8 @@ export class FpcFunderCaller {
         this.config.fpcFunder.toString(),
         encodeFunctionData({ abi: IFPCFunderAbi, functionName: 'swapAndDepositAsFeeJuice' }),
         inputToken.toString(),
+        0n,
+        0n,
         0n,
       ],
       account: sender,
