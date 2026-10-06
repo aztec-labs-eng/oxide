@@ -69,7 +69,7 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
 
     bytes memory inner =
       abi.encodeCall(IOxidePortal.withdraw, (_relayedWithdrawArgs(p, path, address(operationExecutor))));
-    return abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(portal), inner, _payoutToken(), 0, 0, 0));
+    return abi.encodeCall(OperationExecutor.execute, (address(portal), inner, _payoutToken(), 0, 0, 0));
   }
 
   function _relayedWithdrawalParams(address _recipient, uint256 _leafIndex, bytes32 _withdrawalId)

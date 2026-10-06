@@ -160,7 +160,7 @@ contract WithdrawalSubsidyFarmSafetyTest is RelayedWithdrawal {
 
   function _execute(address _sender, address _origin, address _target, bytes memory _data) internal {
     vm.prank(_sender, _origin);
-    operationExecutor.executeWithGasFloor(_target, _data, IERC20(address(underlying)), 0, 0, 0);
+    operationExecutor.execute(_target, _data, IERC20(address(underlying)), 0, 0, 0);
   }
 
   function _pot() internal view returns (uint256) {

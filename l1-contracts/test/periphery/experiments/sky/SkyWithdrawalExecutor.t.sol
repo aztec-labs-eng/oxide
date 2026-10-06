@@ -67,7 +67,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
       _skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encode(address(operationExecutor), address(skySubsidy)));
     vm.prank(RELAYER, RELAYER);
     operationExecutor.execute(
-      address(sUsdsPortal), abi.encodeCall(IOxidePortal.withdraw, (args)), IERC20(address(dai)), 0
+      address(sUsdsPortal), abi.encodeCall(IOxidePortal.withdraw, (args)), IERC20(address(dai)), 0, 0, 0
     );
 
     assertEq(dai.balanceOf(RELAYER), tip + subsidy, "the tip and the subsidy are paid in dai");
