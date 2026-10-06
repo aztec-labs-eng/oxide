@@ -12,7 +12,6 @@ import type {
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   SecpPublicKey,
-  SignTokenOperationOutput,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -23,7 +22,7 @@ import type {
 import { DEFAULT_TIMEOUTS, type Timeouts, fetchUnverifiedAttestation } from './enclave_transport.js';
 import { EnclaveUnavailable } from './errors.js';
 import { PinnedEnclave, type SealedCall } from './pinned_enclave.js';
-import type { RegisteredTeeSigner } from './types.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 
 export interface FleetSignerOptions {
   timeouts?: Partial<Timeouts>;
@@ -44,8 +43,8 @@ const DEFAULT_MAX_ATTEMPTS = 3;
  * here would burn the budget to reach the same conclusion and hide the condition from the caller's
  * retry loop, which is the only thing on the right timescale.
  *
- * The keys and address therefore track whichever enclave is currently pinned. Callers that need an
- * identity which cannot change should hold {@link FleetSigner.enclave} instead.
+ * The keys and address therefore track whichever enclave is currently pinned, so they can change
+ * between calls.
  */
 export class FleetSigner implements RegisteredTeeSigner {
   private pinned: PinnedEnclave;
@@ -99,12 +98,9 @@ export class FleetSigner implements RegisteredTeeSigner {
     return this.pinned.teeRegistry;
   }
 
-  get registrationLeafIndex(): bigint {
-    return this.pinned.registrationLeafIndex;
-  }
-
-  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    return this.call('signTokenOperation', operation);
+  async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
+    const { result, enclave } = await this.callWithEnclave('signTokenOperation', operation);
+    return { ...result, publicKey: enclave.publicKey, registrationLeafIndex: enclave.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
@@ -130,6 +126,14 @@ export class FleetSigner implements RegisteredTeeSigner {
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
+    const { result } = await this.callWithEnclave(method, params);
+    return result;
+  }
+
+  private async callWithEnclave<M extends RpcMethod>(
+    method: M,
+    params: RpcParams<M>,
+  ): Promise<{ result: RpcResult<M>; enclave: PinnedEnclave }> {
     let sealedRequest: SealedCall<M> | undefined = await this.pinned.prepare(method, params);
     let resentThisPin = false;
     let firstError: EnclaveUnavailable | undefined;
@@ -140,7 +144,8 @@ export class FleetSigner implements RegisteredTeeSigner {
         // Re-pinning is part of the attempt, so its own failure spends the budget rather than escaping
         // and hiding why the operation actually failed.
         sealedRequest ??= await (await this.repin()).prepare(method, params);
-        return await sealedRequest.send();
+        const result = await sealedRequest.send();
+        return { result, enclave: sealedRequest.enclave };
       } catch (err) {
         // An enclave's refusal is deterministic and a failed verification is not ours to paper over.
         if (!(err instanceof EnclaveUnavailable)) {

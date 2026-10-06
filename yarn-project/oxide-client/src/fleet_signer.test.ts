@@ -4,6 +4,7 @@
  */
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { promiseWithResolvers } from '@aztec/foundation/promise';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
@@ -17,7 +18,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';
@@ -35,12 +36,8 @@ interface Request {
   teeHeader?: string;
 }
 
-/** A router or enclave answer. Omitting `status` serves `json` (or an authenticated sealed refusal). */
-interface Reply {
-  status?: number;
-  routerCode?: string;
-  json?: string;
-}
+/** A router failure, or the enclave's result (none means refusal). */
+type Reply = { status: number; routerCode?: string } | { result?: unknown };
 
 /**
  * Answers whatever the test's `respond` returns and records what was asked. `n` counts requests of
@@ -48,7 +45,7 @@ interface Reply {
  */
 class FakeFleet {
   readonly seen: Request[] = [];
-  respond: (kind: Kind, n: number) => Reply = () => ({});
+  respond: (kind: Kind, n: number) => Reply | Promise<Reply> = () => ({});
   url = '';
 
   private readonly server = http.createServer((req, res) => void this.handle(req, res));
@@ -86,39 +83,47 @@ class FakeFleet {
     const n = this.seen.filter(r => r.kind === kind).length;
     this.seen.push({ kind, body, teeHeader: req.headers[TEE_ID_HEADER] as string | undefined });
 
-    const reply = this.respond(kind, n);
-    if (reply.status) {
+    const reply = await this.respond(kind, n);
+    if ('status' in reply) {
       res.writeHead(reply.status, reply.routerCode ? { 'x-oxide-router-error': reply.routerCode } : {});
       res.end('scripted failure');
       return;
     }
 
-    let replyJson = reply.json;
-    if (replyJson === undefined && decoded.kind === 'encrypted') {
+    let replyJson =
+      reply.result === undefined ? encodeErrorResponse(new Error('scripted refusal')) : encodeOkResponse(reply.result);
+    if (decoded.kind === 'encrypted') {
       const opened = await openRequest(this.keypair, decoded.payload, decoded.domain);
-      const sealed = await opened.sealResponse(Buffer.from(encodeErrorResponse(new Error('scripted refusal')), 'utf8'));
+      const sealed = await opened.sealResponse(Buffer.from(replyJson, 'utf8'));
       replyJson = encodeEncryptedResponse(sealed);
     }
 
     res.writeHead(200, { 'content-type': 'application/octet-stream' });
-    res.end(frame(replyJson ?? encodeErrorResponse(new Error('scripted refusal'))));
+    res.end(frame(replyJson));
   }
 }
 
 const TIMEOUTS = { attestationMs: 2_000, operationMs: 2_000 };
 const OPERATION = {} as unknown as TokenOperation;
+const EMPTY_OUTPUT: SignTokenOperationOutput = {
+  signatures: [],
+  withdrawalSignatures: [],
+  requiredNullifiers: [],
+  teeNotes: [],
+  withdrawalMessageHashes: [],
+};
 const REGISTRATION_LEAF_INDEX = 7n;
 const TEE_REGISTRY = EthAddress.fromString('0x2222222222222222222222222222222222222222');
 
 let attestation: AttestationData;
-let attestationReply: string;
 let binding: TEEBinding;
 let fleet: FakeFleet;
 
 /** Serves the one enclave this suite's portal stub knows about. */
-const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { json: attestationReply } : {});
+const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
 function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): OxidePortalContract {
+  let registrationLookups = 0n;
   return {
     getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
@@ -135,7 +140,9 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
           functionName === '$registrationMessages' &&
           EthAddress.fromString(args[0]).equals(enclave);
         return Promise.resolve(
-          registered ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX] : [`0x${'00'.repeat(32)}`, 0n],
+          registered
+            ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX + registrationLookups++]
+            : [`0x${'00'.repeat(32)}`, 0n],
         );
       },
     },
@@ -149,7 +156,7 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
   } as unknown as OxidePortalContract;
 }
 
-const connect = (portal = stubPortal()) => FleetSigner.connect(fleet.url, portal, { timeouts: TIMEOUTS });
+const connect = (portal = stubPortal(), timeouts = TIMEOUTS) => FleetSigner.connect(fleet.url, portal, { timeouts });
 
 beforeAll(async () => {
   const encryption = await generateEncryptionKeypair();
@@ -162,7 +169,6 @@ beforeAll(async () => {
       encPubKeyY: encryption.publicKey.y,
     },
   };
-  attestationReply = encodeOkResponse(attestation);
   binding = {
     pcr0Hash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
     keys: {
@@ -192,7 +198,7 @@ describe('FleetSigner.connect', () => {
     const signer = await connect();
     expect(signer.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
     expect(signer.ethAddress).toEqual(signer.enclave.ethAddress);
-    expect(signer.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
+    expect(signer.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 
   it('refuses an enclave with no registration binding', async () => {
@@ -241,7 +247,7 @@ describe('FleetSigner retry policy', () => {
   it('re-pins when the fleet no longer knows the pinned enclave', async () => {
     fleet.respond = (kind, n) => {
       if (kind === 'attestation') {
-        return { json: attestationReply };
+        return { result: attestation };
       }
       return n === 0 ? { status: 404, routerCode: 'tee-unknown' } : {};
     };
@@ -252,7 +258,7 @@ describe('FleetSigner retry policy', () => {
   });
 
   it('resends the identical sealed bytes once after a transport failure', async () => {
-    fleet.respond = (kind, n) => (kind === 'sealed' && n === 0 ? { status: 500 } : {});
+    fleet.respond = (kind, n): Reply => (kind === 'sealed' && n === 0 ? { status: 500 } : {});
 
     await expect(signer.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
     expect(fleet.kinds()).toEqual(['sealed', 'sealed']);
@@ -266,5 +272,34 @@ describe('FleetSigner retry policy', () => {
     expect(err).toBeInstanceOf(EnclaveUnavailable);
     expect((err as EnclaveUnavailable).message).toMatch(/failed after 3 attempts/);
     expect(fleet.kinds()).toEqual(['sealed', 'sealed', 'attestation']);
+  });
+
+  it('names the enclave that signed even after a concurrent call re-pins', async () => {
+    // The first call waits on the second's whole re-pin, so it gets more than the suite's operation timeout.
+    const patientSigner = await connect(stubPortal(), { ...TIMEOUTS, operationMs: 30_000 });
+    const firstArrived = promiseWithResolvers<void>();
+    const releaseFirst = promiseWithResolvers<void>();
+    fleet.respond = async (kind, n) => {
+      if (kind === 'attestation') {
+        return { result: attestation };
+      }
+      if (n === 0) {
+        firstArrived.resolve();
+        await releaseFirst.promise;
+        return { result: EMPTY_OUTPUT };
+      }
+      return n === 1 ? { status: 404, routerCode: 'tee-unknown' } : {};
+    };
+
+    const first = patientSigner.signTokenOperation(OPERATION);
+    try {
+      await firstArrived.promise;
+      await expect(patientSigner.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
+      expect(patientSigner.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX + 1n);
+    } finally {
+      releaseFirst.resolve();
+    }
+    const output = await first;
+    expect(output.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 });

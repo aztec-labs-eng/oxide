@@ -1,6 +1,6 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
@@ -8,7 +8,6 @@ import type {
   FrozenNotesRefundFinalizationOutput,
   P256PublicKey,
   SecpPublicKey,
-  SignTokenOperationOutput,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -40,8 +39,9 @@ export class LocalEnclave implements RegisteredTeeSigner {
     return this.signer.teeRegistry;
   }
 
-  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    return this.signer.signTokenOperation(operation);
+  async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
+    const output = await this.signer.signTokenOperation(operation);
+    return { ...output, publicKey: this.publicKey, registrationLeafIndex: this.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {

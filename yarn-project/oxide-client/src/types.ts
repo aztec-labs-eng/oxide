@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 
@@ -19,6 +19,14 @@ export interface L1SubmitContext {
 /** A client-side handle to an enclave registered on a `TeeRegistry`. */
 export interface RegisteredTeeSigner extends TeeSigner {
   readonly teeRegistry: EthAddress;
-  /** Leaf index of this signer's `teeRegistry` registration, published in the `TEEMetadata` of its notes. */
-  readonly registrationLeafIndex: bigint;
+  signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput>;
 }
+
+/**
+ * The output plus the key and leaf index of the enclave that signed it. These can differ from the signer's current
+ * ones, because a `FleetSigner` can switch enclaves at any time.
+ */
+export type RegisteredSignTokenOperationOutput = SignTokenOperationOutput & {
+  publicKey: SecpPublicKey;
+  registrationLeafIndex: bigint;
+};

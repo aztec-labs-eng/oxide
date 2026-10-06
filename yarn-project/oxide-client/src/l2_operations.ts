@@ -15,7 +15,7 @@ import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx'
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { SignTokenOperationOutput, SpentDeposit, TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { SpentDeposit, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -36,7 +36,7 @@ import {
   buildTokenOperation,
   collectAccountingEffects,
 } from './token_operations_collector.js';
-import type { RegisteredTeeSigner } from './types.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 
 /**
  * Wallet + node context shared across submissions.
@@ -88,7 +88,7 @@ export interface SubmitResult {
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
-  signOutput: SignTokenOperationOutput;
+  signOutput: RegisteredSignTokenOperationOutput;
   /** PXE timings + node-call stats for the simulation pass; populated when `collectStats` is set. */
   simulationStats?: SimulationStats;
 }
@@ -343,7 +343,7 @@ export async function submit(
         buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
         buildTeeMetadataCapsule(
           contract.address,
-          TEEMetadata.fromPublicKey(signer.publicKey, anchorBlockHash, new Fr(signer.registrationLeafIndex)),
+          TEEMetadata.fromPublicKey(signOutput.publicKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
         ),
         buildTeeWithdrawalMessageHashesCapsule(contract.address, withdrawalMessageHashes),
       ],

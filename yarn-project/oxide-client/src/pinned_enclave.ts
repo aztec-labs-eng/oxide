@@ -19,7 +19,6 @@ import type {
   FrozenNotesRefundFinalizationOutput,
   PortalDomain,
   SecpPublicKey,
-  SignTokenOperationOutput,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -29,7 +28,7 @@ import type {
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
 import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';
-import type { RegisteredTeeSigner } from './types.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -38,6 +37,7 @@ import type { RegisteredTeeSigner } from './types.js';
  * re-encrypting a hundred-plus megabytes.
  */
 export interface SealedCall<M extends RpcMethod> {
+  readonly enclave: PinnedEnclave;
   send(): Promise<RpcResult<M>>;
 }
 
@@ -83,8 +83,9 @@ export class PinnedEnclave implements RegisteredTeeSigner {
     });
   }
 
-  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    return this.call('signTokenOperation', operation);
+  async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
+    const output = await this.call('signTokenOperation', operation);
+    return { ...output, publicKey: this.publicKey, registrationLeafIndex: this.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
@@ -125,6 +126,7 @@ export class PinnedEnclave implements RegisteredTeeSigner {
     );
     const address = this.ethAddress.toString();
     return {
+      enclave: this,
       send: async () => {
         const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address);
         return await this.unseal(method, openResponse, replyJson);
